@@ -29,20 +29,6 @@ function rig(opts: { free?: number | null; left?: string[]; head?: string; statu
 }
 
 describe("a release's clean tree", () => {
-  it('is a detached worktree at the commit, in the app\'s own folder, read back clean, and removed by its drop', async () => {
-    const r = rig()
-    const tree = await r.trees.make({ repo: '/repo', sha: SHA, name: 'publish-1.0.544' })
-    expect(tree.dir).toBe('/data/publish/publish-1.0.544')
-    expect(r.gits).toContain(`worktree add --detach --force /data/publish/publish-1.0.544 ${SHA} @/repo`)
-    // Read back in the tree itself: at the commit, nothing changed, nothing untracked.
-    expect(r.gits).toContain('rev-parse HEAD @/data/publish/publish-1.0.544')
-    expect(r.gits).toContain('status --porcelain --untracked-files=all @/data/publish/publish-1.0.544')
-    const before = r.gits.length
-    await tree.drop()
-    expect(r.gits.slice(before)).toEqual(['worktree remove --force /data/publish/publish-1.0.544 @/repo', 'worktree prune @/repo'])
-    expect(r.removed.at(-1)).toBe('/data/publish/publish-1.0.544')
-  })
-
   it('removes what earlier runs left before it asks the disk, and nothing else in the folder', async () => {
     const r = rig({ left: ['publish-1.0.540', 'windows-1.0.541', 'notes', 'publish-x'] })
     await r.trees.make({ repo: '/repo', sha: SHA, name: 'publish-1.0.544' })

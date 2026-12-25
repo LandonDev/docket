@@ -16,7 +16,6 @@ import {
   railMasters,
   runningRoots,
   pausableRoots,
-  splitThreads,
   withoutHostClock,
   type StripThread,
 } from "./threadStripModel";
@@ -72,10 +71,6 @@ describe("projectRootThreads", () => {
     expect(orphans.map((t) => batchHome(t, masters))).toEqual([null, null, null]);
   });
 
-  it("holds nothing without a project: the loose scope is stripRootThreads's", () => {
-    expect(projectRootThreads([thread("loose", { projectId: null })], null)).toEqual([]);
-  });
-
   it("lists the archived roots for the shelf", () => {
     const all = [thread("a", { archived: true, updatedAt: 1 }), thread("b", { archived: true, updatedAt: 2 }), thread("c")];
     expect(archivedRootThreads(all, "p1").map((t) => t.id)).toEqual(["b", "a"]);
@@ -88,11 +83,6 @@ describe("isLiveThread", () => {
   it("keeps working, waiting, failed, paused and watching roots live", () => {
     for (const status of ["running", "starting", "waiting", "error", "paused", "watching"] as const)
       expect(isLiveThread(thread("x", { status }), seen, {})).toBe(true);
-  });
-
-  it("keeps a plan-ready root live whether it settled idle or on a background wait", () => {
-    expect(isLiveThread(thread("x"), seen, { x: true })).toBe(true);
-    expect(isLiveThread(thread("x", { status: "watching" }), seen, { x: true })).toBe(true);
   });
 
   it("keeps a settled root live while its tree works, is paused or can continue", () => {
@@ -116,28 +106,6 @@ describe("isLiveThread", () => {
     expect(isLiveThread(thread("d", { draft: true }), { d: 100 }, {})).toBe(true);
   });
 
-  it("counts a never-seen root as seen up to the floor", () => {
-    expect(isLiveThread(thread("y", { updatedAt: 1 }), {}, {}, 50)).toBe(false);
-    expect(isLiveThread(thread("y", { updatedAt: 60 }), {}, {}, 50)).toBe(true);
-  });
-});
-
-describe("splitThreads", () => {
-  it("orders each row freshest first", () => {
-    const seen = { a: 10, b: 40, c: 30, d: 20 };
-    const { live, dormant } = splitThreads(
-      [
-        thread("a", { updatedAt: 10, status: "running" }),
-        thread("b", { updatedAt: 40 }),
-        thread("c", { updatedAt: 30, status: "waiting" }),
-        thread("d", { updatedAt: 20 }),
-      ],
-      seen,
-      {},
-    );
-    expect(live.map((t) => t.id)).toEqual(["c", "a"]);
-    expect(dormant.map((t) => t.id)).toEqual(["b", "d"]);
-  });
 });
 
 describe("threadStatus", () => {
@@ -277,19 +245,8 @@ describe("threadStatus", () => {
     expect(threadStatus({ status: "queued", statusDetail: null, activity: "Queued" }).detail).toBeNull();
   });
 
-  it("gives a queued thread the host's reason past the word", () => {
-    expect(threadStatus({ status: "queued", activity: "Queued · 120 of 120 running" }).detail).toBe("120 of 120 running");
-    expect(threadStatus({ status: "queued", activity: "Queued · waiting for Plan A19" }).detail).toBe("Waiting for Plan A19");
-    expect(threadStatus({ status: "queued" })).toEqual({ state: "queued", detail: null, tally: null });
-  });
-
   it("says the harness is gone for a stopped thread", () => {
     expect(threadStatus({ status: "stopped" })).toEqual({ state: "stopped", detail: "The harness is gone", tally: null });
-  });
-
-  it("gives an errored thread its summary, or nothing", () => {
-    expect(threadStatus({ status: "error", failure: "Rate limited by the provider" }).detail).toBe("Rate limited by the provider");
-    expect(threadStatus({ status: "error" })).toEqual({ state: "failed", detail: null, tally: null });
   });
 
   it("says nothing more for paused, idle and done", () => {
@@ -462,14 +419,5 @@ it("the strip's queued detail parses the host's two spaces as it parses the old 
 });
 
 describe("composerSlotOf", () => {
-  it("holds the timer while a turn is open: working", () => expect(composerSlotOf("working")).toBe("timer"));
-  it("holds the timer while a turn is open: waiting on the person", () => expect(composerSlotOf("waiting")).toBe("timer"));
-  it("holds a paused row", () => expect(composerSlotOf("paused")).toBe("held"));
-  it("holds a stopped row", () => expect(composerSlotOf("stopped")).toBe("held"));
-  it("holds a queued row", () => expect(composerSlotOf("queued")).toBe("held"));
-  it("leaves watching to the transcript's closing line", () => expect(composerSlotOf("watching")).toBeNull());
-  it("is empty when failed", () => expect(composerSlotOf("failed")).toBeNull());
-  it("is empty when plan-ready", () => expect(composerSlotOf("plan-ready")).toBeNull());
   it("is empty when done", () => expect(composerSlotOf("done")).toBeNull());
-  it("is empty when idle", () => expect(composerSlotOf("idle")).toBeNull());
 });

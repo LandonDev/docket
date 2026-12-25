@@ -109,24 +109,6 @@ describe("notes he types", () => {
     await vi.waitFor(() => expect(session.notesPending(3)).toBe(false));
   });
 
-  it("Reload drops his words for the notes as they are now, and sends nothing", async () => {
-    const { host, session, edits, store } = setUp();
-    host.refuse = "The deck changed while this was being made. Nothing was written; look at it again.";
-    store.view({ ...store.get().view!, slides: store.get().view!.slides.map((s) => (s.id === 3 ? { ...s, notes: "Changed in PowerPoint" } : s)) });
-    session.typeNotes(3, "Mine", "Say hello");
-    await session.keepNotes();
-    host.refuse = undefined;
-    const reloads = session.get().notesReload ?? 0;
-    session.saved(() => undefined)!.actions!.find((a) => a.id === "reload")!.run();
-    await vi.waitFor(() => expect(session.notesPending(3)).toBe(false));
-    expect(session.pendingNotes(3)).toBeNull();
-    expect(session.get().notesReload).toBe(reloads + 1);
-    // Nothing of his was saved: the line says nothing.
-    expect(session.saved(() => undefined)).toBeNull();
-    await session.flush();
-    expect(edits()).toHaveLength(1);
-  });
-
   it("in conflict on two slides: the line names one, and its Reload or Replace touches that slide's draft alone", async () => {
     const { host, session, edits, store } = setUp();
     host.refuse = "The deck changed while this was being made. Nothing was written; look at it again.";

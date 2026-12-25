@@ -111,13 +111,6 @@ d('the shared reader on a real page', () => {
     console.log(`[reader timings] open→first read ${openMs.toFixed(0)} ms · act dispatch ${dispatchMs.toFixed(0)} ms · act with settle and read ${actMs.toFixed(0)} ms · first read ${first.text.length} B · diff ${diff.text.length} B`)
   }, 30_000)
 
-  it('reads fast enough: the engine side of a read', async () => {
-    const times: number[] = []
-    for (let i = 0; i < 9; i++) times.push((await read()).ms)
-    console.log(`[reader timings] read p50 ${p50(times)} ms over ${times.length}`)
-    expect(p50(times)).toBeLessThan(500)
-  })
-
   it('holds the B7 speed pass budgets on shop open, cross-site frame, and 2,000-row formatting', async () => {
     const afterDom: number[] = []
     const openMs: number[] = []

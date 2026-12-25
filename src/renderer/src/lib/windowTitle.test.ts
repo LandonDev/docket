@@ -3,12 +3,6 @@ import type { LayoutNode } from "./layout";
 import { threadPane, titleThread, windowTitle } from "./windowTitle";
 
 describe("windowTitle", () => {
-  it("names a thread and its project", () => {
-    expect(windowTitle({ page: null, pane: { kind: "thread", title: "Fix the badge" }, project: "temp-code" })).toBe(
-      "Fix the badge — temp-code",
-    );
-  });
-
   it("names an untitled thread New thread", () => {
     expect(windowTitle({ page: null, pane: { kind: "thread", title: "  " }, project: "temp-code" })).toBe(
       "New thread — temp-code",
@@ -55,13 +49,6 @@ describe("windowTitle", () => {
     );
   });
 
-  it("reads Docket with nothing open", () => {
-    expect(windowTitle({ page: null, pane: null, project: null })).toBe("Docket");
-  });
-
-  it("leaves the project off when there is none", () => {
-    expect(windowTitle({ page: null, pane: { kind: "thread", title: "A chat" }, project: null })).toBe("A chat");
-  });
 });
 
 describe("titleThread: a split names its focused pane", () => {

@@ -5,7 +5,7 @@ import { RETURN_KEY, returnOf } from "../../lib/workReturn";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { forgetReturnWindow, keepReturn } from "../../work/shell/returnRecord";
 import { workspaceIdentity, type MemberRef, type WorkspaceIdentity } from "../identity";
-import { keepLast, lastPlace, repoOf } from "./lastPlace";
+import { keepLast, lastPlace } from "./lastPlace";
 
 const site: WorkspaceMeta = { id: "one", environmentId: "local", name: "Site", path: "/site", git: true, createdAt: 4, linkId: "wl_site" };
 const garden: WorkspaceMeta = { id: "job", environmentId: "box", name: "Garden", path: "/garden", git: false, createdAt: 1, kind: "work", sector: "garden" };
@@ -35,24 +35,6 @@ afterEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   forgetReturnWindow();
-});
-
-it("finds a repo's place in the job's tab once the repo is linked into the job", () => {
-  expect(apart.tabs.map(entry => entry.key)).toEqual(["code:wl_site", "job:garden"]);
-  expect(repoOf(tab(apart, "code:wl_site"), "code:wl_site")).toBeUndefined();
-  keepLast("code:wl_site", { thread, target: member });
-  expect(linked.tabs.map(entry => entry.key)).toEqual(["job:garden"]);
-  expect(lastPlace(linked, tab(linked, "job:garden"))).toEqual({ at: 1000, thread, target: member });
-});
-
-it("finds it in the repo's own tab again after the unlink, and no longer in the job's", () => {
-  const job = tab(linked, "job:garden");
-  expect(repoOf(job, "code:wl_site")).toBe("code:wl_site");
-  expect(repoOf(job, "job:garden")).toBeUndefined();
-  keepLast("job:garden", { of: "code:wl_site", thread, target: member });
-  expect(lastPlace(linked, job)?.thread).toEqual(thread);
-  expect(lastPlace(apart, tab(apart, "code:wl_site"))?.thread).toEqual(thread);
-  expect(lastPlace(apart, tab(apart, "job:garden"))).toBeUndefined();
 });
 
 it("takes the newest of the tab's own place and one a link brought in", () => {

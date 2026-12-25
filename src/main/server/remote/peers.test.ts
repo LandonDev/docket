@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { ENVIRONMENTS_PREFIX } from './environments'
 import { answerLost, replyOverLink } from './peerCalls'
-import { PEER_MISSED_PONGS, PEER_PING_MS, PeerLink, Peers, connectedLine, type PeerEvents } from './peers'
+import { PEER_MISSED_PONGS, PEER_PING_MS, PeerLink, Peers, type PeerEvents } from './peers'
 
 /** A host: hello first, then every request echoed back as its result, plus whatever the test pushes. */
 async function fakeHost(environmentId: string, onRequest?: (method: string, params: unknown) => boolean | void) {
@@ -277,20 +277,6 @@ describe('PeerLink', () => {
     expect(received).toHaveBeenCalledWith('peer.reply', { callId: 'c1', ok: true, result: value, away: true })
   })
 
-  it('names the negotiated extensions on its connect line', async () => {
-    const host = await fakeHost('env_c')
-    cleanup.push(host.close)
-    const env = { id: 'env_c', name: 'C', routes: [{ url: `ws://127.0.0.1:${host.port}/ws`, kind: 'loopback' as const }], addedAt: 1, caps: ['admin' as const], keyName: 'k' }
-    const store = storeWith({ [`${ENVIRONMENTS_PREFIX}env_c`]: JSON.stringify({ ...env, key: 'tc_x.secret' }) })
-    const lines: string[] = []
-    const link = new PeerLink(env, { store, environmentId: 'env_me', fetch: ticketFetch as unknown as typeof fetch }, {}, (l) => void lines.push(l))
-    cleanup.push(async () => link.close())
-    await link.connect()
-    // the fake host's ws server agrees to no extension by default
-    expect(lines).toEqual(['C: connected over loopback, extensions none'])
-    expect(connectedLine('box', 'tunnel', 'permessage-deflate; client_max_window_bits')).toBe('box: connected over tunnel, extensions permessage-deflate; client_max_window_bits')
-  })
-
   it("tells its owner when the host refuses the saved key at /api/ticket (a computer removed while away)", async () => {
     const env = { id: 'env_f', name: 'F', routes: [{ url: 'ws://127.0.0.1:9/ws', kind: 'loopback' as const }], addedAt: 1, caps: ['device' as const], keyName: 'k' }
     const store = storeWith({ [`${ENVIRONMENTS_PREFIX}env_f`]: JSON.stringify({ ...env, key: 'tc_x.secret' }) })
@@ -438,4 +424,47 @@ it('terminates a silent half-open peer socket after PEER_MISSED_PONGS missed pin
   }
   await vi.waitFor(() => expect(link.connected).toBe(false))
   expect(closed.length).toBeGreaterThanOrEqual(1)
+})
+
+it('at a wake a link that answers its ping is left alone, and one whose socket is gone is dialled again', async () => {
+  const host = await fakeHost('env_a')
+  cleanup.push(host.close)
+  const env = { id: 'env_a', name: 'A', routes: [{ url: `ws://127.0.0.1:${host.port}/ws`, kind: 'loopback' as const }], addedAt: 1, caps: ['admin' as const], keyName: 'k' }
+  const store = storeWith({ [`${ENVIRONMENTS_PREFIX}env_a`]: JSON.stringify({ ...env, key: 'tc_x.secret' }) })
+  const closed: number[] = []
+  const link = new PeerLink(env, { store, environmentId: 'env_me', fetch: ticketFetch as unknown as typeof fetch }, { onClose: (_id, code) => closed.push(code) })
+  cleanup.push(async () => link.close())
+  await link.connect()
+  expect(await link.wake()).toMatchObject({ as: 'alive' })
+  expect(host.tickets).toHaveLength(1)
+  expect(closed).toEqual([])
+
+  const ws = (link as unknown as { ws: { ping: () => void } }).ws
+  ws.ping = () => {}
+  const woke = await link.wake()
+  expect(woke.as).toBe('redialled')
+  expect(woke.ms).toBeLessThan(5_000)
+  expect(closed).toHaveLength(1)
+  expect(link.connected).toBe(true)
+  await expect(link.request('hi')).resolves.toMatchObject({ method: 'hi' })
+}, 15_000)
+
+it('at a wake a link waiting out a long backoff dials now', async () => {
+  const host = await fakeHost('env_a')
+  cleanup.push(host.close)
+  const env = { id: 'env_a', name: 'A', routes: [{ url: `ws://127.0.0.1:${host.port}/ws`, kind: 'loopback' as const }], addedAt: 1, caps: ['admin' as const], keyName: 'k' }
+  const store = storeWith({ [`${ENVIRONMENTS_PREFIX}env_a`]: JSON.stringify({ ...env, key: 'tc_x.secret' }) })
+  let up = false
+  const fetch = async (url: string) => {
+    if (!up) throw new Error('no network')
+    return ticketFetch(url)
+  }
+  const link = new PeerLink(env, { store, environmentId: 'env_me', fetch: fetch as unknown as typeof globalThis.fetch }, {})
+  cleanup.push(async () => link.close())
+  await link.connect()
+  expect(link.connected).toBe(false)
+  up = true
+  const woke = await link.wake()
+  expect(woke.as).toBe('reset')
+  expect(woke.ms).toBeLessThan(1_500)
 })

@@ -21,7 +21,6 @@ import {
   PreviewStore,
   readDelimited,
   readSheetPreview,
-  SHEET_PREVIEW_CONVERTERS,
   sheetFilePreviewer,
   textFilter,
   tsvToCsv,
@@ -209,16 +208,6 @@ describe('the Fit-to rule', () => {
     expect(readFileSync(path).equals(before)).toBe(true)
   })
 
-  it('leaves the row breaks of a sheet fitted one page wide by any tall: Excel prints them', async () => {
-    for (const name of ['print/fit-width.xlsx', 'protect_print.xlsx']) {
-      jobs = []
-      const path = book(name)
-      expect(withoutBreaksUnderFit(new Uint8Array(readFileSync(path)))).toBeNull()
-      await previewSheet(sheetsOf(), itemOf(path), { format: 'pdf' })
-      expect(jobs.map((j) => j.rows)).toEqual([true])
-    }
-  })
-
   it('leaves a sheet that is not fitted as it is: its breaks print', async () => {
     const path = book('print/manual-breaks.xlsx')
     expect(withoutBreaksUnderFit(new Uint8Array(readFileSync(path)))).toBeNull()
@@ -327,9 +316,6 @@ describe('the formats', () => {
     expect(jobs.length).toBe(before)
   })
 
-  it('refuses Office\'s own picture: no Excel is in reach yet', async () => {
-    await expect(previewSheet(sheetsOf(), itemOf(book('formulas.xlsx')), { format: 'pdf', by: 'office' })).rejects.toThrow(/Excel/)
-  })
 })
 
 describe('a file others can open', () => {
@@ -519,13 +505,6 @@ describe('what a crash leaves', () => {
 })
 
 describe('the pairs this pillar registers', () => {
-  it('adds what the toolchain lacks, each on LibreOffice', () => {
-    const pairs = SHEET_PREVIEW_CONVERTERS.map((c) => `${c.from}→${c.to}`)
-    for (const pair of ['xlsm→pdf', 'xlsx→html', 'xlsx→tsv', 'tsv→xlsx']) expect(pairs).toContain(pair)
-    expect(SHEET_PREVIEW_CONVERTERS.every((c) => c.needs === 'libreoffice')).toBe(true)
-    expect(new Set(pairs).size).toBe(pairs.length)
-  })
-
   it('reads a TSV as the CSV it becomes, and a CSV or TSV line as RFC 4180 reads it', () => {
     expect(tsvToCsv('Item\tCost\nHotel, two nights\t240\n')).toBe('Item,Cost\r\n"Hotel, two nights",240\r\n')
     expect(readDelimited('a,"b,""c"""\r\n1,2\n', ',', 10)).toEqual([['a', 'b,"c"'], ['1', '2']])

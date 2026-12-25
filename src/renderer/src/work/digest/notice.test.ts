@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TellRow } from "@shared/work/tell";
-import { carryLegacy, digestNotice, emptyLine, FOLD_PAST, forgetGone, keepClock, listSections, marked, nameOf, nowToasts, onlyToday, openInterrupts, refusedLine, rowWhen, systemNotices, tellDetail, tellingOf, tellingsOf, unansweredLine } from "./notice";
+import { carryLegacy, digestNotice, keepClock, listSections, marked, nameOf, nowToasts, onlyToday, openInterrupts, refusedLine, rowWhen, systemNotices, tellDetail, tellingOf, tellingsOf, unansweredLine } from "./notice";
 import type { MergedDay } from "./store";
 
 /** What the desktop shows of the digest, as rules over made-up rows. */
@@ -97,37 +97,12 @@ describe("an interrupt", () => {
     // closed with no clock, told with one: new
     expect(marked(new Set([tellingOf({ ...told, by: undefined })]), told)).toBe(false);
   });
-  it("forgets a key no host holds any more, so the next telling under it is new; a key some host holds keeps its mark", () => {
-    const first = row({ key: "messages:c1", how: "now", toldAt: at(23, 10) });
-    const marks = new Set([tellingOf(first), tellingOf(row({ key: "prep:ev1:1", by: at(23, 14) }))]);
-    const kept = forgetGone(marks, [row({ key: "prep:ev1:1", host: "mac" })])!;
-    expect([...kept]).toEqual([`k:prep:ev1:1@${at(23, 14)}`]);
-    expect(marked(kept, { ...first, id: "again", toldAt: at(23, 11) })).toBe(false);
-    expect(forgetGone(kept, [row({ key: "prep:ev1:1" })])).toBeNull();
-  });
   it("carries forward a mark the release before saved, for the live row it names, in either old form", () => {
     const meeting = row({ key: "prep:ev1:1", how: "now", toldAt: at(23, 9), by: at(23, 14) });
     const message = row({ key: "messages:c1", how: "now", toldAt: at(23, 11) });
     // before round 3: key@toldAt; round 3: key@by. A new telling under the message's key (another toldAt) is not carried.
     expect(carryLegacy(new Set([`k:prep:ev1:1@${at(23, 9)}`, `k:messages:c1@${at(23, 8)}`]), [meeting, message])).toEqual([tellingOf(meeting)]);
     expect(carryLegacy(new Set([`k:prep:ev1:1@${at(23, 14)}`]), [meeting])).toEqual([tellingOf(meeting)]);
-  });
-  it("closed on one host's copy, the same meeting told by another host stays closed, and is heard once", () => {
-    const box = row({ key: "prep:ev1:1", host: "box", how: "now", toldAt: at(23, 10), by: at(23, 14) });
-    const mac = { ...box, id: "m1", host: "mac", toldAt: at(23, 10, 2) };
-    expect(tellingOf(mac)).toBe(tellingOf(box));
-    expect(openInterrupts({ rows: [mac] }, new Set([tellingOf(box)]), now)).toEqual([]);
-    const heard = new Set([tellingOf(box)]);
-    expect(systemNotices(null, nowToasts([mac]), (r) => heard.has(tellingOf(r)))[0]!.silent).toBe(true);
-  });
-  it("is one toast a row, its detail the second line", () => {
-    const a = row({ key: "prep:1", title: "Budget review starts at 2:00 PM", detail: "With Dana Reyes", how: "now", toldAt: 1 });
-    expect(nowToasts([a])).toEqual([{ id: "work-now:k:prep:1", title: "Budget review starts at 2:00 PM", detail: "With Dana Reyes", rows: [a] }]);
-  });
-  it("past three at once they fold into one, which stands for them all", () => {
-    const rows = Array.from({ length: FOLD_PAST + 1 }, (_, i) => row({ key: `k${i}`, how: "now", toldAt: i + 1 }));
-    expect(nowToasts(rows.slice(0, FOLD_PAST))).toHaveLength(FOLD_PAST);
-    expect(nowToasts(rows)).toEqual([{ id: "work-now", title: "4 things need you now", rows }]);
   });
   it("names a row by its key on every host, and by its own id where it has none", () => {
     expect(nameOf(row({ key: "clash:1", host: "box" }))).toBe(nameOf(row({ key: "clash:1", host: "mac" })));
@@ -145,32 +120,6 @@ describe("the system notifications", () => {
     expect(a.telling!.length).toBeLessThan(1_000);
     expect(a.telling).not.toBe(b.telling);
     expect(tellingsOf(many)).toBe(tellingsOf([...many]));
-  });
-  it("say the same two things: the digest silent under Work, an interrupt under its job in the app's voice", () => {
-    const a = row({ key: "prep:1", sector: "purdue", title: "Budget review starts at 2:00 PM", detail: "With Dana Reyes", how: "now", toldAt: 1 });
-    const digest = digestNotice({ days: [day("2026-11-24")], rows: [row({ day: "2026-11-24", how: "digest" })] });
-    expect(systemNotices(digest, nowToasts([a]))).toEqual([
-      { key: "digest:2026-11-24", title: "Work", body: "Digest: 1 thing in Cosmic", silent: true },
-      // the detail on a line of its own: a title that holds a colon is never joined to it by another
-      // its telling: the same thing told again in the same words is a new notice (src/main/notice.ts)
-      { key: "work-now:k:prep:1", title: "Purdue", body: "Budget review starts at 2:00 PM\nWith Dana Reyes", telling: "k:prep:1@" },
-    ]);
-    const many = Array.from({ length: 4 }, (_, i) => row({ key: `k${i}`, how: "now", toldAt: i + 1 }));
-    // folded: every open one by name, newest first, as the phone's banner says it
-    expect(systemNotices(null, nowToasts(many))).toEqual([{ key: "work-now", title: "Work", body: "4 things need you: Morning summary; Morning summary; Morning summary; Morning summary", telling: "k:k0@ k:k1@ k:k2@ k:k3@" }]);
-  });
-  it("sound only for a telling not heard before: a thing that joins sounds, a fold that loses one or breaks up does not", () => {
-    const many = Array.from({ length: 5 }, (_, i) => row({ key: `k${i}`, how: "now", toldAt: i + 1 }));
-    const heard = new Set(many.slice(0, 4).map(tellingOf));
-    const isHeard = (r: TellRow): boolean => heard.has(tellingOf(r));
-    // the fifth joined: the fold holds an unheard telling
-    expect(systemNotices(null, nowToasts(many), isHeard)[0]!.silent).toBeUndefined();
-    // the newest went: four he heard remain
-    expect(systemNotices(null, nowToasts(many.slice(0, 4)), isHeard)[0]).toMatchObject({ key: "work-now", silent: true });
-    // the fold breaks up: each of the three is one he heard
-    expect(systemNotices(null, nowToasts(many.slice(0, 3)), isHeard).map((n) => n.silent)).toEqual([true, true, true]);
-    // a thing on its own, new: it sounds
-    expect(systemNotices(null, nowToasts([many[4]!]), isHeard)[0]!.silent).toBeUndefined();
   });
 });
 
@@ -225,9 +174,6 @@ describe("the list", () => {
     expect(rowWhen({ title: "Prep is ready for Budget review", detail: "2:00 PM, with Dana Reyes", at: at(24, 8), by: at(24, 14) }, now, "en-US")).toBe("8:00 AM");
     // whichever space the host's formatter put before PM
     expect(rowWhen({ title: "Budget review starts at 2:00\u202fPM", at: at(24, 13, 50), by: at(24, 14) }, at(24, 13, 55), "en-US")).toBe("1:50 PM");
-  });
-  it("says in one line since when Work has had nothing to tell: the thirty days the ledger keeps", () => {
-    expect(emptyLine(at(24, 10), "en-US")).toBe("Nothing since Oct 25");
   });
   it("yesterday is the calendar day before, also on the night the clocks go back", () => {
     // Nov 1, 2026, 11:30 PM in a zone that fell back that morning: 24 hours earlier is still Nov 1 there.

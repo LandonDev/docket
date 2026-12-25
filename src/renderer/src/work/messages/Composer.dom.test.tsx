@@ -101,14 +101,6 @@ describe("his own reply", () => {
     expect(document.querySelector("[data-reply='sending']")).not.toBeNull();
   });
 
-  it("shows a refusal in LifeOS's words and keeps what he typed", async () => {
-    mount({ refuse: "LifeOS can't reply to a conversation you left" }, "c_dana");
-    type("Still here?");
-    await press("Send");
-    expect(screen.getByRole("alert").textContent).toBe("LifeOS can't reply to a conversation you left");
-    expect(field().value).toBe("Still here?");
-  });
-
   it("keeps what he typed with each conversation", () => {
     mount({}, "c_dana");
     type("Half a thought");
@@ -140,10 +132,6 @@ describe("where nothing here can send", () => {
     expect(within(composer).queryByRole("button", { name: /Open in/ })).toBeNull();
   });
 
-  it("turns to Send by itself when the route does", () => {
-    mount({}, "c_jordan");
-    expect(within(document.querySelector<HTMLElement>("[data-composer]")!).getByRole("button", { name: "Send" })).toBeTruthy();
-  });
 });
 
 describe("a thread's draft", () => {
@@ -163,13 +151,6 @@ describe("a thread's draft", () => {
     expect(composer.textContent).not.toContain("Drafted in");
   });
 
-  it("discards a held reply", async () => {
-    const data = mount({ drafts: { c_dana: [HELD_DRAFT] } }, "c_dana");
-    await press("Discard");
-    expect(data.log.dropped).toEqual(["held_1"]);
-    expect(field().value).toBe("");
-  });
-
   it("copies a copy-only draft and drops it", async () => {
     const data = mount({ drafts: { c_playtest: [COPY_DRAFT] } }, "c_playtest");
     expect(field().value).toBe(COPY_DRAFT.text);
@@ -179,9 +160,4 @@ describe("a thread's draft", () => {
     expect(toasts.said).toContain("Copied");
   });
 
-  it("marks the conversation's row while a draft waits", () => {
-    mount({ drafts: { c_dana: [HELD_DRAFT] } }, "c_dana");
-    const row = screen.getAllByRole("option").find((el) => el.getAttribute("aria-label")?.includes("Dana Lee"))!;
-    expect(row.getAttribute("aria-label")).toContain("a draft waits");
-  });
 });

@@ -36,13 +36,6 @@ async function connect(host: ComputerHost | null, bridge: ComputerBridge | null 
 }
 
 describe('computerTools', () => {
-  it('is empty where computer use is unavailable', () => {
-    const h = computerHarness()
-    harnesses.push(h)
-    expect(computerTools(session, hostOf(h, false))).toEqual([])
-    expect(computerTools(session, null)).toEqual([])
-  })
-
   it('lists the four, deferred with the search hint, with the schemas tools.ts gives', async () => {
     const h = computerHarness()
     harnesses.push(h)

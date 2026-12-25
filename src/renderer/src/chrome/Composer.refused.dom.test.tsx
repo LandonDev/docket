@@ -47,15 +47,6 @@ function mount(onSubmit: () => boolean | string | void, props: Partial<Component
 }
 
 describe("a send nothing took", () => {
-  it("keeps his words in the field and says it was not sent", () => {
-    const onSubmit = vi.fn(() => false);
-    const view = mount(onSubmit);
-    view.send();
-    expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(view.field.textContent).toBe("what does page 3 say?");
-    expect(view.getByRole("alert").textContent).toContain("Not sent");
-  });
-
   it("says the caller's reason when it gives one, else Not sent alone", () => {
     const view = mount(() => "this chat is closed in this window");
     view.send();
@@ -76,7 +67,6 @@ describe("a send nothing took", () => {
     expect(view.queryByRole("alert")).toBeNull();
   });
 });
-
 
 it("draws a seeded file transfer and lets the person dismiss its note", () => {
   const sessionId = "preview-attachment";

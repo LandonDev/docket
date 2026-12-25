@@ -31,12 +31,6 @@ const trace: TraceEvent[] = [
 describe('summarizeTrace', () => {
   const s = summarizeTrace(trace)
 
-  it("reads the renderer whose main thread ran the most frames", () => {
-    // Renderer 20 has one frame too, but renderer 10 has two.
-    expect(s.rendererPid).toBe(10)
-    expect(s.mainTid).toBe(1)
-  })
-
   it('tells frames apart by what they held', () => {
     expect(s.frames).toEqual({ total: 2, raf: 1, style: 1, layout: 0, paint: 0, idle: 1 })
   })

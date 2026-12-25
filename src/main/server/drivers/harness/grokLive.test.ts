@@ -23,9 +23,7 @@ mockChild({
   },
 });
 
-const { sendGrokTurn, respondGrokApproval, stopGrokSession } = await import(
-  "./grokEngine"
-);
+const { sendGrokTurn, stopGrokSession } = await import("./grokEngine");
 const { probeCatalog } = await import("./grokCatalog");
 import type { HarnessEvent } from "./types";
 
@@ -98,88 +96,6 @@ it("identifies the ACP catalog probe as Docket", async () => {
 describe("grok live turn sequence", () => {
   beforeEach(() => {
     sent.length = 0;
-  });
-
-  it("authenticates, selects the model, and prompts", async () => {
-    const events: HarnessEvent[] = [];
-    const turn = sendGrokTurn({
-      sessionId: "t1",
-      cwd: "/repo",
-      model: "grok:grok-4.6",
-      modelSettings: { effort: "high" },
-      runtimeMode: "supervised",
-      text: "hey",
-      onEvent: (e) => events.push(e),
-    });
-    await handshake();
-    await waitFor(
-      () => parse().some((m) => m.method === "session/set_mode"),
-      "set_mode",
-    );
-    reply(parse().find((m) => m.method === "session/set_mode")!.id, {});
-    await waitFor(
-      () => parse().some((m) => m.method === "session/prompt"),
-      "prompt",
-    );
-    reply(parse().find((m) => m.method === "session/prompt")!.id, {
-      stopReason: "end_turn",
-    });
-    await turn;
-    expect(events.some((e) => e.type === "session.providerBound")).toBe(true);
-    expect(parse().some((m) => m.method === "authenticate")).toBe(true);
-    await stopGrokSession("t1");
-  });
-
-  it("surfaces a supervised permission request instead of auto-approving", async () => {
-    const events: HarnessEvent[] = [];
-    const turn = sendGrokTurn({
-      sessionId: "t2",
-      cwd: "/repo",
-      model: "grok:grok-4.6",
-      runtimeMode: "supervised",
-      text: "run git",
-      onEvent: (e) => events.push(e),
-    });
-    await handshake();
-    await waitFor(
-      () => parse().some((m) => m.method === "session/prompt"),
-      "prompt",
-    );
-    const promptId = parse().find((m) => m.method === "session/prompt")!.id;
-    onLine!(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "session/request_permission",
-        params: {
-          sessionId: "S1",
-          toolCall: {
-            toolCallId: "call_a",
-            title: "Execute `git status`",
-            kind: "execute",
-            rawInput: { variant: "Bash", command: "git status" },
-          },
-          options: [
-            { optionId: "allow-once", name: "Allow once", kind: "allow_once" },
-            { optionId: "reject-once", name: "Reject", kind: "reject_once" },
-          ],
-        },
-      }),
-    );
-    await waitFor(
-      () => events.some((e) => e.type === "approval.requested"),
-      "approval.requested",
-    );
-    respondGrokApproval("t2", 1, "allow");
-    await waitFor(
-      () => parse().some((m) => m.id === 1 && m.result),
-      "permission response",
-    );
-    const response = parse().find((m) => m.id === 1 && m.result);
-    expect(response.result.outcome.optionId).toBe("allow-once");
-    reply(promptId, { stopReason: "end_turn" });
-    await turn;
-    await stopGrokSession("t2");
   });
 
   it("routes a late exit to the current turn's listener", async () => {

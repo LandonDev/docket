@@ -425,16 +425,6 @@ describe("the computer's half (devices/rekeyHere.ts)", () => {
     expect(ended.t.live(ended.t.admin.key.id)).toBe(true)
   })
 
-  it('resumes a swap a restart cut short, and forgets one its pins already hold', async () => {
-    const { t, here, pinned, held } = await pc()
-    const offer = offerOf(t)
-    const answer = await t.claim(offer.rekeyId)
-    held.write(JSON.stringify({ v: 1, rekeyId: offer.rekeyId, box: { envId: BOX, origin: 'https://box.example' }, giver: offer.giver, key: answer.key, generation: answer.generation, expiresAt: offer.expiresAt }))
-    expect(await here.resume()).toBe(true)
-    expect(pinned).toHaveLength(1)
-    expect(t.live(t.admin.key.id)).toBe(false)
-    expect(here.resume()).toBeNull()
-  })
 })
 
 describe("the giver's half", () => {

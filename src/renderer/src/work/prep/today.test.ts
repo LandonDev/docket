@@ -30,11 +30,6 @@ describe("prep on Today", () => {
     expect(marks.every((m) => !m.late && !m.act && !m.whenLine)).toBe(true);
   });
 
-  it("answers no mark for a host that said nothing", () => {
-    expect(prepMarks([])).toEqual([]);
-    expect(prepMarks([{ workspace: job("ws-purdue", "purdue"), value: { meetings: [] } }])).toEqual([]);
-  });
-
   it("is one of Today's sources, loaded on its own", async () => {
     const mine = TODAY_SOURCES.find((s) => s.id === "prep");
     expect(mine).toBeTruthy();

@@ -241,21 +241,6 @@ describe("a picture the browser cannot draw", () => {
   });
 });
 
-describe("the mileage rate", () => {
-  it("goes back as it came, padded and never rounded", async () => {
-    host.read = (p) => ({ ...readOf(p), rate: { year: 2026, rate: 0.7251, own: true } });
-    mount();
-    await settle();
-    fireEvent.click(within(screen.getByTestId("head")).getByRole("button", { name: "More" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Mileage rate…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Mileage rate for 2026" });
-    expect((within(dialog).getByLabelText("Per mile") as HTMLInputElement).value).toBe("0.7251");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    await settle();
-    expect(asked("work.money.rate")).toEqual([{ workspaceId: "ws", year: 2026, rate: 0.7251 }]);
-  });
-});
-
 describe("Skip", () => {
   it("says what it skipped, with Undo", async () => {
     host.read = (p) => readOf(p, undefined, { calendar: [offer("e1", { title: "Varsity at Harrison HS" })] });

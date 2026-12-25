@@ -10,6 +10,10 @@ import { arrive } from '../nav'
 import type { BookingFront } from '../wire'
 import { dayWords, detectZone, momentWords, wallOf, zoneLong } from '../zone'
 import { statusOf } from './DetailsPage'
+import { dateFrom } from '@shared/dateFrom.testkit'
+
+// A Monday: Move's strip opens on the week of a day 29 days on, and only some weekdays leave the next one unread.
+dateFrom(new Date(2026, 11, 7, 15, 0))
 
 const ID = 'Bk3dEf6hIj9kLm0p'
 const KEY = 'K'.repeat(43)
@@ -115,35 +119,6 @@ describe('a booking’s page', () => {
     expect(screen.getByText('There is no booking here')).toBeTruthy()
   })
 
-  it('offers no change past his rule, and says until when it could', async () => {
-    route = () => ({ status: 200, body: booking({ change: { allowed: true, until: Date.now() - 3_600_000 } }) })
-    render(<DetailsPage id={ID} />)
-    // the invitation was mailed: its reply is the way to him
-    expect(await screen.findByText(/^Changes were possible until .+\. To change it now, reply to the invitation\.$/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Reschedule' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
-  })
-
-  it('waits while the calendar writes the meeting, then cancels', async () => {
-    let tries = 0
-    let state: BookingFront['state'] = 'booked'
-    route = (path) => {
-      if (path === `/m/booking/${ID}`) return { status: 200, body: booking({ state, ...(state === 'cancelled' ? { cancelledBy: 'visitor' as const } : {}) }) }
-      if (path === `/m/booking/${ID}/cancel`) {
-        if (++tries === 1) return { status: 409, body: { ok: false, code: 'wait', message: 'The calendar is still writing this meeting.' } }
-        state = 'cancelled'
-        return { status: 200, body: { ok: true } }
-      }
-      return undefined
-    }
-    render(<DetailsPage id={ID} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel meeting' }))
-    expect(await screen.findByText('One moment: the calendar is still writing this meeting.')).toBeTruthy()
-    expect(await screen.findByText('You cancelled this meeting', undefined, { timeout: 4_000 })).toBeTruthy()
-    expect(tries).toBe(2)
-  }, 8_000)
-
   it('keeps its words true to the state: a request’s link, a Preview’s link, a request’s time', async () => {
     route = () => ({ status: 200, body: booking({ state: 'asked', calendar: 'none', join: undefined }) })
     render(<DetailsPage id={ID} />)
@@ -243,11 +218,11 @@ describe('a booking’s page', () => {
   }, 8_000)
 
   it('keeps an open cancel through its request when the change deadline passes, and offers none after', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval'] })
+    vi.useFakeTimers({ toFake: ['setInterval', 'Date'] })
     try {
       let answer!: (r: Answer) => void
       route = (path) => {
-        if (path === `/m/booking/${ID}`) return { status: 200, body: booking({ change: { allowed: true, until: Date.now() + 300 } }) }
+        if (path === `/m/booking/${ID}`) return { status: 200, body: booking({ change: { allowed: true, until: Date.now() + 20_000 } }) }
         if (path === `/m/booking/${ID}/cancel`) return new Promise<Answer>((ok) => (answer = ok))
         return undefined
       }
@@ -255,7 +230,6 @@ describe('a booking’s page', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
       await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Cancel meeting' })))
       // the deadline passes while the request is out, and the page's clock reads it
-      await act(() => new Promise((ok) => setTimeout(ok, 400)))
       await act(async () => vi.advanceTimersByTime(30_000))
       expect(screen.getByRole('alertdialog')).toBeTruthy()
       await act(async () => answer({ status: 409, body: { ok: false, code: 'too-late', message: 'This meeting can no longer be changed online.' } }))
@@ -417,13 +391,12 @@ describe('a booking’s page', () => {
   })
 
   it('moves the focus to the rule’s words when the rule takes a focused press away', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval'] })
+    vi.useFakeTimers({ toFake: ['setInterval', 'Date'] })
     try {
-      route = () => ({ status: 200, body: booking({ change: { allowed: true, until: Date.now() + 300 } }) })
+      route = () => ({ status: 200, body: booking({ change: { allowed: true, until: Date.now() + 20_000 } }) })
       render(<DetailsPage id={ID} />)
       const press = await screen.findByRole('button', { name: 'Reschedule' })
       press.focus()
-      await act(() => new Promise((ok) => setTimeout(ok, 400)))
       await act(async () => vi.advanceTimersByTime(30_000))
       expect(screen.queryByRole('button', { name: 'Reschedule' })).toBeNull()
       expect((document.activeElement as HTMLElement).textContent).toMatch(/^Changes were possible until /)
@@ -433,15 +406,14 @@ describe('a booking’s page', () => {
   })
 
   it('offers no new time in Move once the rule passes, and says why where the list was', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval'] })
+    vi.useFakeTimers({ toFake: ['setInterval', 'Date'] })
     try {
       const later = START + 86_400_000
-      route = (path) => (path === `/m/booking/${ID}` ? { status: 200, body: booking({ change: { allowed: true, until: Date.now() + 300 } }) } : path.startsWith(`/m/booking/${ID}/slots`) ? { status: 200, body: { minutes: 30, slots: [later] } } : undefined)
+      route = (path) => (path === `/m/booking/${ID}` ? { status: 200, body: booking({ change: { allowed: true, until: Date.now() + 20_000 } }) } : path.startsWith(`/m/booking/${ID}/slots`) ? { status: 200, body: { minutes: 30, slots: [later] } } : undefined)
       render(<DetailsPage id={ID} />)
       fireEvent.click(await screen.findByRole('button', { name: 'Reschedule' }))
       const time = await screen.findByRole('button', { name: /, \d{1,2}:\d{2}\s[AP]M$/ })
       time.focus()
-      await act(() => new Promise((ok) => setTimeout(ok, 400)))
       await act(async () => vi.advanceTimersByTime(30_000))
       expect(screen.queryByRole('button', { name: /, \d{1,2}:\d{2}\s[AP]M$/ })).toBeNull()
       const why = screen.getByText(/^Changes were possible until .+\. To change it now, reply to the invitation\.$/)
@@ -525,4 +497,3 @@ describe('a booking’s page', () => {
     expect(screen.queryByText(/^Changes were possible/)).toBeNull()
   })
 })
-

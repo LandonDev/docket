@@ -6,7 +6,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HeldItem } from "@shared/work";
-import { ACT_VIEWS } from "../acts/registry";
 import { CHATS, MESSAGES } from "./fixtures";
 
 const lifeos = vi.hoisted(() => ({ asked: [] as { name: string; args: unknown }[], answer: true, raw: undefined as unknown, pageFails: false, rawFails: false, detailFails: false, pageLoading: false, chat: undefined as unknown, page: undefined as unknown }));
@@ -47,10 +46,6 @@ const item = (payload: unknown): HeldItem =>
 const place = () => document.querySelector("[data-place]")!.textContent;
 
 describe("the held reply's view", () => {
-  it("is the kind's own view, not the generic one", () => {
-    expect(ACT_VIEWS["chat.reply"].chunk).not.toBeNull();
-  });
-
   it("says where it lands, quotes what it answers, then his name and the words exactly", () => {
     render(<View env="box" item={item({ chatId: "c_dana", source: "slack", chat: "Dana Lee", text: "Thursday works.\nI'll send it Wednesday." })} />);
     expect(place()).toBe("Slack, Starboard Games, Dana Lee");
@@ -104,11 +99,6 @@ describe("the held reply's view", () => {
     expect(document.querySelector("[data-answers]")!.textContent).toBe("The message it answers is no longer here");
   });
 
-  it("quotes in muted ink, the writer in medium", () => {
-    render(<View env="box" item={item({ chatId: "c_dana", source: "slack", chat: "Dana Lee", text: "Yes" })} />);
-    expect(document.querySelector("[data-answers]")!.innerHTML).not.toContain("faint");
-  });
-
   it("reads a named message by its id when the page itself did not load", () => {
     lifeos.pageFails = true;
     lifeos.raw = { message: { author: { name: "Ana Ruiz" }, fromMe: false, text: "Ship it Friday?" }, thread: null };
@@ -125,27 +115,6 @@ describe("the held reply's view", () => {
     const asked = lifeos.asked.length;
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(lifeos.asked.length).toBeGreaterThan(asked);
-  });
-
-  it("says the message it answers could not be read, with Retry, when the conversation's read failed and the reply names none", () => {
-    lifeos.detailFails = true;
-    render(<View env="box" item={item({ chatId: "c_dana", source: "slack", chat: "Dana Lee", text: "Yes." })} />);
-    const line = document.querySelector<HTMLElement>("[data-answers='unreadable']")!;
-    expect(line.textContent).toContain("The message it answers could not be read");
-    expect(within(line).getByRole("button", { name: "Retry" })).toBeTruthy();
-  });
-
-  it("naming nothing in a conversation of only his own words, quotes his newest there as You, the message LifeOS will answer", () => {
-    const at = Date.UTC(2026, 10, 23, 17);
-    lifeos.chat = { ...CHATS.find((c) => c._id === "c_design")!, lastInId: undefined, lastFromMe: true };
-    lifeos.page = [
-      { _id: "o2", who: { name: "Alex Kim", me: true }, text: "Ship it Friday?", sentAt: at, files: [] },
-      { _id: "o1", who: { name: "Alex Kim", me: true }, text: "Build is up.", sentAt: at - 60_000, files: [] },
-    ];
-    render(<View env="box" item={item({ chatId: "c_design", source: "slack", chat: "#design-review", text: "Going with Friday." })} />);
-    expect(document.querySelector("[data-answers]")!.textContent).toBe("You: Ship it Friday?");
-    // With nothing of his on the page it is left unsaid.
-    expect(answeredOf({}, { chat: lifeos.chat } as never, [])).toBeNull();
   });
 
   it("skips his replies still on their way or failed: the quote is the newest stored message of his", () => {

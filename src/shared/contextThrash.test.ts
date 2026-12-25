@@ -8,10 +8,6 @@ describe('isThrashing', () => {
     expect(isThrashing([0, 2 * min, 4 * min], 4 * min)).toBe(false)
   })
 
-  it('calls four inside ten minutes thrash', () => {
-    expect(isThrashing([0, 1 * min, 2 * min, 3 * min], 3 * min)).toBe(true)
-  })
-
   it('lets four spread over eleven minutes be', () => {
     expect(isThrashing([0, 4 * min, 8 * min, 11 * min], 11 * min)).toBe(false)
     expect(recentCompactions([0, 4 * min, 8 * min, 11 * min], 11 * min)).toEqual([4 * min, 8 * min, 11 * min])

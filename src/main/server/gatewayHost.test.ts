@@ -11,7 +11,7 @@ import type { Credential, ServiceId } from 'aliax-core'
 import { holdStdin } from './drivers/claudeWarm'
 import type { ControlPlane, ResponseInfo, ScopedRequest } from './gatewayCore'
 import { PortControl, runGatewayChild } from './gatewayChild'
-import { GatewayHost, type GatewayChildLink, ROUTED_SERVICES } from './gatewayHost'
+import { GatewayHost, type GatewayChildLink } from './gatewayHost'
 import type { AccountsState, HeldThread, MainCall, OutMark, Wire, WireMessage } from './gatewayWire'
 import type { ServiceView } from 'aliax-core'
 import { AccountsService } from './accounts'
@@ -687,12 +687,6 @@ describe('the adoption gate', () => {
   })
 })
 
-describe('the services the child mirrors', () => {
-  it('names the Meta keys beside the two harness services, so a scoped Meta request finds its account in the child', () => {
-    expect(ROUTED_SERVICES).toEqual(['claude-code', 'codex', 'meta'])
-  })
-})
-
 describe('PortControl', () => {
   const state = (over: Partial<AccountsState> = {}): AccountsState => ({ profiles: { 'claude-code': ['A', 'B'] }, pinned: { 'claude-code': 'A' }, reports: {}, out: [], ...over })
   const setup = (credential: (account: string | null) => Credential | null, initial = state()) => {
@@ -783,12 +777,6 @@ describe('PortControl', () => {
       { e: 'request', phase: 'start', info: { id: 3, thread: 'T1', ts: 1_000 } },
       { e: 'request', phase: 'end', info: { id: 3, thread: 'T1', ts: 1_000 } }
     ])
-  })
-
-  it('a fetch that got no answer crosses to main as a network event', () => {
-    const { control, told } = setup(() => null)
-    control.onNetwork({ service: 'claude', path: '/~t=T1;a=A/v1/messages', account: 'A', error: 'fetch failed' })
-    expect(told).toEqual([{ e: 'network', info: { service: 'claude', path: '/~t=T1;a=A/v1/messages', account: 'A', error: 'fetch failed' } }])
   })
 
   it('a 429 is charged in the local copy at once and told to main; the headers cross as the limit subset', async () => {

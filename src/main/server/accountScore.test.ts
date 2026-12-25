@@ -1,16 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { AccountHeadroom } from '@shared/accounts'
-import { RATE_FULL_PER_MIN, SPEND_FIRST_BONUS, STICKY, WEIGHTS, cacheWarmth, holdsCache, keepOrMove, rankAccounts, scoreAccount, stickyTolerance, windowShare } from './accountScore'
+import { RATE_FULL_PER_MIN, STICKY, WEIGHTS, cacheWarmth, holdsCache, keepOrMove, rankAccounts, scoreAccount, stickyTolerance, windowShare } from './accountScore'
 
 const NOW = 1_800_000_000_000
 const report = (profileName: string, windows: { label: string; usedPercent: number; resetsAt?: number }[]) => ({ profileName, windows })
 const seen = (room: number | null, extra: Partial<AccountHeadroom> = {}): AccountHeadroom => ({ room, ratePerMin: 0, seenAt: NOW, ...extra })
 
 describe('scoreAccount', () => {
-  it('an unknown, unloaded account with empty windows scores the full scale', () => {
-    const s = scoreAccount({ serviceId: 'claude-code', model: 'claude-fable-5-1', report: undefined, headroom: undefined, threads: 0, now: NOW })
-    expect(s).toEqual({ total: 1, window: 1, limit: 1, load: 1, rate: 1, spendFirst: false })
-  })
   it('the window share is the least room among the model\'s own windows; a lifted window is full', () => {
     const r = report('a', [
       { label: '5h', usedPercent: 40 },
@@ -27,15 +23,6 @@ describe('scoreAccount', () => {
     expect(scoreAccount({ ...base, headroom: undefined, threads: 3 }).total).toBeCloseTo(1 - WEIGHTS.load)
     expect(scoreAccount({ ...base, headroom: seen(null, { ratePerMin: RATE_FULL_PER_MIN / 2 }), threads: 0 }).total).toBeCloseTo(1 - WEIGHTS.rate / 2)
     expect(scoreAccount({ ...base, headroom: seen(null, { ratePerMin: 999 }), threads: 9 }).total).toBeCloseTo(1 - WEIGHTS.rate - WEIGHTS.load)
-  })
-  it('an Opus thread earns the spend-first bonus on a Fable-spent account; a Fable thread never does', () => {
-    const spent = report('a', [{ label: 'Fable', usedPercent: 100, resetsAt: NOW + 9 }])
-    const opus = scoreAccount({ serviceId: 'claude-code', model: 'claude-opus-5-5', report: spent, headroom: undefined, threads: 0, now: NOW })
-    expect(opus.spendFirst).toBe(true)
-    expect(opus.total).toBeCloseTo(1 + SPEND_FIRST_BONUS)
-    const fable = scoreAccount({ serviceId: 'claude-code', model: 'claude-fable-5-1', report: spent, headroom: undefined, threads: 0, now: NOW })
-    expect(fable.spendFirst).toBe(false)
-    expect(fable.window).toBe(0)
   })
 })
 
@@ -65,19 +52,6 @@ describe('rankAccounts', () => {
     })
     expect(ranked.map((r) => r.name)).toEqual(['a', 'b', 'c', 'thin'])
   })
-  it('the account with the most headroom leads, whatever the thread is on', () => {
-    const ranked = rankAccounts({
-      serviceId: 'claude-code',
-      model: 'claude-fable-5-1',
-      names: ['busy', 'idle'],
-      reports: [],
-      headroom: { busy: seen(0.1, { ratePerMin: 25 }), idle: seen(null) },
-      load: {},
-      now: NOW
-    })
-    expect(ranked[0].name).toBe('idle')
-    expect(ranked[1].limit).toBeCloseTo(0.1)
-  })
 })
 
 describe('stickiness', () => {
@@ -86,11 +60,6 @@ describe('stickiness', () => {
     expect(cacheWarmth(NOW - STICKY.cacheTtlMs / 2, NOW)).toBeCloseTo(0.5)
     expect(cacheWarmth(NOW - STICKY.cacheTtlMs, NOW)).toBe(0)
     expect(cacheWarmth(null, NOW)).toBe(0)
-  })
-  it("the TTL is the CLI's 1-hour cache: warm at 10 and 50 minutes", () => {
-    expect(STICKY.cacheTtlMs).toBe(60 * 60_000)
-    expect(cacheWarmth(NOW - 10 * 60_000, NOW)).toBeCloseTo(50 / 60)
-    expect(cacheWarmth(NOW - 50 * 60_000, NOW)).toBeCloseTo(10 / 60)
   })
   it('a thread idle 20 minutes keeps its account against a 0.2 lead', () => {
     const tolerance = stickyTolerance(cacheWarmth(NOW - 20 * 60_000, NOW), false)

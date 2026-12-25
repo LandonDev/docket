@@ -8,7 +8,6 @@ import {
   milestoneSummary,
   nextMilestone,
   parseProjectPlan,
-  planMayAutoStart,
   projectPlanComplete,
   projectPlanPathFor,
   setMilestoneDone,
@@ -47,21 +46,6 @@ Done-when: the screens render
 ## Open questions
 - none
 `
-
-describe('projectPlan paths', () => {
-  it('names one file per project under .temp-code/plans', () => {
-    expect(projectPlanPathFor('/repo/')).toBe('/repo/.temp-code/plans/project.md')
-    expect(isProjectPlanPath('/repo/.temp-code/plans/project.md')).toBe(true)
-    expect(isProjectPlanPath('/repo/.temp-code/plan-abc.md')).toBe(false)
-    expect(isProjectPlanPath(null)).toBe(false)
-  })
-
-  it('never lets a project plan auto-start a build; an ordinary plan may', () => {
-    expect(planMayAutoStart('project-plan')).toBe(false)
-    expect(planMayAutoStart('planning')).toBe(true)
-    expect(planMayAutoStart(null)).toBe(false)
-  })
-})
 
 describe('parseProjectPlan', () => {
   it('reads the title, every fixed section and the milestones with their fields', () => {

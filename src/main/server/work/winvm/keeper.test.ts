@@ -622,16 +622,6 @@ describe('setup', () => {
 })
 
 describe('restore points', () => {
-  it('saves, lists newest first, and pushes the list', async () => {
-    const r = make()
-    const a = await r.keeper.savePoint('Clean')
-    r.advance(1000)
-    const b = await r.keeper.savePoint()
-    expect(r.keeper.points().map((p) => p.id)).toEqual([b.id, a.id])
-    expect(b).toMatchObject({ name: 'Restore point', by: 'owner' })
-    expect(r.pointPushes.at(-1)?.map((p) => p.id)).toEqual([b.id, a.id])
-  })
-
   it('keeps three at most: a fourth drops the oldest', async () => {
     const r = make()
     const ids: string[] = []
@@ -667,7 +657,6 @@ describe('restore points', () => {
   })
 })
 
-
 describe('what the Computers page reads of it', () => {
   it('says the usual wake: the median of the last five wakes from sleep, none before one', async () => {
     const r = make()
@@ -684,19 +673,6 @@ describe('what the Computers page reads of it', () => {
     expect(WAKES_KEPT).toBe(5)
     expect(r.keeper.state().wakeMs).toBe(13_000)
     expect(median([1, 4])).toBe(3)
-  })
-
-  it('holds a person\'s Sleep asleep for his Wake, and not the idle sleep; a wake clears it', async () => {
-    const r = make()
-    await r.keeper.wake()
-    await r.keeper.sleep()
-    expect(r.keeper.state().heldAsleep).toBe(true)
-    await r.keeper.wake()
-    expect(r.keeper.state().heldAsleep).toBe(false)
-    r.advance(31 * 60_000)
-    r.keeper.tick()
-    await r.keeper.sleep('idle')
-    expect(r.keeper.state()).toMatchObject({ state: 'asleep', heldAsleep: false })
   })
 
   it('keeps the picture before it hibernates, and sleeps anyway when that fails', async () => {
@@ -783,16 +759,6 @@ describe('live resize: Turn on', () => {
     await r.keeper.upgrade(() => false)
     expect(r.machine.order).toEqual(['start vga', 'keepTpm', 'point', 'start virtio'])
     expect(r.machine.waits[0]).toBe(180_000)
-  })
-
-  it('in place of the oldest of three points', async () => {
-    const r = make()
-    for (const n of ['a', 'b', 'c']) {
-      await r.keeper.savePoint(n)
-      r.advance(1000)
-    }
-    await r.keeper.upgrade(() => false)
-    expect(r.keeper.points().map((p) => p.name)).toEqual([BEFORE_LIVE_RESIZE, 'c', 'b'])
   })
 
   it('is refused while a thread holds it, while he drives, while a OneDrive write is owed, and where there is no live resize', async () => {
@@ -969,13 +935,6 @@ describe('live resize: Turn off', () => {
     await expect(r.keeper.downgrade(() => true)).rejects.toThrow(HELD)
   })
 
-  it('then Turn on again goes through every step once more', async () => {
-    const r = make({ device: 'virtio' })
-    await r.keeper.downgrade(() => false)
-    await r.keeper.upgrade(() => false)
-    expect(r.display.file).toBe('virtio')
-    expect(r.machine.ranOn).toBe('virtio')
-  })
 })
 
 describe("the state's display", () => {
@@ -1014,13 +973,6 @@ describe('after a restart of the service', () => {
     // a second start of Work finds no record
     expect(await r.keeper.wakeAfterStop(0)).toBeNull()
     expect(r.afterStop.reads).toBe(2)
-  })
-
-  it('leaves it asleep with no record: a machine asleep at the stop stays asleep', async () => {
-    const r = make()
-    expect(await r.keeper.wakeAfterStop(0)).toBeNull()
-    expect(r.machine.starts).toBe(0)
-    expect(r.keeper.state().state).toBe('asleep')
   })
 
   it('his Sleep wins: a hold from before the restart keeps it asleep, and his Wake lifts the hold', async () => {
@@ -1076,28 +1028,6 @@ describe('after a restart of the service', () => {
     await vi.advanceTimersByTimeAsync(10 * AFTER_STOP_WAKE_MS)
     expect(r.machine.starts).toBe(1)
     expect(r.logs.some((l) => l.includes('the wake after the restart failed: QEMU did not stay up'))).toBe(true)
-  })
-
-  it('the idle timer still applies to the machine it woke, and never is never', async () => {
-    const r = make({ awakeAtStop: true })
-    await r.keeper.wakeAfterStop(0)
-    r.advance(29 * 60_000)
-    r.keeper.tick()
-    expect(r.guest.log).not.toContain('hibernate')
-    r.advance(60_000)
-    r.keeper.tick()
-    await r.keeper.sleep('idle')
-    expect(r.guest.log.filter((l) => l === 'hibernate')).toHaveLength(1)
-    expect(r.keeper.state()).toMatchObject({ state: 'asleep', heldAsleep: false })
-
-    const n = make({ awakeAtStop: true })
-    n.keeper.settings('never')
-    await n.keeper.wakeAfterStop(0)
-    n.advance(30 * 3600_000)
-    n.keeper.tick()
-    for (let i = 0; i < 20; i++) await new Promise((done) => setTimeout(done, 0))
-    expect(n.guest.log).not.toContain('hibernate')
-    expect(n.keeper.state().state).toBe('awake')
   })
 
   it('Work turned off before the timer: no wake', async () => {

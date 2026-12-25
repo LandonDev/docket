@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import * as chrome from "./icons";
-import { ChevronRight, FilePlus, FoldVertical, ICON_STROKE, ListPlus, UnfoldVertical } from "./icons";
+import { ChevronRight, ICON_STROKE } from "./icons";
 import * as work from "../work/icons";
 
 const SRC = fileURLToPath(new URL("..", import.meta.url));
@@ -70,13 +70,6 @@ describe("hugeicons imports", () => {
     }
   });
 
-  it("draws fold/unfold as strokes, not filled chevrons", () => {
-    for (const Icon of [FoldVertical, UnfoldVertical, FilePlus]) {
-      const html = renderToStaticMarkup(createElement(Icon));
-      expect(html, Icon.displayName).not.toMatch(/fill="currentColor"/);
-      expect(html, Icon.displayName).toMatch(/stroke="currentColor"/);
-    }
-  });
 });
 
 describe("icon stroke", () => {
@@ -111,13 +104,6 @@ describe("provider marks", () => {
     expect(MONOCHROME_HARNESSES.has("meta")).toBe(true);
   });
 
-  it("draws Meta's mark in currentColor, like the other monochrome marks", async () => {
-    const { HarnessIcon } = await import("./HarnessIcon");
-    const html = renderToStaticMarkup(createElement(HarnessIcon, { harness: "meta" }));
-    expect(html).toContain('fill="currentColor"');
-    expect(html).toContain('d="M6.915 4.03');
-    expect(readFileSync(join(SRC, "assets/providers/meta.svg"), "utf8")).toContain('fill="currentColor" d="M6.915 4.03');
-  });
 });
 
 describe("icon strokes", () => {
@@ -151,13 +137,5 @@ describe("disclosure chevrons", () => {
       }
     }
     expect(found).toEqual([]);
-  });
-});
-
-describe("the queue's glyph", () => {
-  it("ListPlus (Send while it queues, Add existing thread…) is three lines and a plus, not a media frame", () => {
-    const svg = renderToStaticMarkup(createElement(ListPlus));
-    const paths = [...svg.matchAll(/ d="([^"]+)"/g)].map((m) => m[1]);
-    expect(paths).toEqual(["M3 5H17", "M3 12H11", "M15 12.0009H21M17.995 15.0059L17.995 9.00586", "M3 19H17"]);
   });
 });

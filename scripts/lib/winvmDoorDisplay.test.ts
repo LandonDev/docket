@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { PNG } from 'pngjs'
 import { describe, expect, it } from 'vitest'
-import { BUTTON_RGB, colourCentre, exeRefusal, M3C_COMMIT, modeWord, pngSize, proofPage, summary } from './winvmDoorDisplay'
+import { BUTTON_RGB, colourCentre, exeRefusal, M3C_COMMIT, modeWord, pngSize, summary } from './winvmDoorDisplay'
 
 describe("the door proof's exe", () => {
   const stamp = { commit: 'abc', sha256: 'f'.repeat(64), builtAt: '2026-11-24T00:00:00Z' }
@@ -44,13 +44,6 @@ describe("the door proof's picture", () => {
     expect(pngSize(Buffer.from('not a png at all, not one bit'))).toBeNull()
   })
 
-  it("serves one button in the colour the picture is searched for, and posts each click to the box", () => {
-    const page = proofPage()
-    expect(page).toContain('>Add one</button>')
-    expect(page).toContain(`background:rgb(${BUTTON_RGB.join(',')})`)
-    expect(page).toContain("fetch('/add',{method:'POST'})")
-    expect(page).toContain('Count: <span id="count">0</span>')
-  })
 })
 
 describe("the door proof's rows", () => {

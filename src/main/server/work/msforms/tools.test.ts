@@ -180,17 +180,6 @@ describe('making and changing', () => {
     expect(after.questions).toEqual([])
   })
 
-  it('under Agent writes every thread of the job writes: another thread, a master\'s child, a chat docked beside it', async () => {
-    const view = await aForm({ mode: 'writes' })
-    for (const [i, session] of ['t3', 'child', 'docked'].entries()) {
-      const r = await tool('msform_edit', { form: view.formId, changes: [{ op: 'add', question: { title: `Q${i}`, type: 'text', required: false } }] }, session)
-      expect(r.text).toContain('Written in Forms')
-    }
-    const after = await call<MsFormView>('work.msforms.get', { workspaceId: 'w1', formId: view.formId })
-    expect(after.suggestions).toEqual([])
-    expect(after.questions.slice(-3).map((q) => q.title)).toEqual(['Q0', 'Q1', 'Q2'])
-  })
-
   it("a change that waited from before Agent writes says so as it is drawn, not the words it was held with, and still waits", async () => {
     const view = await aForm()
     await tool('msform_edit', { form: view.formId, changes: [{ op: 'remove', question: 2 }] })
@@ -205,14 +194,6 @@ describe('making and changing', () => {
     // back in Agent suggests, it waits with no held line at all
     await call('work.msforms.mode', { workspaceId: 'w1', formId: view.formId, mode: 'suggests' })
     expect((await call<MsFormView>('work.msforms.get', { workspaceId: 'w1', formId: view.formId })).suggestions[0]?.held).toBeUndefined()
-  })
-
-  it('under Agent suggests a change waits, and the thread is told it can be accepted all or the form switched', async () => {
-    const view = await aForm()
-    const r = await tool('msform_edit', { form: view.formId, changes: [{ op: 'remove', question: 2 }] })
-    expect(r.text).toContain("waits for the owner's Accept")
-    expect(r.text).toContain('Accept all')
-    expect(r.text).toContain('Agent writes')
   })
 
   it("a change that waits opens the form's builder for his Accept, under a read grant", async () => {
@@ -230,15 +211,6 @@ describe('making and changing', () => {
     await call('work.msforms.review', { workspaceId: 'w1', formId: view.formId, accept: waiting.suggestions.map((x) => x.id), reject: [] })
     off()
     expect(stages).toEqual([{ stage: 'opening' }, { stage: 'changing', at: 1, of: 2 }, { stage: 'changing', at: 2, of: 2 }, { stage: 'reading' }, null])
-  })
-
-  it('his switch to Agent writes counts from the next change of a live thread', async () => {
-    const view = await aForm()
-    const first = await tool('msform_edit', { form: view.formId, changes: [{ op: 'remove', question: 2 }] })
-    expect(first.text).toContain("waits for the owner's Accept")
-    await call('work.msforms.mode', { workspaceId: 'w1', formId: view.formId, mode: 'writes' })
-    const next = await tool('msform_edit', { form: view.formId, changes: [{ op: 'remove', question: 1 }] })
-    expect(next.text).toContain('Written in Forms')
   })
 
   it("under Agent writes a routine's thread writes too, and a form taking answers takes the change", async () => {

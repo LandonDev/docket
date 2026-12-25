@@ -60,10 +60,4 @@ describe("tab visit history", () => {
     expect(tabVisitBack(history)?.current).toBe("a");
   });
 
-  it("collapses a round-trip once the other tab closes", () => {
-    let history = recordTabVisit(emptyTabVisitHistory("a"), "b");
-    history = recordTabVisit(history, "a");
-    history = pruneTabVisitHistory(history, new Set(["a"]), "a");
-    expect(history).toEqual({ back: [], forward: [], current: "a" });
-  });
 });

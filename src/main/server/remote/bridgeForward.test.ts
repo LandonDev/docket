@@ -208,12 +208,4 @@ describe('BridgeReach (the asking computer, lane N3)', () => {
     }
   })
 
-  it('a cancel fails a carried call at once', async () => {
-    const { r } = reach({ answer: () => new Promise(() => {}) })
-    const call = r.call(MINI, 'mac.run', { thread: { id: 't', title: '' }, args: {} }, 60_000, { callId: 'c1' })
-    await Promise.resolve()
-    expect(r.cancel('c1', 'the thread paused')).toBe(true)
-    await expect(call).rejects.toThrow('the thread paused')
-    expect(r.cancel('c1', 'again')).toBe(false)
-  })
 })

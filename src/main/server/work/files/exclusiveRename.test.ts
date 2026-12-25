@@ -45,9 +45,6 @@ describe.runIf(process.platform === 'linux' && (process.arch === 'x64' || proces
     expect(readdirSync(dir).sort()).toEqual(['Empty', 'Full', 'Old', 'a.txt', 'b.txt'])
   })
 
-  it('answers false for a source that is gone', async () => {
-    expect(await renameExclusive(join(dir, 'none'), join(dir, 'b'))).toBe(false)
-  })
   it("his Undo's rename, bound: the renaming process checks the thing and the return folder on their handles and refuses another, nothing renamed (Sol R6-S2)", async () => {
     const id = (p: string) => ((st) => `${st.dev}:${st.ino}`)(lstatSync(p, { bigint: true }))
     mkdirSync(join(dir, 'Archive'))

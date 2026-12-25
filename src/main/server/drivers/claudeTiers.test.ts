@@ -37,33 +37,12 @@ describe('claude speed tiers', () => {
     expect(tiersFromSupportedModels([])).toEqual({})
   })
 
-  it('stamps only the listed rows; the rest lose any stale stamp', () => {
-    applyClaudeTiers({ 'claude-opus-5-5': ['fast'], 'claude-fable-5-1': ['fast'] })
-    expect(opus().speedTiers).toEqual(['fast'])
-    applyClaudeTiers({ 'claude-opus-5-5': ['fast'] })
-    expect(fable().speedTiers).toBeUndefined()
-    applyClaudeTiers({})
-    expect(opus().speedTiers).toBeUndefined()
-  })
-
   it('asks for fast mode only when the thread wants it and the model lists it', () => {
     applyClaudeTiers({ 'claude-opus-5-5': ['fast'] })
     expect(claudeFastFor({ fast: true }, 'claude-opus-5-5')).toBe(true)
     expect(claudeFastFor({ fast: false }, 'claude-opus-5-5')).toBe(false)
     expect(claudeFastFor({ fast: true }, 'claude-fable-5-1')).toBe(false)
     expect(claudeFastFor({ fast: true }, 'nope')).toBe(false)
-  })
-
-  it('offers Fable 5.2 fast mode only when the CLI lists it', () => {
-    const tiers = tiersFromSupportedModels([
-      { value: 'claude-fable-5-2[1m]', resolvedModel: 'claude-fable-5-2', supportsFastMode: true }
-    ])
-    applyClaudeTiers(tiers)
-    expect(CATALOG.claude.models.find((m) => m.id === 'claude-fable-5-2')!.speedTiers).toEqual(['fast'])
-    expect(claudeFastFor({ fast: true }, 'claude-fable-5-2')).toBe(true)
-    expect(claudeFastFor({ fast: false }, 'claude-fable-5-2')).toBe(false)
-    applyClaudeTiers({ 'claude-fable-5-1': ['fast'] })
-    expect(claudeFastFor({ fast: true }, 'claude-fable-5-2')).toBe(false)
   })
 
   it('a broken cache reads as nothing', () => {

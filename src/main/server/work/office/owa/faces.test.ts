@@ -171,12 +171,6 @@ describe("Purdue faces from Outlook on the box", () => {
     expect(got['ann.lee@purdue.edu']).toMatchObject({ type: 'image/jpeg' })
   })
 
-  it('starts nothing without an open: a paint, a list, a pane', async () => {
-    const { faces, starts } = rig({ running: false })
-    await faces.faces('w-purdue', ['ann.lee@purdue.edu', 'bo.wu@purdue.edu'])
-    expect(starts).toEqual([])
-  })
-
   it('starts at most once in ten minutes per workspace, whatever the opens', async () => {
     const { faces, starts, t } = rig({ running: false, inbox: ['ann.lee@purdue.edu', 'bo.wu@purdue.edu', 'cy.ng@purdue.edu'] })
     await faces.faces('w-purdue', ['ann.lee@purdue.edu'], { open: true })

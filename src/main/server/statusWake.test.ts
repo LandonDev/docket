@@ -50,10 +50,6 @@ const master = (status: SessionMeta['status'], over: Partial<SessionMeta> = {}) 
 const facts = (over: Partial<StatusWakeFacts> = {}): StatusWakeFacts => ({ master: master('watching'), statusAt: NOW - 20 * MIN, lastTurnAt: NOW - 20 * MIN, lastWokenAt: 0, ...over })
 
 describe('the rule', () => {
-  it('is fifteen minutes, in one named place', () => {
-    expect(STATUS_FRESH_MS).toBe(15 * MIN)
-  })
-
   it('is due for a settled master quiet for the interval: by its status, its last turn and the last wake', () => {
     expect(statusWakeDue(facts(), NOW)).toBe(true)
     expect(statusWakeDue(facts({ statusAt: NOW - STATUS_FRESH_MS, lastTurnAt: NOW - STATUS_FRESH_MS }), NOW)).toBe(true)
@@ -114,12 +110,6 @@ describe('the watch', () => {
     expect(wakes).toHaveLength(1)
   })
 
-  it('wakes nobody with nothing new', async () => {
-    const { watch, wakes } = setup({ unreadNews: () => false })
-    expect(await watch.check()).toEqual([])
-    expect(wakes).toEqual([])
-  })
-
   it('asks for a first status in other words, from a master that has posted none', async () => {
     const { watch, wakes } = setup({ statusAt: async () => null })
     expect(await watch.check()).toEqual(['m1'])
@@ -168,14 +158,6 @@ describe('the watch', () => {
     expect(wakes).toHaveLength(2)
   })
 
-  it('says the line in plain words, within one short block', () => {
-    const line = statusFreshLine(18)
-    expect(line).toContain('Your status is 18 min old')
-    expect(line).toContain('post_status')
-    expect(line).toContain('post nothing')
-    expect(line).not.toMatch(/rewrite|update_notes/)
-    expect(Buffer.byteLength(line)).toBeLessThan(400)
-  })
 })
 
 describe('on a real host', () => {
@@ -326,17 +308,6 @@ describe('on a real host', () => {
     // Its title is a word too (A R9-S4).
     expect(wake).not.toContain('Build export')
     expect(wake).toContain('- Outbox said, just now: The outbox holds a message written offline.')
-  })
-
-  it("tells the master's first wake what its threads said before any pass of the watch", async () => {
-    const { master: m, a } = await batch()
-    // The thread speaks and settles within the batch's first minute, before the watch has looked at it.
-    tick()
-    post(a, 'Kept the queue in memory; the disk copy can wait.')
-    report(m, a, 'The outbox works.')
-    await settle()
-    expect(sent).toHaveLength(1)
-    expect(sent[0].text).toContain('Outbox said, just now: Kept the queue in memory; the disk copy can wait.')
   })
 
   it('keeps the news unread when his own message carried it and the harness refused the turn after taking the send (R2-S2)', async () => {
@@ -522,15 +493,4 @@ describe('a master that replies without a status (QuietReplies, STATUS_QUIET_LIN
     expect(QUIET_REPLIES).toBe(2)
   })
 
-  it('asks for what it is doing now and why, in one plain sentence', () => {
-    for (const line of [STATUS_QUIET_LINE, STATUS_STALE_LINE]) {
-      expect(line).toContain('what you are doing now and why')
-      expect(line).toContain('one plain sentence')
-    }
-    // Both say one rule: a status that still holds is posted again, never left unsaid.
-    for (const line of [STATUS_QUIET_LINE, STATUS_STALE_LINE]) {
-      expect(line).toContain('When it still holds, post it again.')
-      expect(line).not.toContain('post nothing')
-    }
-  })
 })

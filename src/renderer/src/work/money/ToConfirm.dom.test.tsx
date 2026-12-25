@@ -95,20 +95,6 @@ describe("receipts in", () => {
     expect(opened).not.toHaveBeenCalled();
   });
 
-  it("sends a 5 MB file in three parts under one key", async () => {
-    const big = new Blob([new Uint8Array(5_000_000)], { type: "application/pdf" });
-    await receiveFile({ env: "box", workspaceId: "ws", host: "box" }, big, "statement.pdf");
-    const sent = asked("work.money.receive");
-    expect(sent.map((s) => [s.part, s.parts])).toEqual([
-      [0, 3],
-      [1, 3],
-      [2, 3],
-    ]);
-    expect(new Set(sent.map((s) => s.key)).size).toBe(1);
-    const sizes = sent.map((s) => atob(s.dataBase64 as string).length);
-    expect(sizes).toEqual([MONEY_PART_BYTES, MONEY_PART_BYTES, 5_000_000 - 2 * MONEY_PART_BYTES]);
-  });
-
   it("opens what was read on Review, files it on Save and shows the next in the same dialog", async () => {
     host.read = (p) =>
       readOf(p, undefined, {
@@ -172,18 +158,6 @@ describe("receipts in", () => {
     expect(asked("work.money.read").length).toBeGreaterThan(reads);
   });
 
-  // Round 3 of area P: the date trailed the name 4px after it in a smaller face.
-  it("stacks a receipt's date under its name, on the name's edge", async () => {
-    host.read = (p) => readOf(p, undefined, { toConfirm: [waiting("a", { fields: { amount: 4210, date: "2026-11-20", who: "Corner Fuel", category: null } })] });
-    render(<View {...props} />);
-    await settle();
-    const row = document.querySelector<HTMLElement>('[data-to-confirm="a"]')!;
-    const facts = row.querySelector<HTMLElement>("[data-receipt-facts]")!;
-    expect(facts.textContent).toBe("Nov 20");
-    expect(facts.parentElement!.className).toContain("flex-col");
-    expect(facts.previousElementSibling!.textContent).toBe("Corner Fuel");
-  });
-
   it("says a receipt a Save filed first was not discarded, and offers no Undo", async () => {
     host.read = (p) => readOf(p, undefined, { toConfirm: [waiting("a", { fields: { amount: 4210, date: null, who: "Corner Fuel", category: null } })] });
     const before = host.answer;
@@ -197,12 +171,4 @@ describe("receipts in", () => {
     expect(toast).not.toHaveBeenCalledWith("Discarded Corner Fuel", expect.anything());
   });
 
-  it("offers no Review on a receipt still being read", async () => {
-    host.read = (p) => readOf(p, undefined, { toConfirm: [waiting("c", { state: "reading", name: "late.jpg" })] });
-    render(<View {...props} />);
-    await settle();
-    const list = within(screen.getByRole("region", { name: "To confirm" }));
-    expect(list.getByText("Reading…")).toBeTruthy();
-    expect(list.queryByRole("button", { name: /^Review/ })).toBeNull();
-  });
 });

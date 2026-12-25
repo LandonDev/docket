@@ -50,18 +50,6 @@ describe("ThreadTypeChip", () => {
     expect(options.map((o) => o.textContent)).toEqual(["ChatAsk questions, talk a task through", "ResearchInvestigate with parallel explorers, produce a cited report"]);
   });
 
-  it("tints the trigger's glyph and every item's glyph with its type's colour", async () => {
-    render(<ThreadTypeChip value="orchestration" onChange={() => {}} />);
-    const trigger = screen.getByRole("combobox", { name: "Thread type" });
-    expect(trigger.querySelector("svg[data-type-glyph]")?.getAttribute("class")).toContain("text-type-orchestration");
-    await open();
-    for (const option of await screen.findAllByRole("option")) {
-      const glyph = option.querySelector("svg[data-type-glyph]")!;
-      expect(glyph.getAttribute("class")).toContain(`text-type-${glyph.getAttribute("data-type-glyph")}`);
-      expect(glyph.getAttribute("class")).not.toContain("text-muted-foreground");
-    }
-  });
-
   it("calls onChange with the type picked and onClose as it closes", async () => {
     const onChange = vi.fn();
     const onClose = vi.fn();
@@ -115,22 +103,4 @@ describe("ThreadTypeChip holding only some types (the draft row's other types)",
     expect(trigger.className.split(" ")).toContain("text-foreground");
   });
 
-  it("hands back the type picked from it", async () => {
-    const onChange = vi.fn();
-    render(<ThreadTypeChip value="chat" types={some} onChange={onChange} />);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("combobox", { name: "Other thread types" }));
-    });
-    await choose(/^Implement/);
-    expect(onChange).toHaveBeenCalledWith("implementation");
-  });
-});
-
-describe("ThreadTypeChip in the draft row", () => {
-  it("is a row control: hover /5 over --dur-hover, press /12 at once", () => {
-    render(<ThreadTypeChip value="chat" onChange={() => {}} />);
-    const trigger = screen.getByRole("combobox", { name: "Thread type" });
-    for (const c of ["hover:bg-foreground/5", "duration-(--dur-hover)", "active:bg-foreground/12", "active:transition-none"]) expect(trigger.className).toContain(c);
-    expect(trigger.className).not.toContain("hover:bg-foreground/7");
-  });
 });

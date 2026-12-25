@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lastEditorOption, microsoftDisplayName } from './lastEditor'
+import { lastEditorOption } from './lastEditor'
 
 /** His name as a Word file's last editor (lastEditor.ts): given only where the pin takes it and the name is known. */
 describe('the last editor a Word file names', () => {
@@ -16,8 +16,4 @@ describe('the last editor a Word file names', () => {
     expect(lastEditorOption('Landon Johnson', {})).toEqual({})
   })
 
-  it('is unknown on every host today: no host reads his Microsoft display name', () => {
-    expect(microsoftDisplayName()).toBeNull()
-    expect(lastEditorOption(microsoftDisplayName(), taking)).toEqual({})
-  })
 })

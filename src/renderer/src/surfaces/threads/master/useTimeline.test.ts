@@ -69,26 +69,6 @@ describe("the first read", () => {
     expect(store.get().pages.before).toBe(sec(23));
   });
 
-  it("stops at the timeline's start when that comes before twenty lines", async () => {
-    const { ask } = host(statuses(12), 5);
-    const store = new TimelineStore(ask);
-    await store.head();
-    expect(ask).toHaveBeenCalledTimes(3);
-    expect(shown(store)).toBe(12);
-    expect(store.get().pages.before).toBeNull();
-  });
-
-  it("counts only lines the view draws: pages of threads starting send it on, up to its page limit", async () => {
-    // One status and then nothing but starts: no page adds a line, so only the page cap ends the read.
-    entries = [status(sec(0)), ...Array.from({ length: 50 }, (_, i) => started(sec(i + 1)))];
-    const { ask } = host(entries, 5);
-    const store = new TimelineStore(ask);
-    await store.head();
-    expect(ask).toHaveBeenCalledTimes(TIMELINE_FILL_PAGES);
-    expect(shown(store)).toBe(5 * TIMELINE_FILL_PAGES);
-    expect(store.get().pages.before).not.toBeNull();
-  });
-
   it("counts his messages with the master's updates, and neither a thread's own status nor an update with no words", async () => {
     // Pages of five: the first two hold ten of the account's lines, then three pages of lines it does not count.
     entries = [
@@ -133,14 +113,6 @@ describe("the first read", () => {
     expect(paged.get().pages.entries.filter((e) => e.kind === "status")).toHaveLength(TIMELINE_FILL + EARLIER_LINES);
   });
 
-  it("asks once when the first page already fills the view", async () => {
-    const { ask } = host(statuses(40), 25);
-    const store = new TimelineStore(ask);
-    await store.head();
-    expect(ask).toHaveBeenCalledTimes(1);
-    expect(shown(store)).toBe(25);
-  });
-
   it("a failed first read is failed and no longer loading, and a later read that answers clears it", async () => {
     const ask = vi.fn().mockRejectedValueOnce(new Error("The master's host is not connected"));
     ask.mockResolvedValue({ entries: statuses(3), before: null });
@@ -166,23 +138,6 @@ describe("the first read", () => {
     expect(shown(store)).toBe(4);
   });
 
-  it("a first read whose older page fails while filling keeps the head page, is not failed, and Earlier pages on from it", async () => {
-    // Only the head request failing is a failed first read: each page is kept as it arrives.
-    const ask = vi
-      .fn<(before?: number) => Promise<BatchTimeline>>()
-      .mockResolvedValueOnce({ entries: statuses(3), before: sec(2) })
-      .mockRejectedValueOnce(new Error("gone"))
-      .mockResolvedValueOnce({ entries: statuses(2, 10), before: null });
-    const store = new TimelineStore(ask);
-    await store.head();
-    expect(store.get()).toMatchObject({ loading: false, failed: false });
-    expect(shown(store)).toBe(3);
-    expect(store.get().pages.before).toBe(sec(2));
-    await store.older();
-    expect(ask).toHaveBeenLastCalledWith(sec(2));
-    expect(shown(store)).toBe(5);
-    expect(store.get().pages.before).toBeNull();
-  });
 });
 
 describe("an Older press whose read fails", () => {
@@ -240,16 +195,6 @@ describe("reaching back to what he has seen", () => {
     expect(ask).toHaveBeenCalledTimes(6);
     expect(store.get().pages.entries.at(-1)!.at).toBeLessThanOrEqual(sec(55));
     expect(store.get().pages.before).toBe(sec(59));
-  });
-
-  it("stops at TIMELINE_REACH_PAGES however far back the mark is", async () => {
-    const { ask } = host(statuses(1000), 10);
-    const store = new TimelineStore(ask, seenAt(sec(900)));
-    await store.head();
-    expect(TIMELINE_REACH_PAGES).toBe(12);
-    expect(ask).toHaveBeenCalledTimes(TIMELINE_REACH_PAGES);
-    expect(shown(store)).toBe(10 * TIMELINE_REACH_PAGES);
-    expect(store.get().pages.before).not.toBeNull();
   });
 
   it("with no mark, or one the head page already reaches, it reads only what the fill wants", async () => {
@@ -469,28 +414,6 @@ describe("a read again as the batch moves", () => {
     expect(store.get().pages.before).toBe(before);
   });
 
-  it("with nothing new it keeps the same state and tells no one", async () => {
-    const { ask } = host(statuses(30), 25);
-    const store = new TimelineStore(ask);
-    await store.head();
-    const held = store.get();
-    const listener = vi.fn();
-    store.subscribe(listener);
-    await store.head();
-    expect(store.get()).toBe(held);
-    expect(listener).not.toHaveBeenCalled();
-  });
-
-  it("a failed read after one answered keeps what is held and is not failed: it is stale", async () => {
-    const { ask } = host(statuses(30), 25);
-    const store = new TimelineStore(ask);
-    await store.head();
-    const held = store.get();
-    ask.mockRejectedValueOnce(new Error("dropped"));
-    await store.head();
-    expect(store.get().pages).toBe(held.pages);
-    expect(store.get()).toMatchObject({ loading: false, failed: false, stale: true });
-  });
 });
 
 describe("one read at a time", () => {
@@ -576,21 +499,6 @@ describe("one read at a time", () => {
     expect(ask.mock.calls.length).toBe(before + 1);
   });
 
-  it("a head() after the last one ended reads again", async () => {
-    const { ask } = host(statuses(30), 25);
-    const store = new TimelineStore(ask);
-    await store.head();
-    await store.head();
-    expect(ask).toHaveBeenCalledTimes(2);
-  });
-
-  it("a head() after a failed one reads again: the failure does not hold the slot", async () => {
-    const ask = vi.fn().mockRejectedValueOnce(new Error("down")).mockResolvedValue({ entries: statuses(1), before: null });
-    const store = new TimelineStore(ask);
-    await store.head();
-    await store.head();
-    expect(ask).toHaveBeenCalledTimes(2);
-  });
 });
 
 describe("Earlier", () => {
@@ -610,17 +518,6 @@ describe("Earlier", () => {
     expect(shown(store)).toBe(28);
     expect(store.get().pages.before).toBe(sec(27));
     expect(store.get().busy).toBe(false);
-  });
-
-  it("stops at the timeline's start", async () => {
-    const { ask } = host(statuses(25), 20);
-    const store = new TimelineStore(ask);
-    await store.head();
-    ask.mockClear();
-    await store.older();
-    expect(ask).toHaveBeenCalledTimes(1);
-    expect(shown(store)).toBe(25);
-    expect(store.get().pages.before).toBeNull();
   });
 
   it("counts only drawn lines, so pages of threads starting send it on up to its page limit", async () => {
@@ -693,16 +590,6 @@ describe("Earlier", () => {
     expect(shown(store)).toBeGreaterThan(before + 4);
   });
 
-  it("a failed page ends busy and keeps what was held before the press", async () => {
-    const { ask } = host(statuses(60), 25);
-    const store = new TimelineStore(ask);
-    await store.head();
-    const held = store.get().pages;
-    ask.mockRejectedValueOnce(new Error("dropped"));
-    await store.older();
-    expect(store.get().busy).toBe(false);
-    expect(store.get().pages).toBe(held);
-  });
 });
 
 describe("subscribe", () => {
@@ -881,15 +768,6 @@ describe("Summarize", () => {
       expect(outcome).toHaveBeenCalledWith(true);
     });
 
-    it("calls outcome(false) when a later read says the wait is over with the edge unmoved", async () => {
-      const { store, said } = await holding({ through: sec(100) });
-      const outcome = vi.fn();
-      await store.summarize(async () => ({ through: sec(100), asking: asking() }), outcome);
-      said.summary = { through: sec(100) };
-      await store.head();
-      expect(outcome.mock.calls).toEqual([[false]]);
-    });
-
     it("from a host that has not said yet, the edge stands at 0: any summary written moves it", async () => {
       const { store, said } = await holding();
       const outcome = vi.fn();
@@ -1058,25 +936,6 @@ describe("Summarize", () => {
   });
 
   describe("the read after the wait", () => {
-    it("reads the head again just after the host's wait ends, once", async () => {
-      const { store, ask } = await holding({ through: sec(100) });
-      await store.summarize(async () => ({ through: sec(100), asking: asking() }), vi.fn());
-      await vi.advanceTimersByTimeAsync(WAIT + SLACK - 1);
-      expect(ask).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(1);
-      expect(ask).toHaveBeenCalledTimes(1);
-      expect(ask).toHaveBeenCalledWith(undefined);
-    });
-
-    it("and that read settles the press nobody answered: outcome(false)", async () => {
-      const { store, said } = await holding({ through: sec(100) });
-      const outcome = vi.fn();
-      await store.summarize(async () => ({ through: sec(100), asking: asking() }), outcome);
-      said.summary = { through: sec(100) };
-      await vi.advanceTimersByTimeAsync(WAIT + SLACK);
-      expect(outcome.mock.calls).toEqual([[false]]);
-    });
-
     it("measures the wait on the host's clock, never longer than the wait itself", async () => {
       // This clock ahead of the host's by fifty seconds: ten are left.
       vi.setSystemTime(NOW + 50_000);

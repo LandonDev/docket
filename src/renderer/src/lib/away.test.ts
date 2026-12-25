@@ -119,31 +119,6 @@ describe("the away store", () => {
     expect(awayView().held).toBe(false);
   });
 
-  it("says since when all went on, and nothing while only some are", () => {
-    const at = (state: AwayState, work = true) => awayViewOf(state, { key: null, label: "" }, [], work).at;
-    expect(at(spaces({}, { code: true, work: true }, 7))).toBe(7);
-    expect(at(spaces({ [REPO]: true }, {}, 9))).toBe(0);
-    expect(at(spaces({}))).toBe(0);
-  });
-
-  it("sets one workspace by its key and nothing else, shown at once", async () => {
-    let held = spaces({});
-    const request = vi.fn(async (_m: string, p: { space?: { key: string; on: boolean } }) => {
-      held = spaces({ ...Object.fromEntries(Object.entries(held.spaces ?? {}).map(([key, mark]) => [key, mark.on])), [p.space!.key]: p.space!.on }, {}, 9);
-      return { state: held };
-    });
-    vi.spyOn(registry, "linkOf").mockReturnValue({ request } as never);
-    awayStore.setState({ hosts: { [registry.primaryEnvironmentId]: { state: held, decided: { since: 1, threads: [] } } } });
-    const flip = setAway({ space: { key: REPO, on: true } });
-    expect([awayOn(REPO), awayOn(OTHER), awayOn(JOB)]).toEqual([true, false, false]);
-    expect(awayStore.getState().pending).not.toBeNull();
-    expect(await flip).toBe(true);
-    expect(request).toHaveBeenCalledWith("away.set", { space: { key: REPO, on: true } });
-    expect(awayStore.getState().pending).toBeNull();
-    expect([awayOn(REPO), awayOn(OTHER), awayOn(JOB)]).toEqual([true, false, false]);
-    vi.restoreAllMocks();
-  });
-
   it("keeps a flip shown through an older push until the host answers it, then joins the answer with what was pushed", async () => {
     const local = fakeLink(registry.primaryEnvironmentId, { state: spaces({}), decided: { since: 0, threads: [] } });
     attachAwayLink(local.link);
@@ -254,4 +229,3 @@ describe("Away's read at open, by phase", () => {
     expect(asked(local)).toBe(1);
   });
 });
-

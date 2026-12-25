@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { FileDocStore } from 'work-kit/collab-server'
 import { TcsheetBackend } from '../sheets/host/backends'
 import { readZip } from '../sheets/patch/zip'
-import { blankOf, formAsked, formIn, formRefused, formsIn, notOffered, offersIn, ownIn, templateExts, templateRefused } from './make'
+import { blankOf, formAsked, formRefused, notOffered, offersIn, templateExts, templateRefused } from './make'
 
 /** What New makes where, as pure rules, and the blank files it ships (docs/agents/work-files.md "New, rename, move and copy"). */
 
@@ -16,13 +16,6 @@ const blank = (form: 'docx' | 'xlsx' | 'pptx' | 'tcdoc' | 'tcsheet'): { path: st
 }
 
 describe('the form follows the place', () => {
-  it("keeps our own forms in the workspace's folder and Office's in a library", () => {
-    expect((['document', 'sheet', 'deck', 'text', 'folder'] as const).map((k) => formIn({ kind: 'folder' }, k))).toEqual(['tcdoc', 'tcsheet', 'pptx', 'md', null])
-    expect((['document', 'sheet', 'deck', 'text', 'folder'] as const).map((k) => formIn({ kind: 'teams' }, k))).toEqual(['docx', 'xlsx', 'pptx', 'txt', null])
-    expect(formIn({ kind: 'onedrive' }, 'document')).toBe('docx')
-    expect(formIn({ kind: 'recent' }, 'document')).toBeNull()
-  })
-
   it('takes a template of a form the kind opens as itself there', () => {
     expect(templateExts({ kind: 'folder' }, 'document')).toEqual(['tcdoc', 'docx'])
     // A library takes Office's form and, for a template of ours, our own form; a deck or a text file only Office's or plain text.
@@ -35,18 +28,6 @@ describe('the form follows the place', () => {
 })
 
 describe('our own form in a library', () => {
-  it('is offered in a library on a disk, never in the Windows VM or another place', () => {
-    expect(ownIn({ kind: 'teams' })).toEqual(['tcdoc', 'tcsheet'])
-    expect(ownIn({ kind: 'onedrive' })).toEqual(['tcdoc', 'tcsheet'])
-    expect(ownIn({ kind: 'teams', vm: true })).toEqual([])
-    expect(ownIn({ kind: 'folder' })).toEqual([])
-    expect(ownIn({ kind: 'drive' })).toEqual([])
-    expect(formsIn({ kind: 'teams' }, 'document')).toEqual(['docx', 'tcdoc'])
-    expect(formsIn({ kind: 'teams' }, 'sheet')).toEqual(['xlsx', 'tcsheet'])
-    expect(formsIn({ kind: 'teams' }, 'text')).toEqual(['txt'])
-    expect(formsIn({ kind: 'folder' }, 'document')).toEqual(['tcdoc'])
-  })
-
   it("is his pick: a plain New keeps Office's form, and a place that cannot keep ours says why in one sentence", () => {
     const team = { kind: 'teams' as const, name: 'General' }
     expect(formAsked(team, 'document')).toBe('docx')

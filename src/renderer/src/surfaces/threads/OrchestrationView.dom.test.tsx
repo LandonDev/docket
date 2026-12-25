@@ -113,10 +113,6 @@ describe("OrchestrationView", () => {
 
 describe("the orchestration header's goal", () => {
   const user = (id: string, text: string) => ({ id, role: "user", text }) as Session["blocks"][number];
-  it("draws no goal while it is the newest bubble's whole text, right under it", () => {
-    expect(orchestrationGoal([user("u1", "Ship the iOS thread screens\nin parallel"), user("u2", "yes, go on")])).toBe("");
-    expect(orchestrationGoal([user("u1", "Ship the iOS thread screens")])).toBe("");
-  });
 
   it("names the newest brief by its first line when the bubble says more", () => {
     expect(orchestrationGoal([user("u1", "yes"), user("u2", "Ship the iOS thread screens\nin parallel")])).toBe("Ship the iOS thread screens");

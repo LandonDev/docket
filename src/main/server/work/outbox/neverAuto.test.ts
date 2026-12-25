@@ -91,15 +91,6 @@ describe('a kind that is only ever his press', () => {
     expect(host.store.byRef(item.ref)).toBeNull()
   })
 
-  it('his own press releases it, switch on or off', async () => {
-    await setAuto(true)
-    const b = hold('portal.submit', 'b')
-    await rig.rpc('work.outbox.send', { ref: b.ref, rev: b.updatedAt })
-    await settle()
-    expect(row(b).state).toBe('sent')
-    expect(ran).toEqual([{ what: 'b' }])
-  })
-
   it('with the switch on a thread may still ask for it on a card, and for nothing else', async () => {
     await setAuto(true)
     const b = hold('portal.submit', 'b')

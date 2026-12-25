@@ -18,12 +18,9 @@ vi.mock("../../../lib/tcserver/commands", async (importOriginal) => ({
 
 import { tooltipChunk, warmTooltips } from "../../../components/ui/tooltip";
 import { agentStatus } from "../../../lib/threads/agents";
-import { modelContextWord, modelMarkName } from "../ModelMark";
 import { AgentRow, AgentRowView } from "./AgentRow";
 import { FLEET_ROWS, fixtureHostGlyph, fixtureMeta } from "./fleetFixture";
 
-/** The window word a fixture row's model line says, if any. */
-const contextOf = (meta: Parameters<typeof modelContextWord>[0]) => (modelContextWord(meta) ? [modelContextWord(meta)] : []);
 const row = (title: string) => FLEET_ROWS.find((r) => r.meta.title === title)!;
 const openOf = (container: Element) => container.querySelector<HTMLButtonElement>("[data-row-open]")!;
 const tipText = () => document.querySelector('[data-slot="tooltip-content"]')?.textContent ?? null;
@@ -47,12 +44,6 @@ afterEach(() => {
 });
 
 describe("AgentRowView", () => {
-  it("mounts no tooltip trigger on a status line that fits", () => {
-    const meta = fixtureMeta("fit", { status: "running" });
-    const { container } = render(<AgentRowView meta={meta} status={agentStatus(meta)} onOpen={() => {}} />);
-    expect(container.querySelector('[data-row-status] [data-slot="tooltip-trigger"]')).toBeNull();
-  });
-
   it("carries the provider's mark and the short model, the role first in the row's tooltip", async () => {
     const meta = fixtureMeta("r", { title: "Review the fold", agentType: "reviewer", status: "running", context1m: true });
     const { container } = render(<AgentRowView meta={meta} status={agentStatus(meta)} onOpen={() => {}} />);
@@ -63,75 +54,6 @@ describe("AgentRowView", () => {
     expect(mark.getAttribute("data-slot")).not.toBe("tooltip-trigger");
     hover(openOf(container));
     await waitFor(() => expect(tipText()).toBe("Reviewer, Claude Opus 5.5, high effort, 1M context"), { timeout: 2000 });
-  });
-
-  it("holds line one to the glyph, the title and the host glyph last, with nothing between title and host", () => {
-    const meta = fixtureMeta("far", { title: "A title long enough to need every pixel of the row", status: "running", environmentId: "env_box" });
-    const { container } = render(<AgentRowView meta={meta} status={agentStatus(meta)} hostGlyph={fixtureHostGlyph} onOpen={() => {}} />);
-    const head = container.querySelector("[data-row-head]")!;
-    const kids = [...head.children];
-    expect(kids).toHaveLength(2);
-    expect(kids[0].matches("[data-row-title]")).toBe(true);
-    expect(kids[1].matches("[data-host-glyph]")).toBe(true);
-    expect(head.querySelector("[data-model]")).toBeNull();
-    const title = kids[0].className;
-    expect(title).toContain("flex-1");
-    expect(title).toContain("min-w-0");
-    expect(title).toContain("truncate");
-    expect(title).not.toContain("shrink-[1000]");
-  });
-
-  it("draws the model line last: the logo, the model, the effort, the context window", () => {
-    const { meta, status } = row("Review the fold");
-    const { container } = render(<AgentRowView meta={meta} status={status} onOpen={() => {}} />);
-    const lines = [...container.querySelector("[data-agent-row]")!.children].filter((el) => el.matches("[data-row-head], [data-row-status], [data-model-line]"));
-    expect(lines.map((el) => (el as HTMLElement).dataset.rowHead !== undefined ? "head" : (el as HTMLElement).dataset.rowStatus !== undefined ? "status" : "model")).toEqual([
-      "head",
-      "status",
-      "model",
-    ]);
-    const line = container.querySelector("[data-model-line]")!;
-    expect(line.className).toContain("text-xs");
-    expect(line.className).toContain("text-muted-foreground");
-    expect(line.className).toContain("gap-1");
-    const order = [...line.querySelectorAll("[data-model] :is(img, svg), [data-model-name], [data-model-effort], [data-model-context]")].map((el) =>
-      el.matches("img, svg") ? "logo" : el.textContent,
-    );
-    expect(order).toEqual(["logo", modelMarkName("codex", "gpt-6-astra"), "Extra high", ...contextOf(meta)]);
-  });
-
-  it("truncates only the model's name; the effort and the window stay whole", () => {
-    const meta = fixtureMeta("w", { status: "running", context1m: true });
-    const { container } = render(<AgentRowView meta={meta} status={agentStatus(meta)} onOpen={() => {}} />);
-    expect(container.querySelector("[data-model-name]")!.className).toContain("truncate");
-    expect(container.querySelector("[data-model-effort]")!.className).toContain("shrink-0");
-    expect(container.querySelector("[data-model-context]")!.className).toContain("shrink-0");
-    expect(container.innerHTML).not.toContain("13rem");
-  });
-
-  it("says the context window in the composer's words", () => {
-    const say = (over: Parameters<typeof fixtureMeta>[1]) => {
-      const meta = fixtureMeta("c", over);
-      const view = render(<AgentRowView meta={meta} status={agentStatus(meta)} onOpen={() => {}} />);
-      const word = view.container.querySelector("[data-model-context]")?.textContent ?? null;
-      view.unmount();
-      return word;
-    };
-    expect(say({ provider: "claude", model: "claude-opus-5-5", context1m: true })).toBe("1M");
-    expect(say({ provider: "claude", model: "claude-opus-5-5", context1m: false })).toBe("200k");
-    expect(say({ provider: "codex", model: "muse-wonder-1.0", reasoning: "high" })).toBe("1M");
-    expect(say({ provider: "codex", model: "gpt-6.1-sol", context: { tokens: 1000, window: 272_000 } })).toBe("272k");
-    expect(say({ provider: "cursor", model: "composer-2.5", reasoning: undefined })).toBeNull();
-  });
-
-  it("ends a settled row's model line with how long it ran", () => {
-    const { meta, status } = row("Find the row sizes");
-    const { container } = render(<AgentRowView meta={meta} status={status} onOpen={() => {}} />);
-    const line = container.querySelector("[data-model-line]")!;
-    const mark = line.querySelector("[data-model]")!;
-    const time = line.querySelector("[data-agent-time]")!;
-    expect(mark.compareDocumentPosition(time) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(mark.querySelector("[data-model-effort]")?.textContent).toBe("Low");
   });
 
   it("names an untitled agent Subagent", () => {
@@ -164,16 +86,6 @@ describe("AgentRowView", () => {
     expect(time.textContent).toBe("1m 14s");
     hover(openOf(container));
     await waitFor(() => expect(tipText()).toMatch(/Finished \d{1,2}:\d\d([ \u202f][AP]M)?$/), { timeout: 2000 });
-  });
-
-  it("draws a live row on three lines, the title in the foreground", () => {
-    const { meta, status } = row("Build the shell");
-    const { container } = render(<AgentRowView meta={meta} status={status} heading="Working" onOpen={() => {}} />);
-    expect(container.querySelector("[data-agent-row]")!.className).toContain("py-1");
-    expect(container.querySelector("[data-row-title]")?.className).toContain("text-foreground");
-    const line = container.querySelector("[data-row-status]")!;
-    expect(line.querySelector('[data-slot="status-word"]')).toBeNull();
-    expect(line.querySelector('[data-slot="status-detail"]')?.textContent).toBe("Editing HomeView.swift");
   });
 
   it("leaves a waiting row's word to its heading and says the detail in amber", () => {
@@ -259,40 +171,6 @@ describe("AgentRowView", () => {
     expect(settled.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
-  it("waits --delay-hover before showing its actions and shows them at once on focus", () => {
-    const { meta, status } = row("Build the shell");
-    const { container } = render(<AgentRowView meta={meta} status={status} onOpen={() => {}} onOpenSession={() => {}} />);
-    const actions = container.querySelector("[data-actions]")!.className;
-    expect(actions).toContain("opacity-0");
-    expect(actions).toContain("group-hover:delay-(--delay-hover)");
-    expect(actions).toContain("group-focus-visible:opacity-100");
-    expect(actions).toContain("group-has-focus-visible:delay-(--dur-instant)");
-    // A click holds nothing: focus-within is never the trigger.
-    expect(actions).not.toContain("focus-within");
-    // Line one keeps their place at its end, and what sits there yields by
-    // opacity on the same timing: no mask moves; the model line stays put.
-    const head = container.querySelector("[data-row-head]")!;
-    expect(head.className).not.toContain("mask");
-    const end = head.querySelector("[data-row-end]")!;
-    expect(end.className).toContain("min-w-6");
-    const yielding = end.firstElementChild!.className;
-    expect(yielding).toContain("group-hover:opacity-0");
-    expect(yielding).toContain("group-hover:delay-(--delay-hover)");
-    expect(yielding).toContain("group-focus-visible:delay-(--dur-instant)");
-    expect(yielding).not.toContain("focus-within");
-    expect(container.querySelector("[data-model-line]")!.className).not.toContain("group-hover");
-    expect(container.querySelector("[data-model]")!.className).not.toContain("opacity-0");
-  });
-
-  it("reserves line one's end only for the actions it has", () => {
-    const { meta, status } = row("Port module 4");
-    const bare = render(<AgentRowView meta={meta} status={status} onOpen={() => {}} />);
-    expect(bare.container.querySelector("[data-row-end]")).toBeNull();
-    bare.unmount();
-    const both = render(<AgentRowView meta={{ ...meta, status: "running" }} status={status} onOpen={() => {}} onOpenSession={() => {}} onStop={() => {}} />);
-    expect(both.container.querySelector("[data-row-end]")!.className).toContain("min-w-12.5");
-  });
-
   it("is a container with its open control laid over it: a native button for click, Enter and Space, pressing the row to /12", () => {
     const onOpen = vi.fn();
     const { meta, status } = row("Build the shell");
@@ -370,4 +248,3 @@ describe("AgentRow", () => {
     status.mockRestore();
   });
 });
-

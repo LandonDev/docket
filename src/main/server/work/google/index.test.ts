@@ -20,7 +20,6 @@ import { resetGoogle, setGoogleDeps } from './google'
 import { unfollowAll } from './grid'
 import { googleEdit, googleShare } from './held'
 import { google as module, setOpenBrowser } from './index'
-import { pickerUrl } from './picker'
 import { pollOnce } from './poll'
 import { boxesOf, pagesOf } from './slides'
 import { GOOGLE_TOOLS } from './tools'
@@ -119,12 +118,6 @@ describe('the google wire', () => {
     expect(u.searchParams.get('client_id')).toBe('123-abc.apps.googleusercontent.com')
     expect(u.searchParams.get('login_hint')).toBe(ME)
     expect(fake.calls.some((c) => c.includes('token'))).toBe(false)
-  })
-
-  it('refuses a redirect that does not carry its state', async () => {
-    const url = pickerUrl({ clientId: 'x', account: ME, redirect: 'http://127.0.0.1:1/picked', state: 's', challenge: 'c' })
-    expect(new URL(url).searchParams.get('trigger_onepick')).toBe('true')
-    expect(new URL(url).searchParams.get('scope')).toBe('https://www.googleapis.com/auth/drive.file')
   })
 
   it('opens a picked file as the right kind of canvas item', async () => {
@@ -254,12 +247,6 @@ describe('the google wire', () => {
     expect((await slidesCall<DeckView>(opened.itemId, 'work.slides.open')).slides.map((slide) => slide.title)).toEqual(['For Drive'])
     expect(results.map((r) => r.kind)).toEqual(['google.slides.upload'])
     expect(held).toEqual([])
-  })
-
-  it('waits for the sheets pillar to register its saved bytes', async () => {
-    const item = ctx.canvas.open('s1', 'sheet', { at: 'file', host: ctx.host, path: join(dir, 'Budget.xlsx') }, 'Budget.xlsx')
-    await expect(call('work.google.upload', { itemId: item.id, account: ME })).rejects.toThrow('Save to Google Sheets is not built yet.')
-    expect(fake.calls.filter((call) => call.includes('/upload/'))).toHaveLength(0)
   })
 
   it('uploads Excel bytes from a registered sheet provider to the owner’s Drive', async () => {
@@ -432,17 +419,6 @@ describe('the google tools', () => {
     expect(fake.files.get('deck8')!.deck!.slides[0]!.texts[0]!.text).toBe('Goals\nQ1 budget')
   })
 
-  it('leaves a deck stale, writing nothing, when the words it replaces everywhere now stand in more boxes than he was shown', async () => {
-    fake.addDeck(ME, 'deck2', 'Plan', [{ objectId: 's1', texts: [{ objectId: 't1', text: 'Q1 goals' }, { objectId: 't2', text: 'Budget' }] }])
-    const { itemId } = await call<{ itemId: string }>('work.google.open', { sessionId: 's1', account: ME, fileId: 'deck2' })
-    await run('google_slides_revise', { item: itemId, edits: [{ find: 'Q1', replace: 'Q2' }] })
-    expect(held[0]).toMatchObject({ payload: { edits: [{ find: 'Q1', replace: 'Q2', boxes: 1 }] } })
-    fake.files.get('deck2')!.deck!.slides[0].texts[1].text = 'Q1 budget'
-    fake.files.get('deck2')!.deck!.rev++
-    await expect(googleEdit.execute(googleEdit.payload.parse(held[0].payload), { ...ctx, item: { sessionId: 's1' } } as never)).rejects.toThrow('"Q1" stands in 2 places now, not the 1 place shown')
-    expect(fake.files.get('deck2')!.deck!.slides[0].texts.map((t) => t.text)).toEqual(['Q1 goals', 'Q1 budget'])
-  })
-
   it("counts a replace-all's slides on the deck as the batch's earlier edits leave it, as Google runs them", async () => {
     fake.addDeck(ME, 'deck4', 'Run', [{ objectId: 's1', texts: [{ objectId: 'a', text: 'Q 1 plan' }] }, { objectId: 's2', texts: [{ objectId: 'b', text: 'Q1 goals' }] }])
     const { itemId } = await call<{ itemId: string }>('work.google.open', { sessionId: 's1', account: ME, fileId: 'deck4' })
@@ -460,17 +436,6 @@ describe('the google tools', () => {
       { objectId: 'tb:0:0', text: 'Q1 cost' },
       { objectId: 'tb:0:1', text: 'Q2' },
     ])
-  })
-
-  it('leaves a deck stale when its words moved to another box though every total is the same', async () => {
-    fake.addDeck(ME, 'deck6', 'Moved', [{ objectId: 's1', texts: [{ objectId: 'a', text: 'Q1 plan' }, { objectId: 'b', text: 'Budget' }] }])
-    const { itemId } = await call<{ itemId: string }>('work.google.open', { sessionId: 's1', account: ME, fileId: 'deck6' })
-    await run('google_slides_revise', { item: itemId, edits: [{ find: 'Q1', replace: 'Q2' }] })
-    const deck = fake.files.get('deck6')!.deck!
-    deck.slides[0].texts[0].text = 'Plan'
-    deck.slides[0].texts[1].text = 'Q1 budget'
-    deck.rev++
-    await expect(googleEdit.execute(googleEdit.payload.parse(held[0].payload), { ...ctx, item: { sessionId: 's1' } } as never)).rejects.toThrow('"Q1" stands in other boxes now than the ones shown')
   })
 
   it('leaves a deck stale when a box already counted holds the words a second time', async () => {

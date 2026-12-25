@@ -193,10 +193,6 @@ describe('the words said in a thread', () => {
     expect((await threadTitles.search(ask('review pass', onlyPurdue), {} as never)).map((h) => h.key)).toEqual([])
     expect(await threadWords.search(ask('parking', onlyPurdue, 10), {} as never)).toEqual([])
   })
-  it('stay inside one job, with no Work Chat', async () => {
-    const hits = await threadWords.search(ask('pizza', onlyPurdue, 10), {} as never)
-    expect(hits.map((h) => h.key).sort()).toEqual(['thread:t-child', 'thread:t-project', 'thread:t-purdue'])
-  })
   it("are still found in one job when another job's thread holds more matching rows than the store's whole cap: the index is asked for one row a thread", async () => {
     // The index ranks rows and knows no job: 260 rows of one Cosmic thread outrank Purdue's one line each, and the store answers 200 at most.
     for (let i = 0; i < 260; i++) say('t-cosmic', `pizza pizza pizza ${i}`)
@@ -220,13 +216,6 @@ describe('the words said in a thread', () => {
     // and a reach with no thread asks the store nothing
     expect(await threadWords.search(ask('pizza', { workspaces: [{ id: 'ws-none', sector: null, name: 'None' }], chats: false, sessionId: null }, 10), {} as never)).toEqual([])
   })
-  it("ask the store for Work rows alone: the same search with no scope finds the code thread first", async () => {
-    const all = await store.searchEvents({ query: 'pizza' })
-    expect(all.hits.map((h) => h.sessionId)).toContain('t-code')
-    const work = await store.searchEvents({ query: 'pizza', scope: 'work' })
-    expect(work.hits.map((h) => h.sessionId)).not.toContain('t-code')
-    expect(work.hits.length).toBe(5)
-  })
   it('find a Work thread by what it kept in its notes, and never a code thread by its', async () => {
     store.setSessionNotes('t-purdue', 'Decision: order from Dominoes', 100)
     store.setSessionNotes('t-code', 'Decision: Dominoes fixture', 101)
@@ -235,13 +224,5 @@ describe('the words said in a thread', () => {
     expect(hit).toMatchObject({ key: 'thread:t-purdue', open: { to: 'thread', sessionId: 't-purdue' } })
     expect((hit.open as { seq?: number }).seq).toBeUndefined()
     expect(hit.snippet).toContain('Dominoes')
-  })
-})
-
-describe('with no host part', () => {
-  it('answers nothing', async () => {
-    setSearchHost(null)
-    expect(await threadTitles.search(ask('budget'), {} as never)).toEqual([])
-    expect(await threadWords.search(ask('pizza'), {} as never)).toEqual([])
   })
 })

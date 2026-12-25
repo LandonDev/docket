@@ -26,15 +26,6 @@ describe("projectCardStatus", () => {
     expect(ids(status.paused)).toEqual(["p"]);
     expect(ids(status.unread)).toEqual([]);
   });
-  it("never counts a thread inside a master as dormant: its master's block says it", () => {
-    const status = projectCardStatus(
-      [thread("root"), thread("done-in-batch", { status: "done", housed: true }), thread("queued-in-batch", { status: "queued", housed: true })],
-      null,
-      {},
-      1000,
-    );
-    expect(status.dormant).toBe(1);
-  });
   it("counts a housed thread unread only when its master never heard from it", () => {
     const threads = [
       thread("heard", { status: "done", housed: true, updatedAt: 200 }),

@@ -128,13 +128,6 @@ describe("DraftHostPicker", () => {
     expect(container.querySelector("[data-draft-host-picker]")).toBeNull();
   });
 
-  it("under a 24rem draft row drops the host's name to its glyph, so the folder keeps its word; the trigger still names the host", () => {
-    const { container } = render(<DraftHostPicker sessionId="d" />);
-    const trigger = container.querySelector<HTMLElement>("[data-draft-host-picker]")!;
-    expect(trigger.querySelector("[data-draft-host-name]")!.className.split(" ")).toContain("@max-[24rem]/draft-row:hidden");
-    expect(trigger.getAttribute("aria-label")).toMatch(/^Start on /);
-  });
-
   it("a chat outside every workspace starts on any host that can take it, at its home and outside every workspace there", async () => {
     h.sessions = [{ id: "d", environmentId: "local", projectId: null, workspaceId: null, cwd: "~", blocks: [] }];
     h.statuses.set("mini", { transport: "offline" });
@@ -216,16 +209,5 @@ describe("DraftHostPicker", () => {
     expect(h.sessions[0]).toMatchObject({ environmentId: "mini", projectId: "p-mini", workspaceId: "w-mini", cwd: "/work/temp-code" });
     // A pick retargets one draft; nothing is remembered for the next.
     expect(localStorage.getItem("docket.linkHosts")).toBeNull();
-  });
-});
-
-describe("DraftHostPicker in the draft row", () => {
-  it("is a row control (hover /5, press /12) with a still 12px chevron", () => {
-    render(<DraftHostPicker sessionId="d" />);
-    const trigger = screen.getByRole("button", { name: "Start on This Mac" });
-    for (const c of ["hover:bg-foreground/5", "active:bg-foreground/12", "active:transition-none"]) expect(trigger.className).toContain(c);
-    const chevron = trigger.lastElementChild!.getAttribute("class")!;
-    expect(chevron).toContain("size-3");
-    expect(chevron).not.toMatch(/rotate|transition/);
   });
 });

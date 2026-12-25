@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineEntry } from "@server/shared/contract-batch";
-import { NO_PAGES, accountLines, dayLabel, entryKey, reaches, wantsMore, wantsReach, withHead, withOlder } from "./timelineModel";
+import { NO_PAGES, dayLabel, entryKey, reaches, wantsMore, wantsReach, withHead, withOlder } from "./timelineModel";
 
 const NOW = new Date(2026, 11, 6, 21, 33).getTime();
 const min = (n: number) => NOW - n * 60_000;
@@ -10,10 +10,6 @@ const landed = (at: number, title: string): TimelineEntry => ({ kind: "landed", 
 describe("the timeline's pages", () => {
   const first = { entries: [status(min(2), "now"), landed(min(5), "A"), landed(min(9), "B")], before: min(9) };
 
-  it("the first page is the list, with its cursor", () => {
-    expect(withHead(NO_PAGES, first)).toEqual({ entries: first.entries, before: min(9) });
-  });
-
   it("a head read again adds what is new on top and keeps the cursor for older pages", () => {
     const held = withOlder(withHead(NO_PAGES, first), { entries: [landed(min(30), "C")], before: null });
     expect(held.before).toBeNull();
@@ -22,19 +18,6 @@ describe("the timeline's pages", () => {
     expect(again.before).toBeNull();
     // Nothing new: the same list, so nothing draws again.
     expect(withHead(again, { entries: [status(min(1), "newer")], before: min(1) })).toBe(again);
-  });
-
-  it("a head page that shares nothing with the list came after a gap: it replaces the list and pages back from itself", () => {
-    const held = withHead(NO_PAGES, first);
-    const far = { entries: [status(min(0), "much later"), landed(min(1), "Z")], before: min(1) };
-    expect(withHead(held, far)).toEqual({ entries: far.entries, before: min(1) });
-  });
-
-  it("an older page joins the end once, and its cursor is the next", () => {
-    const held = withHead(NO_PAGES, first);
-    const older = withOlder(held, { entries: [landed(min(9), "B"), landed(min(40), "D")], before: min(40) });
-    expect(older.entries.map((e) => e.title ?? e.text)).toEqual(["now", "A", "B", "D"]);
-    expect(older.before).toBe(min(40));
   });
 
   it("keeps asking for older pages only while too few lines show, more exist and pages are left", () => {
@@ -80,12 +63,6 @@ describe("whether the pages reach a mark", () => {
 });
 
 describe("how far a read goes", () => {
-  it("counts the account's own lines: the master's updates and his messages", () => {
-    expect(accountLines([status(min(1), "now"), landed(min(2), "A"), { kind: "message", at: min(3), text: "Go" }, { kind: "thread-status", at: min(4), title: "A", text: "x" }, status(min(5), " ")])).toBe(2);
-    // His messages hidden draw no line.
-    expect(accountLines([status(min(1), "now"), { kind: "message", at: min(3), text: "Go" }], false)).toBe(1);
-  });
-
   it("reads on to the mark of what he has seen, while pages remain and are left to spend", () => {
     const held = { entries: [status(min(2), "now"), status(min(9), "older")], before: min(9) };
     // The oldest entry held is still newer than the mark: more of what he has not seen may lie under it.

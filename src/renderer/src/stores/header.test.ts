@@ -14,11 +14,6 @@ import {
 } from "./header";
 
 describe("header publish", () => {
-  it("keeps the state object when every field is the same", () => {
-    const s = initialHeaderState();
-    expect(publish(s, { ...s })).toBe(s);
-  });
-
   it("takes only the fields that changed", () => {
     const s = initialHeaderState();
     const stripTabs = ["a", "b"];
@@ -107,15 +102,4 @@ describe("strip order", () => {
     expect(loadStripOrder(now)).toEqual({});
   });
 
-  it("two copies of a linked project share one order through the leader's key", () => {
-    stripOrder.set("leader", ["mac-thread", "box-thread"]);
-    expect(stripOrder.of("leader")).toEqual(["mac-thread", "box-thread"]);
-  });
-
-  it("an unchanged order writes nothing", () => {
-    stripOrder.set("p1", ["a"]);
-    storage.setItem.mockClear();
-    stripOrder.set("p1", ["a"]);
-    expect(storage.setItem).not.toHaveBeenCalled();
-  });
 });

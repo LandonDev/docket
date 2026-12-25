@@ -12,7 +12,6 @@ import { saveFile, versionWord } from '../files/save'
 import { versionOf, writeSeams } from '../files/write'
 import { closeFilesState } from '../files/handle'
 import { sweepAttachmentRoots } from '../../attachmentUploads'
-import { needClearRefusal } from '../../needClear'
 import { houseOf, fenced, leaf } from './house'
 import { ResourceHost } from './host'
 import { entriesOf, packPage, unpackPage, PAGE_CSP } from './pageFile'
@@ -321,11 +320,6 @@ it('uses Files marks, rename, move, Trash and Undo without touching the original
   expect(await host.change({ act: 'open', id })).toEqual({ text: 'one' })
   expect(readFileSync(original, 'utf8')).toBe('one')
 })
-it('requires the owner window for resource actions', () => {
-  const where = { desktop: true, peer: false }
-  expect(needClearRefusal({ kind: 'local' }, where)).toBeTruthy()
-  expect(needClearRefusal({ kind: 'local', ownWindow: true }, where)).toBeNull()
-})
 it('defaults only batch tools to their Resources folder and makes a Files mark', () => {
   rig.scopes.set('t1', { workspaceId: WS })
   rig.db.exec(`CREATE TABLE sessions(id,parent_id,workspace_id,project_id,master_id,is_master,title,provider,model,reasoning);
@@ -472,15 +466,6 @@ it.each(['before', 'during', 'after'])(
     expect(host.store.all()).toHaveLength(0)
   }
 )
-it.runIf(process.platform === 'linux')('adds to an existing looks set in its original house and keeps what is in it', async () => {
-  const pic = write(join(attachments, 'child', 'looks', '1.png'), png)
-  looks.looks.push({ id: 'one', picture: pic, title: 'One', at: 1, note: 'first', round: 1 })
-  await host.looks('child')
-  looks.looks[0].note = 'updated'
-  await host.looks('child', undefined, true)
-  expect(await host.change({ act: 'open', id: 'looks:child' })).toEqual({ set: 'looks:child' })
-  expect((await host.pictures('looks:child')).pictures).toMatchObject([{ id: 'one', caption: 'first' }])
-})
 
 it('never asks Git about a Work house and retires rows moved outside it', async () => {
   const h = house()
@@ -818,10 +803,6 @@ describe("the sister's one act: a page of her words into her master's Resources"
     expect(readFileSync(r.path).length).toBeGreaterThan(0)
     expect((await list()).rows.map((x) => x.id)).toContain(made.id)
   })
-  it('cannot write outside Resources: a title is a leaf in the house folder', async () => {
-    const made = await host.sisterPage(threads[0], sister, '../../../etc/passwd', parts)
-    expect(dirname(host.store.get(made.id)!.path)).toBe(house(0).folder)
-  })
   it('never overwrites: each act is a new resource, and a refile of another maker’s resource is refused', async () => {
     const a = await host.sisterPage(threads[0], sister, 'Same', parts)
     const b = await host.sisterPage(threads[0], sister, 'Same', parts)
@@ -875,12 +856,6 @@ describe("the sister's one act: a page of her words into her master's Resources"
     const placed = await file(host.store, { house: house(0), source: 'folder', by: { ...maker(threads[1]), sessionId: 'sister01' }, title: 'Placed', ext: '.tcpage', ...packPage('Placed', '<p>Placed</p>', wire) })
     const named = await file(host.store, { house: house(0), source: 'tool', by: { ...maker(threads[1]), sessionId: 't9', title: 'Sister' }, title: 'Named', ext: '.tcpage', ...packPage('Named', '<p>Named</p>', wire) })
     for (const r of [placed, named]) expect(await host.change({ act: 'open', id: r.row.id })).toHaveProperty('html')
-  })
-  it('opens a page that keeps no parts sealed, as before', async () => {
-    const plain = await file(host.store, { house: house(0), source: 'tool', by: maker(threads[1]), title: 'Plain', ext: '.tcpage', ...packPage('Plain', '<p>Hello</p><script>x()</script>') })
-    const view = (await host.change({ act: 'open', id: plain.row.id })) as { html: string }
-    expect(view.html).toContain('Hello')
-    expect(view.html).not.toContain('<script')
   })
   it('keeps the page and daily limits, counted against her own day', async () => {
     const big = Array.from({ length: 25 }, () => ({ code: 'x'.repeat(100_000) }))

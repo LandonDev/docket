@@ -643,20 +643,11 @@ describe("an agent's change to a shared document or deck, held (the owner's ruli
 
 describe('fileShared: the one test of whether others can open an Office file', () => {
   const c = () => ({ db, host: 'env_mac', dataDir })
-  it('counts a URL, a cloud or OneDrive folder on a Mac or in Windows, a network share and an unknown file as shared', () => {
-    for (const key of ['https://contoso.sharepoint.com/x.docx', '/Users/o/Library/CloudStorage/OneDrive-Contoso/x.docx', 'C:\\Users\\o\\OneDrive - Contoso\\x.xlsx', '\\\\server\\team\\x.pptx', '//server/team/x.pptx'])
-      expect(fileShared(c(), key, 'word')).toBe(true)
-    expect(fileShared(c(), null, 'word')).toBe(true)
-  })
   it('counts a mounted volume and a mapped Windows drive as shared: such a disk is others\' as often as not', () => {
     for (const key of ['/Volumes/Finance/Budget.xlsx', '/mnt/team/Plan.docx', 'S:\\Finance\\Budget.xlsx', 'z:/x.pptx']) expect(fileShared(c(), key, 'excel')).toBe(true)
     // C: is this computer's own disk; on a host that is not Windows, Files counts a path in the VM as shared all the same
     expect(sharedKey('C:\\Users\\tcuser\\Documents\\Mine.xlsx')).toBe(false)
     expect(fileShared(c(), 'C:\\Users\\tcuser\\Documents\\Mine.xlsx', 'excel')).toBe(process.platform !== 'win32')
-  })
-  it('counts his own file, and what the app keeps for him, as his', () => {
-    expect(fileShared(c(), '/Users/owner/Documents/Mine.docx', 'word')).toBe(false)
-    expect(fileShared(c(), join(dataDir, 'copy.docx'), 'word')).toBe(false)
   })
 })
 

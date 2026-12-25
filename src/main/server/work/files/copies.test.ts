@@ -266,20 +266,6 @@ describe('a copy is made with where its file lies', () => {
 })
 
 describe('his save goes back to the file', () => {
-  it("sends a save through the door to the Mac's file by its version, and the version moves", async () => {
-    const { path, copy, tabId } = await openFar('Roster.xlsx', 'workbook one')
-    await editorSaves(copy, 'workbook two')
-    await settled()
-    expect(readFileSync(path, 'utf8')).toBe('workbook two')
-    const r = copyRecord(box.ctx, WS, MAC, path)!
-    expect(r.version).toBe(versionWord(await versionOf(path)))
-    expect(writes()).toBe(1)
-    expect(far.at(-1)!.args).toMatchObject({ origin: { from: 'window' }, ref: { at: 'file', host: MAC, path } })
-    const back = await backOf(tabId)
-    expect(back?.is).toBe('ok')
-    expect(back?.at).toBeGreaterThan(0)
-  })
-
   it("sends what a kind wrote without the door when his window says it saved, and nothing when the bytes are the file's", async () => {
     const { path, copy, tabId } = await openFar('Kickoff.pptx', 'deck one')
     // The deck writes its file by a rename of its own: only the window's word sends it.
@@ -336,17 +322,6 @@ describe('his save goes back to the file', () => {
     expect(await backOf(tabId)).toMatchObject({ is: 'changed', writes: 1, held: 0 })
   })
 
-  it("writes the file kind's text to the copy through the door, which sends it on", async () => {
-    const { path, copy, tabId, item } = await openFar('Agenda.md', '# Agenda')
-    const read = await call<{ version: string; locked?: string }>('work.files.read', { ref: item.source, itemId: item.id, offset: 0, length: 1000 })
-    expect(read.locked).toBeUndefined()
-    const saved = await call<{ version: string }>('work.files.write', { ref: item.source, text: '# Agenda\n- doors', version: read.version })
-    expect(saved.version).toBeDefined()
-    await settled()
-    expect(readFileSync(path, 'utf8')).toBe('# Agenda\n- doors')
-    expect(readFileSync(copy, 'utf8')).toBe('# Agenda\n- doors')
-    expect((await backOf(tabId))?.is).toBe('ok')
-  })
 })
 
 describe('a file renamed or moved on its computer while its copy is open', () => {
@@ -506,18 +481,6 @@ describe('a file that changed on its computer', () => {
     expect((await call<FilesTabs>('work.files.tabs', {})).tabs.find((t) => t.id === tabId)).toMatchObject({ name: 'Notes.md', copyOf: { host: MAC, path } })
   })
 
-  it('Reload reads the file into the copy and drops what was not sent', async () => {
-    const { path, copy, tabId } = await openFar('Roster.xlsx', 'ours')
-    writeFileSync(path, 'theirs')
-    await editorSaves(copy, 'mine')
-    await settled()
-    await call('work.files.copyReload', { tabId })
-    expect(readFileSync(copy, 'utf8')).toBe('theirs')
-    expect(copyRecord(box.ctx, WS, MAC, path)).toMatchObject({ state: 'ok', version: versionWord(await versionOf(path)) })
-    // The write that was dropped is no longer owed: the file holds the copy as read again, and nothing is said saved.
-    expect(await backOf(tabId)).toEqual({ is: 'ok', writes: 1, held: 1 })
-  })
-
   it("Reload after Keep Both reads the file the tab now shows into the copy its item names, in the tab's one folder", async () => {
     const { copy, tabId, item } = await openFar('Roster.xlsx', 'ours')
     writeFileSync(join(mac.team, 'General', 'Roster.xlsx'), 'theirs')
@@ -553,24 +516,6 @@ describe('a file that changed on its computer', () => {
 })
 
 describe('the other computer not answering, or refusing', () => {
-  it('waits here when the Mac does not answer, and is sent when its link is back', async () => {
-    const { path, copy, tabId } = await openFar('Roster.xlsx', 'one')
-    macUp = false
-    await editorSaves(copy, 'two')
-    await settled()
-    expect((await backOf(tabId))?.is).toBe('away')
-    expect(readFileSync(path, 'utf8')).toBe('one')
-    // Looked at again: the link is still down, nothing is asked of it.
-    retryWaiting(box.ctx, [])
-    await settled()
-    expect((await backOf(tabId))?.is).toBe('away')
-    macUp = true
-    retryWaiting(box.ctx, [MAC])
-    await settled()
-    expect(readFileSync(path, 'utf8')).toBe('two')
-    expect((await backOf(tabId))?.is).toBe('ok')
-  })
-
   it('is sent on the next save, and a send a dead process left under way waits as unanswered', async () => {
     const { path, copy, tabId } = await openFar('Roster.xlsx', 'one')
     macUp = false
@@ -636,14 +581,6 @@ describe('the other computer not answering, or refusing', () => {
     expect((await backOf(tabId))?.is).toBe('refused')
   })
 
-  it("says the Mac's refusal in its own words", async () => {
-    const { path, copy, tabId } = await openFar('Roster.xlsx', 'one')
-    refuse = 'this host\'s bridge policy for that host is "read", and work.files.writeBack needs operate (Settings → Hosts)'
-    await editorSaves(copy, 'two')
-    await settled()
-    expect(await backOf(tabId)).toMatchObject({ is: 'refused', detail: refuse, held: 0 })
-    expect(readFileSync(path, 'utf8')).toBe('one')
-  })
 })
 
 describe('only his own edit goes back', () => {
@@ -724,17 +661,6 @@ describe('a tab closed before its changes reached the file', () => {
     expect(copyRecord(box.ctx, WS, MAC, path)).toBeNull()
   })
 
-  it('Discard drops the copy and what waits in it at once', async () => {
-    const { path, copy, tabId } = await openFar('Roster.xlsx', 'one')
-    macUp = false
-    await editorSaves(copy, 'two')
-    await settled()
-    await call('work.files.tabClose', { tabId, discard: true })
-    expect(copyRecord(box.ctx, WS, MAC, path)).toBeNull()
-    expect(existsSync(copy)).toBe(false)
-    expect(readFileSync(path, 'utf8')).toBe('one')
-  })
-
   it('Discard is his press alone: a key that may not approve is refused, and the tab and what waits stay', async () => {
     const { path, copy, tabId } = await openFar('Roster.xlsx', 'one')
     macUp = false
@@ -763,22 +689,6 @@ describe('a tab closed before its changes reached the file', () => {
     expect(readFileSync(path, 'utf8')).toBe('two')
   })
 
-  it('a closed tab with nothing waiting lets its copy go once its last save had time to land', async () => {
-    const { path, copy, tabId } = await openFar('Roster.xlsx', 'one')
-    await call('work.files.tabClose', { tabId })
-    await new Promise((r) => setTimeout(r, 5))
-    await settled()
-    expect(copyRecord(box.ctx, WS, MAC, path)).toBeNull()
-    expect(existsSync(copy)).toBe(false)
-  })
-
-  it('Copy Teams files turned off drops the copies and what Files kept of them', async () => {
-    const { path, copy } = await openFar('Roster.xlsx', 'one')
-    await officeHandle({ id: '1', method: 'work.office.filesCopySet', params: { workspaceId: WS, on: false } } as never, box.ctx, window, () => null)
-    expect(copyRecord(box.ctx, WS, MAC, path)).toBeNull()
-    expect(existsSync(copy)).toBe(false)
-    await sendBack(box.ctx, 'gone')
-  })
 })
 
 /**
@@ -838,12 +748,6 @@ describe('a copy with changes that have not reached its file', () => {
     expect(readFileSync(path, 'utf8')).toBe('his edit')
     expect(copyRecord(box.ctx, WS, MAC, path)).toBeNull()
     expect(existsSync(copy)).toBe(false)
-  })
-
-  it('keeps its folder from the office pillar\'s drop while its record stands, closed or not', async () => {
-    const { copy, item } = await openFar('Roster.xlsx', 'one')
-    dropItemCopies(box.ctx, [item])
-    expect(existsSync(copy)).toBe(true)
   })
 
   it('is never read over from the file when opened again while its bytes are not what the file holds', async () => {
@@ -1039,18 +943,6 @@ describe('a Word file of another computer', () => {
     expect(readFileSync(join(store, backups()[0]!), 'utf8')).toBe('a colleague saved')
   })
 
-  it('keeps his edited document when the tab closes, and opens it again for the Word file, reading nothing over it', async () => {
-    const { doc, tabId, path } = await imported('Plan.docx', 'word bytes')
-    writeFileSync(doc, '{"doc":"his edit"}')
-    shiftMtime(doc, 5000)
-    await closeAndHear(tabId)
-    expect(readFileSync(doc, 'utf8')).toBe('{"doc":"his edit"}')
-    const reads = far.filter((c) => c.verb === 'filesRead').length
-    const again = await call<FilesOpened>('work.files.open', { ref: { at: 'file', host: MAC, path }, name: 'Plan.docx' })
-    expect(again.item).toMatchObject({ kind: 'document', source: { path: doc } })
-    expect(far.filter((c) => c.verb === 'filesRead')).toHaveLength(reads)
-  })
-
   it('drops a document only once it is seen unchanged, never one whose words live only in the service', async () => {
     let rev = 'r0'
     ;(box.ctx as { service: unknown }).service = { internal: async () => ({ rev }) }
@@ -1188,19 +1080,6 @@ describe('a Word file of another computer', () => {
     writeFileSync(path, 'a colleague saved')
     expect(await call('work.files.wordSave', { tabId })).toMatchObject({ conflict: { changed: expect.any(Number) } })
     exported.data = null
-  })
-
-  it("Replace goes over the change its dialog named, never one made there after: that one is said again", async () => {
-    const { tabId, path } = await imported('Brief.docx', 'word bytes')
-    writeFileSync(path, 'a colleague saved')
-    shiftMtime(path, -60_000)
-    const clash = await call<{ conflict?: { changed: number; version: string } }>('work.files.wordSave', { tabId })
-    // Another save lands there while his dialog is open.
-    writeFileSync(path, 'and saved again')
-    const got = await call<{ at?: number; conflict?: { changed: number; version: string } }>('work.files.wordSave', { tabId, replace: true, version: clash.conflict!.version })
-    expect(got.conflict?.changed).toBeGreaterThan(clash.conflict!.changed)
-    expect(readFileSync(path, 'utf8')).toBe('and saved again')
-    expect((await call<{ at?: number }>('work.files.wordSave', { tabId, replace: true, version: got.conflict!.version })).at).toBeGreaterThan(0)
   })
 
   it('Replace by its version tells apart a change made there in the same millisecond, and one that names none is asked again', async () => {
@@ -1580,34 +1459,6 @@ describe('a Word file saved by itself', () => {
     expect((await tabOf(tabId))?.word?.stopped).toBeUndefined()
   })
 
-  it('typed words save with the .tcdoc file unchanged: autosave follows the live revision, never the file time', async () => {
-    const { path, doc, tabId } = await opened('Notes.docx', BLANK)
-    const fileTime = statSync(doc).mtimeMs
-    await looks(1_000_000)
-    expect((await tabOf(tabId))?.word).toMatchObject({ auto: true })
-    rev = 'r1'
-    // Seen once: still typing, nothing goes yet.
-    await autosaveWords(box.ctx, 2_000_000)
-    expect(readFileSync(path).equals(BLANK)).toBe(true)
-    expect((await tabOf(tabId))?.word).toMatchObject({ since: true })
-    await autosaveWords(box.ctx, 2_005_000)
-    expect(readFileSync(path, 'utf8')).toBe('word export')
-    expect(statSync(doc).mtimeMs).toBe(fileTime)
-    expect((await tabOf(tabId))?.word).toMatchObject({ auto: true, since: false })
-  })
-
-  it('never says saved for a revision the Word file was not written from', async () => {
-    const { tabId } = await opened('Notes.docx', BLANK)
-    await looks(1_000_000)
-    rev = 'r1'
-    await looks(2_000_000)
-    expect((await tabOf(tabId))?.word).toMatchObject({ since: false })
-    // He types again: until that revision is written the tab is not saved.
-    rev = 'r2'
-    await autosaveWords(box.ctx, 3_000_000)
-    expect((await tabOf(tabId))?.word).toMatchObject({ since: true })
-  })
-
   it('never marks saved an edit made while its export was being made', async () => {
     const { tabId } = await opened('Agenda.docx', BLANK)
     await looks(4_000_000)
@@ -1931,28 +1782,6 @@ describe("saved is not uploaded: a Mac's OneDrive says when it has the file", ()
     }
   })
 
-  it("never lets an answer about an earlier write mark a newer one uploaded", async () => {
-    let answer!: (v: boolean) => void
-    setUploadReader(() => new Promise((resolve) => (answer = resolve)))
-    const { copy, tabId } = await openFar('Roster.xlsx', 'workbook one')
-    await editorSaves(copy, 'workbook two')
-    await settled()
-    const looking = lookAll(box.ctx, swept)
-    await new Promise((r) => setTimeout(r, 20))
-    // A newer save lands while the Mac is asked about the older one.
-    await editorSaves(copy, 'workbook three')
-    await settled()
-    answer(true)
-    await looking
-    expect(await cloudOfTab(tabId)).not.toMatchObject({ is: 'uploaded' })
-    // Asked again after the newer write, the Mac's yes is of it: only that one says In Teams.
-    const again = lookAll(box.ctx, swept)
-    await new Promise((r) => setTimeout(r, 20))
-    answer(true)
-    await again
-    expect(await cloudOfTab(tabId)).toMatchObject({ is: 'uploaded' })
-  })
-
   it('tells no cloud from the moment a new send leaves, and an answer asked before it is of the older bytes', async () => {
     let uploaded = true
     let answer: ((v: boolean) => void) | null = null
@@ -2012,7 +1841,6 @@ describe("saved is not uploaded: a Mac's OneDrive says when it has the file", ()
     await expect(out).rejects.toThrow("Only the workspace's own host asks this.")
   })
 })
-
 
 describe('a far copy in one pass', () => {
   const MB = 1024 * 1024

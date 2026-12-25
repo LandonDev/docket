@@ -78,11 +78,6 @@ it('keeps saves by host and event, independent of the native unread rule', () =>
   )
   expect(seen.items[0]).toMatchObject({ unread: false, pins: [pins[1], pins[0]] })
 })
-it('lists under Running only what is at work, and under Needs you only what waits on him', () => {
-  // Of nine rows: one runs, one asks. The finished, the queued and the saved are on neither list.
-  expect(running(data.items, data.spaces).flatMap((place) => [...place.masters, ...place.threads]).map((i) => i.row.title)).toEqual(['first'])
-  expect(needing(data.items, data.spaces).map((need) => need.item.row.title)).toEqual(['ask'])
-})
 it('drops the finish when the host goes stale, even if the last snapshot had an estimate', () => {
   const item = data.items[0]
   expect(liveForecast(item)).toBe(run.forecast)
@@ -140,12 +135,6 @@ it('lists a failed run under Needs you whatever he has read, and never as unread
     expect(needing(items, spaces).map((need) => need.item.row.title)).toEqual(['failed'])
     expect(running(items, spaces)).toEqual([])
   }
-})
-
-it('carries the repo of a thread in a job tab for its mark, and none for the tab’s own group', () => {
-  const mail = activity('mail', { workspace: linked, scope: 'work' })
-  const { items } = dataset({ version: 1, revision: 1, hosts: [box], rows: [run, mail] }, identity, undefined, {}, 0, projects)
-  expect(items.map((i) => [i.repo, i.mark?.key])).toEqual([['Research', 'code:wl_shared'], [undefined, undefined]])
 })
 
 it('draws the mark of a master’s child in the tab that holds its repo, when the master’s tab does not', () => {

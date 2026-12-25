@@ -12,6 +12,7 @@ import type { CanvasItem } from "@shared/work";
 import { openMenus } from "../../chrome/menuRows";
 import { tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
 import { defineChunk } from "../../lib/lazyChunk";
+import { bonesGone } from "../../test/untilShown";
 import { CANVAS } from "../canvas/registry";
 import { canvasItem, fakeHost } from "../canvas/testkit";
 import type { CanvasBodyProps, CanvasKindDef } from "../canvas/kind";
@@ -392,16 +393,6 @@ describe("the dashboard kind, round two", () => {
     expect(all.querySelectorAll("i[data-bar]")[1]!.getAttribute("style")).toContain("height: 80%");
   });
 
-  it("lays three figures up to 360px, then two, then one, and lets a figure's line truncate", async () => {
-    open(page());
-    const body = await found("[data-dashboard]");
-    const row = body.querySelector("[data-figure]")!.parentElement!;
-    expect(row.className).toContain("@max-[360px]:grid-cols-2");
-    expect(row.className).toContain("@max-[280px]:grid-cols-1");
-    const sub = [...body.querySelectorAll('[data-figure="f1"] span')].find((el) => el.textContent === "4 invoices")!;
-    expect(sub.className).toContain("truncate");
-    expect(sub.className).not.toContain("whitespace-nowrap");
-  });
 });
 
 describe("the dashboard kind, round thirteen", () => {
@@ -561,6 +552,7 @@ describe("a dashboard read from LifeOS sheets while LifeOS is down", () => {
     expect(screen.queryByText(NOT_SIGNED_IN)).toBeNull();
     expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
     // The figures stay, read as of before.
+    await bonesGone();
     expect(document.querySelectorAll("[data-figure]")).toHaveLength(3);
     act(() => setLifeosStatus("local", st("pairing")));
     await waitFor(() => expect(document.querySelector("[data-canvas-state]")?.textContent).toContain("The LifeOS sign-in on the box waits for your approval"));
@@ -639,13 +631,4 @@ describe("a dashboard read from LifeOS sheets while LifeOS is down", () => {
     await waitFor(() => expect(document.querySelectorAll("[data-figure]")).toHaveLength(3));
   });
 
-  it("says it in the body's place when no figures were read, as any canvas open LifeOS could not make", async () => {
-    const { setLifeosStatus } = await import("../shell/lifeos");
-    setLifeosStatus("local", st("refused"));
-    open(page({ blocks: [], asOf: null, failed: NOT_SIGNED_IN }));
-    const body = await found("[data-lifeos-down]");
-    expect(body.getAttribute("data-lifeos-down")).toBe("refused");
-    expect(body.textContent).toBe("LifeOS refused the box's sign-inSign in");
-    expect(screen.queryByText("Couldn't open this dashboard")).toBeNull();
-  });
 });

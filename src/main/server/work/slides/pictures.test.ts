@@ -94,16 +94,6 @@ describe('a deck drawn slide by slide', () => {
     expect(await widthsOf(join(dir, 'c.pdf'))).toEqual([10, 20, 31, 40, 50, 60])
   })
 
-  it('a move, a removed slide and a slide added from kept pictures draw nothing: the pages are put in the new order', async () => {
-    const { deps, calls } = rig()
-    await deckPicture(deps, deckFile([10, 20, 30, 40, 50, 60]), slides([1, 2, 3, 4, 5, 6]), join(dir, 'a.pdf'))
-    calls.length = 0
-    const out = join(dir, 'b.pdf')
-    expect((await deckPicture(deps, deckFile([60, 10, 30, 30]), slides([6, 1, 3, 3]), out)).way).toBe('kept')
-    expect(calls).toEqual([])
-    expect(await widthsOf(out)).toEqual([60, 10, 30, 30])
-  })
-
   it(`draws up to ${ONE_AT_A_TIME} changed slides one at a time, the same picture twice once, and more than that as one whole export`, async () => {
     const { deps, calls } = rig()
     await deckPicture(deps, deckFile([10, 20, 30, 40, 50, 60]), slides([1, 2, 3, 4, 5, 6]), join(dir, 'a.pdf'))

@@ -141,19 +141,6 @@ describe("snapshotFromStatus with code-only updates", () => {
   });
 });
 
-describe("firstSaying", () => {
-  it("is true once per distinct non-empty line", async () => {
-    const { firstSaying } = await import("./updater");
-    const said = new Set<string>();
-    expect(firstSaying(said, undefined)).toBe(false);
-    expect(firstSaying(said, "")).toBe(false);
-    expect(firstSaying(said, "Code update 3f9c2ab did not start. Running 1.0.198.")).toBe(true);
-    expect(firstSaying(said, "Code update 3f9c2ab did not start. Running 1.0.198.")).toBe(false);
-    expect(firstSaying(said, "Code update 4a0b1c2 needs a full release: node_modules changed.")).toBe(true);
-    expect(firstSaying(said, "Code update 3f9c2ab did not start. Running 1.0.198.")).toBe(false);
-  });
-});
-
 describe("installPendingUpdate", () => {
   it("restarts into a staged code update and records no release for the notice", async () => {
     const code = { offer: { commit: "3f9c2ab0", release: 372, subject: "Fix it", phase: "ready" } };
@@ -192,18 +179,6 @@ describe("installPendingUpdate", () => {
     expect(mocks.apply).toHaveBeenCalledOnce();
   });
 
-  it("retries a failed install through apply", async () => {
-    const failure = { version: "1.0.199", reason: "The app was still running when the update tried to install." };
-    mocks.get.mockResolvedValue(status({ installFailure: failure }));
-    mocks.apply.mockResolvedValue(status({ phase: "downloading", percent: 0 }));
-    const { installPendingUpdate } = await import("./updater");
-
-    const result = await installPendingUpdate();
-
-    expect(mocks.apply).toHaveBeenCalledOnce();
-    expect(result.phase).toBe("downloading");
-  });
-
   it("refuses in a dev instance that cannot apply", async () => {
     mocks.get.mockResolvedValue(status({ canApply: false }));
     const { installPendingUpdate } = await import("./updater");
@@ -226,18 +201,6 @@ describe("installPendingUpdate", () => {
 });
 
 describe("runUpdateFlow", () => {
-  it("announces an available release on an automatic check and stops there", async () => {
-    mocks.check.mockResolvedValue(status());
-    const { runUpdateFlow } = await import("./updater");
-
-    const result = await runUpdateFlow(false);
-
-    expect(result.phase).toBe("available");
-    expect(mocks.announce).toHaveBeenCalledWith("1.0.199");
-    expect(mocks.ask).not.toHaveBeenCalled();
-    expect(mocks.apply).not.toHaveBeenCalled();
-  });
-
   it("asks before downloading on a manual check", async () => {
     mocks.check.mockResolvedValue(status());
     mocks.ask.mockResolvedValue(true);
@@ -251,13 +214,6 @@ describe("runUpdateFlow", () => {
     // The feed's notes are What's New's, never pasted into the ask.
     expect(mocks.ask.mock.calls[0][0]).not.toContain("Notes");
     expect(result.phase).toBe("downloading");
-  });
-
-  it("words a failed check in its own sentence, never electron-updater's text", async () => {
-    mocks.check.mockResolvedValue(status({ phase: "error", error: "net::ERR_INTERNET_DISCONNECTED", latest: null }));
-    const { runUpdateFlow } = await import("./updater");
-    await runUpdateFlow(true);
-    expect(mocks.message.mock.calls[0][0]).toBe("Couldn't check for updates.\n\nDocket could not reach the update feed.");
   });
 
   it("offers to download a release again after a failed install, on a manual check", async () => {

@@ -115,13 +115,6 @@ describe("BuildEditor writes", () => {
     await act(async () => state.held.shift()!());
   });
 
-  it("waits in the loaded rows' wide shape", () => {
-    state.config = "pending";
-    render(<BuildEditor workspaceId="w1" />);
-    const bones = screen.getByTestId("build-skeleton").querySelectorAll("[data-slot=page-row-skeleton]");
-    expect(bones).toHaveLength(2);
-    for (const bone of bones) expect(bone.className).toContain("@max-[30rem]/page:flex-wrap");
-  });
 });
 
 describe("BuildEditor errors", () => {

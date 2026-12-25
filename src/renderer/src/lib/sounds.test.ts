@@ -16,7 +16,6 @@ import {
   playCue,
   resetSoundCues,
   saveSoundsEnabled,
-  SOUNDS_DEFAULT,
   SOUNDS_VOLUME,
 } from "./sounds";
 
@@ -58,11 +57,6 @@ describe("sounds", () => {
   afterEach(() => {
     localStorage.removeItem(KEY);
     resetSoundCues();
-  });
-
-  it("defaults to on", () => {
-    expect(SOUNDS_DEFAULT).toBe(true);
-    expect(loadSoundsEnabled()).toBe(true);
   });
 
   /** The engine is its own chunk: a cue plays once the import has answered. */

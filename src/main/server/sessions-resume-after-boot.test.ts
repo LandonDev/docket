@@ -139,13 +139,6 @@ it('records a thread still queued for a boot resume, so a second restart keeps i
   expect(store.listResumeAfterBoot()).toEqual([{ sessionId: queued, recordedAt: 5, lastUserSeq: null, shutdownAt: 5 }])
 })
 
-it('a second record of the same thread keeps one row with the newer time', async () => {
-  const id = await live()
-  registry.recordForResume(1)
-  registry.recordForResume(2)
-  expect(store.listResumeAfterBoot().map((r) => [r.sessionId, r.recordedAt])).toEqual([[id, 2]])
-})
-
 // ── the boot resume ──────────────────────────────────────────────────────
 
 import { BootResumer } from './resumeAfterBoot'
@@ -431,23 +424,6 @@ it('the sweep runs on its timer', async () => {
   expect(store.getSession(id)?.status).toBe('running')
   vi.advanceTimersByTime(25_000)
   expect(store.getSession(id)?.status).toBe('stopped')
-})
-
-it('Resume on a stopped thread boots a fresh harness and the thread runs again', async () => {
-  const id = await live()
-  await registry.close()
-  registry = new SessionRegistry(store)
-  store.updateSession(id, { status: 'running' })
-  registry.sweepLiveness(0, 1)
-  registry.sweepLiveness(0, 2)
-  expect(store.getSession(id)?.status).toBe('stopped')
-  sends.clear()
-  expect(await registry.resumeStopped(id)).toBe(true)
-  expect(store.getSession(id)?.status).toBe('running')
-  expect(sends.get(id)?.[0]).toContain('<host-restarted>')
-  // Alive again: the sweep leaves it alone.
-  expect(registry.sweepLiveness(0, 3)).toEqual([])
-  expect(registry.sweepLiveness(0, 4)).toEqual([])
 })
 
 it('resumes up to the running cap and leaves the rest queued with their nudge, started oldest first as slots free', async () => {

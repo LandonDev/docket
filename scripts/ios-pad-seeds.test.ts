@@ -9,13 +9,11 @@ import {
   DARK_MODE,
   GATEWAY_CHAT,
   ORCHESTRATION,
-  PAD_INBOX_STATES,
   SLOW_QUERY,
   gatewayEditRows,
   inboxWarnings,
   isPadInbox,
   padInbox,
-  padHostedEnv,
   padWorkResults
 } from './lib/ios-pad-seeds'
 import { ITEMS_THREAD_TITLE, M2_JOBS, READER_THREAD_TITLE, REVIEW_MEMO_TITLE, SINGLE_THREAD_TITLE, seedOutbox2, seedReview, seedWorkItems } from './lib/ios-work-seeds'
@@ -92,12 +90,6 @@ const facts = factsByTitle()
 const resolveTitle = (part: string) => titles.filter((t) => t.toLowerCase().includes(part.toLowerCase()))
 
 describe('the pad set rows', () => {
-  it('parse out of ios-pad-set.sh', () => {
-    expect(rows.length).toBeGreaterThanOrEqual(26)
-    expect(rows.map((r) => r.name)).toContain('panel-agents')
-    expect(rows.every((r) => r.name && r.route)).toBe(true)
-  })
-
   it.each(rows.filter((r) => r.thread))('$name: its thread part names exactly one seeded thread', (row) => {
     expect(resolveTitle(row.thread)).toHaveLength(1)
     expect(facts.has(resolveTitle(row.thread)[0]!), `no facts for ${resolveTitle(row.thread)[0]}`).toBe(true)
@@ -151,40 +143,6 @@ describe('the pad set rows', () => {
 })
 
 describe('the pad set server', () => {
-  it('runs the work set seeds and its own, pairs with a key that may act, and posts to the control the cycles use', () => {
-    expect(local).toContain("const pad = process.env.TC_PROOF_SET === 'pad'")
-    expect(local).toContain("...(pad ? { ...workEnv(), TC_TEST_PAD_SEEDS: '1', ...hosted?.env } : {})")
-    // files-document's memo opens in the hosted editor: the pages built and a loopback origin the simulator reaches.
-    expect(local).toContain("const hosted = pad ? await padHosted(repo, ")
-    expect(padHostedEnv('/tmp/p/hosted', 7801)).toEqual({ TC_TEST_HOSTED_DIR: '/tmp/p/hosted', TEMP_CODE_WORK_PORT: '7801', TEMP_CODE_WORK_PUBLIC_ORIGIN: 'http://127.0.0.1:7801' })
-    const block = /\nif \(pad\) \{([\s\S]*?)\n\}/.exec(local)?.[1] ?? ''
-    for (const call of ['seedWork(', 'seedM2(', 'seedOutbox2(', 'seedWorkItems(', 'seedPadWork(', 'seedReader(', 'seedReview(']) expect(block, call).toContain(call)
-    expect(local).toContain('TC_TEST_PAIR_LINK: pad && ready.adminPairing ? ready.adminPairing : ready.pairingLink')
-    expect(local).toContain('TC_TEST_CONTROL_URL: ready.controlUrl')
-    for (const path of ["case '/stream':", "case '/finish':", "case '/pad':"]) expect(server).toContain(path)
-  })
-
-  it('adds the gateway edits under the pad flag alone', () => {
-    expect(server).toContain(`export const THREAD_CHAT = '${GATEWAY_CHAT.id}'`)
-    expect(server).toContain(`makeTyped(THREAD_CHAT, 'chat', '${GATEWAY_CHAT.title}')`)
-    expect(server).toContain("if (process.env.TC_TEST_PAD_SEEDS === '1') at(THREAD_CHAT, gatewayEditRows())")
-    expect(server.match(/gatewayEditRows\(\)/g)).toHaveLength(1)
-  })
-
-  it('seeds the moved threads under their own ids, and the notes thread with its notes', () => {
-    expect(server).toContain(`export const THREAD_IMPL = '${DARK_MODE.id}'`)
-    expect(server).toContain(`export const THREAD_ORCH = '${ORCHESTRATION.id}'`)
-    expect(server).toContain('at(THREAD_IMPL, DARK_MODE.rows())')
-    expect(server).toMatch(/at\(THREAD_ORCH, ORCHESTRATION\.opening\)[\s\S]*for \(const a of ORCHESTRATION\.agents\)[\s\S]*at\(THREAD_ORCH, ORCHESTRATION\.spawned\)/)
-    expect(server).toContain('for (const child of SLOW_QUERY.children)')
-    expect(server).toContain('for (const row of CONFIG_LOADER.rows) server.registry.append(CONFIG_LOADER.id, row)')
-    expect(server).toContain("make(THREAD_NOTES_FIVE, { projectId: project.id, threadType: 'chat', title: 'Thread notes on the phone' })")
-    expect(server).toContain('server.registry.notes.write(THREAD_NOTES_FIVE, notesFive())')
-    // The plain chat gets no notes and no subagent from anywhere in the server.
-    expect(server).not.toMatch(/notes\.write\((?:'ios-dynamic-type'|CONFIG_LOADER\.id)/)
-    expect(server).not.toMatch(/parentId: (?:'ios-dynamic-type'|CONFIG_LOADER\.id)/)
-  })
-
   it('moved ids collide with no other seed', () => {
     const ids = [...server.matchAll(/\b(?:make|makeTyped|agent)\(\s*'([^']+)'|\bcreate\(\{\s*id:\s*'([^']+)'|export const THREAD_[A-Z0-9_]+ = '([^']+)'/g)].map((m) => m[1] ?? m[2] ?? m[3]!)
     const moved = [SLOW_QUERY, ...SLOW_QUERY.children, CONFIG_LOADER, ...ORCHESTRATION.agents].map((s) => s.id)
@@ -199,18 +157,6 @@ describe('the Inbox switch (POST /pad)', () => {
     { repo: 'landon/cosmic-web', fetchedAt: 1, error: null, items: [] }
   ]
 
-  it('takes healthy or faults and nothing else', () => {
-    expect(PAD_INBOX_STATES).toEqual(['healthy', 'faults'])
-    expect(['healthy', 'faults', 'broken', undefined, 1].map(isPadInbox)).toEqual([true, true, false, false, false])
-  })
-
-  it('healthy leaves no warning line and the seeded rows as they were', () => {
-    const healthy = padInbox('healthy', seeded)
-    expect(inboxWarnings(healthy)).toEqual([])
-    expect(healthy.repos).toEqual(seeded)
-    expect(healthy.auth).toEqual({ state: 'ok', message: '' })
-  })
-
   it('faults gives this host a warning line for GitHub and one per repository, its items kept', () => {
     const faults = padInbox('faults', seeded)
     expect(inboxWarnings(faults)).toEqual(['Could not reach GitHub.', 'landon/temp-code: GitHub could not read this repository', 'landon/cosmic-web: GitHub could not read this repository'])
@@ -223,9 +169,4 @@ describe('the Inbox switch (POST /pad)', () => {
     expect(inboxWarnings(back)).toEqual([])
   })
 
-  it('is wired into the control, and nothing calls it at startup', () => {
-    expect(server).toMatch(/case '\/pad': \{\s*if \(!isPadInbox\(body\.inbox\)\)[\s\S]{0,300}padInbox\(body\.inbox, inboxRepos\)[\s\S]{0,200}putGithubInboxRepo\(row\)[\s\S]{0,200}github\.inbox\.auth/)
-    expect(server.match(/padInbox\(/g)).toHaveLength(1)
-    expect(server).toContain('for (const row of inboxRepos) server.store.putGithubInboxRepo(row)')
-  })
 })

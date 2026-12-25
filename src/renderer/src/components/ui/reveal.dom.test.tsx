@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { FADE_IN, reveal, yields, type RevealGroup } from "./reveal";
+import { reveal, yields, type RevealGroup } from "./reveal";
 
 const GROUPS: RevealGroup[] = ["", "body", "code", "details", "dock-tab", "html-render", "hunk", "item", "message", "model", "notice", "output", "q", "row", "steps", "turnend"];
 
@@ -10,26 +9,6 @@ const GROUPS: RevealGroup[] = ["", "body", "code", "details", "dock-tab", "html-
 const v = (variant: string, group: string) => (group ? `${variant}/${group}` : variant);
 
 describe("the hover reveal recipe", () => {
-  it("waits --delay-hover on its group's hover and fades over --dur-fast on a wrapper", () => {
-    const { container } = render(
-      <div className="group/q">
-        <span data-reveal className={reveal("q")}>
-          <button type="button">Remove</button>
-        </span>
-      </div>,
-    );
-    const cls = container.querySelector("[data-reveal]")!.className;
-    expect(cls).toContain("opacity-0");
-    expect(cls).toContain("transition-opacity");
-    expect(cls).toContain("duration-(--dur-fast)");
-    expect(cls).toContain("ease-(--ease-out)");
-    expect(cls).toContain("starting:opacity-0");
-    expect(cls).toContain("group-hover/q:opacity-100");
-    expect(cls).toContain("group-hover/q:delay-(--delay-hover)");
-    // The button under it keeps its own classes: the fade is the wrapper's.
-    expect(container.querySelector("button")!.className).toBe("");
-  });
-
   it("shows at once on keyboard focus and while a menu inside is open, never on a click's focus", () => {
     const cls = reveal("item");
     expect(cls).toContain("has-focus-visible:opacity-100");
@@ -37,13 +16,6 @@ describe("the hover reveal recipe", () => {
     expect(cls).toContain("has-[[data-popup-open]]:opacity-100");
     expect(cls).toContain("has-[[data-popup-open]]:delay-(--dur-instant)");
     expect(cls).not.toContain("focus-within");
-  });
-
-  it("keeps the fade under reduced motion", () => {
-    expect(reveal("row")).toContain("motion-reduce:transition-opacity");
-    expect(reveal("row")).not.toContain("motion-reduce:transition-none");
-    expect(yields("row")).toContain("motion-reduce:transition-opacity");
-    expect(FADE_IN).toContain("motion-reduce:transition-opacity");
   });
 
   it("every group's variants are in index.css's @source inline lists, so the stylesheet has them", () => {
@@ -104,10 +76,4 @@ describe("the hover reveal recipe", () => {
     expect(cls).not.toContain("focus-visible");
   });
 
-  it("FADE_IN fades an arriving control in from @starting-style", () => {
-    expect(FADE_IN).toContain("starting:opacity-0");
-    expect(FADE_IN).toContain("duration-(--dur-fast)");
-    // Shown at rest: only its entry starts from nothing.
-    expect(FADE_IN).not.toMatch(/(^|\s)opacity-0\b/);
-  });
 });

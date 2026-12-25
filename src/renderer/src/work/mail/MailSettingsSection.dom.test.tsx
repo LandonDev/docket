@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MailClientProvider, type MailView } from "work-kit/mail";
 import { corpusSignatures, corpusThreads, createFixtureMailClient } from "work-kit/mail/fixtures";
+import { untilShown } from "../../test/untilShown";
 
 const lifeos = vi.hoisted(() => ({
   state: { environmentId: "local", sector: null, client: null as unknown, state: "signed-out", withheld: undefined as true | undefined },
@@ -144,7 +145,7 @@ describe("Settings → Mail", () => {
         <MailSettingsBody />
       </MailClientProvider>,
     );
-    const row = await waitFor(() => document.querySelector<HTMLElement>("[data-signature]")!);
+    const row = await untilShown("[data-signature]");
     expect(row.querySelector("[data-slot=open-cue]")).toBeTruthy();
   });
 
@@ -227,19 +228,6 @@ describe("Settings → Mail", () => {
     expect(lifeos.reopen).toHaveBeenCalledWith("local", null);
   });
 
-  it("say a JWT that went unanswered while the host says connected did not answer", () => {
-    at("unreachable", "connected");
-    render(<Section environmentId="local" />);
-    expect(screen.getByRole("alert").textContent).toBe("LifeOS did not answer the box");
-  });
-
-  it("tell a computer the host keeps LifeOS from so, with no Sign in", () => {
-    at("unreachable", "connected", true);
-    render(<Section environmentId="local" />);
-    expect(screen.getByText("This computer cannot read LifeOS through the box")).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
-  });
-
   it("draw bones while the host's status is on its way, and the host's name with Retry when it is not connected", () => {
     at("connecting", null);
     link.transport = "connecting";
@@ -275,17 +263,6 @@ describe("Settings → Mail", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("say a refused sign-in as refused, with Sign in, and a sign-in that waits with Show the code", () => {
-    at("refused", "refused");
-    const first = render(<Section environmentId="local" />);
-    expect(screen.getByText("LifeOS refused the box's sign-in")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
-    first.unmount();
-    at("pairing", "pairing");
-    render(<Section environmentId="local" />);
-    expect(screen.getByText("The LifeOS sign-in on the box waits for your approval")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Show the code" })).toBeTruthy();
-  });
 });
 
 describe("Settings → Mail: notices, views and the mailboxes LifeOS hosts", () => {

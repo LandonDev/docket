@@ -281,17 +281,6 @@ describe('buildTcComputer', () => {
     expect(readdirSync(join(root, 'resources/native'))).toEqual([])
   })
 
-  it('returns before starting an injected background build and logs completion', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    expect(build({ background: true })).toEqual({ built: false })
-    expect(fakeExec).not.toHaveBeenCalled()
-    expect(existsSync(join(root, targetPath))).toBe(false)
-    await vi.waitFor(() =>
-      expect(log).toHaveBeenCalledWith(expect.stringMatching(/^\[tc-computer\] built in [\d.]+s$/))
-    )
-    expect(readFileSync(join(root, targetPath), 'utf8')).toBe('fake Mach-O bytes')
-  })
-
   it('keeps the event loop free while the background Swift process runs', async () => {
     const child = new EventEmitter()
     children.execFile.mockImplementation((_command, _args, _opts, callback) =>

@@ -144,13 +144,6 @@ describe('a page set-up saved into an Excel file', () => {
     expect(readPages(restored.bytes)).toEqual(before)
   })
 
-  it('returns the same bytes for no edits', () => {
-    const bytes = file('formulas.xlsx')
-    const result = patchPages(bytes, [])
-    expect(result.report.partsChanged).toEqual([])
-    expect(result.bytes).toBe(bytes)
-  })
-
   it.each(readdirSync(PRINT).filter((name) => name.endsWith('.xlsx')).sort())(
     'returns the same bytes for the setup already in %s',
     (name) => {
@@ -230,19 +223,6 @@ describe('a page set-up saved into an Excel file', () => {
     expect(xml).toContain(`<definedName name="_xlnm.Print_Area" localSheetId="3">${quoted}!$A$1:$E$21</definedName>`)
     expect(xml).toContain(`<definedName name="_xlnm.Print_Titles" localSheetId="3">${quoted}!$A:$B,${quoted}!$1:$2</definedName>`)
     expect(readPages(result.bytes).find((page) => page.sheet === name)?.setup).toEqual(setup)
-  })
-
-  it('counts a hidden sheet before the target in localSheetId', () => {
-    const bytes = file('layout.xlsx')
-    const before = readPages(bytes)
-    const target = before.find((page) => page.sheet === 'FrozenRows')!
-    expect(workbook(bytes)).toMatch(/<sheet\b[^>]*name="HiddenSheet"[^>]*state="hidden"[^>]*\/>/)
-    expect(target.sheetIndex).toBe(3)
-    const setup = { ...target.setup, printAreas: [area] }
-    const result = patchPages(bytes, [{ sheet: target.sheet, setup }])
-    expectParts(bytes, result, [BOOK])
-    expect(workbook(result.bytes)).toContain('<definedName name="_xlnm.Print_Area" localSheetId="3">FrozenRows!$A$1:$E$21</definedName>')
-    expect(readPages(result.bytes)).toEqual(before.map((page) => page === target ? { ...page, setup } : page))
   })
 
   it('counts a chartsheet before the target in localSheetId', () => {

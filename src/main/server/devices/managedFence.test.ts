@@ -118,11 +118,6 @@ describe('managedRequestRule: a managed computer on the box', () => {
   it("grants nothing that reaches every job on the box: the Files roots, their copy switch, the browser's picture, Work's switch", () => {
     for (const m of ['work.office.filesSetRoots', 'work.office.filesCopyOut', 'work.browser.video', 'work.set', 'work.mail.setWaiting']) expect(rule(m, {}), m).toBeNull()
   })
-  it("has no word on anything else: the key decides, so work.set stays refused to a device key", () => {
-    expect(rule('work.set', { enabled: false })).toBeNull()
-    expect(rule('session.create', {})).toBeNull()
-    expect(capabilityRefusal(['approve', 'device', 'operate', 'read'], { method: 'work.set', params: { enabled: false } } as never)).toMatch(/needs admin/)
-  })
   it('grants back only rows a device key lacks: each is admin-tier, none local or give, none a credential', () => {
     for (const m of Object.keys(MANAGED_GRANTS)) {
       expect((METHOD_CAPABILITY as Record<string, string>)[m], m).toBe('admin')

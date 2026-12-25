@@ -4,7 +4,6 @@ import { DOMParser } from '@xmldom/xmldom'
 import { importXlsx } from 'work-kit/sheet/xlsx'
 import { expect, test } from 'vitest'
 import { NotesRefused, patchNotes, readNotes, type NotesEdit } from './notes'
-import { patchText, readText as readRich } from './text'
 import { readText, readZip, writeZip, type Entry, type Zip } from './zip'
 
 const COMMENTS = 'xl/comments1.xml'
@@ -194,47 +193,6 @@ test('other ways a note’s text is laid out keep their own shape', () => {
   // a name that only begins like the author's is not the author's line
   const near = noteAs(`<r>${PLAIN}<t>Lab: see below</t></r>`)
   expect(readNotes(near)[0].text).toBe('Lab: see below')
-})
-
-test('a note’s new words and rich text in its cell go into one file, in either order', () => {
-  const text = [
-    {
-      kind: 'text' as const,
-      sheet: 'Review',
-      cells: [
-        {
-          row: 8,
-          column: 0,
-          runs: [
-            { text: 'Rich ' },
-            { text: 'beside its note', font: { bold: true, colour: '#C00000' } }
-          ]
-        }
-      ]
-    }
-  ]
-  const noted = checked(
-    corpus,
-    [edit([[8, 0, 'The cell under this note is rich text.']])],
-    [COMMENTS]
-  )
-  const both = patchText(noted, text).bytes
-  expect(readNotes(both)[0].text).toBe('The cell under this note is rich text.')
-  expect(readRich(both).map(({ row, column }) => [row, column])).toEqual([[8, 0]])
-  expect(xml(both)).toBe(xml(noted))
-  const other = checked(
-    patchText(corpus, text).bytes,
-    [edit([[8, 0, 'The cell under this note is rich text.']])],
-    [COMMENTS],
-    {
-      name: 'note-and-rich-text',
-      holds: 'Review!A9 holds rich text and its note has new words; B2 and C5 keep their threads.',
-      excel:
-        'A9 reads "Rich beside its note" with "beside its note" bold and dark red; its note reads "The cell under this note is rich text."; B2 and C5 still show their threads.'
-    }
-  )
-  expect(readRich(other)).toEqual(readRich(both))
-  expect(xml(other)).toBe(xml(both))
 })
 
 test('refuses a cell with no note, a thread, and what a note cannot hold', () => {

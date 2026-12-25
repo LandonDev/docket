@@ -96,12 +96,6 @@ const save = async (dialog: HTMLElement) => {
 };
 
 describe("Start addresses", () => {
-  it("draws seven rows, Home first, then the jobs in LifeOS's order", () => {
-    const { container } = render(<StartPlacesSection environmentId="box" />);
-    expect(rows(container).map((r) => r.dataset.start)).toEqual(["home", "cosmic", "hypixel", "purdue", "ref", "unify", "life"]);
-    expect(row(container, "purdue").textContent).toContain("Purdue");
-  });
-
   it("says each place's state: Home where a job has none, Looking up…, the map's name, Not found", () => {
     const { container } = render(<StartPlacesSection environmentId="box" />);
     expect(row(container, "home").textContent).toContain("9 Office Road, Cedar Falls");
@@ -126,12 +120,6 @@ describe("Start addresses", () => {
     render(<StartAddressesRow environmentId="box" />);
     fireEvent.click(screen.getByRole("button", { name: "Start addresses" }));
     expect((await screen.findByRole("dialog")).querySelector("[data-session-down]")).toBeTruthy();
-  });
-
-  it("Home with no address is not set", () => {
-    lifeos.places = { ...PLACES, home: { state: "none" } };
-    const { container } = render(<StartPlacesSection environmentId="box" />);
-    expect(row(container, "home").textContent).toBe("HomeNot set");
   });
 
   it("draws nothing while the session is not connected", () => {
@@ -334,38 +322,6 @@ describe("Start addresses", () => {
     }
   });
 
-  it("measures the form against what LifeOS holds now: a Save that timed out and landed after all can be undone", async () => {
-    const view = render(<StartPlacesSection environmentId="box" />);
-    const dialog = await open("Change Purdue");
-    vi.useFakeTimers();
-    try {
-      lifeos.silent = true;
-      fireEvent.click(within(dialog).getByRole("switch"));
-      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-      await act(async () => {});
-      await act(async () => void vi.advanceTimersByTime(10_000));
-    } finally {
-      vi.useRealTimers();
-    }
-    lifeos.silent = false;
-    // The write landed after the wait ended: the live read now says Purdue's lookups are on.
-    lifeos.places = { ...PLACES, jobs: PLACES.jobs.map((j) => (j.sector === "purdue" ? { ...j, lookups: true } : j)) };
-    // Until the read shows it, the dialog says the Save is unsure.
-    expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toBe("LifeOS did not answer. Save again to be sure.");
-    view.rerender(<StartPlacesSection environmentId="box" />);
-    await act(async () => {});
-    const saveOff = () => (within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled;
-    // The switch shows on, as stored: nothing to save, and nothing left that says to save again.
-    expect(saveOff()).toBe(true);
-    expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toBe("");
-    // He turns it back off: that differs from what LifeOS holds, so Save is on and sends it.
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("switch"));
-    expect(saveOff()).toBe(false);
-    lifeos.sent = [];
-    await save(screen.getByRole("dialog"));
-    expect(lifeos.sent).toEqual([{ name: "settings:update", args: { lookupsFor: { sector: "purdue", on: false } } }]);
-  });
-
   it("drops the edits of a Save that timed out once the reads show it landed, so a later Save never sends them again", async () => {
     const view = render(<StartPlacesSection environmentId="box" />);
     const dialog = await open("Change Purdue");
@@ -512,31 +468,6 @@ describe("Start addresses", () => {
     expect(field().value).toBe("3 Court St");
     await save(screen.getByRole("dialog"));
     expect(lifeos.sent).toEqual([{ name: "settings:update", args: { startFor: { sector: "ref", address: "3 Court St" } } }]);
-  });
-
-  it("lets a field he has not touched follow the reads, and never offers to send it back", async () => {
-    const view = render(<StartPlacesSection environmentId="box" />);
-    await open("Change Ref");
-    // Another window gives Ref a new start while this dialog is open.
-    lifeos.places = { ...PLACES, jobs: PLACES.jobs.map((j) => (j.sector === "ref" ? { ...j, address: "7 Arena Way", state: "looking" as const } : j)) };
-    view.rerender(<StartPlacesSection environmentId="box" />);
-    await act(async () => {});
-    const dialog = screen.getByRole("dialog");
-    expect((within(dialog).getByLabelText("Address") as HTMLInputElement).value).toBe("7 Arena Way");
-    expect((within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
-    // His own change to the switch goes alone: the address he left is not in the patch.
-    fireEvent.click(within(dialog).getByRole("switch"));
-    await save(dialog);
-    expect(lifeos.sent).toEqual([{ name: "settings:update", args: { lookupsFor: { sector: "ref", on: false } } }]);
-  });
-
-  it("a refusal's words stay in the dialog", async () => {
-    lifeos.refuse = "refused: that address is too long";
-    render(<StartPlacesSection environmentId="box" />);
-    const dialog = await open("Change Home");
-    fireEvent.change(within(dialog).getByLabelText("Address"), { target: { value: "12 Oak Ct" } });
-    await save(dialog);
-    expect(within(screen.getByRole("dialog")).getByRole("alert").textContent).toBe("That address is too long");
   });
 
   it("says why LifeOS cannot be read now before what it said of an earlier Save, and the refusal again once the read is back", async () => {

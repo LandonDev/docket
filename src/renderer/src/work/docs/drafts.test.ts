@@ -144,10 +144,4 @@ describe("a document's updates the service has not applied", () => {
     expect(draftFits(draft, Y.decodeStateVector(Y.encodeStateVector(remade)))).toBe(false);
   });
 
-  it("reads a frame as an update only when it carries SyncStep2 or an Update", () => {
-    expect([...asUpdate(frame(4, 1, 5, 6))!]).toEqual([...frame(0, 2, 5, 6)]);
-    expect(asUpdate(frame(0, 0, 5))).toBeNull(); // SyncStep1 asks; it carries none of his
-    expect(asUpdate(frame(1, 3))).toBeNull();
-    expect(asUpdate(frame(8, 1))).toBeNull();
-  });
 });

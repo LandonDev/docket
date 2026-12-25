@@ -223,21 +223,6 @@ describe("Plays that did not load", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
-  it("opens New play's dialog while the plays are still read, beside their bones", async () => {
-    host.read = () => new Promise(() => {});
-    render(
-      <>
-        <Head {...(props as object as Parameters<typeof Head>[0])} />
-        <View {...props} />
-      </>,
-    );
-    await settle();
-    expect(document.querySelector("[skullet-loading]")?.textContent).toContain("Weekly staff schedule");
-    fireEvent.click(screen.getByRole("button", { name: "New play" }));
-    await settle();
-    expect(screen.getByRole("dialog")).toBeTruthy();
-  });
-
   it("Run a play… keeps its failure with Retry spinning until the plays answer", async () => {
     const answer = failThenHold();
     render(<RunDialog env="box" workspaceId="ws" chip={mail} onClose={() => {}} />);

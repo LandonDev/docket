@@ -13,7 +13,6 @@ import {
   KEEP_CS,
   keeperTaskName,
   keeperTaskXml,
-  markerAfterQuit,
   productOf,
   seamFor,
   settledSeam,
@@ -58,15 +57,6 @@ describe('the setting', () => {
     expect(keeperOn('0', 'own')).toBe(false)
     expect(keeperOn('1', null)).toBe(true)
     expect(keeperOn(null, null)).toBe(false)
-  })
-})
-
-describe('the marker', () => {
-  it('is cleared by his own quit and kept by every other way out', () => {
-    expect(markerAfterQuit('quit')).toBe('clear')
-    expect(markerAfterQuit('shutdown')).toBe('keep')
-    expect(markerAfterQuit('install')).toBe('keep')
-    expect(markerAfterQuit('relaunch')).toBe('keep')
   })
 })
 

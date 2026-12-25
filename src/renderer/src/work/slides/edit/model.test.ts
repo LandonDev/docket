@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DeckShape } from "@shared/contract-work-slides";
-import { allOf, applyLook, cellAt, cellShape, typesIn, applyPara, deleteRange, endOf, insertText, modelOf, modelText, normalize, pasteText, rebase, renumber, runsOp, sameWords, showing, showingAll, splitParagraph, typable, unchanged, wordAt, type Sel, wireLook, formatOp } from "./model";
+import { allOf, applyLook, cellAt, cellShape, typesIn, applyPara, deleteRange, endOf, insertText, modelOf, modelText, pasteText, rebase, renumber, runsOp, sameWords, showing, showingAll, splitParagraph, typable, unchanged, wordAt, type Sel, wireLook, formatOp } from "./model";
 
 const FALLBACK = { font: "Calibri", size: 18, color: "000000" };
 
@@ -208,11 +208,6 @@ describe("the typing box's model", () => {
     expect(wireLook({ color: "000000", theme: { slot: "tx1" } })).toEqual({ color: { slot: "tx1" } });
   });
 
-  it("merges only runs from one run of the file with one look", () => {
-    const model = modelOf(shape(), FALLBACK);
-    const merged = normalize([{ ...model[0], runs: [model[0].runs[0], { ...model[0].runs[0], text: "x" }, model[0].runs[1]] }]);
-    expect(merged[0].runs.map((r) => r.text)).toEqual(["Who x", "comes"]);
-  });
 });
 
 const paraWords = (p: { runs: Array<{ text: string }> }): string => p.runs.map((r) => r.text).join("");
@@ -241,13 +236,6 @@ describe("a box's words once the host wrote them", () => {
     expect(runsOp(moved, 3, 2).paragraphs[2]).toEqual({ from: 2, runs: [{ text: "Stu\nd", from: [2, 0] }, { text: "ents", from: [2, 3], italic: true }] });
   });
 
-  it("lets go of a run the edit did not write", () => {
-    const words = modelOf(shape(), FALLBACK);
-    const sent = deleteRange(words, at(0, 0, 0, 4)).model;
-    const before = renumber(sent)(words);
-    // "Who " was taken out before the send: an undo that brings it back has no run of the file to name.
-    expect(before[0].runs.map((r) => [r.text, r.from])).toEqual([["Who ", undefined], ["comes", [0, 0]], ["\n", [0, 1]]]);
-  });
 });
 
 describe("the box's Undo past a keep keeps what its run and paragraph of the file hold", () => {

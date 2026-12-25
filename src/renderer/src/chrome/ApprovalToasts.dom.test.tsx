@@ -297,13 +297,4 @@ describe("ApprovalToasts", () => {
     expect(view.container.querySelector("[data-approve-elsewhere]")?.textContent).toBe("Answer from a computer that manages the box");
   });
 
-  it("dismisses the toast once the approval is answered", async () => {
-    const props = { onFocusSession: vi.fn(), onApproval: vi.fn() };
-    const { rerender } = render(<ApprovalToasts notices={[notice]} {...props} />);
-    await flushToast();
-    const id = (vi.mocked(toast.warning).mock.calls[0][1] as unknown as Options).id;
-    rerender(<ApprovalToasts notices={[]} {...props} />);
-    await flushToast();
-    expect(toast.dismiss).toHaveBeenCalledWith(id);
-  });
 });

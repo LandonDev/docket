@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WORKING_MIN, withoutOpenWork, workingRows } from "./railWorking";
+import { withoutOpenWork, workingRows } from "./railWorking";
 import type { SessionMeta } from "./tcserver/types";
 
 const meta = (id: string, extra: Partial<SessionMeta> = {}): SessionMeta =>
@@ -65,10 +65,6 @@ describe("workingRows", () => {
     ]);
   });
 
-  it("shows the section with one live thread: nothing else in the rail names it", () => {
-    expect(WORKING_MIN).toBe(1);
-    expect(workingRows([meta("one", { status: "running", busySince: 1 })], NONE).length).toBeGreaterThanOrEqual(WORKING_MIN);
-  });
 });
 
 describe("withoutOpenWork", () => {

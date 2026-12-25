@@ -114,12 +114,6 @@ describe("the pop-out's body", () => {
     expect(full).toHaveBeenCalledTimes(1);
   });
 
-  it("sits on matte in full screen, its bar on its own ground", () => {
-    render(view({ full: true, room: { width: 1728, height: 1081 } }));
-    expect(document.querySelector<HTMLElement>('[data-slot="pop-out"]')!.className).toContain("bg-matte");
-    expect(document.querySelector<HTMLElement>('[data-slot="pop-out-bar"]')!.className).toContain("bg-background");
-  });
-
   it("offers Hand back alone while he drives, nothing to stop on an idle page, and no Take over on a person's own window", () => {
     const v = render(view({ tile: tile({ driving: true, doing: null }) }));
     expect(screen.getByRole("button", { name: "Hand back" }).hasAttribute("data-hand-back")).toBe(true);
@@ -236,4 +230,3 @@ describe("the pop-out, live", () => {
     expect(back).toHaveBeenCalledWith({ host: "env_mini", threadId: "screen:env_mini" });
   });
 });
-

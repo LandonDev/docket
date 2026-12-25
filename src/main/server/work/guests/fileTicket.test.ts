@@ -107,7 +107,7 @@ async function rig(): Promise<Rig> {
       ],
       links: []
     },
-    { jwt: async () => 'owner-jwt', log: () => {} }
+    { jwt: async () => 'owner-jwt', storeMs: 20, log: () => {} }
   )
   open.services.push(service)
   const db = new DatabaseSync(':memory:')
@@ -191,14 +191,6 @@ describe("the owner's ticket for a file-kept item", () => {
     vi.stubEnv('TEMP_CODE_USER_DATA', join(r.folder, 'instance'))
     expect(servesPublic()).toBe(false)
     await expect(r.rt.ticket(item(r.open('document', file(join(r.folder, 'Travel memo.tcdoc')))), 'x', PHONE)).rejects.toThrow(TICKET_REFUSALS.noPage)
-  })
-
-  it('opens a LifeOS row named by its item as the row itself', async () => {
-    const r = await rig()
-    r.rows.set('kdoc1', { shared: false })
-    const got = await redeem(r, (await r.rt.ticket(item(r.open('document', { at: 'lifeos', table: 'docs', id: 'kdoc1' })), 'Run of show', PHONE)).url)
-    expect(got.body).toMatchObject({ kind: 'doc', doc: 'kdoc1', me: 'owner', role: 'edit' })
-    expect(claimsOf(got.body.token!).role).toBe('edit')
   })
 
   it('views a LifeOS row others can read from a key that may only operate, as Docs rules; his press edits it', async () => {

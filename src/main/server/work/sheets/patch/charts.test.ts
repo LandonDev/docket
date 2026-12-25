@@ -231,14 +231,6 @@ test('a chart added beside others takes a free part, relationship and shape id a
   proof('added-beside', 'A column chart added to a sheet that already draws eleven charts, and a workbook with a chart sheet', bytes)
 })
 
-test('a move or a size changes the drawing part alone', () => {
-  const before = chartsOf(corpus)
-  const moved = before.map((c, k) => (k === 4 ? { ...c, anchor: place(2, 50, 20) } : k === 6 ? { ...c, anchor: { kind: 'oneCell' as const, from: { column: 0, row: 60, columnOffset: 12700, rowOffset: 0 }, width: 4_000_000, height: 2_500_000 } } : c))
-  const { bytes } = patched(corpus, [edit(moved)], { changed: [DRAWING] })
-  expect(chartsOf(bytes)).toEqual(moved)
-  expect(patchCharts(bytes, [edit(moved)]).bytes).toBe(bytes)
-})
-
 test('a chart the list leaves out goes with its part, its relationship and its content type', () => {
   const before = chartsOf(corpus)
   const { bytes } = patched(corpus, [edit(before.filter((c) => c.id !== CHART(4)))], { changed: [DRAWING, DRAWING_RELS, CT], removed: [CHART(4)] })

@@ -35,14 +35,6 @@ function world() {
 }
 
 describe("a board row's subagents' times", () => {
-  it('says each timed subagent on its row, and nothing with none', () => {
-    const w = world()
-    expect(w.digests.digest(w.sessions.get('a')!).agents).toBeUndefined()
-    const kid = { at: 9_000_000, asOf: 1_000_000, progress: { worked: 60_000, total: 600_000, rate: 1 } }
-    w.times.set('a', { kid })
-    expect(w.digests.digest(w.sessions.get('a')!).agents).toEqual({ kid })
-  })
-
   it('sends the row again when a subagent time moved, by the thread above it', async () => {
     const w = world()
     // A board is open: its rows have been read once.

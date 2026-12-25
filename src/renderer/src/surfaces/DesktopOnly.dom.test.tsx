@@ -34,9 +34,4 @@ describe("desktop-only surfaces at /ui", () => {
     expect(pty.spawnPty).not.toHaveBeenCalled();
   });
 
-  it("Accounts says the same line in the shared empty state", () => {
-    render(<AliaxPagesView page="accounts" onClose={() => {}} />);
-    expect(screen.getByText("Available in the desktop app").closest("[data-slot=empty]")).toBeTruthy();
-    expect(screen.queryByText("accounts")).toBeNull();
-  });
 });

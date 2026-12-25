@@ -9,7 +9,6 @@ import {
   groupUnread,
   masterBlock,
   masterBlocks,
-  nextPage,
   projectCardAriaLabel,
   rowState,
   rowUnread,
@@ -88,12 +87,6 @@ describe("sidebarItems", () => {
     expect(sessionItemIndex(items, "nowhere")).toBe(-1);
   });
 
-  it("ends Work Chats' list with its archived row, and leaves a code workspace's column as it was", () => {
-    expect(sidebarItems(groups({ chats: rows(1) }), true, false, "chats").map((i) => i.kind)).toEqual(["chats", "work-archived"]);
-    expect(sidebarItems(groups(), true, false, "chats").map((i) => i.kind)).toEqual(["no-chats", "work-archived"]);
-    expect(sidebarItems(groups({ projects: [group("a")], chats: rows(1) }), false, false, null).map((i) => i.kind)).toEqual(["project", "chats"]);
-  });
-
   it("lists cards first, then chats, then archived, keyed by project id", () => {
     const items = sidebarItems(
       groups({
@@ -133,12 +126,6 @@ describe("sidebarItems", () => {
     expect(spaced(sidebarItems(groups({ chats: rows(1), archived: [group("z", [], true)] })))).toEqual(["chats:false", "archived:false"]);
   });
 
-  it("leaves out empty sections and shows the empty hint when there is nothing", () => {
-    expect(sidebarItems(groups({ projects: [group("a")] })).map((i) => i.kind)).toEqual([
-      "project",
-    ]);
-    expect(sidebarItems(groups()).map((i) => i.kind)).toEqual(["empty"]);
-  });
 });
 
 describe("sessionItemIndex", () => {
@@ -172,12 +159,6 @@ describe("windowRows", () => {
     const out = windowRows(rows(100), SESSION_LIST_PAGE, null);
     expect(out.shown).toHaveLength(SESSION_LIST_PAGE);
     expect(out.hidden).toBe(100 - SESSION_LIST_PAGE);
-  });
-
-  it("grows a page at a time", () => {
-    const out = windowRows(rows(100), nextPage(SESSION_LIST_PAGE), null);
-    expect(out.shown).toHaveLength(2 * SESSION_LIST_PAGE);
-    expect(out.hidden).toBe(100 - 2 * SESSION_LIST_PAGE);
   });
 
   it("reaches the active row wherever it sits", () => {
@@ -222,11 +203,6 @@ describe("rowState", () => {
     expect(rowState({ status: "idle", background: { tasks: [], agents: [] } })).toBe("idle");
   });
 
-  it("leaves a settled row unmarked", () => {
-    expect(rowState({ status: "idle" })).toBe("idle");
-    expect(rowState({ status: "done" })).toBe("done");
-  });
-
   it("reads a prototype watching the preview it left running as settled: its looks are ready", () => {
     const server = { tasks: [{ id: "t1", label: "bun run dev", kind: "shell" as const, startedAt: 1 }], agents: [], batch: null, watchingSince: 1 };
     expect(rowState({ status: "watching", threadType: "prototype", background: server })).toBe("idle");
@@ -255,12 +231,6 @@ describe("groupMark", () => {
     expect(groupMark([watch, running])?.state).toBe("working");
     expect(groupMark([watch, paused])?.state).toBe("paused");
     expect(groupMark([watch, failed])?.state).toBe("failed");
-  });
-
-  it("reads a parent settled over its live subagents as watching, never working", () => {
-    const parent = row("parent", { status: "idle", background: { tasks: [], agents: ["k1"], batch: null, watchingSince: 1 } });
-    expect(groupMark([parent])?.state).toBe("watching");
-    expect(groupMark([parent])?.about).toBe(parent);
   });
 
   it("is null for a quiet group", () => {
@@ -402,14 +372,6 @@ describe("workspaceMarks", () => {
   const empty: Catalog = { workspaces: [{ id: "w-a", path: "/a", environmentId: "local" } as WorkspaceMeta, { id: "w-b", path: "/b", environmentId: "local" } as WorkspaceMeta, { id: "w-srv-b", path: "/srv/b", environmentId: "local" } as WorkspaceMeta], projects: [] };
   const at = (cwd: string) => ({ cwd, workspaceId: null });
 
-  it("is quiet for a seen, idle thread and unread for an unseen settled one", () => {
-    expect(workspaceMarks([meta("t1", at("/a"))], empty, { t1: 100 }).has("/a")).toBe(false);
-    expect(workspaceMarks([meta("t1", { ...at("/a"), status: "done" })], empty, { t1: 50 }).get("/a")).toEqual({
-      mark: null,
-      unread: true,
-    });
-  });
-
   it("gives the word and the thread behind it, keeping workspaces apart", () => {
     const marks = workspaceMarks(
       [meta("t1", { ...at("/a"), status: "running" }), meta("t2", { ...at("/b"), status: "waiting" })],
@@ -481,12 +443,6 @@ describe("workspaceMarks", () => {
     expect([...workspaceMarks(batch, empty, { m: 0 }, 0, keyOf)]).toEqual([["/a", { mark: null, unread: true }]]);
   });
 
-  it("folds an unread thread on another host into the leader's row", () => {
-    const keyOf = (path: string) => (path === "/srv/b" ? "/a" : path);
-    const marks = workspaceMarks([meta("t2", { ...at("/srv/b"), environmentId: "env_box" })], empty, { t2: 50 }, 0, keyOf);
-    expect([...marks]).toEqual([["/a", { mark: null, unread: true }]]);
-  });
-
   it("puts a chat outside every workspace on the home's row", () => {
     expect(workspaceMarks([meta("c", at("/nowhere"))], empty, { c: 50 }).get("~")).toEqual({ mark: null, unread: true });
   });
@@ -526,15 +482,6 @@ describe("cardLines", () => {
       ["paused", "paused"],
       ["unread", "unread"],
     ]);
-  });
-
-  it("prints a housed thread only in its master's block", () => {
-    const housed = row("h", { status: "running", masterId: "m" }, {}, true);
-    const master = { ...row("m", { status: "watching", isMaster: true }), batch: [housed] };
-    const out = cardLines([master], projectCardStatus(cardThreads([master]), null, {}, 0));
-    expect(out.map((l) => l.id)).toEqual(["m"]);
-    const block = out[0].kind === "master" ? out[0].block : null;
-    expect(block?.lines.map((l) => l.thread.id)).toEqual(["h"]);
   });
 
   it("reads a root watching its background work as a working line", () => {

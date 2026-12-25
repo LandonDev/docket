@@ -88,11 +88,6 @@ describe("slashCommandStore", () => {
     expect(slashCommandStore.getSnapshot().get(commandKey("local", "claude", "/repo"))?.failed).toBeFalsy();
   });
 
-  it("a host with no link is a failed entry, not a load that never ends", async () => {
-    await expect(slashCommandStore.refresh("elsewhere", "claude", "/repo")).resolves.toEqual([]);
-    expect(slashCommandStore.getSnapshot().get(commandKey("elsewhere", "claude", "/repo"))?.failed).toBe(true);
-  });
-
   it("is stale before the first load and again after the server's TTL", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_000_000);

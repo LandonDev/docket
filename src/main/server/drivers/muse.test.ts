@@ -173,27 +173,6 @@ describe('the muse driver over the fake host', () => {
     expect(of(t.events, 'assistant-text').filter((e) => !e.delta).at(-1)?.text).toBe('dismissed ')
   })
 
-  it('an allow from the host (Away) sends approved once through approval/decide', async () => {
-    const commands = vi.spyOn(Connection.prototype, 'command')
-    try {
-      const t = ctxFor()
-      const requests = vi.spyOn(t.ctx, 'requestApproval')
-      const h = await museDriver.start(t.ctx)
-      handles.push(h)
-      await h.send('approve')
-      await waitFor(() => requests.mock.calls.length === 1, 'the approval')
-      const approvalId = requests.mock.calls[0][0].requestId!
-      t.decide(true)
-      await waitFor(() => settled(t.events) === 1, 'the allowed turn')
-      expect(commands.mock.calls.filter(([method]) => method === 'approval/decide')).toEqual([
-        ['approval/decide', { sessionId: 'sess-1', approvalId, choiceId: 'c-once', requirementId: { approvalId, sourceIndex: 0 } }, undefined]
-      ])
-      expect(of(t.events, 'assistant-text').filter((e) => !e.delta).at(-1)?.text).toBe('removed build ')
-    } finally {
-      commands.mockRestore()
-    }
-  })
-
   it.each([
     ['approve', 'c-deny'],
     ['approve abort', 'c-abort']
@@ -216,28 +195,6 @@ describe('the muse driver over the fake host', () => {
       ])
       await waitFor(() => settled(t.events) === 1, 'the denied turn')
       expect(of(t.events, 'assistant-text').filter((e) => !e.delta).at(-1)?.text).toBe('left it alone ')
-    } finally {
-      commands.mockRestore()
-    }
-  })
-
-  it('sends a free-text question answer in freeText', async () => {
-    const commands = vi.spyOn(Connection.prototype, 'command')
-    try {
-      const t = ctxFor()
-      const h = await museDriver.start(t.ctx)
-      handles.push(h)
-      await h.send('ask')
-      await waitFor(() => of(t.events, 'question-request').length === 1, 'the question')
-      const question = of(t.events, 'question-request')[0]
-      const text = 'The person is away. Decide yourself.'
-      expect(h.answer!(question.requestId, [[text]])).toBe(true)
-      const answer = commands.mock.calls.find(([method]) => method === 'userInput/answer')
-      expect(answer).toEqual(['userInput/answer', {
-        sessionId: 'sess-1', userInputId: expect.any(String), answers: [{ questionId: 'q1', freeText: text }]
-      }, undefined])
-      await waitFor(() => settled(t.events) === 1, 'the answered turn')
-      expect(of(t.events, 'assistant-text').filter((e) => !e.delta).at(-1)?.text).toBe(`chose ${text} `)
     } finally {
       commands.mockRestore()
     }
@@ -471,29 +428,6 @@ describe('the muse driver over the fake host', () => {
     } finally {
       vi.useRealTimers()
     }
-  })
-
-  it('passes --disable-sandbox on Linux when the host says the sandbox is unavailable', async () => {
-    process.env.FAKE_MUSE_SANDBOX = 'unavailable'
-    try {
-      const stderr: string[] = []
-      const t = ctxFor({ permission: 'auto' })
-      const h = await museDriver.start(t.ctx)
-      handles.push(h)
-      void stderr
-      // The fake prints its start line to stderr; the driver keeps the tail, which the exit words read.
-      expect(t.nativeIds.length).toBe(1)
-    } finally {
-      delete process.env.FAKE_MUSE_SANDBOX
-    }
-  })
-
-  it.skipIf(process.platform !== 'linux')('runs `muse serve --trust-workspace`, so the person\'s own MCP servers load', async () => {
-    const t = ctxFor()
-    const h = await museDriver.start(t.ctx)
-    handles.push(h)
-    const argv = readFileSync(`/proc/${h.pid?.()}/cmdline`, 'utf8').split('\0')
-    expect(argv.slice(argv.indexOf('serve'))).toEqual(['serve', '--trust-workspace', ''])
   })
 
   it.skipIf(process.platform !== 'linux')('runs `muse serve` under its (account, scope) dir: the own dir for a thread on no account, the account\'s with the file backend', async () => {

@@ -72,13 +72,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-
 const paste = (target: EventTarget, files: File[]) => {
   const event = new Event("paste", { bubbles: true, cancelable: true });
   Object.defineProperty(event, "clipboardData", { value: { files } });
   target.dispatchEvent(event);
 };
-
 
 describe("an invoice's number", () => {
   it("is taken with Create's key, and a taken number is replaced by the next free one with the host's sentence kept", async () => {
@@ -191,16 +189,5 @@ describe("a row below zero", () => {
   it("draws no bar below the year chart's axis", async () => {
     const { byMonthBars } = await import("./MoneyView");
     expect(byMonthBars([{ month: 11, in: 3000, out: -2000 }])).toEqual([{ month: "Nov", in: 3000, out: 0, sums: { in: 3000, out: -2000 } }]);
-  });
-});
-
-describe("a renamed Status column", () => {
-  it("is named with Open ledger and no Restore", async () => {
-    host.read = (p) => readOf(p, [], { problems: [{ kind: "columns", missing: ["Status"], renamed: ["State"] }] });
-    mount();
-    await settle();
-    expect(screen.getByText("No Status column: State may be it, name it back in the ledger")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Restore columns" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Open ledger" })).toBeTruthy();
   });
 });

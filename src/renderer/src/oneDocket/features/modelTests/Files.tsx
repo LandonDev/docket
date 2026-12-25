@@ -5,6 +5,7 @@ import { sizeWords } from "@shared/work/files";
 import { ChevronRight } from "../../../chrome/icons";
 import { openLightbox } from "../../../chrome/lightboxStore";
 import { Loaded } from "../../../components/bones";
+import { TruncateTip } from "../../../components/tip";
 import { Button } from "../../../components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, DISCLOSURE_CHEVRON } from "../../../components/ui/collapsible";
 import { cn } from "../../../lib/cn";
@@ -46,7 +47,9 @@ function FileRow({ of, file, initial }: { of: FileOf; file: BlindFile; initial: 
   const reads = file.kept && file.kind !== "other";
   const name = (
     <span className="flex min-w-0 flex-1 flex-col">
-      <span className="truncate" title={file.name}>{file.name}</span>
+      <TruncateTip text={file.name}>
+        <span className="truncate">{file.name}</span>
+      </TruncateTip>
       {file.kept ? null : <span className="text-xs text-muted-foreground">Not kept</span>}
     </span>
   );
@@ -180,7 +183,11 @@ function Take({ of, name }: { of: FileOf; name: string }) {
   const web = isWebMode();
   return (
     <span className="flex min-w-0 shrink-0 items-center gap-1">
-      {failed ? <span role="alert" className="min-w-0 truncate text-xs text-destructive" title={failed}>{failed}</span> : null}
+      {failed ? (
+        <TruncateTip text={failed}>
+          <span role="alert" className="min-w-0 truncate text-xs text-destructive">{failed}</span>
+        </TruncateTip>
+      ) : null}
       {web ? (
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => press(() => undefined)}>
           Download

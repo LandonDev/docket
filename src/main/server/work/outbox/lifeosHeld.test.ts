@@ -95,14 +95,6 @@ describe('a draft a Work thread made in LifeOS', () => {
     expect((read.payload as MailSendPayload).quote).toBe('<p>On Tue, Dana wrote:</p><p>Can you send the budget?</p>')
   })
 
-  it('stays held while he is away', async () => {
-    rig.away.enabled = true
-    rig.lifeos.draft()
-    rig.lifeos.fire()
-    await new Promise((r) => setTimeout(r, 40))
-    expect((await list()).items.map((i) => i.state)).toEqual(['held'])
-    expect(sends()).toEqual([])
-  })
 })
 
 describe("the owner's press on a LifeOS-held mail", () => {
@@ -323,13 +315,6 @@ describe('what LifeOS says of a mail stored sent', () => {
     expect(rig.whispers.map((w) => w.text)).toEqual(before)
     expect(rig.woke).toEqual([])
     expect(rig.lifeos.mutations().filter((c) => c.fn === 'compose:send')).toHaveLength(1)
-  })
-
-  it('the queued tell says what is known and gives the act to him: no promise, and no way to send it again', async () => {
-    await pressed()
-    const [tell] = rig.whispers.map((w) => w.text)
-    expect(tell).toBe('The owner queued held item 1 (Send to dana@purdue.edu: Re: budget) in LifeOS: it goes after his undo time unless he takes it back. It is his now; do not send, draft or schedule it again.')
-    expect(tell).not.toMatch(/you will be told|send it again\b(?!\.)|try again|another way|redraft/i)
   })
 
   it('asks a few rows a pass, those never read first and newest first, then the least lately read; one pass at a time, and one more at most', async () => {

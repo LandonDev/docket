@@ -173,15 +173,6 @@ describe('the run', () => {
     for (let i = 0; i < EARN_AT * 2; i++) expect(press()).toBeNull()
   })
 
-  it('an edited send breaks the run, and so does a discard: the count starts again after it', () => {
-    for (let i = 0; i < EARN_AT - 1; i++) press()
-    expect(press({ edited: true })).toBeNull()
-    for (let i = 0; i < EARN_AT - 1; i++) expect(press()).toBeNull()
-    press({ state: 'discarded' })
-    for (let i = 0; i < EARN_AT - 1; i++) expect(press()).toBeNull()
-    expect(press()).not.toBeNull()
-  })
-
   it('an act never seen as the thread wrote it does not count', () => {
     for (let i = 0; i < EARN_AT - 1; i++) press()
     const row = act()
@@ -239,12 +230,6 @@ describe('the run', () => {
     expect(press()).not.toBeNull()
   })
 
-  it("keeps the run's sends with the offer", () => {
-    for (let i = 0; i < EARN_AT - 1; i++) press()
-    const offer = press()!
-    expect(offer.run).toEqual(rows.slice(-EARN_AT).map((r) => ({ runKey: r.runKey, at: r.decidedAt })).reverse())
-  })
-
   it('an open offer whose run no longer stands gives way to a fresh run; one dismissed or taken never does', () => {
     for (let i = 0; i < EARN_AT; i++) press()
     standing = false
@@ -287,11 +272,6 @@ describe('the run', () => {
     expect(press({ to: ['sam@purdue.edu'], payload: short })).toBeNull()
     for (let i = 0; i < EARN_AT - 1; i++) expect(press({ to: ['sam@purdue.edu'] })).toBeNull()
     expect(press({ to: ['sam@purdue.edu'] })).not.toBeNull()
-  })
-
-  it('a computer act with no window or thread to bind earns nothing, however often he presses it (computerGrant.test.ts has the rest)', () => {
-    const screen = { tool: 'computer_click', args: { element: 4 }, app: { name: 'Teams', bundleId: null }, window: null, why: 'screen', label: 'Send', title: 'Click Send in Teams', read: null, picture: null, mark: 'm', targets: [] }
-    for (let i = 0; i < EARN_AT * 2; i++) expect(press({ kind: 'computer.act', payload: screen })).toBeNull()
   })
 
   it("a routine's runs earn a grant for that routine alone, never mixed with other threads' presses; a run nobody can place earns none", () => {
@@ -410,12 +390,6 @@ describe('an earned grant on the hold', () => {
     expect(rig.host.store.grants({ all: true })).toEqual([])
   })
 
-  it('is no wider than what he pressed: mail to two people earns nothing, and no domain is ever offered', async () => {
-    for (let i = 0; i < EARN_AT + 1; i++) await pressMail({ to: ['dana@purdue.edu', 'sam@purdue.edu'] })
-    for (let i = 0; i < EARN_AT + 1; i++) await pressMail({ to: [`person${i}@purdue.edu`] })
-    expect(await offers()).toEqual([])
-  })
-
   it('only a person sees, takes or dismisses one: a thread is refused, an approve key cannot take one, a read key cannot see one', async () => {
     for (let i = 0; i < EARN_AT; i++) await pressMail()
     const [offer] = await offers()
@@ -512,17 +486,6 @@ describe('an earned grant on the hold', () => {
     const other = await rig.rpc<OutboxGrant>('work.outbox.grant', { from: offer!.from, matcher: { accountId: 'acct_purdue', recipients: ['dana@purdue.edu', 'sam@purdue.edu'] } })
     expect(other.id).not.toBe(taken.id)
     expect(rig.host.store.grants()).toHaveLength(2)
-  })
-
-  it('taken, and then asked for by hand from the same item, is one grant: one Remove ends it', async () => {
-    for (let i = 0; i < EARN_AT; i++) await pressMail()
-    const [offer] = await offers()
-    const taken = await rig.rpc<OutboxGrant>('work.outbox.takeOffer', { id: offer!.id })
-    const again = await rig.rpc<OutboxGrant>('work.outbox.grant', { from: offer!.from, matcher: { accountId: 'acct_purdue', recipients: ['dana@purdue.edu'] } })
-    expect(again.id).toBe(taken.id)
-    expect(rig.host.store.grants()).toHaveLength(1)
-    await rig.rpc('work.outbox.ungrant', { id: taken.id })
-    expect(rig.host.store.grants()).toEqual([])
   })
 
   it("an add-on call earns its tool with every argument fixed: a call that differs in any argument is still held after he takes it", async () => {

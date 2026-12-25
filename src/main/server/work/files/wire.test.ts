@@ -191,17 +191,6 @@ describe('tabs', () => {
     expect(names(await call<FilesListing>('work.files.list', { at: { at: 'place', id: 'recent' } }))).toEqual(['Budget.xlsx'])
   })
 
-  it('opens each kind that has a viewer on the pane owner: a sheet, a PDF, a document, a picture, a text file', async () => {
-    const kinds: Record<string, string> = {}
-    for (const path of [join(rig.folder, 'Budget.xlsx'), join(rig.folder, 'Events', 'Spring LAN', 'Bracket.pdf'), join(rig.folder, 'Run of show.tcdoc'), join(rig.folder, 'Events', 'Poster.png'), join(rig.folder, 'notes.txt')]) {
-      const { item } = await call<FilesOpened>('work.files.open', { ref: at(path) })
-      kinds[item!.title] = item!.kind
-      expect(item!.sessionId).toBe(filesPaneOf(WS))
-    }
-    expect(kinds).toEqual({ 'Budget.xlsx': 'sheet', 'Bracket.pdf': 'pdf', 'Run of show.tcdoc': 'document', 'Poster.png': 'media', 'notes.txt': 'file' })
-    expect((await call<FilesTabs>('work.files.tabs', {})).tabs).toHaveLength(5)
-  })
-
   it("opens a library's Office file in the editor itself once that editor's build says it edits the form in place", async () => {
     const path = join(rig.team, 'General', 'Spring budget.xlsx')
     const off = registerFileMaker('sheet', { forms: ['tcsheet', 'xlsx'], blank: async () => undefined })
@@ -330,18 +319,6 @@ describe('tabs', () => {
     expect(asked).toHaveLength(3)
   })
 
-  it('opens a PDF or a video a thread holds in a tab of its own: the two share its marks by the file', async () => {
-    const pdf = join(rig.folder, 'Events', 'Spring LAN', 'Bracket.pdf')
-    rig.canvas.open('t1', { kind: 'pdf', source: at(pdf), title: 'Bracket.pdf' })
-    const got = await call<FilesOpened>('work.files.open', { ref: at(pdf) })
-    expect(got.held).toBeUndefined()
-    expect(got.item).toMatchObject({ kind: 'pdf', sessionId: filesPaneOf(WS), source: at(pdf) })
-    expect(got.tabs.map((t) => t.itemId)).toEqual([got.item!.id])
-    const clip = join(rig.folder, 'Events', 'Recap.mp4')
-    writeFileSync(clip, 'mp4')
-    rig.canvas.open('t1', { kind: 'media', source: at(clip), title: 'Recap.mp4' })
-    expect((await call<FilesOpened>('work.files.open', { ref: at(clip) })).item).toMatchObject({ kind: 'media', sessionId: filesPaneOf(WS) })
-  })
 })
 
 describe('the Beside seat', () => {

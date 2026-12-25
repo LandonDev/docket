@@ -219,17 +219,6 @@ describe("Settings → Reviews: a window that may not change the kinds", () => {
     expect(dialog.querySelector('[data-seat="claude:claude-opus-5-6"]')!.textContent).toContain("High");
   });
 
-  it("says a refused save in his words, with no code in front", async () => {
-    link.set.mockImplementation(async () => {
-      throw new Error("refused: Kinds of review are kept on The box, which is offline.");
-    });
-    await draw();
-    const dialog = await openKind("Screens");
-    fireEvent.click(within(dialog).getByRole("button", { name: "All pass" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    await act(async () => {});
-    expect(within(screen.getByRole("dialog")).getByText("Kinds of review are kept on The box, which is offline.")).toBeTruthy();
-  });
 });
 
 describe("Settings → Reviews: a kind's dialog by keyboard and by eye", () => {

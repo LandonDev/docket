@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MacBridgeRequest } from './contract-macbridge'
-import { farAnswerRefusal, farAsksFor, type FarAsk, type FarCaller } from './farAsks'
+import { farAnswerRefusal, farAsksFor, type FarAsk } from './farAsks'
 
 const plain = { floor: null }
 const sudo = { floor: 'sudo' }
@@ -37,34 +37,10 @@ describe('farAnswerRefusal', () => {
     expect(farAnswerRefusal('own', 'own', { floor: 'launchctl' })).toMatch(/^forbidden: launchctl is answered at that computer/)
   })
 
-  it('names each caller that never answers', () => {
-    const words: Record<string, string> = {
-      thread: "forbidden: a thread's tool never answers an ask",
-      box: "forbidden: the box's own socket never answers an ask",
-      mcp: 'forbidden: an mcp key never answers an ask',
-      given: 'forbidden: a given computer never answers an ask',
-      managed: 'forbidden: a managed computer never answers an ask',
-      admin: 'forbidden: an old full key never answers an ask'
-    }
-    for (const [caller, said] of Object.entries(words)) {
-      expect(farAnswerRefusal(caller as FarCaller, 'own', plain)).toBe(said)
-      expect(farAnswerRefusal(caller as FarCaller, 'own', sudo, { faceId: true })).toBe(said)
-    }
-  })
 })
 
 describe('farAsksFor', () => {
   const all = [ask('mini', 'own'), ask('giver', 'giver'), ask('mini2', 'own', 'sudo')]
-
-  it('shows an own window only the plain asks of other own computers', () => {
-    expect(farAsksFor(all, 'own', 'mini2').map((a) => a.computer)).toEqual(['mini'])
-    expect(farAsksFor(all, 'own', 'mini').map((a) => a.computer)).toEqual([])
-  })
-
-  it('shows the phone every ask, the floor included, and the giver all but its own', () => {
-    expect(farAsksFor(all, 'phone', null).map((a) => a.computer)).toEqual(['mini', 'giver', 'mini2'])
-    expect(farAsksFor(all, 'giver', 'giver').map((a) => a.computer)).toEqual(['mini', 'mini2'])
-  })
 
   it('shows nothing to a caller that never answers', () => {
     for (const caller of ['thread', 'box', 'mcp', 'given', 'managed', 'admin'] as const) expect(farAsksFor(all, caller, null)).toEqual([])

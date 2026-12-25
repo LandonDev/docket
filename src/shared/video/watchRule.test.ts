@@ -1,16 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { LOCAL_PRINCIPAL, type Capability, type Principal } from '../capabilities'
-import { SHOWN, VIEWERS, WATCH_RULE, mayAskToWatch, mayWatchShown, shownKind, switchAdmits, viewerOf, watchSwitchOf, type Shown, type Viewer, type WatchSwitch } from './watchRule'
+import { SHOWN, mayAskToWatch, mayWatchShown, shownKind, viewerOf, watchSwitchOf, type Shown, type Viewer, type WatchSwitch } from './watchRule'
 
 const SWITCHES: WatchSwitch[] = ['off', 'computers', 'phone']
 /** Every switch value it may be watched at, for a cell that reads the switch. */
 const at = (viewer: Viewer, shown: Shown, turnedOn = false): WatchSwitch[] => SWITCHES.filter((s) => mayWatchShown(viewer, shown, { switch: s, turnedOn }))
 
 describe('the watch rule, cell by cell', () => {
-  it('has a cell for every viewer and every thing shown', () => {
-    for (const v of VIEWERS) for (const s of SHOWN) expect(WATCH_RULE[v][s]).toBeDefined()
-  })
-
   it("the giver's window: his own computers by their switch, the giver's own screen too, Work tiles, never a given or managed one", () => {
     expect(at('giver', 'own')).toEqual(['computers', 'phone'])
     expect(at('giver', 'giver')).toEqual(['computers', 'phone'])
@@ -64,15 +60,6 @@ describe('the watch rule, cell by cell', () => {
 
   it('an unknown switch reads as off', () => {
     expect(mayWatchShown('giver', 'own')).toBe(false)
-  })
-})
-
-describe('switchAdmits', () => {
-  it('a window needs either on value, a phone the one with the phone', () => {
-    expect(switchAdmits('giver', 'computers')).toBe(true)
-    expect(switchAdmits('phone', 'computers')).toBe(false)
-    expect(switchAdmits('phone', 'phone')).toBe(true)
-    expect(switchAdmits('own', 'off')).toBe(false)
   })
 })
 

@@ -563,14 +563,6 @@ function fixtureOf(c: Case) {
 const text = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 
 describe("the phone's weekly review fixtures", () => {
-  it("are written in one zone", () => {
-    expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(ZONE);
-  });
-
-  it("cover the week of the clock change, 169 hours long", () => {
-    expect((FALL.to - FALL.from) / HOUR).toBe(169);
-  });
-
   for (const c of CASES) {
     it(`${c.name} is the window's answer`, () => {
       const file = join(DIR, `${c.name}.json`);

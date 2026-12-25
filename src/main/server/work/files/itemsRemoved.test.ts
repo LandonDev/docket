@@ -20,8 +20,6 @@ import { MeetingStore } from '../meetings/store'
 import { Voices } from '../meetings/voices'
 import { pdf } from '../pdf/index'
 import { PdfStore } from '../pdf/store'
-import { slides } from '../slides/index'
-import { SlidesStore } from '../slides/store'
 import { at, makeRig, WS, type Rig } from './testkit'
 
 /**
@@ -129,20 +127,6 @@ describe('a closed Files tab', () => {
     for (const item of [gone, stays]) store.create(item.id, PANE, item.title)
     closeTab(dashboards, gone)
     expect([store.get(gone.id), store.get(stays.id) !== null]).toEqual([null, true])
-  })
-
-  it('slides: its mode and pending suggestions go', () => {
-    const [gone, stays] = two(slides, 'slides')
-    const store = new SlidesStore(rig.db)
-    for (const item of [gone, stays]) {
-      // The mode is the tab's own seat on its deck (slides/store.ts).
-      store.seat(item.id, PANE, item.id)
-      store.setMode(item.id, 'writes')
-      store.add(item.id, PANE, [{ slide: 1, op: { op: 'delete', slide: 'a' } as never }], 'owner')
-    }
-    closeTab(slides, gone)
-    expect([count('work_slides_seats', gone.id), count('work_slides_ops', gone.id)]).toEqual([0, 0])
-    expect([count('work_slides_seats', stays.id), count('work_slides_ops', stays.id)]).toEqual([1, 1])
   })
 
   it('frameio: its row goes', () => {

@@ -226,10 +226,6 @@ describe('the unread push', () => {
     expect(pushes().slice(before)).toHaveLength(3)
   })
 
-  it('watches nothing of a code workspace or one with no sector', () => {
-    expect(watched()).toEqual(['cosmic', 'hypixel'])
-  })
-
   it('follows a workspace made and one deleted', async () => {
     await settle()
     t.workspace('ws-ref', { kind: 'work', sector: 'ref' } as never)

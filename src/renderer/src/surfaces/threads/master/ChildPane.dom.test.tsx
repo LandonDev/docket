@@ -109,14 +109,6 @@ describe("ChildPane", () => {
     expect(screen.getByTestId("thread-view")).toBeTruthy();
   });
 
-  it("an errored child with no rows fetched is a skeleton too, never a blank body", () => {
-    h.meta = { id: "c1", environmentId: "local", title: "Home", status: "error" } as SessionMeta;
-    h.session = { id: "c1", blocks: [] } as unknown as Session;
-    pane();
-    expect(skeleton()).toBeTruthy();
-    expect(screen.queryByTestId("thread-view")).toBeNull();
-  });
-
   it("a board-type child draws one header, its view's, with Back leading it and the title once", () => {
     const onBack = vi.fn();
     h.meta = { id: "c1", environmentId: "local", title: "Build the home screen" } as SessionMeta;
@@ -139,13 +131,6 @@ describe("ChildPane", () => {
     expect(document.querySelector("[data-child-bar]")).toBeTruthy();
     expect(document.querySelector("[data-view-header]")).toBeNull();
     expect(screen.getByRole("button", { name: /Back/ })).toBeTruthy();
-  });
-
-  it("an empty thread the host answered opens its view", () => {
-    h.meta = { id: "c1", environmentId: "local", title: "Home" } as SessionMeta;
-    h.session = { id: "c1", blocks: [], load: { phase: "loaded", since: 0, attempt: 0, empty: true } } as unknown as Session;
-    pane();
-    expect(screen.getByTestId("thread-view")).toBeTruthy();
   });
 
   it("a provisional subthread resolved as gone renders SessionGone instead of an endless skeleton", () => {

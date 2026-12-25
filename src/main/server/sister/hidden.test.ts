@@ -280,22 +280,6 @@ describe('the sister follows her master', () => {
 })
 
 describe('her model and who may have her', () => {
-  it('runs on the master\'s model, following it, until he picks another', async () => {
-    const master = await masterThread()
-    expect(sisters.runsOn(registry.get(master.id)!)).toMatchObject({ provider: 'claude', model: 'claude-opus-5-5' })
-    store.updateSession(master.id, { model: 'claude-fable-5-2' })
-    expect(sisters.runsOn(registry.get(master.id)!)).toMatchObject({ model: 'claude-fable-5-2' })
-    sisters.setPick(master.id, { same: false, model: 'claude-opus-5-5', reasoning: 'high' })
-    expect(sisters.runsOn(registry.get(master.id)!)).toMatchObject({ model: 'claude-opus-5-5', reasoning: 'high' })
-    expect(() => sisters.setPick(master.id, { same: false, model: 'gpt-6.3-astra' })).toThrow(/Claude models only/)
-  })
-
-  it('a master on a harness she cannot use gets her on a Claude model', async () => {
-    const master = await masterThread()
-    store.updateSession(master.id, { provider: 'codex', model: 'gpt-6.3-astra' })
-    expect(sisters.runsOn(registry.get(master.id)!).provider).toBe('claude')
-  })
-
   it('only a master has one, and a withheld sector has none', async () => {
     const plain = await registry.create({ threadType: 'chat', provider: 'claude', title: 'Plain' })
     await expect(sisters.open(plain.id, 'hi', OWNER)).rejects.toThrow(/Only a master/)

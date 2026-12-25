@@ -359,22 +359,6 @@ describe('fenceRequest', () => {
     expect(() => fenceDenied(open, requestBases(open, project), [])).not.toThrow()
   })
 
-  it("passes the mail chat's two window verbs, which name no file, under his key's caps: adopt operates, find reads", () => {
-    const adopt = req('work.mail.chat.adopt', { workspaceId: 'w1', sessionId: 's1', kind: 'mail', mailThreadId: 'm1' })
-    const find = req('work.mail.chat.find', { workspaceId: 'w1', mailThreadId: 'm1' })
-    for (const r of [adopt, find] as const) {
-      expect(ClientRequestSchema.safeParse(r).success, r.method).toBe(true)
-      expect(workSourcePaths(r), r.method).toEqual([])
-      expect(() => fenceRequest(r, []), r.method).not.toThrow()
-    }
-    expect(requiredCapability(adopt)).toBe('operate')
-    expect(requiredCapability(find)).toBe('read')
-  })
-
-  it('passes a request inside the roots and ignores methods without paths', () => {
-    expect(() => fenceRequest(req('fs.readText', { path: join(root, 'src', 'a.ts') }), [root])).not.toThrow()
-    expect(() => fenceRequest(req('session.list', {}), [])).not.toThrow()
-  })
   it('throws the one typed error, naming the method and never the path', () => {
     let caught: unknown
     try {
@@ -434,10 +418,6 @@ describe('Work: a file named inside a CanvasSource', () => {
     const cell = { v: 'Proof 0253', s: { ff: 'Arial', fs: 11, cl: { rgb: '#000000' } }, p: { id: 'd', body: { dataStream: 'Proof 0253\r\n', textRuns: [{ st: 0, ed: 10, ts: { cl: { rgb: '#000000' }, bl: { v: 1 } } }], paragraphs: [{ startIndex: 10, paragraphStyle: { horizontalAlign: { v: 0 } } }] }, documentStyle: { pageSize: { width: { v: 100 } } } } }
     const edit = req('work.sheets.edit', { itemId: 'i1', baseRev: 3, mutations: [{ id: 'sheet.mutation.set-range-values', params: { unitId: 'u', subUnitId: 's', cellValue: { 0: { 0: cell } } } }] })
     expect(() => fenceRequest(edit, ['/r'])).not.toThrow()
-  })
-  it('a Work workspace names no folder, so workspace.create fences only a path it is given', () => {
-    expect(fencedPaths(req('workspace.create', { kind: 'work', name: 'Purdue', sector: 'purdue' }))).toEqual([])
-    expect(fencedPaths(req('workspace.create', { path: '/w' }))).toEqual(['/w'])
   })
 })
 

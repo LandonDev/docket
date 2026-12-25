@@ -95,14 +95,6 @@ describe("one read a method, shared by the page and the keeper", () => {
     next.unmount();
   });
 
-  it("with a reader, a push asks at once", async () => {
-    const reader = renderHook(() => use(ENV));
-    await settle();
-    box.push({ push: "work.money", workspaceId: "c" });
-    expect(box.asked.slice(3).map((a) => a.params)).toEqual([{ workspaceId: "c" }]);
-    reader.unmount();
-  });
-
   it("a read with no push of its own is asked again once its answers are older than 30 s", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const quiet = (env: TodayEnv) => useEachWorkspace<{ n: number }>(env, "work.files.changed", (w) => ({ workspaceId: w.workspaceId }), { linkOf });

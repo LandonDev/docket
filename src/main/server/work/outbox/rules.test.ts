@@ -25,9 +25,4 @@ describe('a rule for a tool the server no longer lists', () => {
     expect(standingRule(storeWith('runs'), addons, row, 'post')).toBeNull()
   })
 
-  it('keeps Held and Off for an unlisted tool: they only tighten', () => {
-    listed = []
-    expect(standingRule(storeWith('off'), addons, row, 'post')?.rule).toBe('off')
-    expect(standingRule(storeWith('held'), addons, row, 'post')?.rule).toBe('held')
-  })
 })

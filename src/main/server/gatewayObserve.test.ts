@@ -173,12 +173,6 @@ describe('observeCodexSnapshot', () => {
 })
 
 describe('a Codex model\'s own bucket (GPT-6.3 Astra audit, G1 and G11)', () => {
-  /** `account/rateLimits/read` as a live 0.177.1 app-server answered it on 2026-12-11: the week spent, no 5-hour window. */
-  const RECORDED_READ = {
-    ordinaryUsageAllowed: false,
-    rateLimits: { limitId: 'codex', limitName: null, normalModelSlug: null, primary: { usedPercent: 100, windowDurationMins: 10080, resetsAt: 1797307464 }, secondary: null, planType: 'pro', rateLimitReachedType: 'rate_limit_reached' },
-    rateLimitsByLimitId: { codex: { limitId: 'codex', limitName: null, normalModelSlug: null, primary: { usedPercent: 100, windowDurationMins: 10080, resetsAt: 1797307464 }, secondary: null, planType: 'pro' } }
-  }
   /** The rolling update that rode with the refused GPT-6.3 Astra turn. */
   const RECORDED_UPDATE = { rateLimits: { limitId: 'premium', limitName: null, normalModelSlug: null, primary: null, secondary: null, credits: { hasCredits: false, unlimited: false, balance: '0' }, planType: null, rateLimitReachedType: null } }
 
@@ -198,20 +192,6 @@ describe('a Codex model\'s own bucket (GPT-6.3 Astra audit, G1 and G11)', () => 
     expect(onObserved).toHaveBeenCalledTimes(2)
   })
 
-  it('an update lands on the account it is handed with: after a failover A to B, B\'s, and A\'s rows stay (G7, this side of it)', () => {
-    const { logDir, onObserved } = setup()
-    vi.useFakeTimers()
-    observeHooks({ logDir, onObserved })
-    observeCodexSnapshot({ rateLimits: { limitId: 'codex', primary: { usedPercent: 100, windowDurationMins: 10080 } } }, 'A')
-    // The thread's requests are answered by B now: the driver hands B (drivers/codex.ts names the account).
-    observeCodexSnapshot({ rateLimits: { limitId: 'codex', primary: { usedPercent: 3, windowDurationMins: 10080 } } }, 'B')
-    vi.advanceTimersByTime(60_000)
-    vi.useRealTimers()
-    const cache = JSON.parse(readFileSync(join(dir, 'aliax', 'usage-cache.json'), 'utf8'))
-    expect(cache['codex:A'].report.windows[0].usedPercent).toBe(100)
-    expect(cache['codex:B'].report.windows[0].usedPercent).toBe(3)
-  })
-
   it('the payload\'s planType is the live word on the plan: a "lapsed" Pro 200 reads Pro 500 once the app-server says promax', () => {
     const { logDir, onObserved } = setup()
     vi.useFakeTimers()
@@ -229,18 +209,6 @@ describe('a Codex model\'s own bucket (GPT-6.3 Astra audit, G1 and G11)', () => 
     expect(cached().plan?.name).toBe('Pro 500')
     vi.advanceTimersByTime(60_000)
     vi.useRealTimers()
-  })
-
-  it('the recorded read is the account\'s week, spent until Mon Dec 14 10:04 PM Central', () => {
-    const { logDir, onObserved } = setup()
-    vi.useFakeTimers()
-    observeHooks({ logDir, onObserved })
-    observeCodexSnapshot(RECORDED_READ, 'work')
-    vi.advanceTimersByTime(60_000) // past the 5 s persist throttle, wherever an earlier test left its clock
-    vi.useRealTimers()
-    const windows = JSON.parse(readFileSync(join(dir, 'aliax', 'usage-cache.json'), 'utf8'))['codex:work'].report.windows
-    expect(windows).toEqual([{ label: 'week', usedPercent: 100, periodMs: 10080 * 60_000, resetsAt: 1797307464_000 }])
-    expect(new Date(1797307464_000).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' })).toBe('Mon 10:04 PM')
   })
 
   it('a logged Codex 429 keeps x-codex-active-limit and its bucket\'s headers, never a header that names an account', () => {

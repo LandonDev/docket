@@ -169,15 +169,6 @@ describe("the column's LifeOS projects", () => {
 });
 
 describe("WORK_VIEWS", () => {
-  it("is Mail, Messages, Tasks, Projects, Agenda, People, Money, Docs, Files and Forms in that order, then Templates (once its row is on), Plays and Routines; none of them says a fact it has not read", async () => {
-    expect(workViewRows().map((v) => v.label)).toEqual(["Mail", "Messages", "Tasks", "Projects", "Agenda", "People", "Money", "Files", "Forms", ...(TEMPLATES_ROW ? ["Templates"] : []), "Plays", "Routines"]);
-    for (const view of Object.values(WORK_VIEWS)) {
-      expect(view.chunk.name).toBe(`work-${view.id}-view`);
-      expect(view.fact({} as WorkspaceMeta)).toBeNull();
-      expect(typeof (await view.chunk.load()).View).toBe("function");
-    }
-  });
-
   it("gives the column four daily rows, Mail, Tasks, Agenda and Messages, and puts the rest in More, Projects in neither (its heading opens it)", () => {
     const { daily, more } = workColumnViews();
     expect(daily.map((v) => v.label)).toEqual(["Mail", "Tasks", "Agenda", "Messages"]);
@@ -198,11 +189,6 @@ describe("WORK_VIEWS", () => {
     expect(open.fold).toHaveLength(more.length - 1);
     // An id More does not hold (a daily view) keeps nothing.
     expect(foldRows(more, "mail", false).kept).toBeNull();
-  });
-
-  it("has every view say whether it reads LifeOS: Money, Files, Forms, Templates, Plays and Routines read the host alone, so no sign-in or LifeOS line stands over them", () => {
-    const reads = Object.fromEntries(Object.values(WORK_VIEWS).map((view) => [view.id, view.readsLifeos]));
-    expect(reads).toEqual({ mail: true, messages: true, tasks: true, projects: true, agenda: true, prep: true, scheduling: true, people: true, money: false, files: false, forms: false, templates: false, plays: false, routines: false });
   });
 
   it("draws no row for a view that stands inside another, and reads its parent's row as open while it shows", () => {

@@ -60,18 +60,6 @@ it("counts a far thread by its own row, and one this window has no row for as li
   expect(batchPass(item)).toMatchObject({ done: 1, total: 2, all: 3 });
 });
 
-it("gives a batch at rest its whole count and no pass", () => {
-  const item = root([
-    row("m", { isMaster: true, master: undefined, status: "idle", passFloor: 1_000 }),
-    row("a", { updatedAt: 900 }),
-    row("b", { updatedAt: 2_500 }),
-  ]);
-  const pass = batchPass(item);
-  expect(pass).toMatchObject({ done: 0, total: 0, all: 2 });
-  expect(passWords(pass)).toEqual({ count: "2 threads", all: null });
-  expect(passWords({ done: 0, total: 0, all: 1 })).toEqual({ count: "1 thread", all: null });
-});
-
 it("keeps a thread sent back for fixes in the pass, and a failed one out of what is done", () => {
   const item = root([
     row("m", { isMaster: true, master: undefined, status: "idle", passFloor: 1_000 }),

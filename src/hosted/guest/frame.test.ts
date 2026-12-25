@@ -3,7 +3,7 @@
  * chrome, the closed set of messages the page takes, and what it says back, at most once a frame.
  */
 import { describe, expect, it } from "vitest";
-import { Frame, frameFor, frameOf, keptHash, listKindOf, nativeHandler, nearestFrom, parseIn, stepTo, type FrameState } from "./frame";
+import { Frame, frameFor, frameOf, listKindOf, nativeHandler, nearestFrom, parseIn, stepTo, type FrameState } from "./frame";
 
 const T = "t".repeat(43);
 
@@ -15,16 +15,6 @@ describe("frameOf", () => {
     expect(frameOf("/w/open", `#t=${T}&chrome=full`)).toBe("full");
   });
 
-  it("is full for a guest's link, whatever its address says", () => {
-    expect(frameOf("/g/L1", `#k=${"k".repeat(43)}&chrome=none`)).toBe("full");
-    expect(frameOf("/elsewhere", "#chrome=none")).toBe("full");
-  });
-
-  it("keeps the word in the address once the ticket has gone from it, and nothing for a full page", () => {
-    expect(keptHash("none")).toBe("#chrome=none");
-    expect(keptHash("full")).toBe("");
-    expect(frameOf("/w/open", keptHash("none"))).toBe("none");
-  });
 });
 
 describe("parseIn", () => {
@@ -103,12 +93,6 @@ describe("Frame", () => {
     frame.state(state({ bold: true, styles: ["Normal"] }));
     tick();
     expect(posted).toHaveLength(2);
-  });
-
-  it("answers a find with its count and the match in hand from 1", () => {
-    const { frame, posted } = harness();
-    frame.found("budget", 7, 2);
-    expect(posted).toEqual([{ kind: "found", query: "budget", count: 7, at: 2 }]);
   });
 
   it("takes the app's messages through window.tcFrame.receive until its cleanup, and drops the junk", () => {

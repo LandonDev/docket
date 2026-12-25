@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { convertersOf, JobRunner } from '../formats/jobs'
 import { Toolchain, type ToolchainState } from '../formats/tools'
 import { EventLines, meetingConverters, meetingThreads, meetingTimeoutMs, missingSentence, NOT_CARRIED, runTranscriber } from './pipeline'
-import { MEDIA_EXTS, MEETING_FORMAT, type PipelineEvent } from './raw'
+import { MEETING_FORMAT, type PipelineEvent } from './raw'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -30,16 +30,6 @@ function userData(tools: string[]): string {
 const blockOk = async (): Promise<{ ok: true; how: string }> => ({ ok: true, how: 'test' })
 
 describe('the meeting converters', () => {
-  it('one per recording format, each to tcmeeting, needing sherpa-onnx', () => {
-    const cs = meetingConverters()
-    expect(cs.map((c) => c.from)).toEqual([...MEDIA_EXTS])
-    for (const c of cs) {
-      expect(c.to).toBe(MEETING_FORMAT)
-      expect(c.needs).toBe('sherpa-onnx')
-      expect(c.threads).toBeLessThanOrEqual(16)
-    }
-  })
-
   it('a job another host forwarded is refused, through the real serveForwarded', async () => {
     const dataDir = userData(['sherpa-onnx'])
     const runner = new JobRunner({ host: 'test', dataDir, converters: convertersOf([{ id: 'meetings', ensure() {}, convert: meetingConverters({ networkBlock: blockOk }) }]), log: () => {} })

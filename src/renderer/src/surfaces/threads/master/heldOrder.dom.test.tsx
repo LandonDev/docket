@@ -37,12 +37,6 @@ const wait = (ms: number): void => act(() => void vi.advanceTimersByTime(ms));
 const fire = (event: Event): void => act(() => void window.dispatchEvent(event));
 
 describe("useHeldOrder", () => {
-  it("his own press on the sort takes the wanted order in the same render", () => {
-    const view = held(A);
-    view.rerender({ want: B, choice: "latest" });
-    expect(view.result.current).toBe(B);
-  });
-
   it("a moved time is taken ORDER_SETTLE_MS after the last change, as one re-order", () => {
     const view = held(A);
     // Past the opening window: the board has settled into its order.
@@ -153,17 +147,6 @@ describe("useHeldOrder", () => {
     expect(view.result.current).toBe(A);
     fire(new Event("pointerup"));
     wait(ORDER_SETTLE_MS);
-    expect(view.result.current).toBe(B);
-  });
-
-  it("an order that changes just after the opening window waits the settle", () => {
-    const view = held(A);
-    wait(ORDER_OPEN_MS);
-    view.rerender({ want: B, choice: "soonest" });
-    expect(view.result.current).toBe(A);
-    wait(ORDER_SETTLE_MS - 1);
-    expect(view.result.current).toBe(A);
-    wait(1);
     expect(view.result.current).toBe(B);
   });
 

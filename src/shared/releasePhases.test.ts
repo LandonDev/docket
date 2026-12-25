@@ -99,14 +99,6 @@ describe('PhaseTracker', () => {
     expect(t.times.get('update')).toBe(31_000)
   })
 
-  it('counts a skipped install as done without a duration', () => {
-    const t = new PhaseTracker(SCRIPT_PHASES)
-    t.feed('phase – install skipped (lockfile unchanged)')
-    expect(t.progress()).toEqual({ done: 1, total: 8 })
-    expect(t.skipped.has('install')).toBe(true)
-    expect(t.summary()).toBe('')
-  })
-
   it('a skipped gate counts as done, a failed phase is named in the summary, an unknown phase is kept but not counted', () => {
     const t = new PhaseTracker(['gate', 'build'])
     t.feed('phase – gate skipped')

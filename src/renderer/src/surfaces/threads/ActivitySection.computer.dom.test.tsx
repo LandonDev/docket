@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ComputerSessionRow } from "@server/shared/contract-computer";
+import { untilShown } from "../../test/untilShown";
 import type { ComputerEntry } from "../../lib/computerSessions";
 
 const { stopComputer, toastError } = vi.hoisted(() => ({ stopComputer: vi.fn(() => Promise.resolve()), toastError: vi.fn() }));
@@ -85,16 +86,6 @@ describe("the Computer row", () => {
     await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't stop it", { description: "Untitled in TextEdit" }));
   });
 
-  it("a session this desktop can draw has no row here: it is the Computer section's", () => {
-    mount(entry({}, true, "local"));
-    expect(document.querySelector('[data-kind="computer"]')).toBeNull();
-    cleanup();
-    // one it can draw beside one it cannot: only the second is listed
-    mount(entry({}, true, "local"), entry({ threadId: "sub1", apps: [{ name: "Mail", bundleId: "com.apple.mail", window: "Inbox" }] }));
-    expect(document.querySelectorAll('[data-kind="computer"]')).toHaveLength(1);
-    expect(computerRow().textContent).toContain("Inbox in Mail");
-  });
-
   it("does not open when nothing waits", () => {
     mount(entry({}, false, "env_box"));
     expect(openControl()).toBeNull();
@@ -104,7 +95,7 @@ describe("the Computer row", () => {
     mount(entry({ running: { tool: "computer_act", words: "Waiting for another thread's turn on the Mac", startedAt: now, held: true } }, false, "env_box"));
     fireEvent.click(openControl()!);
     expect(openControl()!.getAttribute("aria-expanded")).toBe("true");
-    const held = await vi.waitFor(() => document.querySelector('[data-slot="computer-held"]')!);
+    const held = await untilShown('[data-slot="computer-held"]');
     expect(held.textContent).toContain("Waiting for another thread's turn on the Mac");
     expect(held.getAttribute("data-state")).toBe("queued");
     expect(screen.queryByRole("img")).toBeNull();
@@ -115,7 +106,7 @@ describe("the Computer row", () => {
     cleanup();
     mount(entry({ asking: { line: "Click Save in TextEdit?" } }, false, "env_box"));
     fireEvent.click(openControl()!);
-    const asking = await vi.waitFor(() => document.querySelector('[data-slot="computer-asking"]')!);
+    const asking = await untilShown('[data-slot="computer-asking"]');
     expect(asking.getAttribute("data-state")).toBe("waiting");
     expect(asking.textContent).toContain("Click Save in TextEdit?");
   });

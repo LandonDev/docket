@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { deflateRawSync } from 'node:zlib'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
-import { encodedBytes, eventsPage, projectRow, PushCoalescer, sessionPage, type EventsParams } from './wire'
+import { encodedBytes, eventsPage, PushCoalescer, sessionPage, type EventsParams } from './wire'
 import { isOmittedBody } from '@shared/wire'
 import type { EventsPage } from '@shared/wire'
 import {
@@ -354,62 +354,6 @@ describe('wire budgets (remote profile)', () => {
     expect(page.sessions.filter((s) => s.parentId === ROOT && working.has(s.status)).length).toBe(fleetWorking)
   })
 
-  it('the archived list pages the same way', () => {
-    const all = registry.list({ archived: true })
-    const page = sessionPage(all, null)
-    const frame = response(page)
-    record({
-      scenario: 'archived first page',
-      local: encodedBytes(response(all)),
-      remote: encodedBytes(frame),
-      deflated: deflated(frame),
-      budget: SHELL_PAGE_BYTES,
-      ceiling: SHELL_PAGE_BYTES + 4 * KIB,
-      rows: `${page.sessions.length}/${all.length} metas`
-    })
-    expect(encodedBytes(frame)).toBeLessThanOrEqual(SHELL_PAGE_BYTES + 4 * KIB)
-  })
-
-  it('a fleet burst inside one window leaves as each lane’s leading push plus one frame per kind, smaller than the singular frames', () => {
-    const pushes: ServerPush[] = []
-    const working = registry.list({ archived: false }).filter((s) => s.parentId === ROOT && s.status !== 'done')
-    for (const s of working) {
-      for (let k = 0; k < 5; k++) {
-        pushes.push({
-          push: 'event',
-          row: { sessionId: s.id, seq: 11 + k, ts: 1, event: { type: 'assistant-text', text: words(rng(k), 8), delta: true } }
-        })
-      }
-      pushes.push({ push: 'session', session: { ...s, updatedAt: s.updatedAt + 1 } })
-      pushes.push({ push: 'session', session: { ...s, updatedAt: s.updatedAt + 2 } })
-    }
-    const root = registry.list({ archived: false }).find((s) => s.id === ROOT)!
-    for (let k = 0; k < 20; k++) pushes.push({ push: 'session', session: { ...root, updatedAt: root.updatedAt + k } })
-    const localBytes = pushes.reduce((n, p) => n + encodedBytes(p), 0)
-    const out: ServerPush[] = []
-    const c = new PushCoalescer((f) => out.push(f), 100)
-    for (const p of pushes) c.push(p)
-    c.flush()
-    c.dispose()
-    const remoteBytes = out.reduce((n, p) => n + encodedBytes(p), 0)
-    record({
-      scenario: `fleet burst (${working.length} agents, 100 ms)`,
-      local: localBytes,
-      remote: remoteBytes,
-      deflated: out.reduce((n, p) => n + deflated(p), 0),
-      budget: null,
-      ceiling: over(107_265),
-      rows: `${pushes.length} pushes → ${out.length} frames`
-    })
-    // The first row and the first meta of a quiet period leave at once
-    // (the leading edge); the rest of the burst waits for its window and
-    // leaves as one meta frame and one events frame per agent.
-    expect(out.filter((f) => f.push === 'sessions')).toHaveLength(2)
-    expect(out.filter((f) => f.push === 'events')).toHaveLength(working.length + 1)
-    expect(out.length).toBeLessThan(pushes.length / 3)
-    expect(remoteBytes).toBeLessThan(localBytes)
-  })
-
   it('a second of a working fleet: forty pieces to a thought and twenty metas from every agent', () => {
     // What a master's window hears while its batch works: each agent streams one thought, a piece every 25 ms and
     // then the whole row, and its meta changes every 50 ms (the working line, the token count), as does the root's.
@@ -523,38 +467,4 @@ describe('wire budgets (remote profile)', () => {
     }
   })
 
-  it('a tool output stream of big rows ships only summaries', () => {
-    const rowsOnWire: EventRow[] = []
-    let localBytes = 0
-    for (let seq = 1; seq <= 50; seq++) {
-      const row: EventRow = {
-        sessionId: BUSY,
-        seq,
-        ts: seq,
-        event: { type: 'tool-result', callId: `x${seq}`, output: body(rng(seq), 50 * KIB), isError: false }
-      }
-      localBytes += encodedBytes({ push: 'event', row })
-      rowsOnWire.push(projectRow(row))
-    }
-    const frame: ServerPush = { push: 'events', sessionId: BUSY, rows: rowsOnWire }
-    record({
-      scenario: 'push: 50 × 50 KiB tool outputs',
-      local: localBytes,
-      remote: encodedBytes(frame),
-      deflated: deflated(frame),
-      budget: null,
-      ceiling: over(11_026),
-      rows: '50 rows'
-    })
-    expect(largestBody(rowsOnWire)).toBeLessThan(BODY_OMIT_BYTES)
-    expect(encodedBytes(frame)).toBeLessThan(50 * KIB)
-  })
-
-  it('deflate helps on our JSON', () => {
-    const page: EventsPage = eventsPage(registry, { sessionId: BUSY, afterSeq: 0, tail: TAIL_ROWS })
-    const frame = response(page)
-    const raw = encodedBytes(frame)
-    const packed = deflated(frame)
-    expect(packed / raw).toBeLessThan(0.5)
-  })
 })

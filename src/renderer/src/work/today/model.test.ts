@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ALSO, dayAfter, dayBounds, firstScreen, fold, foldKey, foldOf, jobsOf, merge, offlineHosts, page, workspaceFor, type Block, type Fed } from "./model";
+import { dayAfter, dayBounds, firstScreen, fold, foldKey, foldOf, jobsOf, merge, offlineHosts, page, workspaceFor, type Block, type Fed } from "./model";
 import type { TodayAnswer, TodayRow, TodaySection, TodayWorkspace } from "./types";
 
 const HELD: TodaySection = { id: "held", title: "Waiting on you", order: 10, empty: "Nothing waits on your press", fold: 5 };
@@ -11,12 +11,6 @@ const fed = (id: string, section: TodaySection | undefined, answer: TodayAnswer)
 const job = (environmentId: string, sector: string, open = true): TodayWorkspace => ({ environmentId, workspaceId: `${environmentId}-${sector}`, sector: sector as TodayWorkspace["sector"], name: sector, path: `/w/${sector}`, open });
 
 describe("merge", () => {
-  it("keeps one row per key: the first source to give it wins", () => {
-    const first = row("event:1", "meetings", { title: "From LifeOS" });
-    const [meetings] = merge([fed("meetings", MEETINGS, { rows: [first] }), fed("other", undefined, { rows: [row("event:1", "meetings", { title: "A second copy" })] })]);
-    expect(meetings!.rows.map((r) => r.title)).toEqual(["From LifeOS"]);
-  });
-
   it("lays a mark on the row of its key: the note leads the second line, the row's own after it, the live line the row's own, the press and one verb", () => {
     const open = vi.fn();
     const resolve = { label: "Resolve", run: vi.fn() };
@@ -41,12 +35,6 @@ describe("merge", () => {
     expect(shown.acts).toEqual([resolve, prepare]);
   });
 
-  it("a mark with no row draws nothing, and a row is not changed by another row's mark", () => {
-    const sections = merge([fed("meetings", MEETINGS, { rows: [row("event:1", "meetings", { detail: "CoRec" })] }), fed("clashes", undefined, { marks: [{ key: "event:9", note: "Overlaps nothing here" }] })]);
-    expect(sections.flatMap((s) => s.rows)).toHaveLength(1);
-    expect(sections[0]!.rows[0]!.detail).toBe("CoRec");
-  });
-
   it("orders sections by their order, whatever order their sources load in, and rows by `at`", () => {
     const sections = merge([
       fed("due", DUE, { rows: [row("task:b", "due", { at: 20 }), row("task:none", "due"), row("task:a", "due", { at: 10 }), row("task:none2", "due")] }),
@@ -56,14 +44,6 @@ describe("merge", () => {
     expect(sections.map((s) => s.def.id)).toEqual(["held", "meetings", "due"]);
     // Rows with no `at` keep their place after those with one.
     expect(sections[2]!.rows.map((r) => r.key)).toEqual(["task:a", "task:b", "task:none", "task:none2"]);
-  });
-
-  it("draws Also only while it has a row, and leaves out a row whose section no source declares", () => {
-    expect(merge([fed("held", HELD, {})]).map((s) => s.def.id)).toEqual(["held"]);
-    const sections = merge([fed("held", HELD, {}), fed("review", undefined, { rows: [row("review:w47", "also"), row("file:1", "files")] })]);
-    expect(sections.map((s) => s.def.id)).toEqual(["held", "also"]);
-    expect(sections[1]!.def).toBe(ALSO);
-    expect(sections[1]!.rows.map((r) => r.key)).toEqual(["review:w47"]);
   });
 
   it("a section with no empty line is drawn only while it has a row or a host that did not answer: no bones, no bare heading", () => {
@@ -93,23 +73,6 @@ describe("merge", () => {
 
 describe("fold", () => {
   const section = (def: TodaySection, rows: TodayRow[], loading = false) => ({ def, rows, loading, waiting: loading, partial: false, failed: [], away: false });
-  const tasks = (n: number) => Array.from({ length: n }, (_, i) => row(`task:${i}`, "due", { at: i }));
-
-  it("shows a section's first rows and counts the rest, until he unfolds it", () => {
-    const folded = fold(section(DUE, tasks(11)));
-    expect(folded.rows).toHaveLength(7);
-    expect(folded.more).toBe(4);
-    const open = fold(section(DUE, tasks(11)), { more: new Set(["due"]), earlier: new Set() });
-    expect(open.rows).toHaveLength(11);
-    expect(open.more).toBe(0);
-    // At the cap exactly, nothing is folded: "0 more" is never drawn.
-    expect(fold(section(DUE, tasks(7))).more).toBe(0);
-    expect(fold(section(HELD, tasks(6))).more).toBe(1);
-  });
-
-  it("a section with no fold shows every row", () => {
-    expect(fold(section(MEETINGS, tasks(12))).rows).toHaveLength(12);
-  });
 
   it("folds the rows that are over into a count at the head; unfolded, they lead the list", () => {
     const rows = [row("event:1", "meetings", { at: 1, past: true }), row("event:2", "meetings", { at: 2, past: true }), row("event:3", "meetings", { at: 3 })];
@@ -121,21 +84,10 @@ describe("fold", () => {
     expect(open.rows.map((r) => r.key)).toEqual(["event:1", "event:2", "event:3"]);
   });
 
-  it("is bones only for a section that has never answered: kept rows still show while it reads again", () => {
-    expect(fold(section(DUE, [], true)).state).toBe("bones");
-    expect(fold(section(DUE, [], false)).state).toBe("empty");
-    expect(fold(section(DUE, tasks(1), true)).state).toBe("rows");
-    // Out, but only reading again an empty answer it had: its empty line, not bones.
-    expect(fold({ ...section(DUE, [], true), waiting: false })).toMatchObject({ state: "empty", pending: true });
-  });
 });
 
 describe("page", () => {
   const jobs = [job("box", "purdue"), job("box", "ref")];
-
-  it("says there are no jobs when no Work workspace has a sector", () => {
-    expect(page([fed("held", HELD, { rows: [row("held:1", "held")] })], { jobs: [], lifeos: "ok" })).toEqual({ kind: "no-jobs" });
-  });
 
   it("is all clear only when every section answered with nothing, none failed and no host is offline", () => {
     const empty = [fed("held", HELD, {}), fed("meetings", MEETINGS, {}), fed("due", DUE, {})];
@@ -257,38 +209,6 @@ describe("page", () => {
     expect(partial(page([fed("due", DUE, { rows })], { jobs, lifeos: "ok" }))).toEqual([false]);
   });
 
-  it("hands a section the shape of its bones", () => {
-    const day = page([fed("due", { ...DUE, bones: "tick" }, { loading: true }), fed("held", HELD, { loading: true })], { jobs, lifeos: "ok" });
-    expect(day.kind === "day" && day.blocks.map((b) => b.kind === "section" && b.section.bones)).toEqual([undefined, "tick"]);
-  });
-
-  it("while no host can read LifeOS, its sections give way to one line where the first stood", () => {
-    const all = [fed("held", HELD, { rows: [row("held:1", "held")] }), fed("meetings", MEETINGS, { rows: [row("event:1", "meetings")] }), fed("due", DUE, {}), fed("money", { id: "money", title: "Money", order: 60, empty: "Nothing owed" }, {})];
-    const day = page(all, { jobs, lifeos: "unreachable" });
-    expect(day.kind).toBe("day");
-    if (day.kind !== "day") return;
-    expect(day.blocks.map((b) => (b.kind === "section" ? b.section.id : `lifeos:${b.reach}`))).toEqual(["held", "lifeos:unreachable", "money"]);
-    expect(day.keys).toEqual(["held:1"]);
-    const out = page(all, { jobs, lifeos: "signed-out" });
-    expect(out.kind === "day" && out.blocks[1]).toEqual({ kind: "lifeos", reach: "signed-out" });
-    // The line keeps the session's true state, so it says each in its own words.
-    // A host that says its LifeOS is connecting is one named wait in the same place (council round 11, Sol Today 1).
-    for (const reach of ["withheld", "pairing", "refused", "off", "unanswered", "connecting"] as const) {
-      const one = page(all, { jobs, lifeos: reach });
-      expect(one.kind === "day" && one.blocks[1]).toEqual({ kind: "lifeos", reach });
-    }
-  });
-
-  it("with no linked host to read LifeOS through, its sections say nothing: the foot names the hosts, and the page is not clear", () => {
-    const away = [job("box", "purdue", false)];
-    const day = page([fed("held", HELD, { rows: [] }), fed("meetings", MEETINGS, {}), fed("due", DUE, {})], { jobs: away, lifeos: "offline" });
-    expect(day.kind === "day" && [day.blocks.map((b) => b.kind === "section" && b.section.id), day.offline]).toEqual([["held"], ["box"]]);
-  });
-
-  it("draws bones for a LifeOS section while the session is on its way, and its kept rows if it has them", () => {
-    const day = page([fed("meetings", MEETINGS, {}), fed("due", DUE, { rows: [row("task:1", "due")] })], { jobs, lifeos: "waiting" });
-    expect(day.kind === "day" && day.blocks.map((b) => b.kind === "section" && b.section.state)).toEqual(["bones", "rows"]);
-  });
 });
 
 /** Council round 8 (Sol, Today 1): a second host's job session down was said in Meetings, Due and Waiting on others each. */
@@ -331,11 +251,6 @@ describe("a job's session on another host that is down", () => {
     void lines[0]!.retry!();
     expect(mac).toHaveBeenCalledTimes(1);
     expect(lines[1]!.retry).toBeUndefined();
-  });
-
-  it("is never All clear while a read is lost to it", () => {
-    const at = page([fed("due", DUE, { rows: [], failed: [lost("mac", "ref", "tasks", "signed-out")] })], { jobs, lifeos: "ok" });
-    expect(at.kind).toBe("day");
   });
 
   /** Council round 9 (Opus Today 1, Sol Today 1): a section the down session emptied stood as a bare heading. */

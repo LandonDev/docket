@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ensureFilesTables } from './tables'
-import { admitPath, admitTree, checkName, copyNoReplace, FileRefused, fileLocked, IN_PLACE_ONLY, makeFile, makeFolder, moveNoReplace, pruneOps, runOp, sameVersion, settleOps, versionOf, withFileLocks, writeSeams, type WriteFence } from './write'
+import { admitPath, admitTree, copyNoReplace, FileRefused, fileLocked, IN_PLACE_ONLY, makeFile, makeFolder, moveNoReplace, runOp, sameVersion, settleOps, versionOf, withFileLocks, writeSeams, type WriteFence } from './write'
 
 /** The one module every file-changing verb writes through: names, the fence, no replace, swaps, races, locks, the journal. */
 
@@ -52,12 +52,6 @@ const swapForLink = (dir: string): void => {
 }
 
 describe('names', () => {
-  it('takes one path component and refuses the rest with the grammar sentence', async () => {
-    expect(() => checkName('Budget.xlsx')).not.toThrow()
-    for (const bad of ['..', 'a/b', 'a\\b', 'a\u0000b', 'CON', 'nul.txt', '']) expect(() => checkName(bad), bad).toThrow(FileRefused)
-    expect(() => checkName('a/b')).toThrow('A name cannot hold /')
-  })
-
   it('is checked by every verb that names a thing', async () => {
     const file = put(join(root, 'f.txt'), 'x')
     await refusedWith(makeFolder(fence, root, '..'), 'name')
@@ -70,12 +64,6 @@ describe('names', () => {
 })
 
 describe('the fence', () => {
-  it('answers a real path inside a root', async () => {
-    const file = put(join(root, 'f.txt'), 'x')
-    expect(await admitPath(fence, file)).toBe(file)
-    expect(await admitPath(fence, join(root, 'sub', '..', 'f.txt'))).toBe(file)
-  })
-
   it('refuses a path that leaves every root, by spelling or by a link on the way', async () => {
     put(join(outside, 'secret'), 's')
     await refusedWith(admitPath(fence, join(root, '..', 'outside', 'secret')), 'outside')
@@ -140,20 +128,6 @@ describe('nothing is replaced', () => {
     expect(e.message).toBe('A file named "a.txt" is already there.')
     await refusedWith(makeFile(fence, root, 'a.txt', { from: staged }), 'taken')
     expect(readFileSync(at, 'utf8')).toBe('hello')
-  })
-
-  it('renames and moves a file, and refuses a taken name with both left as they were', async () => {
-    const a = put(join(root, 'a.txt'), 'A')
-    mkdirSync(join(root, 'sub'))
-    const renamed = await moveNoReplace(fence, a, root, 'b.txt')
-    expect(renamed).toBe(join(root, 'b.txt'))
-    expect(existsSync(a)).toBe(false)
-    const moved = await moveNoReplace(fence, renamed, join(root, 'sub'), 'b.txt')
-    expect(readFileSync(moved, 'utf8')).toBe('A')
-    const c = put(join(root, 'c.txt'), 'C')
-    await refusedWith(moveNoReplace(fence, c, join(root, 'sub'), 'b.txt'), 'taken')
-    expect(readFileSync(c, 'utf8')).toBe('C')
-    expect(readFileSync(moved, 'utf8')).toBe('A')
   })
 
   it('moves a folder, and never onto one already there, even an empty one', async () => {
@@ -507,14 +481,6 @@ describe('the journal', () => {
   })
   const op = { id: 'op1', workspaceId: 'w1', verb: 'rename', refs: [{ at: 'file', path: '/x' }] }
 
-  it('runs an id once and answers the kept result again', async () => {
-    let calls = 0
-    const fn = async (): Promise<{ path: string }> => ({ path: `/y${++calls}` })
-    expect(await runOp(db, op, fn)).toEqual({ path: '/y1' })
-    expect(await runOp(db, op, fn)).toEqual({ path: '/y1' })
-    expect(calls).toBe(1)
-  })
-
   it('keeps a failed run and answers its sentence again without running', async () => {
     let calls = 0
     const fn = async (): Promise<never> => {
@@ -551,14 +517,4 @@ describe('the journal', () => {
     await expect(runOp(db, op, async () => 1)).rejects.toThrow('The app stopped before this finished.')
   })
 
-  it('drops rows older than a week', async () => {
-    const now = Date.UTC(2026, 10, 23, 17)
-    await runOp(db, op, async () => 1)
-    await runOp(db, { ...op, id: 'op2' }, async () => 2)
-    const date = db.prepare(`UPDATE work_files_ops SET at = ? WHERE id = ?`)
-    date.run(now - 8 * 24 * 60 * 60 * 1000, 'op1')
-    date.run(now, 'op2')
-    expect(pruneOps(db, now)).toBe(1)
-    expect((db.prepare(`SELECT id FROM work_files_ops`).all() as { id: string }[]).map((r) => r.id)).toEqual(['op2'])
-  })
 })

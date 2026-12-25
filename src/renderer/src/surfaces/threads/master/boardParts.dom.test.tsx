@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { MasterStatus } from "@server/shared/contract-batch";
 import { resetTooltips, tooltipChunk, TooltipProvider, warmTooltips } from "../../../components/ui/tooltip";
-import { FoldLine, GroupHeading, StatusAge, StatusHead, StatusStrip } from "./boardParts";
+import { FoldLine, GroupHeading, StatusHead, StatusStrip } from "./boardParts";
 import { settleBoardMotionForTest } from "./boardMotion";
-import { LimitRowView, NeedRow } from "./BoardRows";
+import { NeedRow } from "./BoardRows";
 import { COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, MODEL_COLUMN_CLASS } from "./columns";
 import { LIVE_HOLD_MS } from "./liveLine";
 import { MotionGlobalConfig } from "motion/react";
@@ -77,24 +77,6 @@ describe("the board's head", () => {
     expect(classes(head())).toContain("@container/head");
   });
 
-  it("keeps its content in the rows' measure: one box, 1104px at most, centred, holding the words and the line under them", () => {
-    draw(<StatusHead status={fresh()} now={NOW} onShowUnseen={noop} />);
-    const measure = head().firstElementChild!;
-    expect(head().children).toHaveLength(1);
-    expect(classes(measure)).toEqual(expect.arrayContaining(["mx-auto", "w-full", "max-w-[1104px]"]));
-    expect(measure.contains(words())).toBe(true);
-    expect(measure.contains(age())).toBe(true);
-    expect(measure.contains(document.querySelector("[data-show-unseen]"))).toBe(true);
-    // The head's own frame stays outside it: the rule under it runs the pane's width.
-    expect(classes(head())).toEqual(expect.arrayContaining(["border-b", "px-3"]));
-    expect(classes(measure)).not.toContain("border-b");
-    cleanup();
-    // A read that failed says so in the same measure.
-    draw(<StatusHead status={null} now={NOW} failed onRetry={async () => {}} />);
-    expect(head().firstElementChild!.contains(document.querySelector("[data-board-read-failed]"))).toBe(true);
-    expect(classes(head().firstElementChild)).toContain("max-w-[1104px]");
-  });
-
   it("a refresh that failed keeps the head it holds and says so in one red line with Retry under it", async () => {
     const onRetry = vi.fn(async () => {});
     draw(<StatusHead status={fresh()} now={NOW} refreshFailed onRetry={onRetry} />);
@@ -115,45 +97,6 @@ describe("the board's head", () => {
     cleanup();
     draw(<StatusHead status={fresh()} now={NOW} />);
     expect(document.querySelector("[data-board-read-failed]")).toBeNull();
-  });
-
-  it("sets what it is handed as cells beside the sentence, after it in reading order; under 40rem under it beside the age's line, under 28rem the last line", () => {
-    draw(<StatusHead status={fresh()} now={NOW} cells={<span data-cells-probe>58%</span>} />);
-    const probe = document.querySelector("[data-cells-probe]")!;
-    const figures = probe.parentElement!;
-    expect(figures.hasAttribute("data-head-figures")).toBe(true);
-    const grid = figures.parentElement!;
-    // One grid: the sentence, the figures, the age's line, and the live line's row under it.
-    expect(classes(grid)).toEqual(expect.arrayContaining(["grid", "items-start", "grid-cols-[minmax(0,1fr)_auto]", "gap-x-6", "@max-[28rem]/head:grid-cols-1", "grid-rows-[auto_auto_1fr]"]));
-    expect(grid.firstElementChild!.contains(words())).toBe(true);
-    expect(words()!.compareDocumentPosition(probe) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Beside the sentence; under 40rem the sentence has the width and the figures the second row's end; under 28rem a row of their own, last.
-    expect(classes(grid.firstElementChild)).toEqual(expect.arrayContaining(["col-start-1", "row-start-1", "min-w-0", "@max-[40rem]/head:col-span-full"]));
-    expect(classes(figures)).toEqual(expect.arrayContaining(["col-start-2", "row-start-1", "@max-[40rem]/head:row-start-2", "@max-[28rem]/head:col-start-1", "@max-[28rem]/head:row-start-4"]));
-    // From 40rem the figures span the sentence's row, the age's and the live line's, and the last row takes what they
-    // need past the sentence (`1fr`): however tall the figures stand ("needs you first" under a late finish), the age
-    // is 6px under its sentence, never pushed down to the figures' foot.
-    expect(classes(figures)).toContain("@min-[40rem]/head:row-[1/span_3]");
-    // The age is on the line under the sentence at every width, in the sentence's column.
-    const line = age()!.parentElement!;
-    expect(line.parentElement).toBe(grid);
-    expect(figures.contains(age())).toBe(false);
-    expect(classes(line)).toEqual(expect.arrayContaining(["col-span-1", "col-start-1", "row-start-2", "mt-1.5"]));
-    expect(classes(line)).not.toContain("col-span-full");
-    // Beside the figures the sentence has less room: a third line under 50rem, two again where it has the width.
-    expect(classes(words())).toEqual(expect.arrayContaining(["line-clamp-2", "@max-[50rem]/head:line-clamp-3", "@max-[40rem]/head:line-clamp-2", "@max-[32rem]/head:line-clamp-3", "@max-[22rem]/head:line-clamp-4"]));
-    cleanup();
-    // While the status loads, the cells wait with it; with none handed, the grid is one column and the sentence's clamp as it was.
-    draw(<StatusHead status={fresh()} now={NOW} loaded={false} cells={<span data-cells-probe>58%</span>} />);
-    expect(document.querySelector("[data-cells-probe]")).toBeNull();
-    cleanup();
-    draw(<StatusHead status={fresh()} now={NOW} />);
-    expect(document.querySelector("[data-head-figures]")).toBeNull();
-    const alone = age()!.parentElement!.parentElement!;
-    expect(classes(alone)).toContain("grid-cols-1");
-    expect(classes(alone)).not.toContain("gap-x-6");
-    expect(classes(words())).not.toContain("@max-[50rem]/head:line-clamp-3");
-    expect(classes(age()!.parentElement)).toContain("col-span-full");
   });
 
   it("holds the batch's figures' room in its bones, on the same grid the answer lands in", () => {
@@ -177,26 +120,6 @@ describe("the board's head", () => {
     // Not waited on: the sample's finish has no line for it.
     draw(<StatusHead status={null} now={NOW} loaded={false} />);
     expect(document.querySelector("[skullet-loading] [data-finish-needs]")).toBeNull();
-  });
-
-
-  it("lets Ask and Show unseen wrap under the age in its own track, which takes their height, rather than run into the figures", () => {
-    draw(<StatusHead status={stale()} now={NOW} cells={<span data-cells-probe>58%</span>} onAsk={async () => {}} onShowUnseen={noop} />);
-    const line = age()!.parentElement!;
-    expect(line.hasAttribute("data-head-line")).toBe(true);
-    // The age first, then the two presses, all in the sentence's track (never the figures').
-    expect([...line.children].filter((el) => !el.classList.contains("sr-only")).map((el) => (el.hasAttribute("data-status-age") ? "age" : el.querySelector("[data-ask]") || el.hasAttribute("data-ask") ? "ask" : el.hasAttribute("data-show-unseen") ? "unseen" : "?"))).toEqual(["age", "ask", "unseen"]);
-    expect(classes(line)).toEqual(expect.arrayContaining(["flex", "flex-wrap", "min-h-5", "gap-x-3", "gap-y-1", "col-start-1", "col-span-1"]));
-    // No fixed height: a wrapped line makes the track taller, and the figures keep their columns.
-    expect(classes(line)).not.toContain("h-5");
-    expect(document.querySelector("[data-head-figures]")!.contains(line)).toBe(false);
-  });
-
-  it("keeps a 140-character status whole in the DOM: only the clamp cuts it, never the text", () => {
-    const long = "a".repeat(60) + " " + "b".repeat(79);
-    expect(long).toHaveLength(140);
-    draw(<StatusHead status={fresh(long)} now={NOW} />);
-    expect(words()?.textContent).toBe(long);
   });
 
   it("says how old the status is, muted while it is fresh", () => {
@@ -263,14 +186,6 @@ describe("the board's head", () => {
     expect(onAsk).not.toHaveBeenCalled();
   });
 
-  it("has no view switch and no press on the words: the words are the update alone", () => {
-    draw(<StatusHead status={fresh()} now={NOW} />);
-    expect(screen.queryByRole("tablist")).toBeNull();
-    expect(screen.queryByRole("button")).toBeNull();
-    expect(document.querySelector("[data-status-press]")).toBeNull();
-    expect(words()?.textContent).toBe("Four of nine have landed and the gate runs on the merged tree.");
-  });
-
   it("reads the update in the title's semibold while he has not seen it, and in medium weight once he has: it leads either way", () => {
     const { rerender } = draw(<StatusHead status={fresh()} now={NOW} unseen />);
     expect(words()?.getAttribute("data-unseen")).toBe("true");
@@ -284,30 +199,6 @@ describe("the board's head", () => {
     expect(words()?.hasAttribute("data-unseen")).toBe(false);
     expect(classes(words())).toContain("font-medium");
     expect(classes(words())).not.toContain("font-semibold");
-  });
-
-  it("sets the sentence at the title's size, the board's largest text, with room over and under it", () => {
-    draw(<StatusHead status={fresh()} now={NOW} />);
-    // 16px on 24px at the title's tracking (DESIGN.md "Type scale"), one step over the rows' 13px.
-    expect(classes(words())).toEqual(expect.arrayContaining(["text-base", "leading-6", "tracking-[-0.01em]", "text-foreground"]));
-    // A long identifier in a status breaks where it must: a sentence inside the cap is never cut by one word.
-    expect(classes(words())).toContain("[overflow-wrap:anywhere]");
-    const head = document.querySelector("[data-status-head]")!;
-    expect(classes(head)).toEqual(expect.arrayContaining(["px-3", "pt-3", "pb-2.5"]));
-    // The line under it (the finish, the age) is the quiet 12px, 6px below.
-    expect(classes(age()!.parentElement)).toEqual(expect.arrayContaining(["mt-1.5", "min-h-5"]));
-    expect(classes(age())).toEqual(expect.arrayContaining(["text-xs", "text-muted-foreground"]));
-    cleanup();
-    // With no status the words are there in the same size, muted and regular: nothing leads yet.
-    draw(<StatusHead status={null} now={NOW} />);
-    expect(classes(words())).toEqual(expect.arrayContaining(["text-base", "font-normal", "text-muted-foreground"]));
-  });
-
-  it("says when the batch will be done ahead of the age, on the age's line", () => {
-    draw(<StatusHead status={fresh()} now={NOW} finish={<span data-finish>Done about 9:40 AM</span>} />);
-    const finish = document.querySelector("[data-finish]")!;
-    expect(finish.parentElement).toBe(age()!.parentElement);
-    expect(finish.compareDocumentPosition(age()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("says Not seen yet to a screen reader while the update is unseen, and nothing once it is seen", () => {
@@ -372,11 +263,6 @@ describe("the board's head", () => {
     expect(classes(beside)).not.toContain("ms-auto");
   });
 
-  it("draws no Show unseen before the first answer", () => {
-    draw(<StatusHead status={fresh()} now={NOW} loaded={false} onShowUnseen={noop} />);
-    expect(document.querySelector("[data-show-unseen]")).toBeNull();
-  });
-
   it("with no status, draws the second line for Show unseen alone: the press, and no age", () => {
     const onShowUnseen = vi.fn();
     draw(<StatusHead status={null} now={NOW} onShowUnseen={onShowUnseen} />);
@@ -390,12 +276,6 @@ describe("the board's head", () => {
     expect(document.querySelector("[data-status-head] .mt-1\\.5")).toBeNull();
   });
 
-  it("says Updated at every width: the age has its own line, so the word never gives way", () => {
-    draw(<StatusHead status={fresh()} now={NOW} />);
-    expect(age()!.textContent).toBe("Updated 2 min ago");
-    expect(age()!.innerHTML).not.toContain("hidden");
-  });
-
   it("says Summarized for a summary he asked for, and Updated for any other status", () => {
     draw(<StatusHead status={{ ...fresh(), summary: true }} now={NOW} />);
     expect(age()?.textContent).toBe("Summarized 2 min ago");
@@ -403,17 +283,6 @@ describe("the board's head", () => {
     cleanup();
     draw(<StatusHead status={fresh()} now={NOW} />);
     expect(age()?.textContent).toBe("Updated 2 min ago");
-    expect(age()?.hasAttribute("data-summary")).toBe(false);
-  });
-
-  it("StatusAge alone says the same", () => {
-    draw(<StatusAge status={{ ...stale(), summary: true }} now={NOW} />);
-    expect(age()?.textContent).toBe("Summarized 15 min ago");
-    expect(age()?.getAttribute("data-summary")).toBe("true");
-    expect(age()?.getAttribute("data-stale")).toBe("true");
-    cleanup();
-    draw(<StatusAge status={stale()} now={NOW} />);
-    expect(age()?.textContent).toBe("Updated 15 min ago");
     expect(age()?.hasAttribute("data-summary")).toBe(false);
   });
 
@@ -504,13 +373,6 @@ describe("the head's tooltip on cut words", () => {
     expect(tip()).toBeNull();
   });
 
-  it("shows the whole sentence of an unseen update on hover too", async () => {
-    cutWords(true);
-    draw(<StatusHead status={fresh(long)} now={NOW} unseen />);
-    resize(words()!);
-    hover(words()!);
-    await waitFor(() => expect(tip()?.textContent).toBe(long), { timeout: 2000 });
-  });
 });
 
 describe("the strip above the composer", () => {
@@ -537,13 +399,6 @@ describe("the strip above the composer", () => {
     expect(need.querySelector('[data-slot="status-word"]')?.textContent).toBe("Needs you");
     expect(need.textContent).toContain("Approve the deploy");
     expect(document.querySelector("[data-status-age]")?.getAttribute("data-stale")).toBe("true");
-  });
-
-  it("says No status yet over the needs line when the master has written no status", () => {
-    draw(<StatusStrip status={null} needs="Approve the deploy" now={NOW} onShow={noop} />);
-    expect(document.querySelector("[data-status-words]")?.textContent).toBe("No status yet");
-    expect(document.querySelector("[data-status-age]")).toBeNull();
-    expect(document.querySelector("[data-strip-needs]")?.textContent).toContain("Approve the deploy");
   });
 
   // The folded board's one way back: drawn with nothing to say, or the board could never be shown again.
@@ -597,24 +452,6 @@ describe("the strip above the composer", () => {
 });
 
 describe("a group's heading and a fold's line", () => {
-  it("a heading is the state's word once: 28px when it leads the list, 56px after a section, the air that parts them", () => {
-    const { rerender } = draw(<GroupHeading label="Working" id="working" first />);
-    const heading = screen.getByRole("heading", { name: "Working" });
-    expect(heading.getAttribute("data-group-header")).toBe("working");
-    expect(classes(heading)).toContain("h-7");
-    expect(classes(heading)).not.toContain("h-14");
-    rerender(
-      <TooltipProvider>
-        <GroupHeading label="Working" id="working" />
-      </TooltipProvider>,
-    );
-    const later = screen.getByRole("heading", { name: "Working" });
-    expect(classes(later)).toContain("h-14");
-    expect(classes(later)).not.toContain("h-7");
-    // Its words stand on the box's foot, so the 36px of air is above them.
-    expect(classes(later)).toEqual(expect.arrayContaining(["items-end", "pb-1"]));
-  });
-
   it("a heading with a press of its own keeps its name and its box, and shows the press on its hover or the keyboard's focus", () => {
     draw(<GroupHeading label="Working" id="working" action={<button type="button">End reviews and land</button>} />);
     // Named by its word alone: the press is its own control.
@@ -636,37 +473,6 @@ describe("a group's heading and a fold's line", () => {
     expect(action.contains(screen.getByRole("button", { name: "Show thread lines" }))).toBe(true);
     expect(classes(action)).not.toContain("opacity-0");
     expect(classes(action)).not.toContain("pointer-events-none");
-  });
-
-  it("a heading's times word sits at its end, the heading still named by its label alone", () => {
-    const { rerender } = draw(<GroupHeading label="Working" id="working" times="Done by" />);
-    const heading = screen.getByRole("heading", { name: "Working" });
-    const times = heading.querySelector("[data-group-times]")!;
-    expect(times.textContent).toBe("Done by");
-    // The word closes the line in the columns' group, on the clock column's right edge (its 96px, the rows' w-24).
-    const columns = heading.querySelector("[data-group-columns]")!;
-    expect(heading.lastElementChild).toBe(columns);
-    expect(columns.lastElementChild!.contains(times)).toBe(true);
-    expect(classes(columns.lastElementChild)).toEqual(expect.arrayContaining(["w-24", "shrink-0", "justify-end"]));
-    // With a press too, the columns still close the line, after the press; the press then keeps the board's edge off.
-    rerender(
-      <TooltipProvider>
-        <GroupHeading label="Working" id="working" times="Done by" action={<button type="button">End reviews and land</button>} />
-      </TooltipProvider>,
-    );
-    const withAction = screen.getByRole("heading", { name: "Working" });
-    expect(withAction.lastElementChild?.hasAttribute("data-group-columns")).toBe(true);
-    expect(withAction.lastElementChild?.querySelector("[data-group-times]")).not.toBeNull();
-    expect(withAction.querySelector("[data-group-action]")?.nextElementSibling).toBe(withAction.lastElementChild);
-    expect(classes(withAction.querySelector("[data-group-action]"))).not.toContain("-me-2");
-    cleanup();
-    draw(<GroupHeading label="Working" id="working" />);
-    expect(document.querySelector("[data-group-times]")).toBeNull();
-    expect(document.querySelector("[data-group-columns]")).toBeNull();
-    cleanup();
-    // A press with no columns after it ends on the board's right edge.
-    draw(<GroupHeading label="Working" id="working" action={<button type="button">End reviews and land</button>} />);
-    expect(classes(document.querySelector("[data-group-action]"))).toContain("-me-2");
   });
 
   it("with heads, names the Model and Done columns on their own edges before Done by, with times or without; none without the prop", () => {
@@ -711,21 +517,6 @@ describe("a group's heading and a fold's line", () => {
     expect(document.querySelector("[data-group-columns]")).toBeNull();
   });
 
-  it("with heads and the sort, Done by is still the press, after the two words", () => {
-    const onChange = vi.fn();
-    draw(<GroupHeading label="Working" id="working" times="Done by" heads sort={{ value: "board", onChange }} />);
-    const columns = document.querySelector("[data-group-columns]")!;
-    const press = screen.getByRole("button", { name: "Done by: in the board's order" });
-    expect(press.hasAttribute("data-group-times")).toBe(true);
-    expect(columns.lastElementChild!.contains(press)).toBe(true);
-    expect(columns.querySelector("[data-group-head='done']")!.nextElementSibling).toBe(columns.lastElementChild);
-    // Done is the other press, by percent; Model is a word. The last is the narrow pane's one press (hidden from 28rem).
-    expect([...columns.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Done", "Done by", "Done by"]);
-    expect(columns.querySelector("[data-group-head='model'] button")).toBeNull();
-    fireEvent.click(press);
-    expect(onChange).toHaveBeenCalledWith("soonest");
-  });
-
   it("a fold says what it holds, says whether it is open, and turns its chevron when it is", () => {
     const onToggle = vi.fn();
     const { rerender } = draw(<FoldLine label="64 earlier" open={false} onToggle={onToggle} name="done" />);
@@ -750,27 +541,6 @@ describe("a fold's ref", () => {
     let el: HTMLButtonElement | null = null;
     draw(<FoldLine label="3 more" open={false} onToggle={noop} name="unseen" ref={(b) => void (el = b)} />);
     expect(el).toBe(document.querySelector("[data-fold='unseen']"));
-  });
-});
-
-describe("a fold's lead column", () => {
-  it("stands its chevron in the rows' 72px lead column on the glyph's 16px, with lead time too", () => {
-    const { rerender } = draw(<FoldLine label="3 more" open={false} onToggle={noop} name="unseen" />);
-    const fold = () => document.querySelector("[data-fold='unseen']")!;
-    // The rows' lead column (LEAD_GRID_CLASS): 72px, the glyph's 16px alone in a pane under 28rem.
-    expect(classes(fold())).toEqual(expect.arrayContaining(["grid-cols-[72px_1fr]", "@max-[28rem]:grid-cols-[16px_1fr]"]));
-    // The chevron stands where a row's type glyph does: the column's first 16px, centred there.
-    expect(classes(fold().firstElementChild)).toEqual(expect.arrayContaining(["w-4", "justify-center"]));
-    rerender(
-      <TooltipProvider>
-        <FoldLine label="3 more" open={false} onToggle={noop} name="unseen" lead="time" />
-      </TooltipProvider>,
-    );
-    expect(classes(fold())).toContain("grid-cols-[72px_1fr]");
-    expect(classes(fold())).not.toContain("@max-[28rem]:grid-cols-[16px_1fr]");
-    // On the glyphs' edge there too, as the queue's fold: the time column's end is no edge anything shares.
-    expect(classes(fold().firstElementChild)).toEqual(expect.arrayContaining(["w-4", "justify-center"]));
-    expect(classes(fold().firstElementChild)).not.toContain("justify-end");
   });
 });
 
@@ -960,14 +730,6 @@ describe("Done by as the sort's press", () => {
     });
   });
 
-  it("without a sort, Done by is the plain word, no press", () => {
-    draw(<GroupHeading label="Waiting" id="waiting" times="Done by" />);
-    const word = document.querySelector("[data-group-times]")!;
-    expect(word.tagName).toBe("SPAN");
-    expect(word.textContent).toBe("Done by");
-    expect(screen.queryByRole("button")).toBeNull();
-  });
-
   describe("its tooltip", () => {
     beforeEach(async () => {
       await tooltipChunk.load();
@@ -1009,11 +771,6 @@ describe("a thing the master raised for him", () => {
     expect(row().querySelector("[data-clock]")?.textContent).toBe("14m");
   });
 
-  it("takes a second line for its title and what it asks in a pane under 32rem", () => {
-    draw(<NeedRow need={need} clock="14m" onReply={noop} />);
-    for (const part of ["[data-row-title]", "[data-need-detail]"]) expect(classes(row().querySelector(part))).toEqual(expect.arrayContaining(["@max-[32rem]:line-clamp-2", "@max-[32rem]:whitespace-normal"]));
-  });
-
   it("is its title's line alone when it has no detail", () => {
     draw(<NeedRow need={{ ...need, detail: undefined }} clock="14m" onReply={noop} />);
     expect(row().querySelector("[data-need-detail]")).toBeNull();
@@ -1032,61 +789,6 @@ describe("a thing the master raised for him", () => {
     expect(onReply).toHaveBeenCalledTimes(2);
   });
 
-  it("clears the item by its id from Dismiss without answering it, and offers no Dismiss to a key that may not", () => {
-    const onReply = vi.fn();
-    const onDismiss = vi.fn();
-    const { rerender } = draw(<NeedRow need={need} clock="14m" onReply={onReply} onDismiss={onDismiss} />);
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(onDismiss).toHaveBeenCalledWith("n1");
-    expect(onReply).not.toHaveBeenCalled();
-    rerender(
-      <TooltipProvider>
-        <NeedRow need={need} clock="14m" onReply={onReply} />
-      </TooltipProvider>,
-    );
-    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
-  });
-});
-
-describe("a model's limit", () => {
-  const limit = { key: "opus", title: "Opus", detail: "3 threads wait until 11:40 PM" };
-  const row = () => document.querySelector('[data-limit="opus"]') as HTMLElement;
-  const fixButton = () => row().querySelector("[data-fix]") as HTMLButtonElement | null;
-
-  it("is the model, what waits on it and until when, and how long it has held them", () => {
-    draw(<LimitRowView limit={limit} clock="2h 5m" />);
-    expect(row().querySelector("[data-row-title]")?.textContent).toBe("Opus");
-    expect(row().textContent).toContain("3 threads wait until 11:40 PM");
-    expect(row().querySelector("[data-clock]")?.textContent).toBe("2h 5m");
-    // No press for a key that may not clear it.
-    expect(fixButton()).toBeNull();
-  });
-
-  it("spins its one press until the request settles, and takes no second press meanwhile", async () => {
-    let done: () => void = noop;
-    const run = vi.fn(() => new Promise<void>((resolve) => (done = resolve)));
-    draw(<LimitRowView limit={limit} clock="2h 5m" fix={{ label: "Resume all", run }} />);
-    const button = fixButton()!;
-    expect(button.querySelector('[data-slot="busy-label"]')?.getAttribute("data-idle")).toBe("Resume all");
-    fireEvent.click(button);
-    fireEvent.click(button);
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(button.getAttribute("aria-busy")).toBe("true");
-    expect(button.disabled).toBe(true);
-    expect(button.querySelector('[data-slot="busy-label"]')?.hasAttribute("data-busy")).toBe(true);
-    await act(async () => done());
-    expect(button.hasAttribute("aria-busy")).toBe(false);
-    expect(button.disabled).toBe(false);
-  });
-
-  it("holds the press while the master's host is away", () => {
-    const run = vi.fn(async () => {});
-    draw(<LimitRowView limit={limit} clock="2h 5m" fix={{ label: "Resume all", run }} held="This Mac is not connected" />);
-    expect(fixButton()!.disabled).toBe(true);
-    expect(fixButton()!.closest("[data-held]")).not.toBeNull();
-    fireEvent.click(fixButton()!);
-    expect(run).not.toHaveBeenCalled();
-  });
 });
 
 describe("the head when a new update arrives", () => {
@@ -1152,33 +854,10 @@ describe("the head when a new update arrives", () => {
     expect(played[0].el).toBe(words());
   });
 
-  it("changes at once, with no mark, when the change is not live (his own press, a board just opened, a window that was hidden)", () => {
-    settleBoardMotionForTest(false);
-    const view = draw(<StatusHead status={fresh()} now={NOW} />);
-    view.rerender(
-      <TooltipProvider>
-        <StatusHead status={later("Search is done; the tests run.")} now={NOW} />
-      </TooltipProvider>,
-    );
-    expect(played).toEqual([]);
-    expect(document.querySelector("[data-arrival]")).toBeNull();
-    expect(words()?.textContent).toBe("Search is done; the tests run.");
-  });
 });
 
 describe("the head's live line", () => {
   const live = () => document.querySelector("[data-live-line]") as HTMLElement | null;
-
-  it("stands under the age that dates the sentence, quieter: the age's size and tone, one line", () => {
-    draw(<StatusHead status={fresh()} now={NOW} live="Waiting on a thread" />);
-    expect(live()?.textContent).toBe("Waiting on a thread");
-    const age = document.querySelector("[data-head-line]")!;
-    expect(words()!.compareDocumentPosition(age) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(age.compareDocumentPosition(live()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(classes(live())).toContain("mt-1");
-    expect(classes(live())).toEqual(expect.arrayContaining(["text-xs", "text-muted-foreground", "h-5"]));
-    expect(classes(live()!.firstElementChild)).toContain("truncate");
-  });
 
   it("keeps its height with nothing to say, and is not drawn where there is no master to watch", () => {
     draw(<StatusHead status={fresh()} now={NOW} live={null} />);

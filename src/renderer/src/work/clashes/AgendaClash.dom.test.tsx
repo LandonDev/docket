@@ -264,21 +264,6 @@ describe("a clash on the Agenda row", () => {
     }
   });
 
-  it("marks no event that is over in the Week or the Month, as the list drops its line", async () => {
-    events.rows = [{ ...meeting, startsAt: now - 3 * HOUR, endsAt: now - HOUR }];
-    lifeos.range = { clashes: [{ ...overlap.clashes[0]!, a: { ...overlap.clashes[0]!.a, startsAt: now - 3 * HOUR, endsAt: now - HOUR } }], leaves: [] };
-    render(
-      <>
-        <Head {...props} />
-        <View {...props} />
-      </>,
-    );
-    await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: "Week" }));
-    await act(async () => {});
-    expect(drawn.marked.at(-1)).toEqual([]);
-  });
-
   it("takes Leave from the rule once it has answered, and LifeOS's own until then", async () => {
     const leaveAt = meeting.startsAt - 50 * 60_000;
     events.rows = [{ ...meeting, leaveAt: meeting.startsAt - 20 * 60_000 }];

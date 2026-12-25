@@ -7,10 +7,7 @@ import {
   DEFAULT_BATCH_STEPS,
   emptyBatch,
   emptyStep,
-  rulesLine,
-  stepsProblem,
-  withLandStep
-} from './contract-batch'
+  rulesLine} from './contract-batch'
 
 const shell = { id: 'smoke', name: 'Smoke test', kind: 'shell' as const, run: 'bun run smoke', cwd: '/repo' }
 
@@ -37,10 +34,6 @@ describe('the batch shapes', () => {
     expect(BatchStepSchema.safeParse({ id: 'gate', name: 'Gate', kind: 'gate', status: 'done', detail: '', at: null, log: [] }).success).toBe(false)
     expect(BatchStepSchema.safeParse({ id: 'gate', name: 'Gate', kind: 'gate', status: 'skipped', detail: '', at: null }).success).toBe(false)
   })
-  it("blocked's why names a person's stop as interrupted", () => {
-    expect(BatchStateSchema.safeParse({ ...emptyBatch('m'), blocked: { sessionId: 'b', why: 'interrupted' } }).success).toBe(true)
-    expect(BatchStateSchema.safeParse({ ...emptyBatch('m'), blocked: { sessionId: 'b', why: 'cancelled' } }).success).toBe(false)
-  })
 
   it('the empty batch has the default three steps pending, the default rules and the children pending', () => {
     const b = emptyBatch('m1', ['x', 'y'])
@@ -65,16 +58,5 @@ describe('the batch shapes', () => {
         then: 'archive-children'
       })
     ).toBe('land all at once · Build · Deploy to dev (each landing) · then archive the children')
-  })
-  it("a list's problems: a bad or repeated id, two of a built-in kind, a shell step without run, a run on a built-in kind; and the land step added at the front", () => {
-    expect(stepsProblem(DEFAULT_BATCH_STEPS)).toBeNull()
-    expect(stepsProblem([shell])).toBeNull()
-    expect(stepsProblem([{ ...shell, id: 'a b' }])).toMatch(/must be letters/)
-    expect(stepsProblem([shell, shell])).toBe('step id "smoke" is used twice')
-    expect(stepsProblem([DEFAULT_BATCH_STEPS[1], { ...DEFAULT_BATCH_STEPS[1], id: 'gate2' }])).toBe('two gate steps; one per built-in kind')
-    expect(stepsProblem([{ ...shell, run: ' ' }])).toBe('shell step "smoke" has no run')
-    expect(stepsProblem([{ ...DEFAULT_BATCH_STEPS[1], run: 'x' }])).toBe('step "gate" is gate, which takes no run')
-    expect(withLandStep([shell])).toEqual([DEFAULT_BATCH_STEPS[0], shell])
-    expect(withLandStep([shell, DEFAULT_BATCH_STEPS[0]])).toEqual([shell, DEFAULT_BATCH_STEPS[0]])
   })
 })

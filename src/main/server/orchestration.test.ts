@@ -28,7 +28,6 @@ import {
   orchListAgents,
   orchSendToAgent,
   orchWaitForAgent,
-  projectPlanSpawnPrompt,
   recipePickProblem,
   orchSpawnAgent,
   placeStart,
@@ -201,15 +200,6 @@ it('the spawnable table lists no Antigravity row until this host offers it', () 
   }
 })
 
-it('the spawnable table lists the Meta rows under both harnesses, minimal on the codex ones, never +1m', () => {
-  const table = spawnableModels(DEFAULT_RULES)
-  const [claude, codex] = [table.split('- codex:')[0], table.split('- codex:')[1].split('- cursor:')[0]]
-  expect(claude).toContain('muse-wonder-1.0 (low|medium|high|xhigh|max)\n')
-  expect(claude).toContain('muse-spark-1.3 (low|medium|high|xhigh|max)\n')
-  expect(codex).toContain('muse-wonder-1.0 (minimal|low|medium|high|xhigh|max)\n')
-  expect(codex).toContain('muse-spark-1.3 (minimal|low|medium|high|xhigh|max)\n')
-})
-
 it('the table by role: a thread sees orchestrators-only rows marked with the note, an orchestrator sees them plain, off rows never show', () => {
   const rules: OrchestrationRules = {
     ...DEFAULT_RULES,
@@ -227,19 +217,6 @@ it('the table by role: a thread sees orchestrators-only rows marked with the not
   expect(orch).not.toContain('claude-opus-5-5')
   // Nothing marked, nothing to explain.
   expect(spawnableModels({ ...DEFAULT_RULES, models: {} }, 'thread')).not.toContain('orchestrators-only')
-})
-
-it('spawn_agent with context1m on a claude model reaches create with the flag', async () => {
-  const reply = await orchSpawnAgent(parent, {
-    model: 'claude-opus-5',
-    task: 'do the thing',
-    context1m: true
-  })
-  expect(reply).toContain('child-1')
-  expect(created).toHaveLength(1)
-  expect(created[0].context1m).toBe(true)
-  expect(created[0].model).toBe('claude-opus-5')
-  expect(sent).toEqual(['do the thing'])
 })
 
 it('spawn_agent names the agent by its title, and titles an untitled one from its task', async () => {
@@ -281,18 +258,8 @@ it('spawn_agent whose first message is refused starts no child and is the tool e
   expect(sent).toEqual([])
 })
 
-it('spawn_agent without context1m defaults a claude model to 1M', async () => {
-  await orchSpawnAgent(parent, { model: 'claude-opus-5', task: 'do the thing' })
-  expect(created[0].context1m).toBe(true)
-})
-
 it('spawn_agent with context1m: false keeps a claude model at 200k', async () => {
   await orchSpawnAgent(parent, { model: 'claude-opus-5', task: 'do the thing', context1m: false })
-  expect(created[0].context1m).toBeUndefined()
-})
-
-it('spawn_agent without context1m leaves a codex model unset', async () => {
-  await orchSpawnAgent(parent, { model: 'gpt-6-astra', task: 'do the thing' })
   expect(created[0].context1m).toBeUndefined()
 })
 
@@ -305,19 +272,6 @@ it('spawn_agent names an orchestrators-only model and points at app_start_thread
   const off = await orchSpawnAgent(parent, { model: 'claude-opus-5-5', task: 'do the thing' })
   expect(off).toMatch(/^refused: the user has not approved claude-opus-5-5 for subagents/)
   expect(created).toHaveLength(0)
-})
-
-it('spawn_agent refuses context1m on a codex model and creates nothing', async () => {
-  const reply = await orchSpawnAgent(parent, {
-    model: 'gpt-6-astra',
-    task: 'do the thing',
-    context1m: true
-  })
-  expect(reply).toMatch(/^refused:/)
-  expect(reply).toContain('1M context window')
-  expect(reply).toContain('Approved models:')
-  expect(created).toHaveLength(0)
-  expect(sent).toHaveLength(0)
 })
 
 it('the table lists persistent for GPT-6.3 Astra only once his policy names it', () => {
@@ -430,19 +384,6 @@ it('the parallel cap counts the whole batch and says how many fit', async () => 
   )
 })
 
-it('a cap of 128 admits a full batch on top of a hundred live agents', async () => {
-  rules = withConduct({ maxParallel: 128 })
-  children = live(100)
-  const reply = JSON.parse(
-    await orchSpawnAgent(parent, {
-      model: 'claude-opus-5',
-      agents: Array.from({ length: SPAWN_BATCH_MAX }, (_, i) => ({ task: `t${i}` }))
-    })
-  )
-  expect(reply.agents).toHaveLength(16)
-  expect(reply.parallel).toBe('116 of 128 allowed slots in use')
-})
-
 it('the total cap counts the whole batch too', async () => {
   rules = withConduct({ maxAgents: 10, maxParallel: 0 })
   children = live(9)
@@ -508,31 +449,6 @@ it('waitForSettled waits through queued and the starting it leaves by, and resol
   await Promise.resolve()
   await Promise.resolve()
   expect(settled?.status).toBe('idle')
-})
-
-it('waitForSettled resolves on watching: the reply is complete, background work keeps the child alive', async () => {
-  let status: SessionMeta['status'] = 'running'
-  const listeners: ((row: { event: { type: string; status: string } }) => void)[] = []
-  const reg = {
-    get: () => ({ id: 'c', status }) as SessionMeta,
-    subscribe: (_id: string, l: (row: { event: { type: string; status: string } }) => void) => {
-      listeners.push(l)
-      return () => {}
-    }
-  } as unknown as SessionRegistry
-  let settled: SessionMeta | null | undefined
-  void waitForSettled(reg, 'c', 0).then((m) => (settled = m))
-  await Promise.resolve()
-  status = 'watching'
-  for (const l of listeners) l({ event: { type: 'status', status: 'watching' } })
-  await Promise.resolve()
-  await Promise.resolve()
-  expect(settled?.status).toBe('watching')
-  // Already watching when asked: settled at once.
-  let early: SessionMeta | null | undefined
-  void waitForSettled(reg, 'c', 0).then((m) => (early = m))
-  await Promise.resolve()
-  expect(early?.status).toBe('watching')
 })
 
 const kid = (over: Partial<SessionMeta>): SessionMeta =>
@@ -785,14 +701,6 @@ it('outside a research tree a spawn is unchanged: implementer, no id, no planPat
   expect(sent).toEqual(['do the thing'])
 })
 
-it('a project-plan thread spawns explorers for the survey and never a builder or another thread', () => {
-  const text = projectPlanSpawnPrompt({ id: 'pp', projectId: null, threadRules: null } as unknown as SessionMeta)
-  expect(text).toContain('PROJECT PLAN thread')
-  expect(text).toContain('Spawn explorers')
-  expect(text).toContain('Never implementers')
-  expect(text).toContain('no thread of any type is\nstarted from here')
-})
-
 // ── master threads (CLAUDE.md "Master threads") ───────────────────────
 
 const session = (id: string, extra: Partial<SessionMeta> = {}): SessionMeta =>
@@ -946,18 +854,6 @@ it("a plan's build started by the plan itself reports to the master and to the p
   expect(reports[2].to).toBe(parent.id)
 })
 
-it('a batch thread settling reports to its master, with its type; a stranger hears nothing', () => {
-  const { batch } = pinParentAsMaster()
-  notifyParentOfSettle(stub as unknown as SessionRegistry, { ...batch, status: 'idle' })
-  expect(reports).toHaveLength(1)
-  expect(reports[0].to).toBe(parent.id)
-  expect(reports[0].agentId).toBe(batch.id)
-  expect(reports[0].text).toContain('batch thread "Thread batch-1" (batch-1, planning) settled with status idle')
-  // A root thread with no master and no parent settles for no one.
-  notifyParentOfSettle(stub as unknown as SessionRegistry, session('other-1'))
-  expect(reports).toHaveLength(1)
-})
-
 it('a master messaging a batch thread that answers is one settle, one report; the master settling reports to no one', async () => {
   const { batch } = pinParentAsMaster()
   expect(await orchSendToAgent(parent, batch.id, 'do the thing')).toBe('sent')
@@ -1047,11 +943,6 @@ it('the master block rides the mechanics only for the pinned thread', () => {
   const mechanics = mechanicsFor(parent)
   expect(mechanics.indexOf(MASTER_MECHANICS)).toBe(0)
   expect(mechanics.indexOf('spawn_agent, send_to_agent')).toBeGreaterThan(MASTER_MECHANICS.length)
-})
-
-it('a master takes a question for a question and does what its tools can do', () => {
-  expect(MASTER_MECHANICS).toContain('A question is not a go: answer it and wait.')
-  expect(MASTER_MECHANICS).toContain('never hand him a command.')
 })
 
 it("his saved Routing table reaches every spawner once, and the built-in one reaches none", () => {

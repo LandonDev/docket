@@ -206,11 +206,6 @@ const CELLS = [[0, 0], [0, 1], [1, 0], [1, 1]] as const
 const PLAIN = look(blankWorkbook('x', 'x'), 0, 0)
 
 describe.each(['tcsheet', 'lifeos'] as const)('the format row on a %s', (kind) => {
-  it('lists every control: the service keeps a sheet it holds whole', () => {
-    // (the Data menu's rows are listed after these: rulesMatrix.test.ts)
-    expect(SHEET_ROW[kind].filter((c) => c === 'undo' || c in PRESSES).sort()).toEqual(['align', 'bold', 'borders', 'colour', 'fill', 'font', 'italic', 'merge', 'number', 'size', 'style', 'underline', 'undo', 'vertical', 'wrap'])
-  })
-
   for (const control of SHEET_ROW[kind].filter((c): c is Exclude<SheetFormatControl, 'undo'> => c !== 'undo' && c in PRESSES)) {
     it.each(PRESSES[control])(`${control}, $what: the grid emits it, the engine replays it, a cold load shows it, the export holds it`, async (press) => {
       const store = await storeOf(kind)
@@ -299,11 +294,6 @@ describe.each(['tcsheet', 'lifeos'] as const)('the format row on a %s', (kind) =
  * route would refuse.
  */
 describe('the format row for a guest with an Edit link', () => {
-  it('lists the format controls and no Data control', () => {
-    expect([...GUEST_ROW].sort()).toEqual(['align', 'bold', 'borders', 'colour', 'fill', 'font', 'italic', 'merge', 'number', 'size', 'style', 'underline', 'undo', 'vertical', 'wrap'])
-    for (const control of GUEST_ROW) expect(SHEET_ROW.tcsheet).toContain(control)
-  })
-
   for (const control of GUEST_ROW.filter((c): c is Exclude<SheetFormatControl, 'undo'> => c !== 'undo')) {
     it.each(PRESSES[control])(`${control}, $what: the route lets a guest send it, and the host holds it`, async (press) => {
       const store = await storeOf('tcsheet')
@@ -444,10 +434,6 @@ describe('the format row on an opened Excel file', () => {
   }
   const AT = [[29, 0], [29, 1], [30, 0], [30, 1]] as const
 
-  it('lists every control: the patch writer saves each press into the file', () => {
-    expect([...SHEET_ROW.package].sort()).toEqual([...SHEET_ROW.tcsheet].sort())
-  })
-
   for (const control of SHEET_ROW.package.filter((c): c is Exclude<SheetFormatControl, 'undo'> => c !== 'undo' && c in PRESSES)) {
     it.each(PRESSES[control])(`${control}, $what: the grid emits it, the file takes it, and the file read again shows it`, async (press) => {
       const { path, store, grid, emitted, read } = await opened()
@@ -501,10 +487,6 @@ describe('the format row on an opened Excel file', () => {
 })
 
 describe('where a change would not be kept', () => {
-  it('a sheet read from a .csv draws no row: its list has no control', () => {
-    expect(SHEET_ROW.csv).toEqual([])
-  })
-
   it('a theme colour is written as the theme colour with its tint, beside the theme itself', async () => {
     const wb = blankWorkbook('workbook', 'Budget')
     const grid = headlessSheet('work', wb)

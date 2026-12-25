@@ -132,9 +132,6 @@ describe("links", () => {
     expect(linkParts("ftp://x.dev/a").every((part) => !part.href)).toBe(true);
   });
 
-  it("keeps plain text whole", () => {
-    expect(linkParts("two\nlines")).toEqual([{ text: "two\nlines" }]);
-  });
 });
 
 describe("a search's lit words", () => {

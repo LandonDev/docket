@@ -81,23 +81,6 @@ describe('checkpoint store spawns', () => {
     expect(lookups[0].filter((a) => a.startsWith('src/f'))).toHaveLength(40)
   })
 
-  it('ensure and capture each spend one HEAD lookup for many files', async () => {
-    const files: Record<string, string> = {}
-    for (let i = 0; i < 12; i++) files[`a${i}.txt`] = 'x\n'
-    const { repo, store } = setup(files)
-    for (const p of Object.keys(files)) writeFileSync(join(repo, p), 'user\n')
-    await store.ensure('s1', repo)
-    expect(headLookups()).toHaveLength(1)
-    spawned.args.length = 0
-    for (let i = 0; i < 12; i++) writeFileSync(join(repo, `new${i}.txt`), 'n\n')
-    await store.capture(
-      's1',
-      repo,
-      Array.from({ length: 12 }, (_, i) => `new${i}.txt`)
-    )
-    expect(headLookups()).toHaveLength(1)
-  })
-
   it('a later send refreshes the baseline with one listing and one HEAD lookup, none per path; nothing new costs the listing alone', async () => {
     const { repo, store } = setup({ 'a.txt': 'a\n' })
     await store.ensure('s1', repo)

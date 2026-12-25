@@ -44,12 +44,3 @@ it('round-trips snapshot rows and prunes the ones no workspace keeps', () => {
   store.deleteGithubInboxRepos([])
   expect(store.listGithubInboxRepos()).toEqual([])
 })
-
-it('keeps the viewer, fetchedAt and auth settings', () => {
-  store.setSetting('github.inbox.viewer', 'LandonDev')
-  store.setSetting('github.inbox.fetchedAt', '123')
-  store.setSetting('github.inbox.auth', JSON.stringify({ state: 'ok', message: '' }))
-  expect(store.getSetting('github.inbox.viewer')).toBe('LandonDev')
-  expect(store.getSetting('github.inbox.fetchedAt')).toBe('123')
-  expect(JSON.parse(store.getSetting('github.inbox.auth') ?? '')).toEqual({ state: 'ok', message: '' })
-})

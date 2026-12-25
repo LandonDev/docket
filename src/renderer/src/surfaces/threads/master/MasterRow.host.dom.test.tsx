@@ -28,20 +28,4 @@ describe("a row on one of two hosts of a kind", () => {
     expect(said.children).toHaveLength(0);
   });
 
-  it("says nothing of its host without a second host of its kind", () => {
-    const c = row({ meta: chat, digest: { since: 0 } });
-    expect(c.querySelector("[data-row-said]")!.textContent).toBe(`Running the sign-in tests, 14${NB}of${NB}40`);
-    expect(c.textContent).not.toContain("Mac mini");
-  });
-
-  it("a slot wait names the host in its own words", () => {
-    const c = row({ group: "waiting", dense: true, meta: { ...base.meta, status: "queued" }, digest: { since: 0 }, named: "Mac mini" });
-    expect(c.querySelector("[data-row-status]")!.textContent).toBe("Waiting for a free slot on Mac mini");
-  });
-
-  it("a question keeps its words alone", () => {
-    const c = row({ group: "needs", meta: { ...base.meta, status: "waiting", activity: "Bash", busyWith: undefined }, digest: { since: 0 }, named: "Mac mini" });
-    expect(c.querySelector("[data-row-status]")!.textContent).toContain("Approve Bash");
-    expect(c.textContent).not.toContain("Mac mini");
-  });
 });

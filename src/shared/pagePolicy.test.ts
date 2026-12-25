@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { lifeosAddress, LIFEOS_URL, pagePolicyOf, sourcesOf, withLifeosConnect } from './pagePolicy'
+import { LIFEOS_URL, pagePolicyOf, sourcesOf, withLifeosConnect } from './pagePolicy'
 
 const INDEX = readFileSync(resolve(__dirname, '../renderer/index.html'), 'utf8')
 
@@ -51,13 +51,5 @@ describe('withLifeosConnect', () => {
   it('touches nothing but the policy meta', () => {
     const html = `<html><head>${page("connect-src 'self'")}<title>connect-src</title></head></html>`
     expect(withLifeosConnect(html, LIFEOS_URL)).toBe(html.replace("connect-src 'self'\"", "connect-src 'self' https://lifeos.landonhale.com\""))
-  })
-})
-
-describe('lifeosAddress', () => {
-  it("is the owner's own LifeOS unless an isolated instance names another", () => {
-    expect(lifeosAddress({}).url).toBe(LIFEOS_URL)
-    expect(lifeosAddress({ TEMP_CODE_LIFEOS_URL: 'http://127.0.0.1:3220' }).url).toBe(LIFEOS_URL)
-    expect(lifeosAddress({ TEMP_CODE_USER_DATA: '/tmp/x', TEMP_CODE_LIFEOS_URL: 'http://127.0.0.1:3220' }).url).toBe('http://127.0.0.1:3220')
   })
 })

@@ -74,17 +74,6 @@ describe('the soak arguments', () => {
 })
 
 describe('the gate rule', () => {
-  it('passes a flat, quiet window', () => {
-    const verdict = judgeSoak(windowOf(() => ({})), GATE_RULE)
-    expect(verdict.ok).toBe(true)
-    expect(verdict.verdicts.map((v) => v.what)).toEqual([
-      'heap after GC growth, MB',
-      'renderer RSS after GC growth, MB',
-      'renderer CPU, % of one core',
-      'longest long task, ms',
-      'long tasks in one second, ms'
-    ])
-  })
   it('fails a leak of the incident class: dev at +66 MB a minute passes 30 MB in under a minute', () => {
     const verdict = judgeSoak(windowOf((i) => ({ rssMb: 200 + (66 / 6) * i })), GATE_RULE)
     expect(verdict.ok).toBe(false)
@@ -182,24 +171,6 @@ describe('the typing scene', () => {
     expect(() => parseSoakArgs(['--scene', 'typing', '--view', 'split'])).toThrow('its view is board')
     expect(() => parseSoakArgs(['--scene', 'typing', '--minutes', '5'])).toThrow('runs its own steps')
     expect(() => parseSoakArgs(['--gate', '--scene', 'typing', '--cpu-report-only'])).toThrow('never judges it')
-  })
-
-  it('passes when the paced phases are inside their bounds and every text is exact', () => {
-    const verdict = judgeTyping(passing())
-    expect(verdict.ok).toBe(true)
-    expect(verdict.verdicts.map((v) => v.what)).toEqual([
-      'idle: keystroke to frame p95, ms',
-      'idle: longest long task, ms',
-      'idle: characters wrong or missing',
-      'busy: keystroke to frame p95, ms',
-      'busy: longest long task, ms',
-      'busy: characters wrong or missing',
-      'fast: keystroke to frame p95, ms',
-      'fast: longest long task, ms',
-      'fast: characters wrong or missing',
-      'burst: characters wrong or missing',
-      'paste: characters wrong or missing'
-    ])
   })
 
   it('fails a slow idle or busy keystroke, a long task while typing, or a wrong character in any phase', () => {

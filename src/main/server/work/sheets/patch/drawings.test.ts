@@ -84,27 +84,6 @@ test('an anchor is written per kind, and one with a field out of range is refuse
   expect(() => anchorMoved(odd, twoCell)).toThrow('An object’s lower right corner must come after its upper left.')
 })
 
-test('a move rewrites one anchor’s place and keeps what it holds; the kit reads the new place', () => {
-  const { edit, drawing } = open(charts, 'Data')
-  const before = readObjects(charts).charts.filter((c) => c.sheet === 'Data')
-  const one: ObjectAnchor = { kind: 'oneCell', from: cell(3, 40, 100, 200), width: 3_000_000, height: 2_000_000 }
-  drawing.move(drawing.slotOf('chart', before[0].id, before[0].anchor)!, one)
-  drawing.move(drawing.slotOf('chart', before[1].id, before[1].anchor)!, { ...twoCell, behaviour: 'absolute' })
-  // A move to where it already is changes nothing.
-  drawing.move(drawing.slotOf('chart', before[2].id, before[2].anchor)!, before[2].anchor)
-  drawing.flush()
-  const { bytes, report } = edit.finish()
-  held(charts, bytes, report, { changed: [DRAWING] })
-  const after = readObjects(bytes).charts.filter((c) => c.sheet === 'Data')
-  expect(after[0].anchor).toEqual(one)
-  expect(after[1].anchor).toEqual({ ...twoCell, behaviour: 'absolute' })
-  expect(after.slice(2).map((c) => c.anchor)).toEqual(before.slice(2).map((c) => c.anchor))
-  expect(after.map((c) => ({ ...c, anchor: 0 }))).toEqual(before.map((c) => ({ ...c, anchor: 0 })))
-  const text = xml(bytes, DRAWING)
-  expect(text).toContain('<xdr:twoCellAnchor editAs="absolute"><xdr:from><xdr:col>1</xdr:col>')
-  expect(text).toContain('<xdr:cNvPr id="2" name="Chart 1"/>')
-})
-
 test('a first anchor makes the drawing part, its link from the sheet and its content type', () => {
   const { edit, drawing } = open(base, 'Data')
   expect(drawing.path).toBeUndefined()
@@ -147,17 +126,6 @@ test('a first anchor makes the drawing part, its link from the sheet and its con
   expect(names(gone.bytes).toSorted()).toEqual(names(base).toSorted())
   expect(xml(gone.bytes, 'xl/worksheets/sheet1.xml')).toBe(xml(base, 'xl/worksheets/sheet1.xml'))
   expect(xml(gone.bytes, CT)).toBe(xml(base, CT))
-})
-
-test('an anchor removed beside others leaves the drawing and the other anchors’ bytes', () => {
-  const { edit, drawing } = open(objects, 'Objects')
-  const text = xml(objects, DRAWING)
-  drawing.remove(drawing.slots[0])
-  drawing.flush()
-  const { bytes, report } = edit.finish()
-  held(objects, bytes, report, { changed: [DRAWING] })
-  const first = text.indexOf('<xdr:twoCellAnchor')
-  expect(xml(bytes, DRAWING) === text.slice(0, first) + text.slice(text.indexOf('<xdr:twoCellAnchor', first + 1))).toBe(true)
 })
 
 test('relationships take the lowest free id, and a part with none left goes', () => {

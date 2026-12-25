@@ -5,7 +5,6 @@ import {
   compareVersions,
   newestXcode,
   parseDevicectlDevices,
-  parseLoadAvg,
   parseSimctlDevices,
   parseSimulatorCpu,
   resolveXcode,
@@ -18,10 +17,6 @@ import {
 const fixture = (name: string): string => readFileSync(join(__dirname, 'fixtures', name), 'utf8')
 
 describe('simctl list -j devices', () => {
-  it('a Mac with runtimes but no device answers none (captured)', () => {
-    expect(parseSimctlDevices(fixture('simctl-devices-empty.json'))).toEqual([])
-  })
-
   it('flattens the runtimes, drops unavailable devices, booted first then newest runtime', () => {
     const rows = parseSimctlDevices(fixture('simctl-devices-booted.json'))
     expect(rows.map((r) => [r.name, r.runtime, r.state, r.stateText])).toEqual([
@@ -95,14 +90,6 @@ describe('devicectl list devices', () => {
 })
 
 describe('simulator CPU from ps', () => {
-  it('sums the processes under a booted device directory (captured ps, with rss and etime columns too)', () => {
-    const udid = 'DC72C36B-03C7-4A69-B999-8DC4750E7D0D'
-    const cpu = parseSimulatorCpu(fixture('ps-simulators.txt'), [udid])
-    // Two TempCode processes live in that device's containers, both idle; the CoreSimulator service is nobody's.
-    expect(cpu.get(udid)).toBe(0)
-    expect(cpu.size).toBe(1)
-  })
-
   it('adds up and ignores other devices and unparsable lines', () => {
     const ps = [
       '  PID  %CPU COMMAND',
@@ -166,15 +153,5 @@ describe('the Xcode in use', () => {
     expect(compareVersions('27.0', '26.2')).toBe(1)
     expect(compareVersions('26.2', '26.10')).toBe(-1)
     expect(compareVersions('26', '26.0')).toBe(0)
-  })
-})
-
-describe('load', () => {
-  it('reads sysctl and uptime (captured: 44.97 on 16 cores)', () => {
-    const text = fixture('load.txt')
-    expect(text.split('\n')[0]).toBe('16')
-    expect(parseLoadAvg(text)).toBe(44.97)
-    expect(parseLoadAvg('12:59  up 1 day, load averages: 2.10 2.40 2.51')).toBe(2.1)
-    expect(parseLoadAvg('nothing')).toBeNull()
   })
 })

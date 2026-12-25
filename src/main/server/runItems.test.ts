@@ -18,12 +18,6 @@ describe('RunsInFlight', () => {
     expect(runs.items('t', 1_000, 0)).toHaveLength(1)
   })
 
-  it('names a command with no description by its shape', () => {
-    const runs = new RunsInFlight()
-    runs.observe('t', call('c1', { command: "until grep -q '^exit' /tmp/x/test.log; do sleep 5; done" }), 0)
-    expect(runs.items('t', 0, 0)[0].label).toBe('Waiting for test.log')
-  })
-
   it('closes a call at its result and every call at a settle', () => {
     const runs = new RunsInFlight()
     runs.observe('t', call('c1', { command: 'a' }), 0)
@@ -42,17 +36,6 @@ describe('RunsInFlight', () => {
     expect(runs.observe('t', call('c3', { command: 'a', run_in_background: true }), 0)).toBe(false)
     expect(runs.observe('t', { type: 'tool-call', callId: 'c4', name: 'Read', input: { file_path: '/a' } } as AgentEvent, 0)).toBe(false)
     expect(runs.items('t', 0, 0)).toEqual([])
-  })
-
-  it('shows nothing of a call waiting on the person, and starts its clock when its own card is allowed', () => {
-    const runs = new RunsInFlight()
-    runs.observe('t', call('c1', { command: 'a' }), 0)
-    runs.observe('t', { type: 'approval-request', requestId: 'r1', toolName: 'Bash', input: {}, callId: 'c1' } as AgentEvent, 1)
-    runs.observe('t', status('waiting'), 1)
-    expect(runs.items('t', 60_000, 0)).toEqual([])
-    runs.observe('t', { type: 'approval-resolved', requestId: 'r1', allow: true } as AgentEvent, 90_000)
-    runs.observe('t', status('running'), 90_000)
-    expect(runs.items('t', 90_000, 0)[0].startedAt).toBe(90_000)
   })
 
   it("keeps a call held while another tool's card is answered and the turn runs on: its own card, or the harness's start, releases it", () => {

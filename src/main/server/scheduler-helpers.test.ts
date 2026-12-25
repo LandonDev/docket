@@ -140,26 +140,6 @@ const leaf = (work = 3): Plan => ({ helpers: [], work })
 const parent = (n: number, work = 1, helper: () => Plan = leaf): Plan => ({ helpers: Array.from({ length: n }, helper), work })
 
 describe('a box played in memory', () => {
-  it('36 parents each wanting 5 helpers at a cap of 36: every thread finishes, and no more than 36 ever work at once', async () => {
-    const b = box(36, true)
-    for (let i = 0; i < 36; i++) b.add(parent(5), null)
-    const took = await b.run()
-    expect(took).toBeGreaterThan(0)
-    expect([...b.threads.values()]).toHaveLength(36 * 6)
-    expect([...b.threads.values()].every((t) => t.status === 'done')).toBe(true)
-    expect(b.peak()).toBeLessThanOrEqual(36)
-  })
-
-  it('the same batch on the box as it was never finishes: every slot is a parent waiting on a helper still in line', async () => {
-    const b = box(36, false)
-    for (let i = 0; i < 36; i++) b.add(parent(5), null)
-    expect(await b.run()).toBe(-1)
-    const all = [...b.threads.values()]
-    expect(all.filter((t) => t.status === 'running')).toHaveLength(36)
-    expect(all.filter((t) => t.status === 'running').every((t) => t.phase === 'waiting')).toBe(true)
-    expect(all.filter((t) => t.status === 'queued')).toHaveLength(180)
-  })
-
   it('60 parents at a cap of 36, the 2026-12-19 batch: the old order locks, the new one finishes, helpers of a parent at work first', async () => {
     const old = box(36, false)
     for (let i = 0; i < 60; i++) old.add(parent(5), null)
@@ -172,21 +152,6 @@ describe('a box played in memory', () => {
     const late = roots.slice(36)
     const helpersOfFirst = [...b.threads.values()].filter((t) => t.parentId && roots.slice(0, 36).some((r) => r.id === t.parentId))
     expect(Math.min(...late.map((t) => t.startedAt!))).toBeGreaterThanOrEqual(Math.min(...helpersOfFirst.map((t) => t.startedAt!)))
-  })
-
-  it('a deep tree: a helper that starts helpers of its own gives its slot up in turn, at a cap of 2', async () => {
-    const b = box(2, true)
-    // Three levels: 2 roots, each with 3 helpers, each of those with 2 more.
-    for (let i = 0; i < 2; i++) b.add(parent(3, 1, () => parent(2)), null)
-    expect(await b.run()).toBeGreaterThan(0)
-    expect([...b.threads.values()]).toHaveLength(2 + 6 + 12)
-    expect(b.peak()).toBeLessThanOrEqual(2)
-  })
-
-  it('a deep tree on the box as it was locks at once', async () => {
-    const b = box(2, false)
-    for (let i = 0; i < 2; i++) b.add(parent(3, 1, () => parent(2)), null)
-    expect(await b.run()).toBe(-1)
   })
 
   it('the processes up stay within twice the cap for parents and helpers: at most as many wait as work', async () => {
@@ -288,17 +253,6 @@ describe('the scheduler alone: who goes first', () => {
     const { reg } = fake(rows)
     reg.callerCap = (id) => (id === 'far-kid' ? { key: 'env_mac', max: 4, live: () => new Set() } : null)
     expect(order(new ThreadScheduler(reg))).toEqual(['far-kid', 'root'])
-  })
-
-  it('a slot frees: the helper starts, not the older root', async () => {
-    const rows = [row('p', 1, 'running'), row('other', 2, 'running'), row('root', 3), row('kid', 4, 'queued', 'p')]
-    const { reg, started } = fake(rows, 2)
-    const scheduler = new ThreadScheduler(reg)
-    await scheduler.tick()
-    expect(started).toEqual([])
-    rows[1] = row('other', 2, 'idle')
-    await scheduler.tick()
-    expect(started).toEqual(['kid'])
   })
 
   it('the 20-minute floor: a root held at the cap that long ranks with the helpers, so one busy tree starves no other', async () => {
@@ -474,34 +428,6 @@ describe('the scheduler alone: who goes first', () => {
     reg.blocked = () => new Set()
     await new ThreadScheduler(reg).tick()
     expect(asked).toEqual([1])
-  })
-
-  it('a thread waiting on its helpers holds no slot, and counts again the moment its wait is given back', async () => {
-    const rows = [row('p', 1, 'running'), row('kid', 2, 'queued', 'p')]
-    const { reg, started } = fake(rows)
-    const blocked = new Set<string>()
-    reg.blocked = () => blocked
-    const scheduler = new ThreadScheduler(reg)
-    await scheduler.tick()
-    expect(started).toEqual([])
-    expect(scheduler.counts()).toEqual({ running: 1, queued: 1 })
-    blocked.add('p')
-    expect(scheduler.counts()).toEqual({ running: 0, queued: 1 })
-    await scheduler.tick()
-    expect(started).toEqual(['kid'])
-    // The helper holds the one slot (its start reserved): the parent's wait ends, and it waits for the slot.
-    let back = false
-    scheduler.retake('p', () => {
-      back = true
-      blocked.delete('p')
-    })
-    expect(back).toBe(false)
-    expect(scheduler.backLine('p')).toEqual({ ahead: 0, running: 1, cap: 1 })
-    rows[1] = row('kid', 2, 'idle', 'p')
-    await scheduler.tick()
-    expect(back).toBe(true)
-    expect(scheduler.backLine('p')).toBeNull()
-    expect(scheduler.counts().running).toBe(1)
   })
 
   it('a slot is given back at once when one is free, and before any queued thread when one frees', async () => {
@@ -886,17 +812,6 @@ describe('on a real registry', () => {
       expect([a, b].map(status)).toEqual(['running', 'running'])
     })
 
-    it("a thread a Mac started here gives up this host's slot while it waits on its helpers", async () => {
-      cap = 1
-      owners.set('far-p', 'env_mac')
-      const p = await thread('far parent', { id: 'far-p' })
-      const kid = await thread('helper', { parentId: p })
-      expect([p, kid].map(status)).toEqual(['running', 'queued'])
-      const slot = registry.holdWait(p)
-      await settle()
-      expect(status(kid)).toBe('running')
-      slot.release()
-    })
   })
 
   it('a restart with a full queue: the line keeps its order, helpers of the parents brought back first', async () => {

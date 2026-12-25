@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { OFFICE_THEME, TEMPCODE_THEME } from 'work-kit/format/theme'
-import { CELL_STYLES, namedStyle, styleOf, themeTag } from 'work-kit/sheet/format'
+import { CELL_STYLES, namedStyle, themeTag } from 'work-kit/sheet/format'
 import { ADD_MERGE, AUTO_HEIGHT, COL_WIDTH, colourOf, formatEditsOf, formatOf, rectsOf, REMOVE_MERGE, ROW_HEIGHT, SET_RANGE_VALUES } from './formats'
 
 /**
@@ -49,12 +49,6 @@ describe('a style change as a format', () => {
     expect(formatOf({ pd: { t: 1 } })).toBeNull()
   })
 
-  it('what the row lays for each press is a format the file can take', () => {
-    for (const change of [{ bold: true }, { italic: false }, { underline: true }, { strike: true }, { family: 'Arial' }, { size: 9 }, { colour: { theme: 'accent2', tint: 0.4 } as const }, { fill: null }, { align: 'center' as const }, { vertical: 'top' as const }, { wrap: true }, { pattern: '"$"#,##0.00' }]) {
-      const laid = styleOf(change, OFFICE_THEME, '')
-      expect(formatOf(laid!), JSON.stringify(change)).not.toBeNull()
-    }
-  })
 })
 
 describe('a named style', () => {

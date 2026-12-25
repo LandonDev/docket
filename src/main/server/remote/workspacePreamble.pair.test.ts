@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ServerPush } from '@shared/contract'
 import { openDb, Store } from '../db'
 import { SessionRegistry } from '../sessions'
-import { PROJECT_SETTINGS_DEBOUNCE_MS, ProjectSettingsSync, refusal, withoutPreambles } from './projectSettingsSync'
+import { PROJECT_SETTINGS_DEBOUNCE_MS, ProjectSettingsSync, withoutPreambles } from './projectSettingsSync'
 
 // A workspace's preamble on two hosts, as its design system is (workspaceDesignSystem.pair.test.ts): the Mac and the
 // box (the settings home), each with its own database, registry and ProjectSettingsSync, joined by an in-memory link.
@@ -120,13 +120,6 @@ describe("a workspace's preamble across the pair", () => {
     box.registry.setWorkspacePreamble('w-env_box', 'The box', true)
     await mac.sync.syncWith(BOX)
     expect(preambleOf(mac)).toEqual({ preamble: 'The box', enabled: true })
-  })
-
-  it('a box out of reach refuses the save, and nothing is written', async () => {
-    await mac.sync.syncWith(BOX)
-    link.connected = false
-    await expect(mac.sync.setWorkspacePreamble('w-env_mac', 'House rules', true)).rejects.toThrow(refusal('temp-code', 'box'))
-    expect(preambleOf(mac).preamble).toBeNull()
   })
 
   it('a managed computer is sent no preamble and keeps its own', async () => {

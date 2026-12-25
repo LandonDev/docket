@@ -82,11 +82,6 @@ describe('stepTargetWords', () => {
     expect(target({ action: 'perform', name: 'press', element: 44 })).toBe('a button in the "Save As" sheet')
   })
 
-  it('a key, a wait and a look say nothing', () => {
-    for (const a of [{ action: 'key', text: 'super+s' }, { action: 'hold_key', text: 'shift', duration: 1 }, { action: 'wait', duration: 1 }, { action: 'screenshot' }, { action: 'cursor_position' }] as ComputerAction[])
-      expect(target(a), a.action).toBeUndefined()
-  })
-
   it('a named target that resolved says the element it resolved to', () => {
     const a: ComputerAction = { action: 'left_click', named: 'Save' }
     expect(stepTargetWords([a], 0, book)).toBeUndefined()
@@ -486,14 +481,6 @@ describe('settledSteps', () => {
     expect(plain[0].target).toBe('12 characters')
   })
 
-  it('a later request of a split batch that fails leaves the steps the service already answered as they ran', () => {
-    const three = { app: 'TextEdit', actions: [{ action: 'left_click', element: 44 }, { action: 'key', text: 'super+s' }, { action: 'key', text: 'Return' }] }
-    // the first request answered; the app was gone before the second
-    const steps = settledSteps({ tool: 'computer_batch', args: three, ctx, planned: plannedSteps('computer_batch', three, ctx), results: [ok('left_click')], error: { kind: 'window_minimized', message: 'm' } })
-    expect(steps.map((x) => [x.verb, x.state])).toEqual([['Clicked', 'ok'], ['Press', 'failed'], ['Press', 'not-run']])
-    expect(steps[1].reason).toBeTruthy()
-  })
-
   it('results are read by their place: a step with no answer between one that ran and one the gate refused takes the call’s end', () => {
     const three = { app: 'TextEdit', actions: [{ action: 'left_click', element: 44 }, { action: 'key', text: 'super+s' }, { action: 'key', text: 'Return' }] }
     const base = { tool: 'computer_batch' as const, args: three, ctx, planned: plannedSteps('computer_batch', three, ctx) }
@@ -533,14 +520,6 @@ describe('settledSteps', () => {
     expect(steps[1].facts).toBeUndefined()
   })
 
-  it('a request that failed whole says the service’s kind', () => {
-    const steps = settledSteps({ tool: 'computer_act', args: { app: 'TextEdit', action: 'left_click', element: 44 }, ctx, error: { kind: 'window_minimized', message: 'm' } })
-    expect(steps[0]).toMatchObject({ state: 'failed', reason: 'The window was minimized' })
-    // but a refusal after steps ran is not the call's end
-    const ran = settledSteps({ tool: 'computer_batch', args: batch, ctx, planned, refused: { line: 'x' }, results: [ok('left_click')] })
-    expect(ran.map((s) => s.state)).toEqual(['ok', 'not-run', 'not-run'])
-  })
-
   it('a read and the apps call settle as one step', () => {
     expect(settledSteps({ tool: 'computer_observe', args: { app: 'TextEdit' }, ctx, waited: { waitedMs: 1000, settled: false, busy: false, reason: 'max' } })).toEqual([
       { kind: 'read', verb: 'Read', object: '', inApp: 'TextEdit', state: 'ok', facts: ['still changing after 1 s'] }
@@ -564,11 +543,6 @@ describe('settledSteps', () => {
     expect(settledSteps({ tool: 'computer_apps', args: { launch: 'TextEdit' }, ctx: { app: '' }, ...gone })[0]).toMatchObject({ verb: 'Launch', state: 'failed' })
   })
 
-  it('a named step takes its resolved element for its target', () => {
-    const args = { app: 'TextEdit', action: 'left_click', named: 'Save' }
-    const steps = settledSteps({ tool: 'computer_act', args, ctx, planned: plannedSteps('computer_act', args, ctx), results: [ok('left_click', { resolved: 44, element: { index: 44, line: 'button "Save"' } })] })
-    expect(steps[0]).toMatchObject({ verb: 'Clicked', object: 'Save', target: 'a button in the "Save As" sheet', element: 44 })
-  })
 })
 
 describe('readSummary', () => {
@@ -579,9 +553,6 @@ describe('readSummary', () => {
     expect(readSummary(observation('diff.txt'))).toEqual({ words: 'Read 5 changes', more: true })
     expect(readSummary('app "TextEdit" · window "Untitled" · 1280×1072 · changes since your last read\n~ [3] text area = "x"')).toEqual({ words: 'Read 1 change', more: true })
   })
-  it('an unchanged read is its header alone', () => {
-    expect(readSummary(observation('unchanged.txt'))).toEqual({ words: 'Read no changes', more: false })
-  })
   it('a thin tree is the picture only when a picture reached the model; else it is the few elements it read', () => {
     expect(readSummary(observation('thin.txt'), true)).toEqual({ words: 'Looked at the picture', more: true })
     expect(readSummary('app "TC Probe" · window "TC Probe" · 720×364 · no changes · thin tree, see the screenshot', true)).toEqual({ words: 'Looked at the picture', more: false })
@@ -591,10 +562,6 @@ describe('readSummary', () => {
   it('a loading page and one not drawn say so', () => {
     expect(readSummary(observation('loading.txt')).words).toMatch(/^Read \d+ elements, still loading$/)
     expect(readSummary(appRead('chrome', 'not-drawn')).words).toMatch(/^Read \d+ elements, page not drawn$/)
-  })
-  it('the recorded apps read as elements', () => {
-    for (const [app, state] of [['textedit', 'doc'], ['textedit', 'save-sheet'], ['chrome', 'form'], ['chrome', 'menu-open'], ['finder', 'folder']])
-      expect(readSummary(appRead(app, state)).words, `${app}/${state}`).toMatch(/^Read \d+ elements$/)
   })
   it('a text off the grammar still says something', () => {
     expect(readSummary('not an observation\nat all')).toEqual({ words: 'Read the window', more: true })

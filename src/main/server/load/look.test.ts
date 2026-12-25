@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { tightFacts } from '@shared/hostLoad'
-import { cpuClock, cpuStatMs, groupLook, jobsOf, lookAt, meminfo, parseLoadPs, psStartMs, psTimeMs, statField, treeOf, unitOf, type LookIo } from './look'
+import { cpuClock, groupLook, jobsOf, lookAt, meminfo, parseLoadPs, psStartMs, psTimeMs, treeOf, unitOf, type LookIo } from './look'
 
 const GIB = 1024 ** 3
 const files = (given: Record<string, string>) => ({ readFile: async (path: string) => given[path] ?? null })
@@ -36,11 +36,6 @@ describe('the small readings', () => {
     expect(unitOf('0::/\n')).toBeNull()
     expect(unitOf('12:memory:/x\n')).toBeNull()
     expect(unitOf(null)).toBeNull()
-  })
-
-  it('reads a unit\'s CPU clock in ms', () => {
-    expect(cpuStatMs('usage_usec 42759117902\nuser_usec 1\n')).toBe(42759117.902)
-    expect(cpuStatMs(null)).toBeNull()
   })
 
   it('reads MemTotal and MemAvailable', () => {
@@ -84,11 +79,6 @@ describe('Docket\'s unit and the limits above it', () => {
       limit: { name: 'agents.slice', memory: { used: 84685209600, max: 96636764160, reclaimable: 18209529856 }, pids: { used: 5919, max: 16000 } },
       beside: 84685209600 - 79097937920
     })
-  })
-
-  it('reads one field of a memory.stat', () => {
-    expect(statField('anon 1\nfile 2\ninactive_file 3\n', 'file')).toBe(2)
-    expect(statField('anon 1\n', 'kernel')).toBeNull()
   })
 
   it('has no memory limit where none is under the machine\'s memory, and still says a process cap', async () => {

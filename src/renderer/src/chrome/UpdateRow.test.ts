@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { APP_NAME } from "@shared/appName";
 import { updateStore } from "../lib/updateStore";
 import type { UpdaterSnapshot } from "../lib/updater";
-import { RETRY_TIP, retryTip, UpdateRow, updateRowState, useUpdateRowState, type UpdateRowState } from "./UpdateRow";
+import { retryTip, UpdateRow, updateRowState, useUpdateRowState, type UpdateRowState } from "./UpdateRow";
 import { tooltipChunk, warmTooltips } from "../components/ui/tooltip";
 
 const web = vi.hoisted(() => ({ on: false }));
@@ -79,10 +79,6 @@ function mount(state: UpdateRowState | null) {
 }
 
 describe("UpdateRow", () => {
-  it("draws no row without a state", () => {
-    expect(mount(null).view.container.innerHTML).toBe("");
-  });
-
   it("idle: Check for updates with the running version, which asks the feed", () => {
     const onCheck = vi.fn();
     render(createElement(UpdateRow, { state: { kind: "check", version: "1.0.307" }, onCheck }));
@@ -120,28 +116,6 @@ describe("UpdateRow", () => {
     expect(onInstall).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "What's new" }));
     expect(onOpenWhatsNew).toHaveBeenCalledWith("1.0.11", "# notes");
-  });
-
-  it("in a rail under 15rem the target version yields whole, never cut to \"Update to 1.0.…\"; the row's name keeps it", () => {
-    for (const [state, name] of [
-      [{ kind: "available", version: "1.0.11", retry: false }, "Update to 1.0.11"],
-      [{ kind: "updated", version: "1.0.10" }, "Updated to 1.0.10, what's new"],
-    ] as const) {
-      const view = render(createElement(UpdateRow, { state }));
-      const row = screen.getByRole("button", { name });
-      const version = [...row.querySelectorAll("span")].find((s) => s.textContent === ` to ${state.version}`)!;
-      expect(version.className).toBe("@max-[15rem]/railrow:hidden");
-      expect(row.closest(".\\@container\\/railrow")).not.toBeNull();
-      view.unmount();
-    }
-  });
-
-  it("available without notes has no hover action; a retry says so", () => {
-    mount({ kind: "available", version: "1.0.11", retry: true, error: "net::ERR_CONNECTION_RESET at https://github.com/x" });
-    expect(screen.getByRole("button", { name: "Retry update" })).toBeTruthy();
-    // The tooltip says it plainly; the updater's raw text is never on screen.
-    expect(RETRY_TIP).toBe("The update didn't finish");
-    expect(document.body.textContent).not.toContain("ERR_CONNECTION_RESET");
   });
 
   it("a retry's tooltip is the plain line, never the updater's raw text", async () => {

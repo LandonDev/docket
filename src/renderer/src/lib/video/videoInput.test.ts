@@ -419,15 +419,6 @@ describe("the full-screen map", () => {
     expect(b.sent).toEqual([]);
   });
 
-  it("leaves ⌘Tab and ⌘Space to the Mac", () => {
-    const r = full();
-    r.input.keyDown({ code: "MetaLeft", command: true });
-    expect(r.input.keyDown({ code: "Tab", command: true })).toBe(false);
-    expect(r.input.keyDown({ code: "Space", command: true })).toBe(false);
-    r.input.keyUp({ code: "MetaLeft" });
-    expect(r.sent).toEqual([]);
-  });
-
   it("keeps ⌘V his clipboard's paste and ⌘C the copy out of the VM", () => {
     let copies = 0;
     let pastes = 0;

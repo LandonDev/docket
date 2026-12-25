@@ -67,16 +67,6 @@ const shown = (): string[] => [...document.querySelectorAll("[aria-label='Chips'
 const draftId = (): string => document.querySelector("[data-files-dock]")!.getAttribute("data-files-dock")!;
 
 describe("the file's chip on the docked draft", () => {
-  it("is on the composer at the first Ask of a tab, and the first send opens the file in the new thread", async () => {
-    mount();
-    await waitFor(() => expect(shown()).toEqual(["Notes.txt"]));
-    const id = draftId();
-    // The send takes the chips with the message; the step after the create still opens the file.
-    act(() => void takeContextChips(id, true));
-    await afterCreate.run(id);
-    expect(opened).toEqual([{ sessionId: id, title: "Notes.txt" }]);
-  });
-
   it("is put back when the dock shows a draft that lost it", async () => {
     const first = mount();
     await waitFor(() => expect(shown()).toEqual(["Notes.txt"]));

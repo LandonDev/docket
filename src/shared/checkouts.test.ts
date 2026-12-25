@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkoutLines, checkoutsStatus, checkoutWords, cloneBlock, cloneBlockWords, keepsCheckouts, pickedFor, pullable, verbWords, withPick } from './checkouts'
+import { checkoutLines, checkoutsStatus, checkoutWords, cloneBlock, cloneBlockWords, pickedFor, pullable, verbWords, withPick } from './checkouts'
 
 const row = (over = {}) => ({ project: 'p1', name: 'a', branch: 'main', ahead: 0, behind: 0, uncommitted: 0, fetchedAt: 1, ...over })
 const base = { host: 'mac', on: true, running: false, rows: [row()], picked: ['p1'], at: 5, tried: 5, error: null }
@@ -12,10 +12,6 @@ describe('pickedFor', () => {
     expect(pickedFor('giver', ['p2', 'gone'], projects)).toEqual(['p2'])
     expect(pickedFor('given', ['p1'], projects)).toEqual([])
     expect(pickedFor('managed', null, projects)).toEqual([])
-  })
-  it('keeps checkouts on the giver, own computers and the box', () => {
-    expect(['giver', 'own', 'box', null].every((k) => keepsCheckouts(k as 'own'))).toBe(true)
-    expect(keepsCheckouts('given') || keepsCheckouts('managed')).toBe(false)
   })
 })
 

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "../../lib/session";
-import { waitLine, waitSubject } from "@server/shared/watch";
 import { workingPhase } from "./workingPhase";
 
 const CWD = "/r";
@@ -72,10 +71,6 @@ describe("workingPhase", () => {
     expect(phase.call).toBeUndefined();
   });
 
-  it("leaves settled calls to their rows", () => {
-    expect(workingPhase([user(), read("a", "a.ts", "completed")], null, { cwd: CWD }).key).toBe("thinking");
-  });
-
   it("says Thinking for a thought with words, one key for the whole block, carrying the block for the seconds and the column", () => {
     const block = thought("I read the file. Now the tests.");
     const phase = workingPhase([user(), block], null);
@@ -103,18 +98,6 @@ describe("workingPhase", () => {
       // Drawn like a call: the verb muted, the agent's title in foreground.
       wait: { verb: "Waiting on", object: "Review the perf pass" },
     });
-  });
-
-  it("says UI-15's wait words, with the title once it is known and without it before", () => {
-    const turn = [user()];
-    const titled = workingPhase(turn, null, { waitOn: waitSubject(["c1"], (id) => (id === "c1" ? "Review the perf pass" : undefined)) });
-    expect(titled.words).toBe("Waiting on Review the perf pass");
-    const untitled = workingPhase(turn, null, { waitOn: waitSubject(["c1"]) });
-    expect(untitled).toEqual({ key: "wait", words: "Waiting on a subagent", wait: { verb: "Waiting on", object: "a subagent" } });
-    // The words are UI-15's, as the host says them.
-    expect(titled.words).toBe(waitLine(["c1"], (id) => (id === "c1" ? "Review the perf pass" : undefined)));
-    // The title landing keeps the key: the words change in place, no morph.
-    expect(titled.key).toBe(untitled.key);
   });
 
   it("orders the phases: sending, then the host, then calls, then the thought", () => {
@@ -146,4 +129,3 @@ describe("workingPhase", () => {
     expect(workingPhase([user(), click], null, {}).call).toMatchObject({ verb: "Clicking in", object: "TextEdit" });
   });
 });
-

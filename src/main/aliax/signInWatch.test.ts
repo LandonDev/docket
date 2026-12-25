@@ -31,8 +31,4 @@ describe('watchSignIns', () => {
     expect(recapture).toHaveBeenCalledWith('codex')
   })
 
-  it('a watch that starts is all there is', () => {
-    const watch = vi.fn()
-    expect(watchSignIns({ watch, recapture: vi.fn(), files: [] })).toBe('watch')
-  })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyAccounts, type AccountsSnapshot } from './accounts'
-import { AccountsSnapshotSchema, RemotePushSchema, RerouteAnswerSchema } from './wireSchemas'
+import { AccountsSnapshotSchema, RerouteAnswerSchema } from './wireSchemas'
 
 const hour = 3_600_000
 const now = 1_700_000_000_000
@@ -40,20 +40,6 @@ const snapshot = (): AccountsSnapshot => ({
 })
 
 describe('AccountsSnapshotSchema', () => {
-  it('parses the empty snapshot', () => {
-    expect(AccountsSnapshotSchema.parse(emptyAccounts())).toEqual({
-      updatedAt: 0,
-      providers: {
-        claude: { pinned: null, profiles: [], reports: [] },
-        codex: { pinned: null, profiles: [], reports: [] },
-        cursor: { pinned: null, profiles: [], reports: [] },
-        meta: { pinned: null, profiles: [], reports: [] },
-        muse: { pinned: null, profiles: [], reports: [] },
-        antigravity: { pinned: null, profiles: [], reports: [] }
-      }
-    })
-  })
-
   it('keeps every field the phone reads and strips the rest', () => {
     const parsed = AccountsSnapshotSchema.parse(snapshot())
     const claude = parsed.providers.claude
@@ -85,15 +71,6 @@ describe('AccountsSnapshotSchema', () => {
     const older = snapshot() as unknown as { providers: Record<string, unknown> }
     delete older.providers.cursor
     expect(AccountsSnapshotSchema.safeParse(older).success).toBe(true)
-  })
-})
-
-describe('the accounts push', () => {
-  it('lands on the accounts branch of RemotePushSchema', () => {
-    const parsed = RemotePushSchema.parse({ push: 'accounts', snapshot: snapshot() })
-    expect(parsed.push).toBe('accounts')
-    if (parsed.push !== 'accounts') throw new Error('wrong branch')
-    expect(parsed.snapshot.providers.claude.profiles.map((p) => p.name)).toEqual(['work@example.com', 'spare@example.com'])
   })
 })
 

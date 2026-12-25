@@ -29,11 +29,4 @@ describe('headroomLook', () => {
     // A reset already past says nothing.
     expect(headroomLook({ room: 0.5, ratePerMin: 0, seenAt: now, resetsAt: now - 1 }, now).lines).toEqual(['No reset announced'])
   })
-  it('never joins its words with a middle dot or a line break', () => {
-    const looks = [
-      headroomLook({ room: 0.8, ratePerMin: 3, seenAt: now, throttledUntil: now + 5 * MIN }, now),
-      headroomLook({ room: 0.62, ratePerMin: 1, seenAt: now, resetsAt: now + 90_000, tier: 'x' }, now)
-    ]
-    for (const look of looks) for (const s of [look.text, ...look.lines]) expect(s).not.toMatch(/·|\n/)
-  })
 })

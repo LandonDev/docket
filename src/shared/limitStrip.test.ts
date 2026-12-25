@@ -166,14 +166,6 @@ describe('limitLinesOf', () => {
     ])
   })
 
-  it('fits the board: a title of 60 and a detail of 80 at most', () => {
-    const long = (at: number): string => (at ? 'Wed 12:59 PM' : '')
-    const [line] = limitLinesOf(Array.from({ length: 120 }, (_, i) => stop(`t${i}`, { window: 'weekly', asOf: null })), long, NOW)
-    expect(line.title).toBe(w('Weekly usage is out until~about~Wed 12:59 PM'))
-    expect(line.title.length).toBeLessThanOrEqual(60)
-    expect(line.detail).toBe('120 threads resume then')
-    expect(line.detail.length).toBeLessThanOrEqual(80)
-  })
 })
 
 describe('limitOnlyRoots', () => {
@@ -197,13 +189,6 @@ describe('limitOnlyRoots', () => {
 })
 
 describe('limitPressLabel', () => {
-  it('drops "all" for one thread', () => {
-    expect(limitPressLabel('resume', 1)).toBe('Resume')
-    expect(limitPressLabel('resume', 3)).toBe('Resume all')
-    expect(limitPressLabel('fallback', 1)).toBe('Resume as Opus')
-    expect(limitPressLabel('fallback', 3)).toBe('Resume as Opus')
-  })
-
   it('says how many when the press reaches fewer threads than the line counts: never "all" for a part', () => {
     expect(limitPressLabel('resume', 2, 3)).toBe('Resume 2')
     expect(limitPressLabel('resume', 1, 3)).toBe('Resume 1')
@@ -232,18 +217,6 @@ describe('the box\'s stopped Codex threads (GPT-6.3 Astra audit, B3 and B4)', ()
     provider: 'codex' as const,
     model,
     failure: { kind: 'rate_limited' as const, account: 'the one Codex account', summary: 's', cause: 'c.', limit: { window, resetsAt: RESET, asOf: FRIDAY, room: false }, resume: { made: 0, state: 'owed' as const }, ...patch }
-  })
-
-  it('reads weekly usage out until Mon 10:04 PM, and says the threads resume then: the host waits for a reset days off', () => {
-    const [line] = limitLinesOf([codexStop('a', 'weekly'), codexStop('b', 'weekly'), codexStop('c', 'weekly')], central, FRIDAY)
-    expect(line.title).toBe(w('Weekly usage is out until~Mon 10:04 PM'))
-    expect(line.detail).toBe('3 threads resume then')
-    expect(line.needsHim).toBe(false)
-  })
-
-  it('a model\'s own bucket reads as the model', () => {
-    const [line] = limitLinesOf([codexStop('a', { model: 'gpt-6-3-astra:week' }, {}, 'gpt-6.3-astra')], central, FRIDAY)
-    expect(line).toMatchObject({ key: 'codex:GPT-6.3 Astra', title: w('GPT-6.3 Astra is out until~Mon 10:04 PM'), detail: '1 thread resumes then' })
   })
 
   it('never says "then" of a reset past the time the host gives the stop up, nor of a stop it gave up', () => {

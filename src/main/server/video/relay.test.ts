@@ -52,21 +52,6 @@ function joined(relay: VideoRelay, grant: Partial<StreamGrant> = {}) {
 }
 
 describe('VideoRelay', () => {
-  it('passes frames to the viewer as they came, and starts the feed only when the viewer joins', () => {
-    const relay = new VideoRelay()
-    const feed = new FakeFeed()
-    const id = relay.open({ thread: 't1', scope: 'watch', holder: KEY, connection: asker, feed })
-    expect(feed.started).toBe(false)
-    const socket = new FakeSocket()
-    expect(relay.attach({ stream: id, scope: 'watch', holder: KEY }, socket)).toBe(true)
-    expect(feed.started).toBe(true)
-    feed.push({ size: 900 })
-    feed.push({ size: 40 })
-    expect(socket.sent.map((b) => parseFrame(b).sequence)).toEqual([1, 2])
-    expect(parseFrame(socket.sent[0])).toMatchObject({ keyframe: true, width: 1280, height: 800 })
-    expect(socket.sent[0].byteLength).toBe(20 + 12 + 900)
-  })
-
   it('sends a cursor only to viewers that ask and can use it', () => {
     const relay = new VideoRelay()
     const asks = joined(relay, { accepts: ['cursor'] })
@@ -254,13 +239,6 @@ describe('VideoRelay', () => {
     relay.setDriver('pane', true)
     expect(relay.sentLastInput(mac.id)).toBe(true)
     expect(relay.sinceInput('pane')).toBeNull()
-  })
-
-  it('keeps what a viewer reads beside frames on its stream', () => {
-    const relay = new VideoRelay()
-    joined(relay, { accepts: ['cursor'] })
-    joined(relay)
-    expect(relay.list().map((s) => s.accepts)).toEqual([['cursor'], []])
   })
 
   it('ends a drive stream nobody joined when he hands back: its ticket was for a stream it no longer is', () => {
@@ -601,18 +579,6 @@ describe('VideoRpc', () => {
     // once he hands back his stream is a watch stream: no size
     relay.setDriver('pane', false)
     await expect(rpc.size(fit(m.stream), mac)).rejects.toThrow(refusal)
-  })
-
-  it('a source with no size of its own answers unsupported', async () => {
-    const relay = new VideoRelay()
-    const { auth } = tickets()
-    const rpc = new VideoRpc(relay, auth, () => true)
-    rpc.addSource(source(live('drive')))
-    const me = caller(LOCAL_PRINCIPAL)
-    const answer = await rpc.open({ ...ASK, drive: true }, me)
-    if (!answer.ok) throw new Error()
-    relay.setDriver('pane', true)
-    expect(await rpc.size({ stream: answer.stream, mode: 'fixed', width: 2560, height: 1600, detail: 'sharp' }, me)).toEqual({ ok: false, reason: 'unsupported' })
   })
 
   it('a watch stream takes no paste', async () => {

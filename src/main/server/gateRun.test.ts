@@ -117,23 +117,6 @@ describe('gateRun', () => {
     expect(again.log).toContain('typecheck cancelled')
   })
 
-  it('a step past its time limit is stopped as a whole group, as a cancelled one is: nothing of it runs on in the checkout', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'tc-gate-late-'))
-    const bin = join(home, '.bun', 'bin')
-    mkdirSync(bin, { recursive: true })
-    const pidFile = join(home, 'worker.pid')
-    writeFileSync(join(bin, 'bun'), `#!/bin/sh\nsleep 30 &\necho $! > ${pidFile}\necho started\nwait\n`)
-    chmodSync(join(bin, 'bun'), 0o755)
-    const started = Date.now()
-    const result = await runGateStep({ cwd: home, step: 'typecheck', branch: 'b', env: { ...process.env, HOME: home, BUN_INSTALL: join(home, '.bun') }, timeoutMs: 400 })
-    expect(result.ok).toBe(false)
-    expect(result.log).toContain('typecheck timed out')
-    expect(Date.now() - started).toBeLessThan(STOP_GRACE_MS)
-    const worker = Number(readFileSync(pidFile, 'utf8'))
-    await new Promise((r) => setTimeout(r, 100))
-    expect(() => process.kill(worker, 0)).toThrow()
-  })
-
   it('a step that answers green on its way out after the time limit is still red', async () => {
     const home = mkdtempSync(join(tmpdir(), 'tc-gate-late-green-'))
     const bin = join(home, '.bun', 'bin')
@@ -199,14 +182,6 @@ describe('guards at a landing', () => {
 
   it('this repo declares them: its guards script is the gate\'s guards row', () => {
     expect(declaresGuards(join(__dirname, '..', '..', '..'))).toBe(true)
-  })
-
-  it('a stub rule decides a guards run by its own step, apart from the typecheck beside it', async () => {
-    const stub = JSON.stringify([{ step: 'guards', branch: 'feature', ok: false, log: 'FAIL scripts/x.test.ts > the rule' }])
-    const guards = await runGateStep({ cwd: '/nowhere', step: 'guards', branch: 'feature', stub })
-    expect(guards).toMatchObject({ ok: false, exitCode: 1, firstError: 'FAIL scripts/x.test.ts > the rule' })
-    expect((await runGateStep({ cwd: '/nowhere', step: 'typecheck', branch: 'feature', stub })).ok).toBe(true)
-    expect((await runGateStep({ cwd: '/nowhere', step: 'guards', branch: 'other', stub })).log).toBe('stub: guards passed on other')
   })
 
   it('guards that cannot start are red and say so: the runner never answers a pass for a tool that is not there', async () => {

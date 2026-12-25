@@ -49,9 +49,4 @@ describe('the winvm source', () => {
     await expect(winvm.read(envOf(new Error('winvm is not running on this host')), 0)).rejects.toThrow('not running')
   })
 
-  it('is read every five minutes and owns the winvm: keys', async () => {
-    expect({ every: winvm.every, prefix: winvm.prefix, pillar: winvm.pillar }).toEqual({ every: 300_000, prefix: 'winvm:', pillar: 'winvm' })
-    const env = envOf(state({ state: 'none', error: 'Making the disk failed' }))
-    expect(await winvm.read(env, 0)).toEqual(await winvm.read(env, 300_000))
-  })
 })

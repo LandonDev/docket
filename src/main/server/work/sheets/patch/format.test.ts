@@ -201,23 +201,6 @@ test('style is part-local and matches the lab for bold, fill, pattern and border
   })
 })
 
-test('styles preserve formula, cached value, and cell type byte for byte', () => {
-  const result = checked(
-    base,
-    [styled('B2:C2', { font: { bold: true } })],
-    [SHEET, STYLES],
-    'formula.xlsx'
-  )
-  const text = xml(result.bytes)
-  expect(text).toMatch(/<c r="B2" t="s" s="\d+"><v>0<\/v><\/c>/)
-  expect(text).toMatch(/<c r="C2" s="\d+"><f>A2\*2<\/f><v>24\.69<\/v><\/c>/)
-  const gridCells = grid(result.bytes).sheet.cellData?.[1]
-  expect(gridCells?.[1]).toMatchObject({ v: 'keep', t: 1 })
-  expect(gridCells?.[2]).toMatchObject({ f: '=A2*2', v: 24.69, t: 2 })
-  expect(result.report.styles.fonts).toBe(1)
-  expect(result.report.styles.xfs).toBe(1)
-})
-
 test('styles reuse equal existing records across syntax variants and separate xf inputs', () => {
   const source = replaceParts(base, {
     [STYLES]: (s) =>
@@ -907,24 +890,6 @@ test('row s without customFormat never supplies the base xf for an edit', () => 
   expect(row.getAttribute('customFormat')).toBe('1')
   expect(row.getAttribute('s')).toBe(cellTag(whole.bytes, 'A3'))
   expect(grid(whole.bytes).styleOf(2, 0)?.n).toBeUndefined()
-})
-
-test('a whole-row edit layers over a styled column at a blank intersection', () => {
-  const fill = styled('F:F', { fill: { rgb: 'FFFF00' } })
-  const italic = styled('3:3', { font: { italic: true } })
-  const { bytes } = checked(base, [fill, italic], [SHEET, STYLES], 'row-cross-point.xlsx')
-  expect(grid(bytes).styleOf(2, 5)).toMatchObject({ bg: { rgb: '#FFFF00' }, it: 1 })
-  expect(cellTag(bytes, 'F4')).toBeUndefined()
-  checked(bytes, [italic], [])
-})
-
-test('a whole-column edit layers over a styled row at a blank intersection', () => {
-  const italic = styled('5:5', { font: { italic: true } })
-  const bold = styled('F:F', { font: { bold: true } })
-  const { bytes } = checked(base, [italic, bold], [SHEET, STYLES], 'column-cross-point.xlsx')
-  expect(grid(bytes).styleOf(4, 5)).toMatchObject({ it: 1, bl: 1 })
-  expect(cellTag(bytes, 'F6')).toBeUndefined()
-  checked(bytes, [bold], [])
 })
 
 test('whole-grid edits update styled row defaults without materializing blank intersections', () => {

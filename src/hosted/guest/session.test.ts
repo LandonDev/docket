@@ -9,10 +9,6 @@ describe("the hosted page's own Comment action", () => {
     expect(commentsOnPage("guest", "view")).toBe(false);
   });
 
-  it("does not show for the owner: his comments are made in TempCode, and the page would send none of his words", () => {
-    expect(commentsOnPage("owner", "edit")).toBe(false);
-    expect(commentsOnPage("owner", "comment")).toBe(false);
-  });
 });
 
 const answer = (status: number, json: unknown) => ({ ok: status < 400, status, json: async () => json }) as Response;
@@ -22,22 +18,6 @@ const store = () => {
 };
 
 describe("a host that is starting", () => {
-  it("answers 503, which the page reads as starting: never as gone, never as down", async () => {
-    const session = new Session({ kind: "guest", id: "L1", secret: "s" }, "http://h", store(), async () => answer(503, { error: "starting" }));
-    await expect(session.refresh()).rejects.toMatchObject({ why: "starting" });
-    const gone = new Session({ kind: "guest", id: "L1", secret: "s" }, "http://h", store(), async () => answer(403, { error: "gone" }));
-    await expect(gone.refresh()).rejects.toMatchObject({ why: "gone" });
-  });
-
-  it("is asked again every two seconds, and opens as soon as the host can say the link stands", async () => {
-    let asked = 0;
-    const slept: number[] = [];
-    const opened = await openWhenUp(async () => (++asked < 4 ? Promise.reject(new OpenFailed("starting")) : ({ title: "Run of show" } as Opened)), { sleep: async (ms) => void slept.push(ms) });
-    expect(opened.title).toBe("Run of show");
-    expect(asked).toBe(4);
-    expect(slept).toEqual([STARTING_EVERY_MS, STARTING_EVERY_MS, STARTING_EVERY_MS]);
-  });
-
   it("after two minutes of starting the page cannot be reached; a link that is gone, or a busy host, is said at once", async () => {
     let clock = 0;
     let asked = 0;

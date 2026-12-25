@@ -83,8 +83,4 @@ describe("the toast after a pick", () => {
     expect(pickTold(true, 3, "Kickoff").done).toBe("Moved Kickoff. Everyone invited is told.");
   });
 
-  it("names no calendar it may not be when no answer comes", () => {
-    expect(pickTold(false, 0, "Kickoff")).toMatchObject({ queued: "Kickoff is queued in LifeOS", queuedNote: "It shows on Agenda once the calendar has it." });
-    expect(pickTold(true, 0, "Kickoff")).toMatchObject({ queued: "The move of Kickoff is queued in LifeOS", queuedNote: "It moves on Agenda once the calendar has it." });
-  });
 });

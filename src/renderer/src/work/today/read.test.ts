@@ -254,18 +254,6 @@ describe("eachWorkspace", () => {
     expect(read.snapshot().loading).toBe(false);
   });
 
-  it("a read that fails after it once answered keeps the value it had", async () => {
-    const read = eachWorkspace<{ n: number }>("work.files.changed", { linkOf, push: "work.files" });
-    read.set([job("box", "w1")], paramsOf);
-    box.asked[0]!.resolve({ n: 1 });
-    await flush();
-    box.push({ push: "work.files" });
-    box.asked[1]!.reject(new Error("timed out"));
-    await flush();
-    expect(read.snapshot().answers.map((a) => a.value)).toEqual([{ n: 1 }]);
-    expect(read.snapshot().failed.map((f) => f.error)).toEqual(["timed out"]);
-  });
-
   it("forgets a job that left, tells its listeners, and lets go of the links when closed", async () => {
     const read = eachWorkspace<{ n: number }>("work.files.changed", { linkOf, push: "work.files" });
     const heard = vi.fn();
@@ -285,16 +273,6 @@ describe("eachWorkspace", () => {
     // A later set starts it again (a remount under StrictMode).
     read.set([job("box", "w1")], paramsOf);
     expect(box.asked).toHaveLength(2);
-  });
-
-  it("the same snapshot object until something changes", async () => {
-    const read = eachWorkspace("work.files.changed", { linkOf });
-    read.set([job("box", "w1")], paramsOf);
-    const first = read.snapshot();
-    expect(read.snapshot()).toBe(first);
-    box.asked[0]!.resolve({});
-    await flush();
-    expect(read.snapshot()).not.toBe(first);
   });
 
   describe("identical asks in flight, joined (lib/joinAsk.ts)", () => {

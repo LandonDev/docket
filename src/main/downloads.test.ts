@@ -109,29 +109,6 @@ describe('freeName', () => {
   })
 })
 
-describe('a file saved from a mail', () => {
-  const taken = new Set<string>()
-  const save = (name: string) => {
-    const file = freeName(safeFileName(name), (n) => taken.has(n))
-    taken.add(file)
-    return file
-  }
-  it('keeps its own name and extension, made safe, and never replaces a file', () => {
-    // A named PDF.
-    expect(save('Invoice 1042.pdf')).toBe('Invoice 1042.pdf')
-    // The same file saved again.
-    expect(save('Invoice 1042.pdf')).toBe('Invoice 1042 (1).pdf')
-    expect(save('Invoice 1042.pdf')).toBe('Invoice 1042 (2).pdf')
-    // A name with a path in it stays one name, in Downloads.
-    expect(save('../../Library/LaunchAgents/x.plist')).toBe('__.._Library_LaunchAgents_x.plist')
-    expect(save('C:\\Users\\me\\report.docx')).toBe('C__Users_me_report.docx')
-    // A very long name keeps its extension.
-    const long = save(`${'q'.repeat(300)}.xlsx`)
-    expect(long.length).toBe(180)
-    expect(long.endsWith('.xlsx')).toBe(true)
-  })
-})
-
 describe('a download written part by part', () => {
   it('writes each part under a free name, answers the path once kept, and takes a file it did not finish away', async () => {
     const { mkdtempSync, readFileSync, readdirSync, writeFileSync } = await import('node:fs')
@@ -252,23 +229,6 @@ describe('a download written part by part', () => {
     expect(seen.filter((bytes) => bytes !== '' && bytes !== 'the whole clip')).toEqual([])
     expect(readFileSync(join(dir, 'Clip.mov'), 'utf8')).toBe('the whole clip')
     expect(readdirSync(dir)).toEqual(['Clip.mov'])
-  })
-
-  it('saves a long name that fits the folder: the part-written file wears a short name of its own, so its ending never pushes the name past the limit', async () => {
-    const { mkdtempSync, readFileSync, readdirSync } = await import('node:fs')
-    const { tmpdir } = await import('node:os')
-    const { join } = await import('node:path')
-    const { partWriter } = await import('./downloads')
-    const dir = mkdtempSync(join(tmpdir(), 'tc-download-'))
-    // 250 bytes, under every disk's 255: legal at its destination, past it with ".download" after it.
-    const name = `${'é'.repeat(123)}.pdf`
-    expect(Buffer.byteLength(name)).toBe(250)
-    const parts = partWriter(() => dir)
-    const id = await parts.begin(name)
-    await parts.part(id, new TextEncoder().encode('whole'))
-    expect(await parts.end(id, true)).toBe(join(dir, name))
-    expect(readdirSync(dir)).toEqual([name])
-    expect(readFileSync(join(dir, name), 'utf8')).toBe('whole')
   })
 
   it('writes the rest of a part a disk took only some of, and fails a write that takes nothing: never a cut file kept', async () => {

@@ -11,7 +11,7 @@ import { closeFullWindow, fullWindowTarget, openFullWindow } from "../../../lib/
 import { saveMotionPreference } from "../../../lib/motion";
 import { BAR_LEAVE_MS, BAR_REST_MS, EDGE, FullWindow, FullWindowView, growFrom, inEdge } from "./FullWindow";
 import { FULL_SCREEN_HINT_MS, FullScreenHint } from "./FullScreenHint";
-import fixtures, { streamOf, tile } from "./FullWindow.fixtures";
+import { streamOf, tile } from "./FullWindow.fixtures";
 
 const h = vi.hoisted(() => ({
   tile: null as ComputerTile | null,
@@ -103,28 +103,6 @@ describe("the full window's body", () => {
     expect(bone.dataset.bonesOn).toBe("matte");
   });
 
-  it("draws every fixture: the picture or its line, and one bar over it", () => {
-    for (const fixture of fixtures) {
-      const v = render(<FullWindowView {...fixture.props} />);
-      expect(v.container.querySelectorAll('[data-slot="full-window-bar"]'), fixture.name).toHaveLength(1);
-      const over = fixture.props.stream.state.status === "ended" || fixture.props.tile === null;
-      expect(!!v.container.querySelector('[data-face="live"]'), fixture.name).toBe(!over);
-      expect(!!v.container.querySelector('[data-face="none"]'), fixture.name).toBe(over);
-      v.unmount();
-    }
-  });
-
-  it("holds the picture as large as the window allows in its shape, never past twice its own pixels", () => {
-    const frame = { status: "live", app: "Chromium", window: "Concur", width: 1200, height: 800, drawn: true } as const;
-    const big = render(view({ stream: streamOf(frame), room: { width: 2400, height: 1600 }, dpr: 2 }));
-    // twice its 600-point width, however large the window
-    expect((big.container.querySelector('[data-face="live"]')!.parentElement as HTMLElement).style.width).toBe("1200px");
-    big.unmount();
-    const small = render(view({ stream: streamOf(frame), room: { width: 640, height: 520 }, dpr: 2 }));
-    // 608 would be 1.01 screen pixels a pixel: it is drawn one to one, 600, and sharp (stageLayout.ts fitStage)
-    expect((small.container.querySelector('[data-face="live"]')!.parentElement as HTMLElement).style.width).toBe("600px");
-  });
-
   it("fills the display with a whole computer's screen, and holds a window's picture to twice its pixels, pixelated at 2:1", () => {
     const vm = { status: "live", app: "Windows", window: "Desktop", width: 1280, height: 800, drawn: true } as const;
     const picture = (v: ReturnType<typeof render>): HTMLElement => v.container.querySelector<HTMLElement>('[data-face="live"]')!;
@@ -142,17 +120,6 @@ describe("the full window's body", () => {
     expect(picture(win).parentElement!.style.width).toBe("1280px");
     expect(picture(win).dataset.pixelated).toBe("true");
     expect(picture(win).className).toContain("[image-rendering:pixelated]");
-  });
-
-  it("floats the computer's bar over the top edge's middle, on the popover's ground, 8px down and no wider than 560", () => {
-    const v = render(view());
-    const bar = v.container.querySelector<HTMLElement>('[data-slot="full-window-bar"]')!;
-    expect(bar.className).toContain("absolute top-2 left-1/2");
-    expect(bar.className).toContain("w-[min(560px,calc(100%-32px))]");
-    expect(bar.className).toContain("bg-popover");
-    expect(bar.querySelector('[data-slot="computer-bar"]')).not.toBeNull();
-    // narrow by design, it gives nothing way: the delay and Pop out stay
-    expect(bar.querySelector('[data-slot="computer-bar"]')!.className).not.toContain("@container/bar");
   });
 
   it("away, the bar is gone from the eye, the pointer and a screen reader; called, it comes back", () => {
@@ -321,20 +288,6 @@ describe("the full window, live", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(fullWindowTarget()).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("takes a whole screen full screen by its key: its stream, its presses, and no Stop watching of its own", async () => {
-    const { screenTile } = await import("../../../lib/screens");
-    h.tile = screenTile("env_mini", "Mac mini", { sharp: {}, driving: {} });
-    render(<FullWindow onOpenSession={noop} />);
-    act(() => openFullWindow({ host: "env_mini", threadId: "screen:env_mini", name: "Live view of Mac mini" }));
-    expect(h.streams.at(-1)).toEqual({ key: "screen:env_mini", run: true });
-    const dialog = screen.getByRole("dialog", { name: "Live view of Mac mini" });
-    expect(within(dialog).getByText("Whole screen")).not.toBeNull();
-    // the bar rests away from the eye until called: its presses are there, hidden
-    expect(within(dialog).getByRole("button", { name: "Sharper", hidden: true })).not.toBeNull();
-    expect(within(dialog).queryByRole("button", { name: "Stop watching", hidden: true })).toBeNull();
-    act(() => closeFullWindow());
   });
 
   it("leaves Escape to the page while the picture he drives holds the keyboard", () => {

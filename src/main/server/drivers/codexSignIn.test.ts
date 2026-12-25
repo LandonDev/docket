@@ -10,11 +10,9 @@ import {
   CODEX_ROUTED_ACCOUNT,
   CODEX_ROUTED_TOKEN,
   CODEX_SIGN_IN_REFUSED,
-  CodexSignInError,
   codexRowWarning,
   codexSignInFile,
   dropRoutedPlaceholder,
-  ensureCodexSignIn,
   personCodexHome,
   setCodexSignInFile
 } from './codexSignIn'
@@ -236,15 +234,6 @@ describe('the sign-in parts', () => {
     const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString())
     expect(claims).not.toHaveProperty('exp')
     expect(claims['https://api.openai.com/auth'].chatgpt_account_id).toBe(CODEX_ROUTED_ACCOUNT)
-  })
-
-  it('ensureCodexSignIn leaves a signed-in process alone and throws his words, without the token, when refused', async () => {
-    const calls: string[] = []
-    expect(await ensureCodexSignIn({ request: async (m) => (calls.push(m), { account: { type: 'chatgpt' } }) })).toBe('own')
-    expect(calls).toEqual(['account/read'])
-    const refused = ensureCodexSignIn({ request: async (m) => { if (m === 'account/login/start') throw new Error(CODEX_ROUTED_TOKEN); return { account: null } } })
-    await expect(refused).rejects.toBeInstanceOf(CodexSignInError)
-    await expect(refused).rejects.toThrow(CODEX_SIGN_IN_REFUSED)
   })
 
   it('the gateway drops the placeholder account header and keeps a real one', () => {

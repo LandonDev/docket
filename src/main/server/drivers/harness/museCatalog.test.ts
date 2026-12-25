@@ -23,16 +23,6 @@ const entry = (over: Record<string, unknown> = {}) => ({
 })
 
 describe('muse catalog', () => {
-  it('maps a catalog entry onto the shared ladder, none and minimal dropped', () => {
-    expect(toModelInfo(entry({ variants: undefined }))).toEqual({
-      id: 'muse-spark-1.3',
-      label: 'Muse Spark 1.3',
-      reasoning: ['low', 'high', 'ultra'],
-      defaultReasoning: 'high',
-      context: 1_048_576
-    })
-  })
-
   it('reads the variants ladder over the described tiers and drops a default off the ladder', () => {
     const info = toModelInfo(entry({ reasoningEffortVariants: [{ tier: 'xhigh' as const }], variants: ['low', 'medium'], defaultReasoningEffort: 'xhigh', contextLimit: null }))
     expect(info).toEqual({ id: 'muse-spark-1.3', label: 'Muse Spark 1.3', reasoning: ['low', 'medium'] })

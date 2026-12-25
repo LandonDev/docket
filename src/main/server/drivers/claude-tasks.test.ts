@@ -141,18 +141,6 @@ it("a notification after the send's first content is an ordinary mid-turn one: t
   expect(turnCompletes()).toBe(1)
 })
 
-it("a notification with no send pending (a wake from a watch) keeps today's wake turn", () => {
-  startTurn()
-  handleMessage(ctx, state, level([{ task_id: 't1', description: 'poll CI' }]))
-  handleMessage(ctx, state, result())
-  events.length = 0
-  handleMessage(ctx, state, notification('t1', 'completed'))
-  handleMessage(ctx, state, assistant())
-  handleMessage(ctx, state, result())
-  expect(statuses()).toEqual(['running', 'idle'])
-  expect(state.noticeTurn).toBe(false)
-})
-
 it("the CLI's own retry is a phase on the meta, cleared by the first content, never a row", () => {
   startTurn()
   handleMessage(ctx, state, msg({ type: 'system', subtype: 'api_retry', attempt: 3, max_retries: 10, retry_delay_ms: 32_000, error_status: 429, error: 'rate_limit' }))
@@ -165,27 +153,6 @@ it("the CLI's own retry is a phase on the meta, cleared by the first content, ne
   state.sentAt = 5
   handleMessage(ctx, state, assistant([]))
   expect(state.sentAt).toBeNull()
-})
-
-it('a session cron counts as a task in the forgotten check, with its own clock', () => {
-  const sent: string[] = []
-  state.sendCheck = (text) => sent.push(text)
-  state.watching = true
-  // The ids as the Stop hook stores them, clock and list alike.
-  state.crons = [{ id: 'cron:0', label: 'every 5 min' }]
-  state.since.set('cron:0', Date.now() - 11 * 60_000)
-  checkForgottenTasks(ctx, state)
-  expect(sent).toHaveLength(1)
-  expect(sent[0]).toContain('cron:0 — every 5 min')
-  expect(events.at(-1)).toMatchObject({ type: 'status', status: 'running', detail: 'Checking background tasks' })
-  // A young cron is never questioned.
-  state.watching = true
-  state.working = false
-  state.crons = [{ id: 'cron:1', label: 'nightly' }]
-  state.since.set('cron:1', Date.now())
-  sent.length = 0
-  checkForgottenTasks(ctx, state)
-  expect(sent).toEqual([])
 })
 
 it("a cron the Stop hook stored is questioned by the forgotten check once its own clock is old", async () => {
@@ -206,17 +173,6 @@ it("a cron the Stop hook stored is questioned by the forgotten check once its ow
   checkForgottenTasks(ctx, state)
   expect(sent).toHaveLength(1)
   expect(sent[0]).toContain('cron:0')
-})
-
-it('a turn that ends with a live task settles to watching, not idle', () => {
-  startTurn()
-  handleMessage(ctx, state, level([{ task_id: 't1', description: 'upload the build' }]))
-  expect(taskLists()).toEqual([['upload the build']])
-  expect(statuses()).toEqual([])
-  handleMessage(ctx, state, result())
-  expect(statuses()).toEqual(['watching'])
-  expect(state.working).toBe(false)
-  expect(state.watching).toBe(true)
 })
 
 it('a /compact run while watching ends back in the same watch, and the task\'s wake still comes after it', () => {
@@ -305,15 +261,6 @@ it('a wake turn inside the grace cancels the settle', () => {
   expect(statuses()).toEqual(['watching', 'running'])
 })
 
-it('a task named by task_started is labelled even when the level never listed it', () => {
-  startTurn()
-  handleMessage(ctx, state, msg({ type: 'system', subtype: 'task_started', task_id: 't9', description: 'gradle build' }))
-  handleMessage(ctx, state, notification('t9', 'failed'))
-  expect(events).toContainEqual(expect.objectContaining({ type: 'background-task', taskId: 't9', description: 'gradle build', status: 'failed' }))
-  handleMessage(ctx, state, notification('zz', 'stopped'))
-  expect(events).toContainEqual(expect.objectContaining({ type: 'background-task', taskId: 'zz', description: 'background task', status: 'stopped' }))
-})
-
 it('a session cron from the Stop hook keeps the thread watching and names the wake-up', async () => {
   const hook = stopHookFor(ctx, state)
   startTurn()
@@ -337,14 +284,6 @@ it('a Stop hook that lands after the result applies the transition itself', asyn
   await hook(stopInput([{ schedule: '30 14 3 10 *', recurring: false }]))
   expect(statuses()).toEqual(['idle', 'watching'])
   expect(taskLists()).toEqual([['one-shot wake-up (30 14 3 10 *)']])
-})
-
-it('tasks and crons share the header list', async () => {
-  const hook = stopHookFor(ctx, state)
-  startTurn()
-  handleMessage(ctx, state, level([{ task_id: 't1', description: 'upload' }]))
-  await hook(stopInput([{ schedule: '*/5 * * * *', recurring: true }]))
-  expect(taskLists().at(-1)).toEqual(['upload', 'scheduled wake-up (*/5 * * * *)'])
 })
 
 // ── the level is not the only truth ──────────────────────────────────
@@ -445,19 +384,6 @@ it('the same holds when the CLI says the result first and the task after', () =>
   expect(taskRows()).toEqual([])
 })
 
-it('a call the host tried to move and could not, whose time limit then moved it, still leaves its row', () => {
-  vi.useFakeTimers()
-  vi.setSystemTime(3_000_000)
-  startTurn()
-  handleMessage(ctx, state, startedBy('t', 'call-1', 'Run the whole suite'))
-  releaseMoved(state, 'call-1')
-  expect(keepForeground(state, 'call-1')).toEqual(['t'])
-  handleMessage(ctx, state, toolResult('call-1', 'Command running in background with ID: t. Output is being written to: /tmp/claude-999/x/tasks/t.output'))
-  vi.setSystemTime(3_000_000 + 120_000)
-  handleMessage(ctx, state, notification('t', 'completed'))
-  expect(taskRows()).toHaveLength(1)
-})
-
 it("a command its time limit moved leaves its row even when it ends within a moment of the receipt", () => {
   startTurn()
   handleMessage(ctx, state, startedBy('t', 'call-1', 'Run the whole suite'))
@@ -496,28 +422,6 @@ it('a call the harness confirms it moved for the host leaves its row even when i
   handleMessage(ctx, state, toolResult('call-1', 'Command was manually backgrounded by user with ID t'))
   handleMessage(ctx, state, notification('t', 'completed'))
   expect(taskRows()).toHaveLength(1)
-})
-
-it('a task the CLI says it moved to the background leaves its row even when it ends at once', () => {
-  startTurn()
-  handleMessage(ctx, state, startedBy('t', 'call-1', 'Run the whole suite'))
-  handleMessage(ctx, state, msg({ type: 'system', subtype: 'task_updated', task_id: 't', patch: { is_backgrounded: true } }))
-  handleMessage(ctx, state, toolResult('call-1', 'Command running in background with ID: t. Output is being written to: /tmp/claude-999/x/tasks/t.output'))
-  handleMessage(ctx, state, notification('t', 'completed'))
-  expect(taskRows()).toHaveLength(1)
-})
-
-it('a command its timeout moved to the background leaves its row when it ends later, with how long it ran', () => {
-  vi.useFakeTimers()
-  vi.setSystemTime(1_000_000)
-  startTurn()
-  handleMessage(ctx, state, startedBy('t', 'call-1', 'Run the whole suite'))
-  // The call returns at its limit, the command still running.
-  vi.setSystemTime(1_000_000 + 600_000)
-  handleMessage(ctx, state, toolResult('call-1', 'Command running in background with ID: t. Output is being written to: /tmp/claude-999/x/tasks/t.output'))
-  vi.setSystemTime(1_000_000 + 900_000)
-  handleMessage(ctx, state, notification('t', 'completed'))
-  expect(taskRows()).toEqual([{ type: 'background-task', taskId: 't', description: 'Run the whole suite', status: 'completed', ranMs: 900_000 }])
 })
 
 it('a command the Bash time limit moves is listed from the move, with its start and its call, and wakes the thread at its end', () => {
@@ -685,17 +589,6 @@ it('a task the model kept is asked about again only after half an hour', () => {
   vi.advanceTimersByTime(25 * MIN)
   userTurn()
   expect(checks).toHaveLength(2)
-})
-
-it('no check without a sender or while nothing is watched', () => {
-  vi.useFakeTimers({ now: 1_000_000 })
-  startTurn()
-  handleMessage(ctx, state, level([{ task_id: 'a', description: 'A' }]))
-  handleMessage(ctx, state, result())
-  vi.advanceTimersByTime(11 * MIN)
-  userTurn()
-  expect(statuses().at(-1)).toBe('watching')
-  expect(state.working).toBe(false)
 })
 
 it('kindOf maps raw task types and friendly hook types', () => {

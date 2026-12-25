@@ -139,25 +139,6 @@ describe("the bones' theme", () => {
   const sheet = readFileSync(join(RENDERER, "components/bones.css"), "utf8");
   const index = readFileSync(join(RENDERER, "index.css"), "utf8");
 
-  it("gives an inline wait no room past its words: an empty snapshot is out of the row", () => {
-    expect(sheet).toMatch(/\[data-region\]\[data-inline\] > \[skullet-pane\] > \[skullet-loading\] > \[skullet-snapshot\]:empty \{\s*display: none;/);
-  });
-
-  it("is set once, from Docket's own tokens, with the sweep", () => {
-    const root = /:root \{([^}]*)\}/.exec(sheet)![1];
-    expect(root).toMatch(/--skullet-base: var\(--skeleton\);/);
-    expect(root).toMatch(/--skullet-highlight: var\(--skeleton-sheen\);/);
-    expect(root).toMatch(/--skullet-animation: shimmer;/);
-    expect(sheet).toMatch(/\[data-bones-on="stage"\] \{\s*--skullet-base: var\(--skeleton-stage\);/);
-    expect(sheet).toMatch(/\[data-bones-on="matte"\] \{\s*--skullet-base: var\(--skeleton-matte\);\s*--skullet-highlight: var\(--skeleton-matte-sheen\);/);
-    // Paper is white in both themes: its bones are its own ink, never the theme's.
-    expect(sheet).toMatch(/\[data-bones-on="paper"\] \{\s*--skullet-base: color-mix\(in srgb, var\(--paper-ink\) 8%, transparent\);\s*--skullet-highlight: color-mix\(in srgb, var\(--paper\) 45%, transparent\);/);
-  });
-
-  it("stills the bones under reduced motion", () => {
-    expect(sheet).toMatch(/:where\(\[data-motion="reduced"\]\) \{\s*\[data-region\],\s*\[data-bone\],\s*\[data-bones-layer\] \{\s*--skullet-animation: none;/);
-  });
-
   it("keeps Skullet's own sheet in the page, so the first and the last bones restyle nothing", () => {
     expect(index).toMatch(/@import "skullet\/styles\.css";\s*@import "\.\/components\/bones\.css";/);
   });

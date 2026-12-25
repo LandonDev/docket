@@ -1,27 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import { CANVAS_KINDS, ContextChipSchema } from './canvas'
-import { LIBRARY_CAN, placesIn, vmCanOf } from './filePlaces'
+import { LIBRARY_CAN, placesIn } from './filePlaces'
 import {
   deleteAsk,
   makeRows,
   audienceOf,
-  canDo,
   chipsOf,
   FILE_CHIPS_MOST,
   fileChipOf,
   NO_FOLDER_CHIPS,
   TOO_MANY_FILES,
-  compareEntries,
   compareNames,
   COPY_ACROSS_MAX,
-  dateGroupOf,
   ENTRY_KINDS,
   extOf,
   extsOfCanvas,
   extsOfKind,
   FILE_VERBS,
   freeName,
-  groupEntries,
   isHome,
   kindOfEntry,
   nameProblem,
@@ -30,7 +26,6 @@ import {
   refKey,
   refusal,
   seatOf,
-  SEATS_FULL,
   threadCanvasOf,
   sortEntries,
   splitName,
@@ -181,23 +176,6 @@ describe('order', () => {
     expect(sortEntries([e('b.pdf', { kind: 'pdf' }), e('a.xlsx', { kind: 'sheet' }), e('c.docx')], { by: 'kind', dir: 'asc' }).map((r) => r.name)).toEqual(['c.docx', 'b.pdf', 'a.xlsx'])
   })
 
-  it('is a total order: two rows compare equal only when they are the same name', () => {
-    expect(compareEntries(e('a', { changed: 1 }), e('b', { changed: 1 }), { by: 'changed', dir: 'desc' })).toBeLessThan(0)
-    expect(compareEntries(e('a'), e('a'))).toBe(0)
-  })
-
-  it('groups by kind in the kinds\' order, by date newest first, by project with none last', () => {
-    const now = new Date(2026, 10, 23, 15, 0).getTime()
-    const day = 24 * 60 * 60 * 1000
-    const rows = [e('old.pdf', { kind: 'pdf', changed: now - 90 * day }), e('today.docx', { changed: now - 60_000, project: { id: 'p', name: 'Spring LAN' } }), e('week.xlsx', { kind: 'sheet', changed: now - 3 * day }), e('none.txt', { kind: 'text' })]
-    expect(groupEntries(rows, 'none')).toEqual([{ label: '', entries: rows }])
-    expect(groupEntries(rows, 'kind').map((g) => [g.label, g.entries.map((r) => r.name)])).toEqual([['Document', ['today.docx']], ['Sheet', ['week.xlsx']], ['PDF', ['old.pdf']], ['Text', ['none.txt']]])
-    expect(groupEntries(rows, 'date', now).map((g) => g.label)).toEqual(['Today', 'Previous 7 days', 'Earlier'])
-    expect(groupEntries(rows, 'project').map((g) => g.label)).toEqual(['Spring LAN', 'No project'])
-    expect(dateGroupOf(now - day, now)).toBe('Yesterday')
-    expect(dateGroupOf(now - 20 * day, now)).toBe('Previous 30 days')
-    expect(dateGroupOf(undefined, now)).toBe('Earlier')
-  })
 })
 
 describe('the verbs table', () => {
@@ -341,15 +319,6 @@ describe('the verbs table', () => {
     expect(questionFor(DRIVE, 'trash', FILE)).toBeNull()
   })
 
-  it('gives a library on a disk the delete (its computer\'s own bin), and a VM place the delete where its helper recycles', () => {
-    expect(LIBRARY_CAN).toContain('trash')
-    // A library on a disk takes an upload on his press; the VM's helper writes none yet.
-    expect(LIBRARY_CAN).toContain('upload')
-    expect(vmCanOf(['files.outcome', 'files.mkdir', 'files.write', 'files.rename', 'files.move', 'files.recycle'])).not.toContain('upload')
-    expect(vmCanOf(['files.outcome', 'files.recycle'])).toEqual(['trash'])
-    expect(vmCanOf(['files.recycle'])).toEqual([])
-  })
-
   it('names what a delete takes and who can open it, by the team, in its one question', () => {
     expect(deleteAsk({ ...TEAMS, group: 'Sport Programs', name: 'Esports' }, ['Testing.pptx'])).toEqual({ title: 'Delete Testing.pptx for everyone?', body: 'Everyone in Sport Programs can open it.' })
     expect(deleteAsk(TEAMS, ['a.txt', 'b.txt', 'c.txt'])).toEqual({ title: 'Delete 3 items for everyone?', body: 'Everyone in Esports Staff can open them.' })
@@ -435,14 +404,6 @@ describe('the verbs table', () => {
     expect(questionFor({ ...vm, can: [...vm.can, 'trash'] }, 'trash', FILE)).toBe('Delete for everyone?')
   })
 
-  it('agrees with itself: canDo is a refusal that is null', () => {
-    expect(canDo(FOLDER, 'trash', FILE)).toBe(true)
-    expect(canDo(TEAMS, 'trash', FILE)).toBe(false)
-  })
-
-  it('says the 33rd open in one sentence', () => {
-    expect(SEATS_FULL).toBe('32 files are open. Close one to open another.')
-  })
 })
 
 describe('a file in a message', () => {

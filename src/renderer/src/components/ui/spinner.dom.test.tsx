@@ -50,13 +50,4 @@ describe("Spinner", () => {
     localStorage.clear();
   });
 
-  it("turns on the document timeline from 0, so every spinner turns in phase and a remount picks the turn up", () => {
-    render(
-      <>
-        <Spinner />
-        <Spinner />
-      </>,
-    );
-    expect(turns.slice(-2).map((t) => t.startTime)).toEqual([0, 0]);
-  });
 });

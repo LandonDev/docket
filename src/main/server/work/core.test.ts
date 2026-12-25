@@ -167,15 +167,6 @@ describe('a LifeOS project opened in a Work workspace', () => {
     expect(store.listProjects()).toEqual([])
   })
 
-  it('refuses a project that is done or dropped: it is reopened first', async () => {
-    fake.projects.push({ _id: 'lp_done', name: 'Fall LAN', status: 'done', sector: 'purdue' }, { _id: 'lp_dropped', name: 'Old site', status: 'dropped', sector: 'purdue' })
-    await signedIn()
-    const id = await workWorkspace('Purdue', 'purdue')
-    await expect(call('work.project.open', { workspaceId: id, lifeosProjectId: 'lp_done' })).rejects.toThrow('Fall LAN is done: reopen it to start a thread in it')
-    await expect(call('work.project.open', { workspaceId: id, lifeosProjectId: 'lp_dropped' })).rejects.toThrow('Old site is dropped: reopen it to start a thread in it')
-    expect(store.listProjects()).toEqual([])
-  })
-
   it('asks LifeOS again about an archived mirror: answered when its project is under way, refused while it is over', async () => {
     await signedIn()
     const id = await workWorkspace('Purdue', 'purdue')

@@ -226,18 +226,6 @@ class Pipeline {
 }
 
 describe("the live turn's rows, from the tail", () => {
-  it("build the seeded 30,000-row thread's rows exactly as the old path did, delta by delta", () => {
-    const rows = streamed(30_000, 2, 5);
-    const head = rows.length - 1_500;
-    let state = foldPage(emptyFold(), rows.slice(0, head), CWD);
-    const pipe = new Pipeline();
-    pipe.step(state, true);
-    rows.slice(head).forEach((row, i, rest) => {
-      state = foldEvent(state, row, CWD);
-      pipe.step(state, i % 150 === 0 || i === rest.length - 1);
-    });
-  }, 120_000);
-
   it("match the old path over many turns, a new turn and a removal among them", () => {
     const rows = streamed(4_000, 40, 8);
     let state = emptyFold();

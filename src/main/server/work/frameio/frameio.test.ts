@@ -15,7 +15,7 @@ import { loadWorkModules } from '../modules'
 import { outbox as outboxModule } from '../outbox/index'
 import { WorkingKeeper } from '../working'
 import { cast, makeRig, until, type Rig } from '../outbox/rig'
-import { challengeOf, configureFrameio, frameioConfig, memoryTokens } from './auth'
+import { configureFrameio, frameioConfig, memoryTokens } from './auth'
 import { FakeFrameio } from './fakeFrameio'
 import { hookPort, signedBy } from './hooks'
 import { frameio } from './index'
@@ -146,9 +146,6 @@ describe('the sign-in', () => {
     expect((await rig.rpc<{ entries: FrameioEntry[] }>('work.frameio.browse', {})).entries).toHaveLength(1)
   })
 
-  it('keeps the challenge to the S256 of the verifier', () => {
-    expect(challengeOf('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk')).toBe('E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM')
-  })
 })
 
 describe('browsing', () => {

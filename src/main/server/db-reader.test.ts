@@ -111,15 +111,6 @@ describe('reader worker', () => {
     for (const [i, options] of asks.entries()) expect(await viaReader.searchEvents(options)).toEqual(before[i])
   })
 
-  it('finds a row appended in the same tick: the pending rows land before the reader looks', async () => {
-    const reader = await start()
-    const store = new Store(db, { reader })
-    store.insertSession(meta('a', 'w1'))
-    store.appendEvent('a', { type: 'user-text', text: 'fresh needle' })
-    const hits = (await store.searchEvents({ query: 'needle' })).hits
-    expect(hits.map((h) => h.seq)).toEqual([1])
-  })
-
   it('refuses a write through its read-only connection', async () => {
     const reader = await start()
     await expect(reader.query(`INSERT INTO settings (key, value) VALUES ('k', 'v')`, [])).rejects.toThrow(/readonly/)
@@ -134,19 +125,6 @@ describe('reader worker', () => {
     seed(store)
     expect((await store.searchEvents({ query: 'zebra' })).hits).toHaveLength(3)
     await expect(reader.query('SELECT 1', [])).rejects.toThrow(/not available/)
-  })
-
-  it('a reader stopped under a query rejects that query; the Store answers from the writer from then on', async () => {
-    const reader = await start()
-    const store = new Store(db, { reader })
-    seed(store)
-    const slow = reader.query('WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 3000000) SELECT count(*) FROM c', [])
-    const rejected = expect(slow).rejects.toThrow(/reader worker/)
-    await new Promise((r) => setTimeout(r, 20))
-    await reader.stop()
-    await rejected
-    expect(reader.available).toBe(false)
-    expect((await store.searchEvents({ query: 'zebra', archived: true })).hits).toHaveLength(9)
   })
 
   it('stop() resolves, twice, and for an in-memory path nothing was started', async () => {

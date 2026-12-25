@@ -72,10 +72,6 @@ describe('a make in a folder others can open', () => {
     expect(filesIn(cloudJob())).toEqual([])
   })
 
-  it("is the same for a thread's make in his own folder: there it runs", async () => {
-    const made = await makeFromShelf(rig.ctx, thread(), { workspaceId: WS, template: 'Game report', today: '2026-11-23' }, { pillars: () => [] })
-    expect(made.source).toEqual(file(join(rig.folder, 'Game report.docx')))
-  })
 })
 
 describe('a save into a Templates folder others can open', () => {

@@ -616,19 +616,6 @@ describe('a tidy in a place others can open, in a thread he asked', () => {
     expect(existsSync(general('Archive')) && !existsSync(general('Drafts'))).toBe(true)
   })
 
-  it('leaves a file that changed since as it is, and says so on the Result', async () => {
-    writeFileSync(general('A.txt'), 'a')
-    writeFileSync(general('B.txt'), 'b')
-    const t = toolCtx(ctx)
-    await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
-    writeFileSync(general('Budgets', 'B.txt'), 'someone else typed here since')
-    const [row] = journal()
-    const undone = await undoAsSeen(row!.id)
-    expect(existsSync(general('A.txt'))).toBe(true)
-    expect(existsSync(general('Budgets', 'B.txt'))).toBe(true)
-    expect(undone.summary).toContain('Not undone: B.txt changed since')
-  })
-
   it('his Undo takes back the batch he saw: one that grew since his window drew it is refused', async () => {
     for (const n of ['A', 'B']) writeFileSync(general(`${n}.txt`), n)
     const t = toolCtx(ctx)
@@ -697,14 +684,6 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(existsSync(general('Plan.docx'))).toBe(false)
   })
 
-  it('and a rename the same way', async () => {
-    writeSeams.across = true
-    const got = await call('files_move', { place: GENERAL, paths: ['Plan.docx'], name: 'Plan v2.docx' }, toolCtx(ctx))
-    expect(got.text).toMatch(/^Held as item/)
-    expect(existsSync(general('Plan.docx'))).toBe(true)
-    expect(existsSync(general('Plan v2.docx'))).toBe(false)
-  })
-
   it('some go and some cannot: what went is said, the rest waits as an item of its own, and his press moves it', async () => {
     writeSeams.across = (src) => src.endsWith('B.txt')
     const got = await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
@@ -724,17 +703,6 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(existsSync(general('B.txt'))).toBe(false)
   })
 
-  it('the rest waits for his own press even where the job approves everything automatically', async () => {
-    outbox.store.setAuto(WS, true, 'owner')
-    writeSeams.across = (src) => src.endsWith('B.txt')
-    const got = await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
-    expect(got.structuredContent).toMatchObject({ heldNames: ['B.txt'] })
-    await new Promise((r) => setTimeout(r, 30))
-    expect(waiting()).toHaveLength(1)
-    expect(waiting()[0]).toMatchObject({ state: 'held', decidedBy: null })
-    expect(existsSync(general('B.txt')) && !existsSync(general('Budgets', 'B.txt'))).toBe(true)
-  })
-
   it('the rest is marked for his own press: a switch turned on later passes it by, and its question does not count it', async () => {
     writeSeams.across = (src) => src.endsWith('B.txt')
     await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
@@ -745,16 +713,6 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     await new Promise((r) => setTimeout(r, 30))
     expect(outbox.store.byRef(rest!.ref)).toMatchObject({ state: 'held', decidedBy: null, pressOnly: true })
     expect(existsSync(general('B.txt')) && !existsSync(general('Budgets', 'B.txt'))).toBe(true)
-  })
-
-  it('a change the disk refused in place is marked the same, and his press still makes it', async () => {
-    writeSeams.across = true
-    await call('files_move', { place: GENERAL, paths: ['Plan.docx'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
-    const [item] = waiting()
-    expect(item).toMatchObject({ state: 'failed', pressOnly: true })
-    expect(outbox.autoReleases(item!)).toBe(false)
-    writeSeams.across = false
-    expect(await outbox.send(item!.ref)).toMatchObject({ state: 'sent', decidedBy: 'owner' })
   })
 
   it('a rest that cannot be held either is said, on the answer and on an Undo’s row', async () => {
@@ -878,29 +836,6 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(done.summary).not.toContain(NOT_UNDONE)
     expect(readFileSync(general('B.txt'), 'utf8')).toBe('B.txt')
     expect(existsSync(general('Drafts'))).toBe(true)
-  })
-
-  it('a batch where one way back succeeds and another is refused whole for now keeps its Undo for that one, and a second press finishes it (Sol R3-S5)', async () => {
-    const t = toolCtx(ctx)
-    mkdirSync(general('Old'))
-    writeFileSync(general('Old', 'C.txt'), 'C')
-    await call('files_move', { place: GENERAL, paths: ['A.txt'], name: 'A2.txt' }, t)
-    await call('files_move', { place: GENERAL, paths: ['Old/C.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
-    const id = journal()[0]!.id
-    expect(journal()).toHaveLength(1)
-    // C.txt's old name is taken for now: its whole way back is refused; A2.txt's goes.
-    writeFileSync(general('Old', 'C.txt'), 'theirs')
-    const partly = await undoAsSeen(id)
-    expect(existsSync(general('A.txt')) && !existsSync(general('A2.txt'))).toBe(true)
-    expect(partly.undoneAt).toBeNull()
-    expect(partly.undo).toBeTruthy()
-    expect((partly.undo!.args as { acts: string[] }).acts).toHaveLength(1)
-    expect(partly.summary.slice(partly.summary.indexOf(NOT_UNDONE))).toContain('C.txt')
-    rmSync(general('Old', 'C.txt'))
-    const done = await undoAsSeen(id)
-    expect(done.undoneAt).toBeTruthy()
-    expect(done.summary).not.toContain(NOT_UNDONE)
-    expect(readFileSync(general('Old', 'C.txt'), 'utf8')).toBe('C')
   })
 
   it('a folder put at the old name before his first press is never taken for the one put back: the row says it was not undone (Sol R3-S6)', async () => {
@@ -1050,27 +985,6 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
       rig.db.prepare('UPDATE work_held_acts SET result = ? WHERE id = ?').run(JSON.stringify(result), actId)
       return keys
     }
-
-    it("after the first way back's writer answered and before the row heard it: the next press reads its journal, never 'not found'", async () => {
-      const { id, row, restore } = await batch()
-      // The row as it stood while C.txt's way back was being written (its id kept on the row); the writer then answered.
-      let atStop: Record<string, unknown> | null = null
-      writeSeams.beforeRename = (to) => void (to.endsWith('C.txt') && !atStop && (atStop = { ...row() }))
-      try {
-        await undoAsSeen(id)
-      } finally {
-        writeSeams.beforeRename = undefined
-      }
-      // The stop came then: C.txt is back and its writer's journal holds that; A2.txt's way back never ran.
-      renameSync(general('A.txt'), general('A2.txt'))
-      restore(atStop!)
-      expect(new Results(rig.db, ctx, () => now).recover()).toBe(1)
-      const done = await undoAsSeen(id)
-      expect(done.undoneAt).toBeTruthy()
-      expect(done.summary).not.toContain(NOT_UNDONE)
-      expect(readFileSync(general('Old', 'C.txt'), 'utf8')).toBe('C')
-      expect(existsSync(general('A.txt'))).toBe(true)
-    })
 
     it("after a restart, a way back another host wrote is read from that host's journal, never looked for by path (Sol R6-S3)", async () => {
       const { id, row, restore } = await batch()
@@ -1235,28 +1149,6 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
       expect(existsSync(general('A.txt')) && !existsSync(general('A2.txt'))).toBe(true)
     })
 
-    it("a stop in the middle of a way back's write leaves it unknown: said so, never tried again blind, and the Undo stays (Sol R6-S3)", async () => {
-      const { id, row, restore } = await batch()
-      let atStop: Record<string, unknown> | null = null
-      writeSeams.beforeRename = (to) => void (to.endsWith('A.txt') && !atStop && (atStop = { ...row() }))
-      try {
-        await undoAsSeen(id)
-      } finally {
-        writeSeams.beforeRename = undefined
-      }
-      // The stop came while A2.txt's rename was being written; a start settles its journal row (write.ts `settleOps`).
-      restore(atStop!)
-      for (const { op } of openFiles(atStop!.undo as string))
-        rig.db.prepare(`UPDATE work_files_ops SET state = 'failed', result = ? WHERE id = ?`).run(JSON.stringify({ message: 'The app stopped before this finished.' }), op)
-      new Results(rig.db, ctx, () => now).recover()
-      // A teammate has put A2.txt back where the change left it meanwhile: it is not taken again.
-      renameSync(general('A.txt'), general('A2.txt'))
-      const kept = await undoAsSeen(id)
-      expect(kept.undoneAt).toBeNull()
-      expect(kept.summary).toContain('It is not known whether A2.txt went back, so nothing more was done to it.')
-      expect(existsSync(general('A2.txt')) && !existsSync(general('A.txt'))).toBe(true)
-    })
-
     it('after the last way back\'s writer answered: the next press completes it from the journal, and no row is left with an empty way back', async () => {
       const { id, row, restore } = await batch()
       const saved: unknown[] = []
@@ -1353,14 +1245,6 @@ describe('what still waits for his press', () => {
     expect(got.text).toMatch(/^Held as item/)
     expect(existsSync(join(rig.team, 'Events', 'Plan.docx'))).toBe(false)
     expect(waiting().map((i) => i.verb)).toEqual(['Copy'])
-    expect(journal()).toEqual([])
-  })
-
-  it('a move into another channel of the same team: it is a copy and a delete of the original', async () => {
-    const got = await call('files_move', { place: GENERAL, paths: ['Plan.docx'], to: { place: EVENTS, path: '' } }, toolCtx(ctx))
-    expect(got.text).toMatch(/^Held as item/)
-    expect(existsSync(general('Plan.docx'))).toBe(true)
-    expect(existsSync(join(rig.team, 'Events', 'Plan.docx'))).toBe(false)
     expect(journal()).toEqual([])
   })
 

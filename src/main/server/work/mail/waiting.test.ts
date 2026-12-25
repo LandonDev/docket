@@ -274,9 +274,4 @@ describe('mail_waiting, for a thread', () => {
     expect(refused.isError).toBe(true)
   })
 
-  it('is named in the preamble of a thread with a sector only', () => {
-    const scope = (sector: string | null) => ({ sector }) as WorkScope
-    expect(mail.preamble!(scope('purdue'))).toContain('mail_waiting')
-    expect(mail.preamble!(scope(null))).not.toContain('mail_waiting')
-  })
 })

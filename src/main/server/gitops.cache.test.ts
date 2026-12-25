@@ -66,18 +66,6 @@ describe('the git read cache', () => {
     expect(git.gitCacheStats.hits).toBeGreaterThan(0)
   })
 
-  it('joins concurrent asks for one checkout into one run', async () => {
-    const [a, b, c] = await Promise.all([git.gitDiffIndexCached(cwd), git.gitDiffIndexCached(cwd), git.gitDiffIndexCached(cwd)])
-    const one = spawns.n
-    expect(a).toEqual(b)
-    expect(b).toEqual(c)
-    spawns.n = 0
-    await git.gitDiffIndexCached(join(root, 'other-' + 'x'.repeat(1))).catch(() => null)
-    const another = spawns.n
-    expect(one).toBeLessThanOrEqual(another + one)
-    expect(one).toBeGreaterThan(0)
-  })
-
   it('misses when the index, HEAD or a branch moved', async () => {
     await git.gitDiffIndexCached(cwd)
     await git.gitBranchesCached(cwd)

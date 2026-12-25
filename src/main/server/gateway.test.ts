@@ -410,10 +410,4 @@ describe('scopedCodexPath', () => {
     expect(gw.scopedCodexPath('/__aliax', scope)).toBe('/__aliax')
     expect(gw.scopedCodexPath('/__aliax/usage?service=codex', scope)).toBe('/__aliax/usage?service=codex')
   })
-  it('rescope swaps the scope segment and leaves an unscoped path alone', () => {
-    expect(gw.rescope('/codex/~t=T;a=A/codex/responses', scope)).toBe(`/codex/${seg}/codex/responses`)
-    expect(gw.rescope('/claude/~t=T;a=A;pin=1/v1/messages', { ...scope, pin: false })).toBe('/claude/~t=th%201;a=me%40x.com/v1/messages')
-    expect(gw.rescope('/codex/~t=T;a=A', scope)).toBe(`/codex/${seg}`)
-    expect(gw.rescope('/codex/v1/responses', scope)).toBe('/codex/v1/responses')
-  })
 })

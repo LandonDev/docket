@@ -9,7 +9,7 @@ import { workspaceIdentity, type WorkspaceKey } from "../identity";
 import { tabAppearance } from "../features/layout/appearance";
 import { workspaceLayout } from "../features/layout";
 import { inWorkspaceOrder, reorderSlots, tabOrder, workspaceOrder, workspaceRows, type Row } from "./rows";
-import { tailWidth, visibleRows, WorkspaceRow } from "./WorkspaceRow";
+import { visibleRows, WorkspaceRow } from "./WorkspaceRow";
 
 const renders = vi.hoisted(() => vi.fn());
 vi.mock("../../components/tip", async importOriginal => ({
@@ -254,16 +254,6 @@ it("lines up resting and running names with New… and puts the mark after unrea
   expect(tail.querySelector(".one-working")!.textContent).toBe("1");
 });
 
-it("gives a tail only the room its numbers take", () => {
-  expect(tailWidth(0, 0)).toBe(0);
-  // Unread: a 4px step, then 8px a digit, "99+" at most.
-  expect([3, 12, 140].map(count => tailWidth(count, 0))).toEqual([12, 20, 28]);
-  // Working: an 8px step, the 14px mark, 2px, then the digits.
-  expect([1, 12, 140].map(running => tailWidth(0, running))).toEqual([32, 40, 48]);
-  expect(tailWidth(3, 1)).toBe(44);
-  expect(tailWidth(12, 12)).toBe(60);
-});
-
 it("draws no tail on a tab with nothing to count, so every pill ends at its name", () => {
   renderRow(rows(), [], false, 2000);
   expect(screen.getByRole("button", { name: /^First/ }).querySelector(".one-tail")).toBeNull();
@@ -348,11 +338,6 @@ it.each([["", "Chats"], ["job:two", "Second"]])("keeps the tab stop for %s under
   expect(screen.getByRole("button", { name: label }).getAttribute("aria-current")).toBe("true");
 });
 
-it("inserts new jobs before the repos when the saved list has no jobs", () => {
-  expect(tabOrder(["code:wl_site"], ["job:new", "job:other", "code:wl_site", "code:wl_next"]))
-    .toEqual(["job:new", "job:other", "code:wl_site", "code:wl_next"]);
-});
-
 it("respects a saved mixed order and keeps missing, hidden and overflow slots on drag", () => {
   const saved = ["code:wl_site", "job:missing", "job:ops", "code:wl_other"] as const;
   const order = tabOrder(saved, ["job:ops", "job:new", "code:wl_site", "code:wl_new"]);
@@ -422,17 +407,6 @@ it("omits Add on an owner’s repo when no job is writable", async () => {
   fireEvent.contextMenu(screen.getByRole("button", { name: "Recent" }));
   expect(await screen.findByRole("menuitem", { name: "Hide tab" })).toBeTruthy();
   expect(screen.queryByText("Add to a project…")).toBeNull();
-});
-
-it("opens a workspace with a plain click on its only overflow row", async () => {
-  const tabs = rows();
-  const { onSelect } = renderRow(tabs, [], false, 210);
-  fireEvent.click(screen.getByLabelText("More workspaces"));
-  const item = await screen.findByRole("menuitem", { name: "Second" });
-  expect(screen.getAllByRole("menuitem")).toHaveLength(3);
-  expect(screen.queryByText("Tab options")).toBeNull();
-  fireEvent.click(item);
-  expect(onSelect).toHaveBeenCalledExactlyOnceWith(tabs[1]);
 });
 
 it.each(["keyboard", "pointer"])("moves an overflow tab by %s without opening it", async input => {

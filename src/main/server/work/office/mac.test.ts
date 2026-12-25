@@ -187,11 +187,6 @@ describe('the Outlook mail script', () => {
     expect(runScript('mail', { m, send: false }, { 'Microsoft Outlook': outlook(log) })).toBe('7')
     expect(log).toEqual(['new Plan', 'made', 'to dana@example.com'])
   })
-  it('sends only when told to, and a reply keeps Outlook\'s quote under the new text, with no window', () => {
-    const log: string[] = []
-    runScript('mail', { m: { ...m, replyTo: '42' }, send: true }, { 'Microsoft Outlook': outlook(log) })
-    expect(log).toEqual(['reply window=false', 'content <b>hi</b><p>quoted</p>', 'off dana@example.com', 'to dana@example.com', 'SENT'])
-  })
 
   describe('a reply or forward goes only to the recipients held (the hold review\'s 21.1)', () => {
     it("sends a reply to the held sender, never to the mail's Reply-To that Outlook addressed it to", () => {

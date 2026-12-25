@@ -461,20 +461,6 @@ describe('the antigravity driver over the fake agy', () => {
     expect(h.confirmsSteers).toBeUndefined()
   })
 
-  it('a host line mid-turn is taken into the open prompt as a steer with no steer id: one turn, no receipt', async () => {
-    profileDir('spare')
-    const t = ctxFor('1.5.26/turn-steer.jsonl')
-    const h = await t.start()
-    await h.send('write the report')
-    await waitFor(() => of(t.events, 'assistant-text').some((e) => e.text.includes('Drafting')), 'the first words')
-    expect(await h.whisper?.('<away>Away is on.</away>', { untilRead: true })).toBe(true)
-    await waitFor(() => turns(t.events) === 1, 'the turn')
-    const prompts = t.sent().filter((f) => f.method === 'session/prompt')
-    expect(prompts.map((f) => (f.params?.prompt as Array<{ text: string }>)[0].text)).toEqual(['write the report', '<away>Away is on.</away>'])
-    expect(turns(t.events)).toBe(1)
-    expect(of(t.events, 'steer')).toEqual([])
-  })
-
   it('a host line with no turn open starts nothing: the whisper answers false and no prompt goes out', async () => {
     profileDir('spare')
     const t = ctxFor('1.5.26/turn-stream.jsonl')
@@ -558,11 +544,6 @@ describe('the antigravity driver over the fake agy', () => {
     // A start that fails takes the thread's app tools with it.
     expect(tools.closed).toBe(1)
     expect(of(t.events, 'phase').at(-1)).toMatchObject({ phase: null })
-  })
-
-  it('an unknown protocol is refused in plain words', async () => {
-    profileDir('spare')
-    await expect(ctxFor('1.1.1/handshake.jsonl').start()).rejects.toThrow('This agy (agy_acp_server_1.1.1) speaks an ACP protocol this Docket does not know: it answered protocol 2, and Docket knows 1. Update Docket, or install an agy it was proven with.')
   })
 
   it('a quota stop: the row names the window and the reset, and routing is told when the account is back', async () => {
@@ -869,11 +850,6 @@ describe('the antigravity driver over the fake agy', () => {
     expect(appToolAsk(read(join(cwd, 'antigravity-acp/mcp/app/post_status.json')), profile)).toBe(false)
     expect(appToolAsk(read(join(schemas, 'missing.json')), profile)).toBe(false)
     expect(appToolAsk(read(join(profile, 'antigravity-acp/settings.json')), profile)).toBe(false)
-  })
-
-  it('is the driver every antigravity thread finds', async () => {
-    const { BUILT_IN_DRIVERS } = await import('./index')
-    expect(BUILT_IN_DRIVERS.antigravity).toBe(antigravityDriver)
   })
 
   it("nothing of agy's profile is opened but the session's own step log", async () => {

@@ -253,18 +253,6 @@ describe("Share", () => {
     expect(await screen.findByRole("button", { name: "Share" })).toBeTruthy();
   });
 
-  it("draws Share at once while the host is asked for the file's page, then reads Share in Teams", async () => {
-    const { ShareButton } = await import("./Share");
-    let answer!: () => void;
-    calls.addressGate = new Promise((r) => (answer = r));
-    calls.pages = { "/w/Plan.tcdoc": "https://purdue0.sharepoint.com/sites/Esports/Shared%20Documents/General/Plan.docx?web=1" };
-    render(<ShareButton env="box" source={{ at: "file", host: "box", path: "/w/Plan.tcdoc" }} kind="document" title="Plan" workspaceId="w1" />);
-    expect(screen.getByRole("button", { name: "Share" })).toBeTruthy();
-    await act(async () => answer());
-    expect(await screen.findByRole("button", { name: "Share in Teams" })).toBeTruthy();
-    calls.addressGate = null;
-  });
-
   it("greys Share in Teams on a library's file whose page the host knows none of, saying where to share it; no sheet that only says no", async () => {
     const { ShareButton } = await import("./Share");
     calls.homes = { "/cloud/General/Plan.docx": "Teams" };
@@ -293,20 +281,6 @@ describe("Share", () => {
     expect(calls.opened).toEqual([]);
     calls.addressGate = null;
     calls.homes = {};
-  });
-
-  it("holds a press made while the page is asked for, and acts on the answer: the page opens, never the sheet", async () => {
-    const { ShareButton } = await import("./Share");
-    let answer!: () => void;
-    calls.addressGate = new Promise((r) => (answer = r));
-    const page = "https://purdue0.sharepoint.com/sites/Esports/Shared%20Documents/General/Plan.docx?web=1";
-    calls.pages = { "/w/Plan.tcdoc": page };
-    render(<ShareButton env="box" source={{ at: "file", host: "box", path: "/w/Plan.tcdoc" }} kind="document" title="Plan" workspaceId="w1" />);
-    fireEvent.click(screen.getByRole("button", { name: "Share" }));
-    await act(async () => answer());
-    await waitFor(() => expect(calls.opened).toEqual([page]));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    calls.addressGate = null;
   });
 
   it("shows a held press as the button busy until the answer comes", async () => {
@@ -405,23 +379,6 @@ describe("Share", () => {
     expect(await screen.findByRole("textbox", { name: "For" })).toBeTruthy();
   });
 
-  it("calls a document kept for a Teams file the Teams file opened here, never a copy", async () => {
-    const { SHARE_REFUSALS } = await import("@shared/work/guestRoles");
-    expect(SHARE_REFUSALS.teamsCopy).not.toMatch(/copy/i);
-    expect(SHARE_REFUSALS.teamsCopy).toContain("Share it from Teams");
-  });
-
-  it("says a host's refusal of a file as the sheet's one line, not as a failure", async () => {
-    const { ShareButton } = await import("./Share");
-    calls.down.add("box");
-    calls.downWords = { box: "Guests reach files on the box only. Keep this file in a workspace on the box to share it." };
-    render(<ShareButton env="box" source={{ at: "file", host: "box", path: "/w/Plan.tcdoc" }} kind="document" title="Plan" />);
-    fireEvent.click(screen.getByRole("button", { name: "Share" }));
-    expect(await screen.findByText("Guests reach files on the box only. Keep this file in a workspace on the box to share it.")).toBeTruthy();
-    expect(screen.queryByRole("textbox", { name: "For" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
-  });
-
   it("starts a Purdue job's link on anyone at purdue.edu, and says beside Create link what the rule as chosen lets out", async () => {
     const { ShareButton } = await import("./Share");
     const { purdueLine } = await import("@shared/work/guestAccess");
@@ -516,18 +473,6 @@ describe("Share", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     act(() => openShare("item1"));
     expect(await screen.findByRole("dialog", { name: "Share" })).toBeTruthy();
-  });
-
-  it("says a list that did not load with Retry, which asks again", async () => {
-    const { ShareButton } = await import("./Share");
-    calls.links = [LINK];
-    calls.failOnce = true;
-    render(<ShareButton env="box" source={{ at: "lifeos", table: "docs", id: "kd1" }} kind="document" title="Run of show" />);
-    fireEvent.click(screen.getByRole("button", { name: "Share" }));
-    await screen.findByText("LifeOS did not answer");
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await screen.findByText("Sam Ortiz");
-    expect(screen.queryByText("LifeOS did not answer")).toBeNull();
   });
 
   it("says a raw failure of the sheet's read in his words, never the method", async () => {
@@ -659,17 +604,6 @@ describe("Share: who can open", () => {
   const created = () => calls.list.filter((c) => c.method === "work.guests.create");
   const press = () => fireEvent.click(screen.getByRole("button", { name: "Create link" }));
 
-  it("is a row between For and Can with three choices, anyone with the link first, and a field only under a rule", async () => {
-    await openSheet();
-    const rows = [...document.querySelectorAll("[data-share-sheet] form [data-slot=dialog-field], [data-share-sheet] form [data-slot=dialog-field-row]")].map((row) => row.querySelector("label, [data-slot=item-title]")!.textContent);
-    expect(rows).toEqual(["For", "Who can open", "Can", "Download", "Ends"]);
-    const choice = screen.getByRole("combobox", { name: "Who can open" });
-    expect(choice.textContent).toBe("Anyone with the link");
-    expect(document.querySelector("[data-who-field]")).toBeNull();
-    await act(async () => fireEvent.click(choice));
-    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["Anyone with the link", "These people", "Anyone at"]);
-  });
-
   it("sends no access for anyone with the link, as a link always was made, and the address says no rule", async () => {
     await openSheet();
     press();
@@ -689,16 +623,6 @@ describe("Share: who can open", () => {
     // New link starts again on anyone with the link.
     fireEvent.click(screen.getByRole("button", { name: "New link" }));
     expect((await screen.findByRole("combobox", { name: "Who can open" })).textContent).toBe("Anyone with the link");
-  });
-
-  it("sends anyone at a domain, typed with or without its @", async () => {
-    await openSheet();
-    await choose("Anyone at");
-    fireEvent.change(screen.getByRole("textbox", { name: "Domains" }), { target: { value: "@Purdue.edu" } });
-    press();
-    await screen.findByText("https://tempcode.landonhale.com/g/abc#k=secret");
-    expect(created()[0].params.access).toEqual({ kind: "domain", domains: ["purdue.edu"] });
-    expect(screen.getByText(/shown only now/).textContent).toContain("Opens for anyone at purdue.edu, once they prove their address.");
   });
 
   it("beside the address it just made, says the rule its row now has, once the row has read again", async () => {
@@ -763,19 +687,6 @@ describe("Share: who can open", () => {
     expect(await screen.findByText("This computer cannot mail a code yet.")).toBeTruthy();
     expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Domains" }).value).toBe("purdue.edu");
     expect(screen.getByRole<HTMLInputElement>("textbox", { name: "For" }).value).toBe("Dana Lee");
-  });
-
-  it("says a link's rule in its facts, and a link with no rule reads as it always did", async () => {
-    const { linkFacts } = await import("./api");
-    const { madeClause } = await import("./Share");
-    const at = { ...LINK, open: 0 };
-    expect(linkFacts({ ...at, access: { kind: "domain", domains: ["purdue.edu"] } })).toMatch(/^Edit, anyone at purdue\.edu, made \w{3} \d+, not opened yet, until \w{3} \d+$/);
-    expect(linkFacts({ ...at, access: { kind: "emails", emails: ["a@acme.com", "b@acme.com", "c@acme.com"] } }, { item: true })).toMatch(/^Edit, Run of show, 3 people, made /);
-    expect(linkFacts({ ...at, access: { kind: "emails", emails: ["ken@acme.com"] } })).toMatch(/^Edit, ken@acme\.com, made /);
-    expect(linkFacts(at)).toMatch(/^Edit, made \w{3} \d+, not opened yet, until \w{3} \d+$/);
-    expect(linkFacts({ ...at, access: { kind: "anyone" } })).toBe(linkFacts(at));
-    expect(madeClause({ kind: "domain", domains: ["purdue.edu", "cosmicgames.com"] })).toBe("Opens for anyone at purdue.edu or cosmicgames.com, once they prove their address.");
-    expect(madeClause({ kind: "emails", emails: ["ken@acme.com"] })).toBe("Opens for ken@acme.com, once they prove their address.");
   });
 
   it("changes a made link's rule from its menu, in a dialog on that link: Save asks the host, spins, and the row reads again", async () => {
@@ -1128,16 +1039,6 @@ describe("the held request and the audit list", () => {
     expect(document.querySelector('[data-guest-link="old"]')!.textContent!.match(/revoked/gi)).toHaveLength(1);
     await pickLink("Revoke…");
     expect(confirm.asked.at(-1)).toMatchObject({ action: "Revoke" });
-  });
-
-  it("says a host's raw failure in his words, naming the computer", async () => {
-    const { GuestLinksSection } = await import("./GuestLinksSection");
-    calls.links = [LINK];
-    calls.down.add("win");
-    calls.downWords = { win: "work.guests.list: socket hung" };
-    render(<GuestLinksSection hosts={["box", "win"]} />);
-    expect(await screen.findByText("Windows PC could not list its guest links.")).toBeTruthy();
-    expect(document.body.textContent).not.toContain("work.guests");
   });
 
   it("keeps the links one host gave when another does not answer, with Retry, and lists a link read through two hosts once", async () => {

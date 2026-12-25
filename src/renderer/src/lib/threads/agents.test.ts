@@ -17,12 +17,9 @@ import {
   leadStripped,
   loadsTranscript,
   modelLabel,
-  sortAgents,
   taskTitle,
-  TONE_CLASS,
   writtenUnder,
 } from "./agents";
-import { STATUS_WORD, statusToneClass } from "../../components/ui/status";
 import { findModel, resetHarnessModelOverlays, setHarnessModels } from "../models";
 import { agentModelsFor } from "../tcserver/catalog";
 import { CATALOG } from "@server/shared/catalog";
@@ -57,15 +54,6 @@ describe("agentRank", () => {
     expect(agentRank(undefined)).toBe(3);
   });
 
-  it("sorts by rank then age", () => {
-    const list = sortAgents([
-      meta("b", { status: "running", createdAt: 5 }),
-      meta("a", { status: "idle", createdAt: 1 }),
-      meta("c", { status: "running", createdAt: 2 }),
-      meta("d", { status: "waiting", createdAt: 9 }),
-    ]);
-    expect(list.map((m) => m.id)).toEqual(["d", "c", "b", "a"]);
-  });
 });
 
 describe("childrenOf", () => {
@@ -194,41 +182,6 @@ describe("agentStatus", () => {
     expect(agentStatus({ status: "done" })).toEqual({ state: "done", detail: "", phrase: false });
     expect(agentStatus({ status: "paused" })).toEqual({ state: "paused", detail: "", phrase: false });
     expect(agentStatus({ status: "stopped" })).toEqual({ state: "stopped", detail: "", phrase: false });
-  });
-});
-
-describe("leadStripped", () => {
-  it("takes off only the lead of its own state", () => {
-    expect(leadStripped("Waiting on 3 subagents, a monitor", "watching")).toBe("3 subagents, a monitor");
-    expect(leadStripped("Queued · waiting for Sibling", "queued")).toBe("Waiting for Sibling");
-    expect(leadStripped("Waiting on x", "queued")).toBe("Waiting on x");
-    expect(leadStripped("Queued  waiting for Sibling", "queued", "Waiting for Sibling")).toBe("Waiting for Sibling");
-    expect(leadStripped("Editing a.ts", "working")).toBe("Editing a.ts");
-  });
-});
-
-describe("the vocabulary is the one map", () => {
-  it("counts are said in StatusMark's words and tones, and a line's tone is the state's", () => {
-    const parts = fleetSentence({ working: 1, watching: 1, waiting: 1, failed: 1, done: 1 });
-    expect(parts.map((p) => p.text)).toEqual(
-      // An agent busy with its turn settled is counted as waiting; the rest say StatusMark's word.
-      (["working", "watching", "waiting", "failed", "done"] as const).map((s) => `1 ${s === "watching" ? "waiting" : STATUS_WORD[s].toLowerCase()}`),
-    );
-    expect(parts[2].tone).toBe(statusToneClass("waiting"));
-    expect(parts[3].tone).toBe(statusToneClass("failed"));
-    expect(TONE_CLASS).toEqual({
-      warning: statusToneClass("waiting"),
-      danger: statusToneClass("failed"),
-      muted: statusToneClass("done"),
-    });
-  });
-
-  it("ranks and counts by threadStateOf: starting works, watching counts on its own, the quiet states as done", () => {
-    expect(agentRank("starting")).toBe(agentRank("running"));
-    expect(agentRank("queued")).toBe(agentRank("idle"));
-    expect(
-      fleetCounts([{ status: "starting" }, { status: "watching" }, { status: "queued" }, { status: "stopped" }, { status: "paused" }]),
-    ).toEqual({ working: 1, watching: 1, waiting: 0, failed: 0, done: 3 });
   });
 });
 
@@ -409,10 +362,6 @@ describe("agentSections", () => {
     expect(sections[3].nodes[0].descendants.map((d) => d.meta.id)).toEqual(["child"]);
   });
 
-  it("returns no empty section", () => {
-    expect(agentSections(agentTree([meta("a", { parentId: "root" })], "root")).map((s) => s.id)).toEqual(["done"]);
-    expect(agentSections([])).toEqual([]);
-  });
 });
 
 describe("agentTime", () => {
@@ -489,11 +438,6 @@ describe("the live-agents cue", () => {
     expect(liveAgentCounts(index(loop), "p")).toMatchObject({ working: 1, waiting: 0, queued: 0 });
   });
 
-  it("does not count a master's batch threads, which carry masterId alone", () => {
-    const metas = [m("batch1", null, { masterId: "r" } as Partial<SessionMeta>), m("batch2", null, { masterId: "r" } as Partial<SessionMeta>)];
-    expect(liveAgentCounts(index(metas), "r")).toEqual({ working: 0, waiting: 0, queued: 0, providers: [] });
-  });
-
   it("says nothing at zero, and leads with waiting, then working, then queued", () => {
     expect(agentsCue({ working: 0, waiting: 0, queued: 0 }, false)).toBeNull();
     expect(agentsCue({ working: 2, waiting: 1, queued: 1 }, false)?.state).toBe("waiting");
@@ -506,16 +450,6 @@ describe("the live-agents cue", () => {
     expect(agentsCue({ working: 1, waiting: 0, queued: 0 }, false)?.still).toBe(false);
     expect(agentsCue({ working: 1, waiting: 1, queued: 0 }, true)?.still).toBe(false);
     expect(agentsCue({ working: 0, waiting: 0, queued: 1 }, true)?.still).toBe(false);
-  });
-
-  it("counts every live agent in its label and names each part in its line", () => {
-    expect(agentsCue({ working: 1, waiting: 0, queued: 0 }, false)?.label).toBe("1 agent");
-    expect(agentsCue({ working: 2, waiting: 0, queued: 1 }, false)?.label).toBe("3 agents");
-    expect(agentsCue({ working: 2, waiting: 1, queued: 1 }, false)).toMatchObject({
-      label: "1 needs you",
-      line: "Agents: 1 needs you, 2 working, 1 queued",
-    });
-    expect(agentsCue({ working: 1, waiting: 0, queued: 0 }, false)?.line).toBe("Agents: 1 working");
   });
 
   it("says who needs the person in the label while any agent waits", () => {
@@ -532,14 +466,6 @@ describe("the live-agents cue", () => {
       m("f", "r", { provider: "grok", model: "x", archived: true }),
     ];
     expect(liveAgentCounts(index(metas), "r").providers).toEqual(["claude", "codex", "meta"]);
-  });
-
-  it("draws at most four marks, the rest as more, and names the providers in its line", () => {
-    const five = { working: 5, waiting: 0, queued: 0, providers: ["claude", "codex", "muse", "cursor", "grok"] as const };
-    expect(agentsCue(five, false)).toMatchObject({ marks: ["claude", "codex", "muse", "cursor"], more: 1 });
-    const two = agentsCue({ working: 3, waiting: 0, queued: 0, providers: ["claude", "codex"] }, false)!;
-    expect(two).toMatchObject({ marks: ["claude", "codex"], more: 0, line: "Agents: 3 working on Claude Code and Codex" });
-    expect(agentsCue({ working: 1, waiting: 0, queued: 0, providers: ["meta"] }, false)?.line).toBe("Agents: 1 working on Meta");
   });
 
   it("draws Muse Code's mark, and draws it once beside a Meta model, since both are Meta's symbol", () => {

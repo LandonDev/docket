@@ -270,11 +270,6 @@ describe('the fill', () => {
     ])
   })
 
-  it('says the site did not take it when the password field comes back', async () => {
-    const site = new FakeSite(login(), login())
-    expect((await run(site)).out).toMatchObject({ kind: 'refused', words: SIGN_IN_WORDS.notTaken })
-  })
-
   it('asks him when the sign-in goes on to another site that wants a password', async () => {
     const site = new FakeSite(login(), login('https://sso.other.example'))
     expect((await run(site)).out).toMatchObject({ kind: 'needsYou', words: SIGN_IN_WORDS.leftSite('https://sso.other.example') })

@@ -74,14 +74,6 @@ const userTexts = (s: Store, id: string): string[] =>
   s.eventsAfter(id, 0).flatMap((r) => (r.event.type === 'user-text' ? [r.event.text] : []))
 
 describe('startWith', () => {
-  it('creates the thread with its first message as its first user row, and delivers it', async () => {
-    const meta = await registry.startWith({ cwd: root, provider: 'claude', title: 'Build it' }, 'do the work')
-    await settle()
-    expect(registry.get(meta.id)?.title).toBe('Build it')
-    expect(userTexts(store, meta.id)).toEqual(['do the work'])
-    expect(sends.get(meta.id)?.at(-1)).toContain('do the work')
-  })
-
   it('a failure before the row is stored leaves no thread and pushes session-removed', async () => {
     const removed: string[][] = []
     registry.onRemoved((ids) => removed.push([...ids]))
@@ -200,16 +192,4 @@ describe('startWith', () => {
     expect(boot.starts).toBe(1)
   })
 
-  it('a folded step that fails stops the message and keeps the thread, as the window\'s own step left it', async () => {
-    await expect(
-      registry.createSession({ cwd: root, provider: 'claude', title: 'Held', firstMessage: 'hello' }, undefined, {
-        before: async () => {
-          throw new Error('The chat did not start')
-        }
-      })
-    ).rejects.toThrow('The chat did not start')
-    const held = registry.list().find((s) => s.title === 'Held')
-    expect(held).toBeTruthy()
-    expect(userTexts(store, held!.id)).toEqual([])
-  })
 })

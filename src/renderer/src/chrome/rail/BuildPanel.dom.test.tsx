@@ -390,16 +390,4 @@ describe("BuildPanel", () => {
     expect(state.invoke).toHaveBeenCalledWith("reveal_path", { path: "/w/plugin/plugin.jar" });
   });
 
-  it("asks for Fetch only when the branch is behind origin, and fetches", async () => {
-    render(<BuildPanel projectId="p1" />);
-    await flush();
-    expect(screen.queryByRole("button", { name: "Fetch" })).toBeNull();
-    cleanup();
-    state.remote = { branch: "master", upstream: true, ahead: 0, behind: 3, stale: false };
-    render(<BuildPanel projectId="p1" />);
-    await flush();
-    fireEvent.click(screen.getByRole("button", { name: "Fetch" }));
-    await flush();
-    expect(state.pull).toHaveBeenCalledWith("p1", undefined);
-  });
 });

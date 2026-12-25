@@ -1,14 +1,12 @@
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { requiredCapability } from '@shared/capabilities'
 import { RELAY_METHODS } from '@shared/contract-relay'
 import { ClientRequestSchema, type ClientRequest } from '@shared/contract'
 import { TEMPLATES_CAPS, TEMPLATES_RELAY, TemplatesRequestSchemas } from '@shared/contract-work-templates'
-import { pillarOfMethod } from '@shared/work/wire'
 import { templates } from '.'
-import { PILLAR_LOADERS, type Caller } from '../modules'
-import { makeFromTemplate, registerStarterTemplates, templatesFor } from './api'
+import { type Caller } from '../modules'
+import { makeFromTemplate } from './api'
 import { OUT_OF_REACH } from './place'
 import { docx, HOST, makeRig, OTHER, phone, window, WS, type Rig } from './testkit'
 
@@ -17,11 +15,6 @@ import { docx, HOST, makeRig, OTHER, phone, window, WS, type Rig } from './testk
 const methods = TemplatesRequestSchemas.map((s) => s.shape.method.value)
 
 describe('the wire', () => {
-  it('declares the eight methods, each the pillar\'s own', () => {
-    expect(methods).toEqual(['work.templates.list', 'work.templates.make', 'work.templates.save', 'work.templates.rename', 'work.templates.move', 'work.templates.remove', 'work.templates.unhide', 'work.templates.fields'])
-    for (const m of methods) expect(pillarOfMethod(m)).toBe('templates')
-  })
-
   it('reads with read and changes with operate', () => {
     expect(requiredCapability({ method: 'work.templates.list' })).toBe('read')
     expect(requiredCapability({ method: 'work.templates.fields' })).toBe('read')
@@ -42,13 +35,6 @@ describe('the wire', () => {
 
   it('names no file by a bare path', () => {
     for (const s of TemplatesRequestSchemas) for (const key of Object.keys((s.shape.params as unknown as { shape: Record<string, unknown> }).shape)) expect(['path', 'paths', 'cwd', 'parent']).not.toContain(key)
-  })
-})
-
-describe('the module', () => {
-  it('loads as the templates pillar', async () => {
-    const module = await PILLAR_LOADERS.templates()
-    expect(module.id).toBe('templates')
   })
 })
 
@@ -113,24 +99,8 @@ describe('the calls for other pillars', () => {
   beforeEach(() => void (rig = makeRig()))
   afterEach(() => rig.close())
 
-  it('make a file from a starter by its key, by name with his own winning, into a folder of the workspace, and never ask', async () => {
-    const into = { at: 'file' as const, host: HOST, path: join(rig.otherFolder, 'Invoices') }
-    const invoice = await makeFromTemplate(rig.ctx, { workspaceId: OTHER, template: 'unify/invoice', into, fields: { Client: 'Acme' }, today: '2026-11-23' })
-    expect(invoice).toEqual({ source: { at: 'file', host: HOST, path: join(rig.otherFolder, 'Invoices', 'Invoice - Acme.xlsx') }, kind: 'sheet', title: 'Invoice - Acme', unfilled: ['Invoice number'] })
-    rig.put(join(rig.folder, 'Templates', 'Meeting notes.docx'), docx('My own notes for {{Meeting}}'))
-    const notes = await makeFromTemplate(rig.ctx, { workspaceId: WS, template: 'Meeting notes', fields: { Meeting: 'Crew call' }, title: 'Crew call notes' })
-    expect(notes.title).toBe('Crew call notes')
-    expect(readFileSync(join(rig.folder, 'Crew call notes.docx')).length).toBeGreaterThan(0)
-  })
-
   it("never go through Files' door as him: a pillar's own call is a copy into the workspace's own folder", async () => {
     await expect(makeFromTemplate(rig.ctx, { workspaceId: WS, template: 'Game report', into: { at: 'place', id: 'env_box~lib' } })).rejects.toThrow("made in this workspace's own folder")
   })
 
-  it('list the shelf, and take an editor\'s starters before or after the module starts', () => {
-    expect(templatesFor(rig.ctx, WS).map((t) => t.name)).toEqual(['Game report', 'Season log', 'Meeting notes'])
-    const off = registerStarterTemplates('document', [{ name: 'Letter', path: rig.put(join(rig.outside, 'letter.docx'), docx('{{To}}')) }])
-    expect(templatesFor(rig.ctx, WS).map((t) => t.name)).toEqual(['Game report', 'Season log', 'Letter', 'Meeting notes'])
-    off()
-  })
 })

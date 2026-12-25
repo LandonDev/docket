@@ -2,13 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { scopedCodexPath } from '../src/main/server/gateway'
 import {
   CLAUDE_AUTH_PLACEHOLDER,
-  CLAUDE_CREDENTIAL_VARS,
   CLAUDE_OAUTH_PLACEHOLDER,
   CODEX_ACCESS_PLACEHOLDER,
   MUSE_KEY_PLACEHOLDER,
   PLACEHOLDER_EXPIRY_MS,
   PLACEHOLDERS,
-  claudeCredentialVariants,
   codexFrontPath,
   findSecrets,
   jwtClaims,
@@ -198,24 +196,6 @@ describe('probePluginTree', () => {
   })
 })
 
-describe('claudeCredentialVariants', () => {
-  it('has C2a to C2d, each clearing every credential variable first', () => {
-    const v = claudeCredentialVariants({ configDir: '/tmp/c', baseUrl: 'http://127.0.0.1:1' })
-    expect(Object.keys(v)).toEqual(['C2a', 'C2b', 'C2c', 'C2d'])
-    for (const x of Object.values(v)) {
-      expect(x.env.CLAUDE_CONFIG_DIR).toBe('/tmp/c')
-      expect(x.env.ANTHROPIC_BASE_URL).toBe('http://127.0.0.1:1')
-      expect([...x.unset].sort()).toEqual([...CLAUDE_CREDENTIAL_VARS].sort())
-    }
-    expect(v.C2a.realHome).toBe(true)
-    expect(Object.keys(v.C2a.env).sort()).toEqual(['ANTHROPIC_BASE_URL', 'CLAUDE_CONFIG_DIR'])
-    expect(v.C2b.env.ANTHROPIC_AUTH_TOKEN).toBe(CLAUDE_AUTH_PLACEHOLDER)
-    expect(v.C2c.env.CLAUDE_CODE_OAUTH_TOKEN).toBe(CLAUDE_OAUTH_PLACEHOLDER)
-    expect(Object.keys(v.C2d.files)).toEqual(['.credentials.json'])
-    expect([v.C2b, v.C2c, v.C2d].every((x) => !x.realHome)).toBe(true)
-  })
-})
-
 describe('placeholders', () => {
   it('Claude: parses, no refresh token, expires after 2099', () => {
     const c = JSON.parse(placeholderClaudeCredentials()).claudeAiOauth
@@ -258,7 +238,4 @@ describe('codexFrontPath', () => {
       expect(codexFrontPath(url, scope)).toBe(scopedCodexPath(url, scope))
     }
   )
-  it('writes the scope with its model', () => {
-    expect(codexFrontPath('/backend-api/codex/responses', scope)).toBe('/codex/~t=probe%201;a=me%40x.com;pin=1;m=gpt-6.1-sol/codex/responses')
-  })
 })

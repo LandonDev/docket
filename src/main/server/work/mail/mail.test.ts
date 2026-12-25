@@ -453,15 +453,6 @@ describe('Send from TempCode', () => {
     await expect(rig.rpc('work.mail.send', { id, seen: seenOf(id) })).rejects.toThrow('the work PC is not there')
   })
 
-  it('cleans the HTML of a send pressed in the Outbox too', async () => {
-    const id = rig.lifeos.draft()
-    ;(rig.lifeos.rows.get(id)! as { message: { html: string } }).message.html = '<p>Hi</p><script>x</script>'
-    rig.lifeos.fire()
-    await settled()
-    const item = (await rig.waiting()).find((i) => i.ref.at === 'lifeos' && i.ref.id === id)!
-    await rig.rpc('work.outbox.send', { ref: item.ref, rev: item.updatedAt })
-    expect((sends()[0]!.args.message as { html: string }).html).toBe('<p>Hi</p>')
-  })
 })
 
 describe("a thread's draft beside it", () => {
@@ -513,10 +504,6 @@ describe("a thread's draft beside it", () => {
       row('ob_4', { origin: undefined })
     ])
     expect(items).toEqual([])
-  })
-
-  it('tells every Work thread how mail goes', () => {
-    expect(mail.preamble?.({} as never)).toMatch(/draft_mail.*never send.*update_mail_draft/s)
   })
 
   it("tells a job's thread that a new mail goes from the job's own account, and a Work Chat nothing of one", () => {

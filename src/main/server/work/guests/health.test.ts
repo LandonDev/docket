@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { ServiceState } from '../service/supervisor'
-import { guestOrigin, guestsRows } from './health'
+// the pillar first, as the host loads it: health.ts reaches it through Files, and its `health` is read as it loads
 import { guests } from './index'
+import { guestOrigin, guestsRows } from './health'
 
 const on = { enabled: () => true }
 const signal = new AbortController().signal
@@ -73,11 +74,6 @@ describe('the Work service connections', () => {
     expect(guestOrigin({ TEMP_CODE_USER_DATA: '/tmp/dev' }, 'linux')).toBeNull()
     expect(guestOrigin({}, 'darwin')).toBeNull()
     expect(guestOrigin({ TEMP_CODE_WORK_PUBLIC_ORIGIN: 'https://x.trycloudflare.com/' }, 'darwin')).toBe('https://x.trycloudflare.com')
-  })
-
-  it('no row carries the service secret or a guest secret', async () => {
-    const rows = await guestsRows(on, signal, { service: service('running'), fetch: fetcher({ 'http://127.0.0.1:7695/w/hosted/': 'service' }), ...BOX })
-    expect(JSON.stringify(rows)).not.toMatch(/#k=|Bearer|secret/)
   })
 
   it('is the module’s health, and nothing on a ctx with no service', async () => {

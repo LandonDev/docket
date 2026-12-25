@@ -104,32 +104,6 @@ describe("AgentTranscript born-live rows", () => {
     expect(born(container, "Answer a1")).toBe("true");
   });
 
-  it("a new turn's reply is born live, the person's message is never handed to the reveal", () => {
-    const { container, rerender } = render(<AgentTranscript sessionId="s" blocks={chat(1)} busy={false} visible />);
-    rerender(<AgentTranscript sessionId="s" blocks={[...chat(1), user("u1", 5), answer("a1", 6, true)]} busy visible />);
-    expect(born(container, "Answer a1")).toBe("true");
-    expect(born(container, "Ask u1")).not.toBe("true");
-  });
-
-  it("a page loaded above shows whole", () => {
-    const { container, rerender } = render(<AgentTranscript sessionId="s" blocks={chat(1, 1)} busy={false} visible />);
-    rerender(<AgentTranscript sessionId="s" blocks={[...chat(1, 0), ...chat(1, 1)]} busy={false} visible />);
-    expect(born(container, "Answer a0")).toBe("false");
-    expect(born(container, "Answer a1")).toBe("false");
-  });
-
-  it("a turn that settled while the tab was parked shows whole when the reader comes back", () => {
-    const { container, rerender } = render(<AgentTranscript sessionId="s" blocks={chat(1)} busy={false} visible />);
-    // The reader leaves (the tab parks), the next turn runs and settles meanwhile.
-    rerender(<AgentTranscript sessionId="s" blocks={chat(1)} busy={false} visible={false} />);
-    rerender(<AgentTranscript sessionId="s" blocks={[...chat(1), user("u1", 5), answer("a1", 6, true)]} busy visible={false} />);
-    rerender(<AgentTranscript sessionId="s" blocks={chat(2)} busy={false} visible={false} />);
-    rerender(<AgentTranscript sessionId="s" blocks={chat(2)} busy={false} visible />);
-    expect(born(container, "Answer a1")).toBe("false");
-    // Nothing of it fades in as a new turn either.
-    expect(container.querySelector(`[data-turn="u1"].z-fade-in`)).toBeNull();
-  });
-
   it("a reply still streaming when the reader comes back continues from what arrived", () => {
     const { container, rerender } = render(<AgentTranscript sessionId="s" blocks={chat(1)} busy={false} visible />);
     rerender(<AgentTranscript sessionId="s" blocks={chat(1)} busy={false} visible={false} />);

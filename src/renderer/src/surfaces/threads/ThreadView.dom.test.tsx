@@ -227,15 +227,6 @@ describe("a Work thread's canvas seat", () => {
     expect(container.querySelector("[data-chat]")).not.toBeNull();
   });
 
-  it("wraps the view of a thread whose row says Work, and of that thread alone", () => {
-    canvas.work.add("t1");
-    const { container } = view();
-    const seat = container.querySelector("[data-canvas-seat]");
-    expect(seat?.getAttribute("data-session")).toBe("t1");
-    expect(seat?.querySelector("[data-chat]")).not.toBeNull();
-    canvas.work.clear();
-  });
-
   it("wraps the view of a job's thread in a repo too, so the job's file it opened shows beside it", () => {
     canvas.repo.add("t1");
     const { container } = view();

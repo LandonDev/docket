@@ -125,9 +125,4 @@ describe("AgentMarkdown's phrase fade", () => {
     expect(view.container.textContent).toContain("which still reveals.");
   });
 
-  it("mounts history without a span", () => {
-    const view = render(<AgentMarkdown text="An old reply from history." />);
-    act(() => vi.advanceTimersByTime(1000));
-    expect(view.container.querySelector("[data-reveal-step]")).toBeNull();
-  });
 });

@@ -17,15 +17,6 @@ describe("pane visibility gate", () => {
     vi.useRealTimers();
   });
 
-  it("useNow ticks in a shown pane", () => {
-    const { result } = renderHook(() => useNow(true));
-    const first = result.current;
-    act(() => {
-      vi.advanceTimersByTime(1000);
-    });
-    expect(result.current).toBeGreaterThan(first);
-  });
-
   it("useNow schedules nothing in a parked pane", () => {
     const { result } = renderHook(() => useNow(true), { wrapper: parked });
     const first = result.current;

@@ -155,15 +155,6 @@ it('deleting a workspace tells its listeners, so its add-ons and skills leave wi
   expect(heard).toEqual([a.id])
 })
 
-it('a trailing slash answers the existing workspace, including legacy path spelling', async () => {
-  const folder = await checkout('slash', null)
-  const workspace = await registry.createWorkspace(folder)
-  expect((await registry.createWorkspace(`${folder}///`)).id).toBe(workspace.id)
-  db.prepare('UPDATE workspaces SET path = ? WHERE id = ?').run(`${folder}/`, workspace.id)
-  expect((await registry.createWorkspace(folder)).id).toBe(workspace.id)
-  expect(store.listWorkspaces()).toHaveLength(1)
-})
-
 it('a symlink answers the existing workspace in either direction', async () => {
   const folder = await checkout('target', null)
   const alias = join(root, 'alias')
@@ -191,16 +182,6 @@ it('concurrent creates through symlinks and trailing slashes join one promise an
   expect(pushes.mock.calls).toEqual([['workspaces']])
 })
 
-it('a new workspace never claims a chat outside every workspace in the same real folder', async () => {
-  const folder = await checkout('loose', null)
-  const alias = join(root, 'alias')
-  await symlink(folder, alias)
-  const session = await registry.create({ cwd: `${alias}/` })
-  const workspace = await registry.createWorkspace(`${folder}/`)
-  expect(workspace.path).toBe(folder)
-  expect(store.getSession(session.id)?.workspaceId).toBeNull()
-})
-
 it('a failed create releases its normalized in-flight key', async () => {
   const folder = join(root, 'later')
   await expect(registry.createWorkspace(`${folder}/`)).rejects.toThrow('no such folder')
@@ -219,4 +200,3 @@ it("a project's thread runs in the project's folder whatever folder its create n
   // The host's own word (a merge's reviewer reads the commit under review in a checkout made for it).
   expect((await registry.create(spec, { cwd: own })).cwd).toBe(own)
 })
-

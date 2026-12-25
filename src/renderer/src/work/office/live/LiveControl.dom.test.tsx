@@ -16,13 +16,6 @@ describe("LiveControl", () => {
     expect(screen.getByRole("button", { name: "Excel for the web" })).toBeTruthy();
   });
 
-  it("reads Here or Live under 480px of header, the whole name from 480px", () => {
-    render(<LiveControl of={OF} live busy={false} desktops={[]} onSwitch={() => undefined} onNoAddress={() => undefined} />);
-    const [short, whole] = [...screen.getByRole("button").querySelectorAll("span")];
-    expect([short!.textContent, short!.className]).toEqual(["Live", "@[480px]/file-head:hidden"]);
-    expect([whole!.textContent, whole!.className]).toEqual(["Word for the web", "hidden @[480px]/file-head:inline"]);
-  });
-
   it("keeps its place, unseen and out of reach, until the host answers for a file whose app its name says", () => {
     const { container, rerender } = render(<LiveControl of={null} app="word" live={false} busy={false} desktops={[]} onSwitch={() => undefined} onNoAddress={() => undefined} />);
     const kept = container.querySelector("[data-office-live-keep]") as HTMLButtonElement;

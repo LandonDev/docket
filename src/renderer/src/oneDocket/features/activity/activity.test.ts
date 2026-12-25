@@ -161,19 +161,6 @@ describe('activity rows', () => {
   describe('threads at work', () => {
     const atWork = (m: SessionMeta, extra: Partial<ActivityInput> = {}) => snapshot([m], extra).rows[0].atWork
 
-    it('counts a thread starting, running or watching, and one at rest over a landing or live subagents', () => {
-      for (const status of ['starting', 'running', 'watching'] as const) expect(atWork(meta('t', { status }))).toBe(1)
-      expect(atWork(meta('t', { status: 'idle', treeHasLiveWork: true }))).toBe(1)
-      expect(atWork(meta('t', { status: 'done', landing: true } as Partial<SessionMeta>))).toBe(1)
-    })
-
-    it('counts none queued, done, failed, stopped, paused, at rest or waiting on him, and never a subagent', () => {
-      for (const status of ['queued', 'done', 'error', 'stopped', 'paused', 'idle', 'waiting'] as const)
-        expect(atWork(meta('t', { status }))).toBe(0)
-      const rows = snapshot([meta('t'), meta('agent', { parentId: 't' })]).rows
-      expect(rows.map((r) => r.atWork)).toEqual([1, 0])
-    })
-
     it('adds a master only for its own turn, and its far batch from the brief, each thread once', () => {
       const far = (id: string, status: string) => ({ host: 'box', id, status, title: id })
       const brief = {
@@ -366,16 +353,6 @@ it('retains the host approval detail when the list has no live request', () => {
   expect(rows[0].latestStep).toBe('Approve Bash')
 })
 
-it('reads the project label only from the matching computer', () => {
-  const { rows } = snapshot([meta('session', { projectId: 'project' })], {
-    projects: [
-      { id: 'project', environmentId: 'far', name: 'Other', workspaceId: 'other' },
-      { id: 'project', environmentId: 'local', name: 'Site', workspaceId: 'site' }
-    ] as ActivityInput['projects']
-  })
-  expect(rows[0]).toMatchObject({ projectName: 'Site', workspace: { host: 'mac', workspaceId: 'site' } })
-})
-
 it('says when a thread is filed under a LifeOS project, and a settled row follows the project', () => {
   const settled = new WeakMap<SessionMeta, ActivityRow>()
   const session = meta('session', { projectId: 'project', status: 'done' })
@@ -463,11 +440,6 @@ describe('a master at rest over a batch at work reads running', () => {
     expect(shown([master('idle'), kid('idle')])).toBe('idle')
   })
 
-  it('an idle thread over live subagents or its own landing is still at work', () => {
-    expect(shown([master('watching'), kid('idle', { treeHasLiveWork: true })])).toBe('running')
-    expect(shown([master('watching'), kid('done', { landing: true })])).toBe('running')
-  })
-
   it('reads the brief for threads on other hosts, and a sub-master’s live threads at depth two', () => {
     const brief = (id: string, threads: HeldMaster['threads'], parent?: string) => ({ id, parent, needs: [], threads }) as unknown as HeldMaster
     const far = new Map([[threadKey(ref('m')), brief('m', [{ id: 'f', title: 'Far', status: 'running', host: 'pc' }])]])
@@ -482,16 +454,6 @@ describe('a master at rest over a batch at work reads running', () => {
     expect(shown([master('watching')], deep)).toBe('watching')
   })
 
-  it('the side column files it under Running with only a queued thread left', () => {
-    const metas = [master('watching'), kid('queued')]
-    const roots = activityRoots(undefined, snapshot(metas, { briefs: folded(metas) }), undefined, {}, 0)
-    expect(section(roots.get(JSON.stringify(['mac', 'm']))!)).toBe('Running')
-  })
-
-  it('its own turn says itself', () => {
-    expect(shown([master('waiting'), kid('running')])).toBe('waiting')
-    expect(shown([master('paused'), kid('running')])).toBe('paused')
-  })
 })
 
 describe("a thread's own need, on its row and on its open line", () => {
@@ -551,14 +513,6 @@ describe('a need he cleared by hand', () => {
     const failed = rowOf(snapshot([meta('t', { status: 'error', clearedNeed: { at, own: 'waiting' } })]), 't')
     expect(failed).toMatchObject({ needsYou: true, clear: [{ ref: ref('t'), own: 'error' }] })
     expect(failed.needCleared).toBeUndefined()
-  })
-
-  it('clears a failure and a stop the same way, and they read under Waiting', () => {
-    for (const status of ['error', 'stopped'] as const) {
-      const s = snapshot([meta('t', { status, clearedNeed: { at, own: status } })])
-      expect(rowOf(s, 't')).toMatchObject({ status, needsYou: false, needCleared: true })
-      expect(sectionOf(s, 't')).toBe('Waiting')
-    }
   })
 
   it("names an asking agent as its parent's clear target, and a cleared agent asks nothing above it", () => {

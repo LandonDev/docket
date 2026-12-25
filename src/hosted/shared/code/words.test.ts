@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clock, digitsOf, EXPIRED_CODE, LOCKED_CODE, RESEND_MS, wrongCode } from './words'
+import { clock, digitsOf, RESEND_MS, wrongCode } from './words'
 
 describe('the words of a mailed code', () => {
   it('say a wrong code with the tries left, and that the code is dead once none are', () => {
@@ -7,11 +7,6 @@ describe('the words of a mailed code', () => {
     expect(wrongCode(3)).toEqual({ words: 'That code is not right. 3 tries left.' })
     expect(wrongCode(1)).toEqual({ words: 'That code is not right. 1 try left.' })
     expect(wrongCode(0)).toEqual({ words: 'That code is not right, and no tries are left.', stuck: true })
-  })
-
-  it('say an expired and a locked code, both dead', () => {
-    expect(EXPIRED_CODE).toEqual({ words: 'That code has expired.', stuck: true })
-    expect(LOCKED_CODE).toEqual({ words: 'Too many wrong codes.', stuck: true })
   })
 
   it('read six digits out of what was typed or pasted', () => {

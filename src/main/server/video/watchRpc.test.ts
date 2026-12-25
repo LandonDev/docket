@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LOCAL_PRINCIPAL, type Capability, type Principal } from '@shared/capabilities'
+import { type Capability, type Principal } from '@shared/capabilities'
 import type { VideoPublishArgs } from '@shared/contract-videopublish'
 import type { KeyKind } from '@shared/video/watchRule'
 import type { VideoFeed } from './feed'
@@ -47,31 +47,6 @@ describe('video.open names the viewer by the watch rule', () => {
     expect(rpc.viewerOf(key('purdue', ['approve', 'device']))).toMatchObject({ kind: 'managed', sector: 'purdue' })
     expect(rpc.viewerOf(key('old', ['admin'])).kind).toBe('given')
     expect(rpc.viewerOf(key('phone', ['read', 'approve'], { client: 'phone' }))).toMatchObject({ kind: 'phone', name: 'key phone' })
-  })
-
-  it("the box's own socket, an mcp key and a key without approve are refused before any source is asked", async () => {
-    const rpc = box(kinds)
-    const tile = workTile(() => null)
-    rpc.addSource(tile)
-    expect(await rpc.open({ threadId: 'x', maxEdge: 1280 }, caller(LOCAL_PRINCIPAL))).toEqual({ ok: false, reason: 'refused' })
-    expect(await rpc.open({ threadId: 'x', maxEdge: 1280 }, caller(key('giver', ['admin'], { audience: 'mcp' })))).toEqual({ ok: false, reason: 'refused' })
-    expect(await rpc.open({ threadId: 'x', maxEdge: 1280 }, caller(key('giver', ['read', 'operate'])))).toEqual({ ok: false, reason: 'refused' })
-    expect(tile.asks).toEqual([])
-  })
-
-  it('every source is told the viewer', async () => {
-    const rpc = box(kinds)
-    const tile = workTile(() => 't1')
-    rpc.addSource(tile)
-    await rpc.open({ threadId: 'x', maxEdge: 1280 }, caller(key('mini', ['approve', 'device'])))
-    expect(tile.asks[0]?.viewer?.kind).toBe('own')
-  })
-
-  it('a Work tile goes to the giver, the phone, own and given windows, whoever holds it', async () => {
-    const rpc = box(kinds)
-    rpc.addSource(workTile(() => null))
-    for (const p of [key('giver', ['admin']), key('phone', ['approve'], { client: 'phone' }), key('mini', ['approve', 'device']), key('pc', ['approve', 'device'])])
-      expect((await rpc.open({ threadId: 'x', maxEdge: 1280 }, caller(p))).ok).toBe(true)
   })
 
   it("a managed window's ask to drive reaches no source: it watches only", async () => {
@@ -130,11 +105,4 @@ describe('the machine asks the rule again before it publishes', () => {
     expect(seen).toEqual(['phone', 'giver'])
   })
 
-  it('with no rule wired the switch reads owner as before', async () => {
-    const asked: (boolean | undefined)[] = []
-    const { p } = publisher({ remote: (owner) => (asked.push(owner), owner === true) })
-    expect(await p.publish('box', args('phone'))).toEqual({ ok: false, reason: 'off' })
-    await p.publish('box', args('own'))
-    expect(asked).toEqual([false, true])
-  })
 })

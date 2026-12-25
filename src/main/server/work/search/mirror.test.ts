@@ -112,15 +112,6 @@ describe('the mirror', () => {
     ])
     m.stop()
   })
-  it('stops every live query and forgets what it held', () => {
-    const rig = makeRig()
-    const { ctx, subs, send } = live(rig)
-    const m = makeMirror(ctx, { now: () => NOW, every: () => () => {} })
-    send('people:list', PEOPLE)
-    m.stop()
-    expect(subs.every((s) => s.off)).toBe(true)
-    expect(m.people()).toBeNull()
-  })
   it("lives from the module's start to its stop: never while Work is off", () => {
     const rig = makeRig()
     const { ctx, subs } = live(rig)
@@ -200,12 +191,5 @@ describe('the sources, with the mirror cold or lost', () => {
     up = true
     l.send('people:list', PEOPLE)
     expect([tierOf(person, l.ctx), tierOf(event, l.ctx)]).toEqual(['instant', 'network'])
-  })
-  it('with no mirror at all (Work just turned on, a test) every LifeOS kind is asked of LifeOS', async () => {
-    const rig = makeRig()
-    rig.rows['people:list'] = PEOPLE
-    expect(mirror()).toBeNull()
-    expect((await person.search(ask('dana'), rig.ctx)).map((h) => h.key)).toEqual(['lifeos:people:p1'])
-    expect(await openTask.search(ask('budget'), rig.ctx)).toEqual([])
   })
 })

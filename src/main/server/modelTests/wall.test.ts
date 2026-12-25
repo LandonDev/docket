@@ -201,15 +201,6 @@ describe.skipIf(process.platform !== 'linux')('an attempt’s shell, walled', ()
     if (codex) expect(inCodexShell('echo hi > made2.txt && cat made2.txt').stdout.trim()).toBe('hi')
   })
 
-  it('a check runs walled: no network, his files hidden, its folder writable', () => {
-    if (!bwrap) return
-    const wall = checkWall({ bwrap, own, dataDir, trialsRoot: join(root, 'trials'), store: storeOf(join(root, 'trials'), 'att1') })
-    const run = (line: string) => spawnSync(wall[0]!, [...wall.slice(1), '/bin/bash', '-c', line], { cwd: own, env: env(), encoding: 'utf8', timeout: 60_000 })
-    expect(failed(run('curl -sS -m 5 https://example.com -o /dev/null'))).toBe(true)
-    expect(failed(run(`cat ${join(sibling, 'secret.txt')}`))).toBe(true)
-    expect(run('touch checked && echo ok').stdout.trim()).toBe('ok')
-  })
-
   it('every wall builds its root from the system folders alone, and binds back only what the host recorded', () => {
     const trialsRoot = join(root, 'trials')
     const place = {

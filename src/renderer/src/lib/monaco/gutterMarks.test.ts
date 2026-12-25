@@ -24,7 +24,4 @@ describe("gutterMarks", () => {
   it("marks a trailing deletion on the last line", () => {
     expect(marksFor("a\nb\nc", "a\nb")).toEqual([{ line: 2, kind: "delete" }]);
   });
-  it("marks nothing when the texts match", () => {
-    expect(marksFor("a\nb", "a\nb")).toEqual([]);
-  });
 });

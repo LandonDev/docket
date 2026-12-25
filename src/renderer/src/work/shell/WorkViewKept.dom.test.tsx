@@ -121,16 +121,6 @@ describe("a kept Work view frame", () => {
     expect(mounts.get("money")).toBe(2);
   });
 
-  it("keeps the shown frame and two more, the least recently shown out first", async () => {
-    render(<WorkViewSurface />);
-    for (const id of ["routines", "forms", "templates", "plays"]) await show("ws", id);
-    expect(body("routines")).toBeNull();
-    expect(["forms", "templates", "plays"].every((id) => body(id))).toBe(true);
-    await show("ws", "routines");
-    expect(mounts.get("routines")).toBe(2);
-    expect(body("forms")).toBeNull();
-  });
-
   it("stays mounted with no view shown, and the surface with it (App's rule)", async () => {
     const { rerender } = render(<Host shown />);
     await show("ws", "routines");

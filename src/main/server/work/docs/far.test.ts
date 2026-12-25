@@ -88,7 +88,7 @@ async function makeHost(id: string, route: HomeRoute, lifeos: LifeosServer) {
   const work = mountStandInCalls(startWork(deps, [canvas, outbox, files, docs]), deps)
   const ctx = work.ctx
   const config = { port: 0, socketPath: servicePaths(dataDir).socketPath, secret: SECRET, dataDir: join(dataDir, 'work-service'), hostedDir: join(dataDir, 'hosted'), host: id, lifeos: { ...lifeos, url: convex.url }, trusted: [], links: [] }
-  services.push(await startWorkService(config, { jwt: async () => 'owner-jwt', log: () => {}, fileStored: ({ path }) => fileWritten(path) }))
+  services.push(await startWorkService(config, { jwt: async () => 'owner-jwt', storeMs: 20, log: () => {}, fileStored: ({ path }) => fileWritten(path) }))
   ctx.service.internal = (path, body) => post(config.socketPath, path, body)
   ctx.service.lifeosServer = () => lifeos
   ctx.lifeos.connected = () => true

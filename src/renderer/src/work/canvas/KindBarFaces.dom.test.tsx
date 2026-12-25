@@ -60,16 +60,6 @@ describe("a guest's face in the bar", () => {
     expect(let_go).toEqual(["ken@acme.com"]);
   });
 
-  it("stands on initials until the host answers, with the same 20px circle", () => {
-    const { faces, wanted } = fakeFaces();
-    bar([KEN], faces);
-    expect(wanted).toEqual(["ken@acme.com"]);
-    const face = person(KEN.id).querySelector<HTMLElement>("[data-slot=avatar]")!;
-    expect(face.getAttribute("data-size")).toBe("20");
-    expect(face.textContent).toBe("K");
-    expect(face.querySelector("img")).toBeNull();
-  });
-
   it("LifeOS's picture wins: the host is not asked for an address LifeOS holds a face of", () => {
     const { faces, wanted } = fakeFaces({ "ken@acme.com": "blob:ken" });
     bar([{ ...KEN, picture: "data:image/png;base64,AAAA" }], faces);

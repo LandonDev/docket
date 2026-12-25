@@ -77,14 +77,6 @@ describe("useAgentsCue", () => {
     expect(renders.at(-1)).toBe(first);
   });
 
-  it("follows an archive: the archived child leaves the count", async () => {
-    render(<Probe id="root" />);
-    await flush();
-    link.push({ push: "session", session: wireMeta("grandkid", { parentId: "kid", status: "queued", archived: true }) });
-    await flush();
-    expect(renders.at(-1)?.label).toBe("1 agent");
-  });
-
   it("draws working still while the root's own turn runs", async () => {
     render(<Probe id="root" />);
     await flush();

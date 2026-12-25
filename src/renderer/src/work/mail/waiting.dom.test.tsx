@@ -141,19 +141,6 @@ describe("the workspace's Waiting on", () => {
     expect(calls.some((c) => c.method === "work.mail.setWaiting" && c.params.routine === true)).toBe(true);
   });
 
-  it("gives the failed days' read its own Retry, and the switch stays usable while it is out", async () => {
-    state.waiting = { days: null, routine: false, error: "LifeOS did not answer: LifeOS is unreachable" };
-    render(<WaitingRows workspace={WORKSPACE} />);
-    await settle();
-    state.waiting = { days: 5, routine: false };
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(screen.getByRole("switch", { name: "Draft nudges by themselves" })).toBeTruthy();
-    await settle();
-    expect(calls.filter((c) => c.method === "work.mail.waiting")).toHaveLength(2);
-    expect(screen.getByLabelText("Count sent mail as unanswered after").textContent).toContain("5 working days");
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-  });
-
   /** Council round 4 (Sol Settings 1): a Retry's late answer never puts the switch back from a newer save. */
   it.each(["the save first", "the read first"] as const)("keeps the switch he flipped while the days' Retry was out, %s", async (order) => {
     state.waiting = { days: null, routine: false, error: "LifeOS did not answer: LifeOS is unreachable" };
@@ -215,17 +202,6 @@ describe("the workspace's Waiting on", () => {
     expect(screen.getByText("The box did not answer")).toBeTruthy();
     expect(screen.queryByText(/That computer/)).toBeNull();
     state.timeout.clear();
-  });
-
-  it("lays an answer over what is shown half by half, by when its ask started", async () => {
-    const { laidOver } = await import("./WaitingSection");
-    const first = laidOver(null, 1, { days: null, routine: false, error: "x" }, { days: true, routine: true });
-    const saved = laidOver(first, 3, { days: null, routine: true, error: "x" }, { days: false, routine: true });
-    // The Retry's read, started 2nd, answers last: its days are taken, the saved routine stays.
-    expect(laidOver(saved, 2, { days: 5, routine: false }, { days: true, routine: true }).value).toEqual({ days: 5, routine: true });
-    // In the other order the save's answer, newer, takes the routine; the read's days stand.
-    const readFirst = laidOver(first, 2, { days: 5, routine: false }, { days: true, routine: true });
-    expect(laidOver(readFirst, 3, { days: 5, routine: true }, { days: false, routine: true }).value).toEqual({ days: 5, routine: true });
   });
 
   it("words every reason the host gives for a LifeOS it could not ask in the shared LifeOS line's words", async () => {

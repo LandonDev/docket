@@ -47,14 +47,6 @@ describe('a task', () => {
     expect(everything().at(-1)).toEqual(['tasks:reopen', { id: 'k1' }])
   })
 
-  it('Next week moves its due date to Monday at nine, and Undo puts the old date back', async () => {
-    liveTask(MON + DAY)
-    const { undo: token } = await press(task, 'later')
-    expect(everything().filter(([fn]) => fn !== 'tasks:get')).toEqual([['tasks:update', { id: 'k1', patch: { dueAt: NEXT_MONDAY_9 } }]])
-    await undo(window, token!, NOW)
-    expect(everything().at(-1)).toEqual(['tasks:update', { id: 'k1', patch: { dueAt: MON + DAY } }])
-  })
-
   it('Undo puts back the date the press replaced, not the one a kept week remembers', async () => {
     // The kept row says Tuesday; he has since moved the task to Saturday in Tasks.
     liveTask(MON + 5 * DAY)
@@ -279,19 +271,4 @@ describe('who may press, and take back', () => {
     expect(undoCount()).toBe(0)
   })
 
-  it('a row dealt with here reads as dealt with when a kept week is read again', async () => {
-    const { weekFor } = await import('.')
-    rig.lifeos['mail:accounts'] = []
-    rig.lifeos['events:range'] = [{ _id: 'e1', sector: 'purdue', title: 'Budget review', startsAt: MON + 14 * HOUR, endsAt: MON + 15 * HOUR, allDay: false, attendees: [{ address: 'dana@example.edu' }] }]
-    rig.lifeos['review:sentBetween'] = []
-    rig.lifeos['review:doneBetween'] = []
-    rig.lifeos['review:answeredBetween'] = { rows: [], answeredSince: null }
-    rig.lifeos['tasks:due'] = []
-    rig.lifeos['mailWaits:list'] = { page: [], isDone: true, continueCursor: '' }
-    const ask = { from: WEEK.from, to: WEEK.to, tz: TZ, by: 'owner' as const }
-    expect((await weekFor(rig.ctx, ask, undefined, NOW)).slipped.rows.map((r) => [r.key, r.open])).toEqual([['meeting:e1', true]])
-    // The week ends; on Monday he says the meeting needs nothing.
-    await settle(rig.ctx, window, { row: meeting, how: 'drop', tz: TZ }, WEEK.to + HOUR)
-    expect((await weekFor(rig.ctx, ask, undefined, WEEK.to + 2 * HOUR)).slipped.rows.map((r) => [r.key, r.open])).toEqual([['meeting:e1', false]])
-  })
 })

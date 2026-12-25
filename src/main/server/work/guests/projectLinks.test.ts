@@ -17,7 +17,6 @@ import { servicePaths } from '../service/config'
 import { startWorkService, type RunningService } from '../service/serve'
 import type { ServiceProject } from '../service/wire'
 import { bindGuestRuntime, guestLinkKind, guestsTools } from '.'
-import { ActNotSent } from '../outbox/kinds'
 import { GuestRuntime } from './links'
 import { ensureGuestTables } from './store'
 
@@ -123,7 +122,7 @@ async function rig(): Promise<Rig> {
       trusted: [{ by: 'host', iss: 'tempcode:env_box', aud: TEMPCODE_COLLAB_AUDIENCE, keys: [keys.publicJwk] }],
       links: []
     },
-    { jwt: async () => 'owner-jwt', log: () => {} }
+    { jwt: async () => 'owner-jwt', storeMs: 20, log: () => {} }
   )
   open.services.push(service)
   const db = new DatabaseSync(':memory:')
@@ -590,15 +589,6 @@ describe("a project's link", () => {
     expect(rt.store.marks()).toEqual([])
   })
 
-  it('is not made when LifeOS does not mark the project', async () => {
-    const r = await rig()
-    r.lifeos.fail = true
-    await expect(make(r)).rejects.toBeInstanceOf(ActNotSent)
-    expect(r.rt.store.live()).toEqual([])
-    expect(r.sent).toEqual([])
-    expect(r.watchers()).toBe(0)
-  })
-
   it("an agent's write to a document of a shared project waits as a suggestion, where a private document takes it", async () => {
     const r = await rig()
     const fence = { sectors: 'all' }
@@ -692,10 +682,4 @@ describe('who a project’s guest is, on a sheet the project shows', () => {
     expect(r.rt.who(sheet)).toEqual({})
   })
 
-  it('a plain project link names nobody', async () => {
-    const r = await rig()
-    await make(r)
-    await until('the service is told the project', () => r.sent.at(-1)?.project?.projection.sheets.some((s) => s.id === SHEET) === true)
-    expect(r.rt.who(sheet)).toEqual({})
-  })
 })

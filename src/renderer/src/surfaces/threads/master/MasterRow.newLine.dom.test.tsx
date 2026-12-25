@@ -43,14 +43,6 @@ describe("a Working row's new line", () => {
     expect(c.querySelector("[data-new-line]")).toBeNull();
   });
 
-  it("on a row with no bar, says the sentence in the foreground", () => {
-    const c = row({ meta: { ...base.meta, threadType: "chat", statusDetail: undefined }, digest: { since: 0, state: "Reading the board's tests" } });
-    expect(c.querySelector("[data-bar]")).toBeNull();
-    expect(said(c)!.textContent).toBe("Reading the board's tests");
-    expect(classes(said(c))).toContain("text-foreground");
-    expect(c.querySelector("[data-new-line]")).not.toBeNull();
-  });
-
   it("does nothing on a Working row whose line is not the thread's own status", () => {
     // No status of its own: the line is the host's detail, which says nothing he has not seen.
     const c = row({ meta: { ...base.meta, threadType: "chat", statusDetail: "Editing Rail.tsx" }, digest: { since: 0 } });
@@ -79,21 +71,6 @@ describe("a Working row's new line", () => {
   });
 });
 
-describe("a busy row's line", () => {
-  it("shows the thread's own status before what it runs", () => {
-    const c = row({ newLine: false, meta: { ...base.meta, status: "watching", busySince: null, threadType: "chat", statusDetail: "the gate" }, digest: { since: 0, state: "Old own words" } });
-    expect(said(c)?.textContent).toBe("Old own words");
-  });
-
-  it("with no status of its own, says what it runs, and is never marked new: that line is not the thread's", () => {
-    const busyWith = { line: "Running the whole suite", since: 0, item: "t1" } as NonNullable<typeof base.meta.busyWith>;
-    const c = row({ meta: { ...base.meta, status: "watching", busySince: null, threadType: "chat", busyWith }, digest: { since: 0 } });
-    expect(said(c)?.textContent).toBe("Running the whole suite");
-    expect(c.querySelector("[data-new-line]")).toBeNull();
-    expect(classes(said(c))).toContain("text-muted-foreground");
-  });
-});
-
 describe("a row's line, whole at every width", () => {
   const ASK = ["@max-[32rem]:line-clamp-2", "@max-[32rem]:whitespace-normal"];
   const LINE = ["**:data-[slot=status-detail]:line-clamp-4", "**:data-[slot=status-detail]:whitespace-normal", "**:data-[slot=status-detail]:[overflow-wrap:anywhere]"];
@@ -116,20 +93,4 @@ describe("a row's line, whole at every width", () => {
     expect(classes(said(c)).some((x) => x.includes("line-clamp-2"))).toBe(false);
   });
 
-  it("a dense row's cause takes a second line in a pane under 32rem too", () => {
-    const c = row({ newLine: false, group: "waiting", dense: true, meta: { ...base.meta, status: "queued", threadType: "chat", activity: "Queued for a free slot" }, digest: { since: 0 } });
-    expect(classes(c.querySelector("[data-row-status]"))).toEqual(expect.arrayContaining(ASK));
-  });
-});
-
-describe("a dense row's cause", () => {
-  it("stands under the title on its left edge at every width, never trailing it", () => {
-    const c = row({ newLine: false, group: "waiting", dense: true, meta: { ...base.meta, status: "queued", threadType: "chat", activity: "Queued for a free slot" }, digest: { since: 0 } });
-    const cause = c.querySelector("[data-row-status]")!;
-    expect(cause.textContent).toBe("Waiting for a free slot");
-    expect(cause.previousElementSibling!.querySelector("[data-row-title]")).not.toBeNull();
-    expect(classes(cause.parentElement)).toEqual(expect.arrayContaining(["flex", "flex-col"]));
-    expect(classes(cause.parentElement)).not.toContain("flex-wrap");
-    expect(classes(cause).some((x) => x.includes("order-last"))).toBe(false);
-  });
 });

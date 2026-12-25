@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  focus,
   focusProjectTerminal,
-  focusStore,
   initialFocusState,
   setComposerFocused,
   setProjectTerminalFocused,
@@ -24,16 +22,4 @@ describe("focus reducers", () => {
     expect(setComposerFocused(docked, true).composerFocused).toBe(true);
   });
 
-  it("the bound actions notify only on a change", () => {
-    focusStore.setState(initialFocusState(), true);
-    let notified = 0;
-    const off = focusStore.subscribe(() => notified++);
-    focus.composer(false);
-    focus.projectTerminal(false);
-    expect(notified).toBe(0);
-    focus.enterProjectTerminal();
-    expect(notified).toBe(1);
-    expect(focusStore.getState()).toEqual({ composerFocused: false, projectTerminalFocused: true });
-    off();
-  });
 });

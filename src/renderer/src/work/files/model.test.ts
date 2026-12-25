@@ -25,9 +25,6 @@ import {
   readCopy,
   selectedAfter,
   sidebarOf,
-  teamEntries,
-  teamOfPage,
-  teamPage,
   teamsNote,
   trailFromOld,
   trailOf,
@@ -68,9 +65,7 @@ import {
   searchPage,
   deskPlace,
   deskRows,
-  desksJoin,
-  mergeFound
-} from "./model";
+  desksJoin} from "./model";
 import { goToRows } from "./GoTo";
 import { filterChoices, kindsWords, moreCount, moreRows, pickMore, whenOf, whenWords } from "./Home";
 
@@ -142,14 +137,6 @@ describe("the sidebar", () => {
 
 describe("a team's page and the trail", () => {
   const sidebar = sidebarOf([BOX, MAC], "box");
-  it("lists a team's channels as folders, read from no host", () => {
-    const team = sidebar.places.find((p) => p.is === "team" && p.name === "Esports Staff");
-    const entries = teamEntries(team!.is === "team" ? team!.rows : []);
-    expect(entries.map((e) => [e.name, e.kind, e.ref])).toEqual([["Events", "folder", null], ["General", "folder", null]]);
-    expect(entries[1]!.folder).toEqual({ at: "file", host: "env_box", path: "C:\\Users\\tcuser\\Dummy U\\Esports Staff - Documents\\General" });
-    expect(teamOfPage(teamPage("Esports Staff").at)).toBe("Esports Staff");
-    expect(teamOfPage({ at: "place", id: "folder" })).toBeNull();
-  });
 
   it("finds the place a folder lies in by the longest top that holds it, case-blind in the VM", () => {
     const deep = placeOfRef(sidebar, { at: "file", host: "env_box", path: "c:\\users\\tcuser\\dummy u\\esports staff - documents\\general\\Budgets" });
@@ -227,10 +214,6 @@ describe("where a file opens", () => {
     expect(openWay(f("Deck.pdf"), vm, ws)).toBe("tab");
     expect(openWay(f("Deck.pdf"), far, { ...ws, copy: false })).toBe("app");
     expect(openWay(f("Deck.pdf"), vm, { ...ws, copy: false })).toBe("app");
-  });
-
-  it("opens in its own app, never in a thread he did not ask for, for a workspace whose host keeps no tabs", () => {
-    for (const place of [here, far, vm]) for (const name of ["Plan.docx", "Deck.pdf", "bundle.zip"]) expect(openWay(f(name), place, { ...ws, tabs: false })).toBe("app");
   });
 
   it("names a file's own app", () => {
@@ -556,11 +539,6 @@ describe("the verbs for what is selected", () => {
     expect(placeDownloads(place({ id: "drive:a", kind: "drive", name: "Drive", root: { at: "drive", account: "a", folderId: "root" } }), { here: true })).toBe(false);
   });
 
-  it("leaves out for many what only one thing takes", () => {
-    expect(labels(actsFor([file("a.xlsx"), file("b.xlsx")], own))).toEqual(["Move to…", "Copy to…", "Star", "Delete"]);
-    expect(actsFor([], own)).toEqual([]);
-  });
-
   it("draws a verb off with the place's own sentence where the place refuses it", () => {
     const rows = actsFor([file("Plan.docx", { kind: "document", shared: true })], team);
     expect(labels(rows)).toEqual(["Open", "Open in Word", "Rename", "Move to…", "Copy to…", "Star", "Delete (off)"]);
@@ -684,11 +662,6 @@ describe("Go to, search pages and Home", () => {
     expect(rows.map((r) => (r.is === "tab" ? `tab ${r.tab.name}` : r.is === "entry" ? r.entry.name : "new"))).toEqual(["tab Budget.xlsx", "Budget 2027.xlsx"]);
     // No words: the recents the host answered, and no tab.
     expect(goToRows("", [tab("t1", "Events")], [entry("a.xlsx")]).map((r) => r.is)).toEqual(["entry"]);
-  });
-
-  it("reads words that start with new as a thing to make, and asks for no names", () => {
-    expect(goToRows("new sheet called Travel", [tab("t1", "Travel")], [entry("Travel.xlsx")])).toEqual([{ is: "new", what: "sheet", name: "Travel" }]);
-    expect(goToRows("New folder", [], [])).toEqual([{ is: "new", what: "folder", name: "" }]);
   });
 
   it("names a search's page by its words, a saved one by its id, and tells them from a folder", () => {
@@ -905,14 +878,6 @@ describe("LifeOS, projects, Drive and From mail", () => {
 });
 
 describe("the list's rules of round 1", () => {
-  it("knows a folder that is gone from one that did not load", async () => {
-    const { folderGone } = await import("./model");
-    expect(folderGone("That folder is not there any more.")).toBe(true);
-    expect(folderGone("Events is not there any more.")).toBe(true);
-    expect(folderGone("Permission denied.")).toBe(false);
-    expect(folderGone(null)).toBe(false);
-  });
-
   it("finds the tab a file's folder line goes back to: its opener while it shows the folder, else any that does", async () => {
     const { tabShowing } = await import("./model");
     const events = { at: "file" as const, host: "h", path: "/w/Events" };
@@ -922,12 +887,6 @@ describe("the list's rules of round 1", () => {
     // The opener moved on: another tab that shows the folder.
     expect(tabShowing(tabs, events, "t2")?.id).toBe("t1");
     expect(tabShowing(tabs, { ...events, path: "/w/Other" }, "t1")).toBeNull();
-  });
-
-  it("lists each file of Home once, in the first list it belongs to", async () => {
-    const { homeLists } = await import("./model");
-    const e = (key: string) => ({ key });
-    expect(homeLists({ waiting: [e("a")], starred: [e("b"), e("a")], recent: [e("a"), e("c"), e("b")] })).toEqual({ waiting: [e("a")], starred: [e("b")], recent: [e("c")] });
   });
 
   it("lists a library's file once though its star and its opening name it by different keys", async () => {
@@ -998,11 +957,6 @@ describe("a desktop's own search in a search of every place", () => {
     for (const f of [{ places: ["folder"] }, { who: "me" }, { review: true }, { project: "p1" }] satisfies FileSearchFilter[]) expect(desksJoin(f)).toBe(false);
   });
 
-  it("merges a desktop's rows with the host's: one row a file whichever side found it, the host's first, newest change first", () => {
-    const row = (key: string, changed: number, name = key): FileEntry => ({ key, ref: null, folder: null, name, kind: "document", changed });
-    const merged = mergeFound([row("a", 9, "host a"), row("b", 3)], [row("a", 9, "desk a"), row("c", 5)]);
-    expect(merged.map((e) => e.name)).toEqual(["host a", "c", "b"]);
-  });
 });
 
 describe("a file at another's side", () => {

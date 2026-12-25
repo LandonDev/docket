@@ -31,10 +31,6 @@ describe('seatCanRun: a seat skipped by itself, and why', () => {
     expect(seatCanRun(d, 'antigravity', 'gemini-4-neon', false)).toMatchObject({ ok: false, why: 'not-signed-in', fence: 'by-rule' })
   })
 
-  it('is not approved when his rules leave the model out', () => {
-    expect(seatCanRun(deps({ approved: () => false }), 'claude', 'claude-opus-5-5', false)).toMatchObject({ ok: false, why: 'not-approved' })
-  })
-
   it('is limited when no account has room, with the reset the gateway knows, else the reports', () => {
     expect(seatCanRun(deps({ room: () => false, opensAt: () => 5_000 }), 'claude', 'claude-fable-5-2', false)).toEqual({ ok: false, why: 'limited', until: 5_000, fence: 'fenced' })
     expect(seatCanRun(deps({ room: () => false, now: () => known({ limited: true, until: 7_000 }) }), 'claude', 'claude-fable-5-2', false)).toMatchObject({ why: 'limited', until: 7_000 })

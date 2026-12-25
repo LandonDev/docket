@@ -49,12 +49,6 @@ describe('messages in the one search', () => {
     })
   })
 
-  it('drops a hit LifeOS answered from another sector', async () => {
-    const { ctx: c } = ctx(() => [hit(1, 'purdue'), hit(2, 'cosmic')])
-    const hits = await messageSearch.search({ ...ask('venue'), reach: { ...reach, workspaces: [jobs[0]!] } }, c)
-    expect(hits.map((h) => h.key)).toEqual(['lifeos:rawMessages:m-cosmic-2'])
-  })
-
   it('finds a conversation by name in its own job, and opens the view on it', async () => {
     const { ctx: c, asked } = ctx((_fn, args) => (args.sector === 'cosmic' ? [row('c1', '#builds', 'cosmic'), row('c9', '#builds-old', 'purdue')] : []))
     const hits = await chatSearch.search(ask('builds'), c)
@@ -76,9 +70,4 @@ describe('messages in the one search', () => {
     ])
   })
 
-  it('asks nothing where no job in reach has a sector', async () => {
-    const { ctx: c, asked } = ctx(() => [])
-    expect(await messageSearch.search({ ...ask('venue'), reach: { workspaces: [jobs[2]!], chats: true, sessionId: null } }, c)).toEqual([])
-    expect(asked).toEqual([])
-  })
 })

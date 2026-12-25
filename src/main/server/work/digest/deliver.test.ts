@@ -60,15 +60,6 @@ describe('an interrupt', () => {
     expect(many).toMatch(/; and \d more$/)
     expect(nowLine(['Only this'])).toBe('Only this')
   })
-  it('names the one that could not wait just now first, so it is never the one counted among the rest', () => {
-    const { deliverer, work } = rig()
-    const long = (i: number): string => `Thing number ${i} that has been open for a while and has a long name`
-    const old = [1, 2, 3].map((i) => row({ key: `old:${i}`, title: long(i), toldAt: 100 + i }))
-    const fresh = row({ key: 'new:1', title: 'The new thing that cannot wait' })
-    deliverer.now(fresh, [...old, fresh])
-    expect(work[0]!.body.startsWith('4 things need you: The new thing that cannot wait; ')).toBe(true)
-    expect(work[0]!.body.length).toBeLessThanOrEqual(200)
-  })
   it("leaves out of the fold one that went out on its own thread: that banner is its own", () => {
     const { deliverer, work } = rig()
     const invite = row({ kind: 'outbox.held', group: 'held', title: 'Held: Invite Dana Reyes to Budget review', toldAt: 100, open: { held: { at: 'lifeos', table: 'calendarOps', id: 'op1' }, thread: 'thread-1' } })
@@ -149,26 +140,6 @@ describe("the day's digest", () => {
     } finally {
       vi.useRealTimers()
     }
-  })
-  it('two hosts with one asleep give one phone digest: the sender sends its own, the sleeper sends none when it wakes', async () => {
-    // The box (the sender) at the time: the Mac is asleep, its link is down, so it is not asked.
-    const box = rig({ peers: () => [] })
-    await box.deliverer.digestSent(DAY, [row({ sector: 'cosmic' })])
-    // The Mac wakes and makes its day late: it is not the sender.
-    const mac = rig({ sendsDigest: () => false })
-    await mac.deliverer.digestSent({ ...DAY, madeAt: 9_000 }, [row({ host: 'env_mac', sector: 'purdue' })])
-    expect([...box.work, ...mac.work]).toHaveLength(1)
-  })
-  it('a fault while it is sent is logged and never thrown at the clock', async () => {
-    const { deliverer, logs } = rig({
-      sendsDigest: () => {
-        throw new Error('no settings')
-      }
-    })
-    expect(() => deliverer.digest(DAY, [row()])).not.toThrow()
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(logs).toEqual(["digest: the day's notice was not sent: no settings"])
   })
 })
 

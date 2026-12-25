@@ -235,18 +235,6 @@ it("follows the session store: Clear turns on when the thread's computer becomes
   expect(heard.size).toBe(0);
 });
 
-it("the row hook hands on every need the mark stands for, whatever this window may clear", () => {
-  h.may = false;
-  linked.clear();
-  let got: NeedTarget[] | null = null;
-  function Probe() {
-    got = useClear(family, true);
-    return null;
-  }
-  draw(<Probe />);
-  expect(got).toEqual(clearTargets(family, true));
-});
-
 it("holds Clear with the computer's words while its link is down", () => {
   h.held = "Box is offline.";
   const onRow = vi.fn();

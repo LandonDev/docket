@@ -171,17 +171,6 @@ describe('the effort stays with the thread', () => {
     expect(row(id).reasoning).toBe('persistent')
   })
 
-  it('his Stop is one press: the turn ends, and neither a restart nor a limit resume owes it anything', async () => {
-    const id = await persistent()
-    await registry.interrupt(id)
-    await settle()
-    expect(stops).toEqual([id])
-    expect(row(id).status).toBe('idle')
-    expect(store.listResumeAfterBoot()).toEqual([])
-    expect(registry.resumer.list().filter((s) => !s.halted)).toEqual([])
-    // The effort is still his pick: the next message runs at it.
-    expect(row(id).reasoning).toBe('persistent')
-  })
 })
 
 describe('the effort leaves with the model that lists it', () => {

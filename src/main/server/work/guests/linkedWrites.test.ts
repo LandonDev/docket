@@ -157,7 +157,7 @@ async function rig() {
       trusted: [{ by: 'host', iss: 'tempcode:env_box', aud: TEMPCODE_COLLAB_AUDIENCE, keys: [keys.publicJwk] }],
       links: []
     },
-    { jwt: async () => 'owner-jwt', log: (line) => void (process.env.LINKED_LOG && console.error(line)) }
+    { jwt: async () => 'owner-jwt', storeMs: 20, log: (line) => void (process.env.LINKED_LOG && console.error(line)) }
   )
   open.services.push(service)
   const db = new DatabaseSync(':memory:')

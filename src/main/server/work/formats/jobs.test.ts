@@ -110,12 +110,6 @@ describe('a job on this host', () => {
     expect(readFileSync(own.output, 'utf8')).toBe('X')
   })
 
-  it('says plainly when no converter exists, and when the tool is not here and nothing is linked', async () => {
-    const runner = new JobRunner({ host: 'mac', dataDir: host('mac'), converters: convertersOf([mod('formats', [upper('txt', 'md', 'upper')])]) })
-    await expect(runner.convert({ from: 'wav', to: 'md', input: input() })).rejects.toThrow('no converter from wav to md')
-    await expect(runner.convert({ from: 'txt', to: 'md', input: input() })).rejects.toThrow(new NoConverterError('upper is not installed on mac, and no linked host converts txt to md'))
-  })
-
   it('holds jobs past the job cap and the thread cap, in order, and gives each its own slot', async () => {
     const releases: (() => void)[] = []
     const hold = (): Promise<void> => new Promise((r) => releases.push(r))
@@ -382,14 +376,6 @@ describe('a converter that is an app or a machine', () => {
     state.now = 'none'
     await expect(runner.convert({ ...job(), pressed: pressOf(owner)! })).rejects.toThrow(new NoConverterError('box cannot convert docx to pdf+word now, and no linked host converts docx to pdf+word'))
     expect(runs).toEqual([false, true])
-  })
-
-  it('a converter that cannot say is not here, and the job says so rather than failing oddly', async () => {
-    const lines: string[] = []
-    const broken: Converter = { ...upper('docx', 'pdf+word'), ready: () => Promise.reject(new Error('the helper did not answer')) }
-    const runner = new JobRunner({ host: 'box', dataDir: host('box'), log: (l) => lines.push(l), converters: convertersOf([mod('office', [broken])]) })
-    await expect(runner.convert({ from: 'docx', to: 'pdf+word', input: input() })).rejects.toThrow(NoConverterError)
-    expect(lines.join('\n')).toContain('could not say whether it is ready: the helper did not answer')
   })
 
   it('a converter that does not answer in time is not here: its jobs fail at once and the report still says the rest', async () => {

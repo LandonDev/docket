@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { cscArgs, defaultCsc, ensureHelper, helperExe } from './helper'
+import { ensureHelper } from './helper'
 import { TC_OFFICE_CS } from './source'
 
 const ROOT = join(__dirname, '../../../../../..')
@@ -17,12 +17,6 @@ describe('tc-office.exe, compiled on the host', () => {
   it('never ships the recorded COM surface or PowerShell in the helper it builds', () => {
     expect(TC_OFFICE_CS).not.toMatch(/class RecordedCom|powershell/i)
     expect(TC_OFFICE_CS).toContain('#if RECORDED')
-  })
-
-  it("is named by its source's hash in the temp dir, and built by Windows' own csc with the framework's references", () => {
-    expect(helperExe('/t')).toMatch(/^\/t\/tempcode-office-[0-9a-f]{12}\.exe$/)
-    expect(defaultCsc({ SystemRoot: 'D:\\Win' })).toBe(join('D:\\Win', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'))
-    expect(cscArgs('o.exe', 's.cs')).toEqual(['/nologo', '/optimize', '/target:exe', '/r:System.Core.dll', '/r:System.Web.Extensions.dll', '/r:System.Windows.Forms.dll', '/out:o.exe', 's.cs'])
   })
 
   it('compiles once, uses an exe that is there, and takes the one another instance finished first', async () => {

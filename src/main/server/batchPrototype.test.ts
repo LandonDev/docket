@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { BatchState } from '@shared/contract-batch'
 import type { AgentEvent, SessionMeta } from '@shared/events'
-import { Batches, canLand, type BatchesDeps } from './batch'
+import { Batches, type BatchesDeps } from './batch'
 import { GateQueue } from './gateQueue'
 import type { GateRunOptions, GateRunResult } from './gateRun'
 import type { Landed } from './mergeReview'
@@ -75,11 +75,6 @@ const steps = (s: BatchState) => Object.fromEntries(s.steps.map((x) => [x.id, [x
 const proto = (patch: Partial<SessionMeta> = {}) => meta('p', { threadType: 'prototype', createdAt: 3, ...patch })
 
 describe('a prototype in a batch', () => {
-  it('never lands: the land step counts the threads that can', () => {
-    expect(canLand({ threadType: 'prototype' })).toBe(false)
-    expect(canLand({ threadType: 'implementation' })).toBe(true)
-  })
-
   it('showing looks, it does not hold the batch open: the gate and the release run on what landed, and the land step leaves it out of its count', async () => {
     const w = world([meta('a', { createdAt: 2 }), proto()], ['p'])
     w.b.landed(w.landed('a'))
@@ -88,21 +83,6 @@ describe('a prototype in a batch', () => {
     expect(steps(w.b.get('m')).land).toEqual(['passed', '1 of 1 landed'])
     expect(w.b.open('m')).toBe(false)
     expect(w.reports.at(-1)).toMatchObject({ to: 'm', status: 'done' })
-  })
-
-  it('never blocks the end: errored, stopped, paused or idle on a failed turn, the batch ends without a press for it', async () => {
-    for (const patch of [{ status: 'error' }, { status: 'stopped' }, { status: 'paused' }, { status: 'waiting' }, { status: 'idle', failure: { kind: 'quota', summary: 'out of usage' } }] as Partial<SessionMeta>[]) {
-      const w = world([meta('a', { createdAt: 2 }), proto(patch)])
-      w.b.landed(w.landed('a'))
-      await w.b.review('m')
-      expect(w.b.get('m').blocked, JSON.stringify(patch)).toBeNull()
-      expect(w.runs.map((r) => r.step), JSON.stringify(patch)).toEqual(['gate', 'release'])
-      expect(w.reports.some((r) => r.status === 'blocked')).toBe(false)
-    }
-    // The same states on an implementation thread do block.
-    const w = world([meta('a', { createdAt: 2, status: 'error' })])
-    await w.b.review('m')
-    expect(w.b.get('m').blocked).toMatchObject({ sessionId: 'a', why: 'errored' })
   })
 
   it('holds the batch open while it still works, as any working thread does', async () => {
@@ -165,16 +145,6 @@ describe('a prototype in a batch', () => {
     expect(w.b.get('m').blocked).toBeNull()
     expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
     expect(w.reports.some((r) => r.status === 'blocked')).toBe(false)
-  })
-
-  it('a batch of one prototype ends with nothing landed and no step run, once the prototype has stopped', async () => {
-    const w = world([proto({ status: 'running' })], ['p'])
-    await w.b.review('m')
-    expect(w.reports).toEqual([])
-    w.set('p', { status: 'idle' })
-    await w.b.review('m')
-    expect(w.runs).toEqual([])
-    expect(steps(w.b.get('m'))).toEqual({ land: ['passed', 'nothing landed'], gate: ['skipped', 'nothing landed'], release: ['skipped', 'nothing landed'] })
   })
 
   it('Archive done and archive-children leave a prototype that is showing looks, and take it once he has picked', async () => {

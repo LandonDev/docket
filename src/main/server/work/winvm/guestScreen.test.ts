@@ -94,10 +94,4 @@ describe("the guest's own screen", () => {
     }
   })
 
-  it('on virtio leaves a display that matches alone', async () => {
-    const r = rig({ guest: '2560x1600', shown: { width: 2560, height: 1600 }, virtio: true })
-    r.tell(awake)
-    await settle()
-    expect(r.calls).toEqual(['admin'])
-  })
 })

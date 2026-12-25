@@ -7,7 +7,6 @@ import {
   KEYBINDING_GROUPS,
   KEYBINDING_SCOPE_LABEL,
   loadSettingsSection,
-  SETTINGS_GROUPS,
   SETTINGS_SECTIONS,
   visibleSettingsSections,
   visibleKeybindingGroups,
@@ -21,10 +20,8 @@ import {
   inComputersPlace,
   type SettingsSectionId,
   loadMidTurnDefault,
-  MID_TURN_DEFAULT,
   saveMidTurnDefault,
 } from "./settings";
-
 
 function mockLocalStorage() {
   const data = new Map<string, string>();
@@ -51,18 +48,6 @@ function mockLocalStorage() {
 }
 
 describe("settings sections", () => {
-  it("puts every section in exactly one known group", () => {
-    const groups = new Set<string>(SETTINGS_GROUPS.map((group) => group.id));
-    for (const section of SETTINGS_SECTIONS) expect(groups.has(section.group)).toBe(true);
-    const ids = SETTINGS_SECTIONS.map((section) => section.id);
-    expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  it("lists each group's pages together, in the groups' order", () => {
-    const order = SETTINGS_SECTIONS.map((section) => SETTINGS_GROUPS.findIndex((group) => group.id === section.group));
-    expect([...order].sort((a, b) => a - b)).toEqual(order);
-  });
-
   it("names a group for what a row in it changes, in this window's words", () => {
     const mac = { web: false, platform: "darwin" };
     expect((["mac", "every", "others", "work"] as const).map((id) => settingsGroupLabel(id, mac))).toEqual(["This Mac", "Everywhere", "Computers", "Work"]);
@@ -89,14 +74,6 @@ describe("settings sections", () => {
     expect(loadSettingsSection()).toBe("updates");
   });
 
-  it("lists Add-ons then Skills among the shared pages, on every surface", () => {
-    const every = SETTINGS_SECTIONS.filter((section) => section.group === "every").map((section) => section.id);
-    expect(every).toEqual(["defaults", "reviews", "orchestration", "away", "addons", "skills", "accounts"]);
-    expect(settingsSectionLabel("addons")).toBe("Add-ons");
-    expect(settingsSectionLabel("skills")).toBe("Skills");
-    for (const id of ["addons", "skills"]) expect(SETTINGS_SECTIONS.find((section) => section.id === id)?.desktopOnly).toBeUndefined();
-  });
-
   it("holds this Mac's pages together: the app's, then the computer's, Computer use only on a Mac", () => {
     const ids = (web: boolean, mac: boolean) => visibleSettingsSections(web, mac).filter((s) => s.group === "mac").map((section) => section.id);
     expect(ids(false, true)).toEqual(["general", "appearance", "editor", "keybindings", "updates", "appshots", "computer", "here", "sharing"]);
@@ -108,14 +85,6 @@ describe("settings sections", () => {
     // Appshots and Computer use are a Mac's: a PC's list has neither.
     expect(ids(false, false)).not.toContain("computer");
     expect(ids(false, false)).not.toContain("appshots");
-  });
-
-  it("shows a browser at /ui what a browser has: no page about a computer it is not", () => {
-    const ids = visibleSettingsSections(true, false, true, { winvm: true }).map((section) => section.id);
-    expect(ids.slice(0, 4)).toEqual(["general", "appearance", "editor", "keybindings"]);
-    for (const id of ["updates", "appshots", "computer", "here", "sharing", "publish", "sync", "accounts"]) expect(ids).not.toContain(id);
-    expect(ids).toContain("skills");
-    expect(ids).toContain("away");
   });
 
   it("offers Publish and the Windows VM only where there is one", () => {
@@ -135,11 +104,6 @@ describe("settings sections", () => {
     // Its row is Setup; its page is still Work.
     expect(settingsSectionLabel("work")).toBe("Setup");
     expect(settingsSectionTitle("work")).toBe("Work");
-  });
-
-  it("stands Archive last, alone", () => {
-    expect(SETTINGS_SECTIONS.at(-1)?.id).toBe("archive");
-    expect(SETTINGS_SECTIONS.filter((section) => section.group === "last").map((s) => s.id)).toEqual(["archive"]);
   });
 
   it("titles a page by its row, or by its own fuller name, in this window's words", () => {
@@ -253,11 +217,6 @@ describe("keybindings", () => {
 describe("mid-turn default", () => {
   beforeEach(() => {
     mockLocalStorage();
-  });
-
-  it("is steer: a follow-up reaches the running turn", () => {
-    expect(MID_TURN_DEFAULT).toBe("steer");
-    expect(loadMidTurnDefault()).toBe("steer");
   });
 
   it("a stored preference wins either way", () => {

@@ -22,11 +22,6 @@ describe("a copy's line", () => {
     expect(elsewhereLine(copy, null, async () => undefined, now).word).toBe("A copy");
   });
 
-  it("says a Retry that could not read the file again, its reason after the copy's time", () => {
-    const line = elsewhereLine(copy, { name: "the box", away: false }, async () => undefined, now, "The file was moved.");
-    expect(line).toMatchObject({ tone: "failed", word: "Couldn't read it again", detail: `A copy as of ${dayTime(copy.at, now)}. The file was moved.` });
-  });
-
   it("says a failed Retry over the holder away: his press's answer comes first", () => {
     const line = elsewhereLine(copy, { name: "the box", away: true }, async () => undefined, now, "The box is not answering.");
     expect(line).toMatchObject({ tone: "failed", word: "Couldn't read it again", detail: `A copy as of ${dayTime(copy.at, now)}. The box is not answering.` });

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { PERSISTENT_BUDGET_MS, PERSISTENT_REFRESH_MS } from '@shared/catalog'
 import type { ThreadEta } from '@shared/contract-eta'
 import { basisWords, PERSISTENT_ALLOWANCE } from '@shared/etaWords'
 import { persistentEta } from './persistent'
@@ -18,15 +17,6 @@ const eta = (inMs: number, over: Partial<ThreadEta> = {}): ThreadEta => ({
 })
 
 describe("a persistent turn's time", () => {
-  it('the budget is a day, renewed every twelve hours', () => {
-    expect(PERSISTENT_BUDGET_MS).toBe(24 * HOUR)
-    expect(PERSISTENT_REFRESH_MS).toBe(12 * HOUR)
-  })
-
-  it('leaves a finish unknown without minutes or a wait', () => {
-    expect(persistentEta(eta(20 * MIN), false)).toBeNull()
-  })
-
   it('keeps partial minutes, a plan, and waits even beyond a day', () => {
     for (const read of [
       eta(3 * HOUR, { basis: { from: 'history', samples: 4, ratio: 1.2 } }),

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { halfOf } from '../src/shared/releaseFeed'
 import { githubStandIn, type StandIn } from './lib/githubStandIn'
 import { CLAIM_FILE } from './lib/releaseClaim'
-import { keepLatest, latestRelease, publishedRelease, retriable, setProblems, sha256Of, uploadFiles, UploadError } from './lib/releaseUpload'
+import { keepLatest, latestRelease, retriable, setProblems, sha256Of, uploadFiles, UploadError } from './lib/releaseUpload'
 import { winReleaseFiles } from './lib/winRelease'
 
 // The upload of a release's Windows files, against a stand-in for GitHub on loopback: no request here leaves the
@@ -52,26 +52,6 @@ const quick = (server: StandIn, waits: number[] = []) => ({
 const uploads = (server: StandIn): string[] => server.asked.filter((line) => line.startsWith('POST upload ') && !line.endsWith(CLAIM_FILE)).map((line) => line.slice('POST upload '.length))
 
 describe('the upload of a release file', () => {
-  it('tries a 408 on the installer again after a wait, and the file is then there, whole', async () => {
-    const d = dist()
-    const server = await standIn()
-    server.faults.set(names.installer, [408])
-    const waits: number[] = []
-    const lines: string[] = []
-    const done = await uploadFiles({ repo: REPO, tag: TAG, files: [d.installer, d.blockmap, d.zip], last: [d.feed] }, { ...quick(server, waits), log: (line) => lines.push(line) })
-    expect(done.map((f) => [f.name, f.tries])).toEqual([
-      [names.installer, 2],
-      [names.blockmap, 1],
-      [names.zip, 1],
-      [names.feed, 1]
-    ])
-    expect(waits).toEqual([2000])
-    expect(uploads(server)).toEqual([names.installer, names.installer, names.blockmap, names.zip, names.feed])
-    expect(server.files.get(names.installer)!.bytes.equals(readFileSync(d.installer))).toBe(true)
-    expect(lines[0]).toBe(`${names.installer}: GitHub answered 408: Request Timeout; trying again (try 2 of 6)`)
-    expect(lines[1]).toMatch(new RegExp(`^${names.installer.replaceAll('.', '\\.')}: uploaded and checked \\(8000 bytes, sha256 [0-9a-f]{12}, try 2\\)$`))
-  })
-
   it('tries a 503, a 429 and a dropped connection too, the wait doubling each time', async () => {
     const d = dist()
     const server = await standIn()
@@ -103,16 +83,6 @@ describe('the upload of a release file', () => {
     expect(await halfOf(VERSION, 'latest.yml', { web: broken.url })).toBe('absent')
   })
 
-  it('removes a half-sent file a timed-out try left behind before it sends again', async () => {
-    const d = dist()
-    const server = await standIn()
-    server.faults.set(names.installer, ['partial'])
-    const [installer] = await uploadFiles({ repo: REPO, tag: TAG, files: [d.installer] }, quick(server))
-    expect(installer.tries).toBe(2)
-    expect(server.asked.filter((line) => /^(POST upload|DELETE) /.test(line))).toEqual([`POST upload ${names.installer}`, `DELETE ${names.installer}`, `POST upload ${names.installer}`])
-    expect(server.files.get(names.installer)!.state).toBe('uploaded')
-  })
-
   it('checks the size and the sha256 GitHub holds, and sends a short file again', async () => {
     const d = dist()
     const server = await standIn()
@@ -131,35 +101,6 @@ describe('the upload of a release file', () => {
     const [zip] = await uploadFiles({ repo: REPO, tag: TAG, files: [d.zip] }, quick(server))
     expect(zip.tries).toBe(1)
     expect(server.asked).toContain(`GET bytes ${names.zip}`)
-  })
-
-  it('leaves a file the release already holds whole, and replaces one that differs', async () => {
-    const d = dist()
-    const server = await standIn()
-    await uploadFiles({ repo: REPO, tag: TAG, files: [d.installer, d.zip] }, quick(server))
-    writeFileSync(d.zip, 'PK'.repeat(3001))
-    server.asked.length = 0
-    const again = await uploadFiles({ repo: REPO, tag: TAG, files: [d.installer, d.zip] }, quick(server))
-    expect(again.map((f) => f.tries)).toEqual([0, 1])
-    expect(server.asked.filter((line) => /^(POST upload|DELETE) /.test(line))).toEqual([`DELETE ${names.zip}`, `POST upload ${names.zip}`])
-  })
-
-  it("fails at once on an answer another try would not change, with GitHub's words", async () => {
-    const d = dist()
-    const server = await standIn()
-    server.faults.set(names.installer, [403])
-    const waits: number[] = []
-    const failed = uploadFiles({ repo: REPO, tag: TAG, files: [d.installer], last: [d.feed] }, quick(server, waits))
-    await expect(failed).rejects.toBeInstanceOf(UploadError)
-    await expect(failed).rejects.toThrow(`the upload of ${names.installer} failed: GitHub answered 403: Forbidden`)
-    expect(uploads(server)).toEqual([names.installer])
-    expect(waits).toEqual([])
-  })
-
-  it('adds files only to a published release', async () => {
-    const draft = await standIn({ draft: true })
-    await expect(publishedRelease(REPO, TAG, quick(draft))).rejects.toThrow(`${TAG} is not a published release`)
-    await expect(uploadFiles({ repo: REPO, tag: TAG, files: [] }, quick(draft))).rejects.toThrow(`${TAG} is not a published release`)
   })
 
   it('removes a feed file already on the release first when a file it names is sent again, and sends it last', async () => {

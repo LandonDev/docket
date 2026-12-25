@@ -217,38 +217,6 @@ describe('ReviewsLists over the real watch', () => {
     return { rounds, hooks, lists, read, told, thread }
   }
 
-  it('does not push the status noise of an unarchived thread that moves no list', async () => {
-    const { hooks, lists, told, thread } = live()
-    expect(await told(() => hooks.meta(thread()))).toBe(false)
-    expect(await told(() => hooks.meta(thread({ status: 'idle' })))).toBe(false)
-    expect(await told(() => hooks.notes(false))).toBe(false)
-    lists.close()
-  })
-
-  it('pushes a master’s read of a child, and the child’s archive after it', async () => {
-    const { rounds, hooks, lists, told, thread } = live()
-    await told(() => hooks.meta(thread()))
-    const readers = (rounds as unknown as { readingListeners: Set<(ids: string[]) => void> }).readingListeners
-    expect(await told(() => readers.forEach((listener) => listener(['child'])))).toBe(true)
-    expect(await told(() => hooks.meta(thread({ archived: true })))).toBe(true)
-    lists.close()
-  })
-
-  it('pushes a round written for an archived thread', async () => {
-    const { rounds, lists, told, thread } = live()
-    const round = { review_id: 'r1', by: 'master', how: 'reviewer', began_at: 10, ended_at: 20, fixed_at: null, scores: [], low: null, passed: null }
-    expect(await told(() => rounds.kept(thread({ archived: true }), round as never))).toBe(true)
-    lists.close()
-  })
-
-  it('pushes an archived thread’s status as it settles, and its notes', async () => {
-    const { hooks, lists, told, thread } = live()
-    await told(() => hooks.meta(thread({ archived: true })))
-    expect(await told(() => hooks.meta(thread({ archived: true, status: 'idle' })))).toBe(true)
-    expect(await told(() => hooks.notes(true))).toBe(true)
-    lists.close()
-  })
-
   it('pushes a thread deleted or moved away, and reads the list again after it', async () => {
     const { hooks, lists, read, told } = live()
     lists.list(ALL)

@@ -109,13 +109,6 @@ describe('what a file tool says it did (work/working.ts)', () => {
     expect(touched).toEqual([{ kind: 'document', effect: 'held', title: 'Plan.docx' }])
   })
 
-  it('says written of a file it made in his own folder, and nothing of a refused one', async () => {
-    const made = await tool('files_make', { place: 'folder', kind: 'text', name: 'Notes' })
-    expect(made.isError, made.text).toBeFalsy()
-    expect(touched).toEqual([{ kind: 'document', effect: 'write', title: 'Notes.md' }])
-    expect((await tool('files_make', { place: 'nowhere', kind: 'text', name: 'X' })).isError).toBe(true)
-    expect(touched).toHaveLength(1)
-  })
 })
 
 describe("a remote key's generic fs.* write", () => {

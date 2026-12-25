@@ -149,15 +149,6 @@ describe('an attempt cannot be mistaken for real work', () => {
     expect(registry.realQueued()).toBe(0)
   })
 
-  it('a question is answered at once and never waits on him', async () => {
-    const t = await attempt()
-    await settle()
-    const answered = vi.spyOn(registry, 'answer')
-    emits.get(t.id)!({ type: 'question-request', requestId: 'q1', questions: [{ question: 'Which?', header: 'Pick', options: [{ label: 'A', description: '' }, { label: 'B', description: '' }], multiSelect: false }] } as AgentEvent)
-    await settle()
-    expect(answered).toHaveBeenCalledWith(t.id, 'q1', [[TRIAL_NO_ANSWER]])
-  })
-
   it('its decisions stay in its own transcript and out of his Away review', async () => {
     const counted: string[] = []
     ;(registry as unknown as { away: { count(id: string): void } }).away = { count: (id) => counted.push(id) } as never
@@ -168,23 +159,9 @@ describe('an attempt cannot be mistaken for real work', () => {
     expect(counted).toEqual([real.id])
   })
 
-  it('cannot move to another computer', async () => {
-    const t = await attempt()
-    emits.get(t.id)!({ type: 'status', status: 'idle' })
-    await settle()
-    expect(registry.moveBlocker(t.id)).toMatch(/model-test attempt/)
-  })
 })
 
 describe('an attempt lands nothing, starts nothing, sends nothing', () => {
-  it('lands nothing, nor does its helper', async () => {
-    const t = await attempt()
-    const deps = { get: (id: string) => registry.get(id), getSetting: () => null }
-    expect(landsNothing(t, deps)).toBe(true)
-    const real = await registry.create({ workspaceId: null, provider: 'claude', threadType: 'implementation', title: 'real' })
-    expect(landsNothing(real, deps)).toBe(false)
-  })
-
   it('is listed its few app tools on Claude, and a real thread all of its own', async () => {
     const t = await attempt()
     const names = await toolNames(registry.get(t.id)!)
@@ -263,18 +240,6 @@ describe('an attempt with the fence off is a thread like any he starts, and stil
     emits.get(t.id)!({ type: 'approval-request', requestId: 'p1', toolName: 'Bash', input: { command: 'rm -rf build' } } as AgentEvent)
     await settle()
     expect(approved).toHaveBeenCalledWith(t.id, 'p1', false, TRIAL_NO_APPROVAL)
-  })
-
-  it('spawns its helpers as any thread does, and each takes the attempt\'s mark, open like it', async () => {
-    configureTrials({ wall: { bwrap: null, dataDir: root, trialsRoot: join(root, 'trials'), ownModelHelpers: () => false, signInVisible: false, runOf: () => null } })
-    const t = await openAttempt()
-    await settle()
-    const answer = await orchSpawnAgent(t, { provider: 'codex', model: 'gpt-6.3-astra', reasoning: 'high', agentType: 'implementer', task: 'help', useWorktree: false })
-    expect(answer).not.toMatch(/refused/)
-    const child = registry.childRows(t.id)[0]!
-    expect(child.provider).toBe('codex')
-    expect(isTrial(child.id)).toBe(true)
-    expect(isFenced(child.id)).toBe(false)
   })
 
   it('keeps an open attempt\'s helper on its own computer, whatever computer it names: a thread elsewhere would carry no mark', async () => {

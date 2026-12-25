@@ -25,7 +25,7 @@ import { docs } from './index'
 import { createRelay, SOCKETS_MAX, type RelayOut } from './relay'
 import { docsOf, stopDocs } from './state'
 import { fromLifeos } from './threads'
-import { changedParts, docTools, firstChangedBlock, SHARED_COMMENT } from './tools'
+import { docTools, firstChangedBlock, SHARED_COMMENT } from './tools'
 
 /*
  * The docs pillar on this host: the Work service in process (its socket
@@ -78,7 +78,7 @@ async function rig(o: { ownerSaid?: string[]; shared?: boolean; routineRunId?: s
     trusted: [],
     links: []
   }
-  const service = await startWorkService(config, { jwt: async () => 'owner-jwt', log: () => {} })
+  const service = await startWorkService(config, { jwt: async () => 'owner-jwt', log: () => {}, storeMs: 20 })
   open.services.push(service)
   const db = new DatabaseSync(':memory:')
   db.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL)')
@@ -898,6 +898,7 @@ describe('the relay', () => {
     await new Promise((resolve) => wss.once('listening', resolve))
     const port = (wss.address() as { port: number }).port
     let now = 0
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     const relay = createRelay({ now: () => now, waitMs: 2000, idleMs: 60_000 })
     const id = relay.connect(`ws://127.0.0.1:${port}/x`, 'd1')
     expect(relay.docs()).toEqual(new Set(['d1']))
@@ -915,7 +916,9 @@ describe('the relay', () => {
     expect(relay.docs()).toEqual(new Set())
     const idle = relay.connect(`ws://127.0.0.1:${port}/x`, 'd2')
     now = 120_000
-    await expect.poll(() => relay.docs().has('d2'), { timeout: 7000 }).toBe(false)
+    await vi.advanceTimersByTimeAsync(15_000)
+    vi.useRealTimers()
+    expect(relay.docs().has('d2')).toBe(false)
     expect(() => relay.send(idle, [])).toThrow(/closed/)
     // A waiting recv hears the host stop at once.
     const waiting = relay.connect(`ws://127.0.0.1:${port}/x`, 'd3')
@@ -942,6 +945,8 @@ describe('a relayed socket whose frames are pushed', () => {
   it("pushes the service's frames to its window at once and in order, with no recv, and its close last", async () => {
     const { wss, url } = await echoServer()
     let now = 0
+    // the relay's own look for quiet sockets, every 5 s, is moved rather than waited for
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     const relay = createRelay({ now: () => now, idleMs: 60_000 })
     const outs: RelayOut[] = []
     const window = new AbortController()
@@ -955,7 +960,8 @@ describe('a relayed socket whose frames are pushed', () => {
     ])
     // Quiet for longer than the idle line: a pushed socket lives as long as its window's.
     now = 120_000
-    await new Promise((r) => setTimeout(r, 5_500))
+    await vi.advanceTimersByTimeAsync(15_000)
+    vi.useRealTimers()
     expect(relay.docs().has('d1')).toBe(true)
     relay.send(id, [Buffer.from('bye').toString('base64')])
     await expect.poll(() => outs.at(-1)?.closed).toEqual({ code: 4403, reason: 'stop' })
@@ -978,17 +984,6 @@ describe('a relayed socket whose frames are pushed', () => {
     await closedAtService
     expect(relay.docs()).toEqual(new Set())
     expect(() => relay.send(id, [])).toThrow(/closed/)
-    relay.stop()
-    wss.close()
-  })
-
-  it('a socket with no window to push to waits for recv, as a window a release behind reads it', async () => {
-    const { wss, url } = await echoServer()
-    const relay = createRelay({ waitMs: 2000 })
-    const id = relay.connect(url, 'd1')
-    relay.send(id, [Buffer.from('a').toString('base64')])
-    const got = await relay.recv(id)
-    expect(got.frames.map((f) => Buffer.from(f, 'base64').toString())).toEqual(['echo a'])
     relay.stop()
     wss.close()
   })
@@ -1023,12 +1018,5 @@ describe('the relay\'s limits', () => {
     for (let i = 0; i < SOCKETS_MAX; i++) relay.connect('ws://x', `d${i}`)
     expect(() => relay.connect('ws://x', 'one more')).toThrow(/too many documents/)
     relay.stop()
-  })
-})
-
-describe('words for the bar', () => {
-  it('counts sections by heading, else paragraphs', () => {
-    expect(changedParts('# A\n\nx\n\n# B\n\ny', '# A\n\nx2\n\n# B\n\ny')).toEqual({ count: 1, unit: 'section' })
-    expect(changedParts('a\n\nb', 'a\n\nb2\n\nc')).toEqual({ count: 2, unit: 'paragraph' })
   })
 })

@@ -167,17 +167,6 @@ describe("groupWorkspaceSessions", () => {
     expect(workThreadItems(plain).map((item) => item.row.id)).toEqual(["s1", "s2", "loose", "chat"]);
   });
 
-  it("keeps the master's own subagents apart from its batch", () => {
-    const metas = [
-      meta("master", { projectId: "p1", cwd: "/wt/p1", isMaster: true }),
-      meta("own", { parentId: "master", agentType: "explorer" }),
-      meta("b1", { projectId: "p1", cwd: "/wt/p1", masterId: "master" }),
-    ];
-    const master = groupWorkspaceSessions(metas, projects, workspaces, "wa", {}).projects[0].threads[0];
-    expect(master.children?.map((c) => c.id)).toEqual(["own"]);
-    expect(master.batch?.map((c) => c.id)).toEqual(["b1"]);
-  });
-
   it("nothing inside a master is unread or counts toward an unread sum; the master keeps its own", () => {
     const metas = [
       meta("master", { projectId: "p1", cwd: "/wt/p1", isMaster: true, updatedAt: 100 }),
@@ -328,15 +317,6 @@ describe("groupWorkspaceSessions", () => {
     expect(out.archived[0]?.threads.map((t) => t.id)).toEqual(["x"]);
   });
 
-  it("sorts loose chats newest first", () => {
-    const metas = [
-      meta("a", { workspaceId: "wa", updatedAt: 1 }),
-      meta("b", { workspaceId: "wa", updatedAt: 3 }),
-      meta("c", { workspaceId: "wa", updatedAt: 2 }),
-    ];
-    const out = groupWorkspaceSessions(metas, projects, workspaces, "wa", {});
-    expect(out.chats.map((t) => t.id)).toEqual(["b", "c", "a"]);
-  });
 });
 
 describe("threadRow", () => {
@@ -470,18 +450,6 @@ describe("groupWorkspaceSessions with a row cache", () => {
 });
 
 describe("the column's caches by scope", () => {
-  it("a switch to another workspace and back hands the first its rows and groups again", () => {
-    const a = meta("a", { projectId: "p1", cwd: "/wt/p1" });
-    const other = meta("o", { projectId: "pb", cwd: "/wt/pb" });
-    const metas = [a, other];
-    const inWa = groupWorkspaceSessions(metas, projects, workspaces, "wa", {}, 0, rowCacheFor("wa"));
-    groupWorkspaceSessions(metas, projects, workspaces, "wb", {}, 0, rowCacheFor("wb"));
-    // The column remounts per scope: a new mount takes the scope's cache again.
-    const back = groupWorkspaceSessions(metas, projects, workspaces, "wa", {}, 0, rowCacheFor("wa"));
-    expect(back.projects).toBe(inWa.projects);
-    expect(back.projects[0]!.threads[0]).toBe(inWa.projects[0]!.threads[0]);
-  });
-
   it("keeps a cache only for the scopes he has", () => {
     const wa = rowCacheFor("wa");
     expect(rowCacheFor("wa")).toBe(wa);

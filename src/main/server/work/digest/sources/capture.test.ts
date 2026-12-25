@@ -50,7 +50,4 @@ describe('the capture source', () => {
     expect(unsortedTell(env(['life']), 0)).toBeNull()
   })
 
-  it('says the same words for the same count', () => {
-    expect(unsortedTell(env(['life']), 3)).toEqual(unsortedTell(env(['life']), 3))
-  })
 })

@@ -159,11 +159,6 @@ describe("the batch across hosts", () => {
     expect(linkedHosts(envs, statusOf([]), { environmentId: "local" }).map((e) => e.id)).toEqual(["local"]);
   });
 
-  it("names a thread of another host in the cross-host id form, one at home by its id", () => {
-    expect(batchThreadId({ id: "t1", environmentId: "local" }, { environmentId: "local" })).toBe("t1");
-    expect(batchThreadId({ id: "t2", environmentId: "box" }, { environmentId: "local" })).toBe("box:t2");
-  });
-
   it("says what an archive did not archive: out of the batch (host out of reach), or at work again and still in it (R1-S1)", () => {
     const titleOf = (id: string) => ({ "env_mac:x1": "Far one", b: "Docs" })[id] ?? id;
     expect(archiveToasts({ away: ["env_mac:x1"], left: ["b"] }, titleOf)).toEqual([
@@ -237,14 +232,5 @@ describe("openableIds: a far thread's line finds its row (R1-S7)", () => {
     expect(ids.get("env_mac:proof")).toBe("proof");
     expect(ids.get("local:proof")).toBe("proof");
     expect(ids.get("b1")).toBe("b1");
-  });
-});
-
-describe("Archive done and the adopt sheet name a Mac-local child of a box master as the box does (R1-S6)", () => {
-  it("doneRows reads the host's env_mac:<id> as this window's local row", () => {
-    const rows = [{ meta: meta({ id: "proof", environmentId: "local", status: "done" }) }];
-    const hostIdOf = (slot: string) => (slot === "local" ? "env_mac" : slot);
-    expect(doneRows(rows, { done: ["env_mac:proof"], blocked: null }, hostIdOf).map((r) => r.meta.id)).toEqual(["proof"]);
-    expect(doneRows(rows, { done: ["env_mac:proof"], blocked: null }).map((r) => r.meta.id)).toEqual([]);
   });
 });

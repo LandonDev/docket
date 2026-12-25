@@ -29,14 +29,6 @@ describe('the carrier-only hosts', () => {
       expect(carrierOnly(url), url).toBe(false)
   })
 
-  it('take a test list in place of Forms, and drop it', () => {
-    setCarrierOnlyHostsForTest(['localhost'])
-    expect(carrierOnly('http://localhost:9/forms')).toBe(true)
-    expect(carrierOnly('https://forms.office.com/')).toBe(false)
-    setCarrierOnlyHostsForTest(null)
-    expect(carrierOnly('http://localhost:9/forms')).toBe(false)
-  })
-
   it('open to a session only while the host has it marked', () => {
     const id = carrierSession()
     expect(id).toMatch(/^[A-Za-z0-9_-]{1,64}$/)

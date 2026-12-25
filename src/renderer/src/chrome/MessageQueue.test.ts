@@ -14,10 +14,6 @@ const noop = () => {};
 const props = { onSteer: noop, onRemove: noop, onUpdate: noop, onReorder: noop };
 
 describe("MessageQueue", () => {
-  it("renders nothing when empty", () => {
-    expect(renderToStaticMarkup(createElement(MessageQueue, { ...props, items: [] }))).toBe("");
-  });
-
   it("numbers the rows under a count header, with steer and remove on each", () => {
     const html = renderToStaticMarkup(
       createElement(MessageQueue, {

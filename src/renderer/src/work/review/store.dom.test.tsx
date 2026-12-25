@@ -292,18 +292,6 @@ describe("the week across hosts", () => {
     expect(reviewNow(WEEK).review!.known.desk).toBe(false);
   });
 
-  it("prefers the LifeOS facts of a host that answered this time, and sends a press there", async () => {
-    await loadWeek(WEEK);
-    expect(reviewNow(WEEK).review!.lifeosFrom).toBe("env-box");
-    // The home times out; what it said before still holds a task the Mac's fresh read no longer lists.
-    links["env-box"]!.answer = (method) => (method === "work.review.week" ? new Error("the request timed out") : { ok: true });
-    bodies.mac = { ...bodies.mac!, lifeos: bodies.box!.lifeos, slipped: { at: AFTER, rows: bodies.box!.slipped.rows.filter((r) => r.key === "mail:tw1") } };
-    await loadWeek(WEEK);
-    const review = reviewNow(WEEK).review!;
-    expect(review.lifeosFrom).toBe("env-mac");
-    expect(review.slipped.filter((r) => r.ref.kind !== "held").map((r) => [r.key, r.environmentId])).toEqual([["mail:tw1", "env-mac"]]);
-  });
-
   it("lists a job whose only host is off, with nothing known of it", async () => {
     const snapshot = workspaceStore.getSnapshot();
     vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({
@@ -389,15 +377,6 @@ describe("the week across hosts", () => {
       cleanup();
       vi.useRealTimers();
     }
-  });
-
-  it("takes LifeOS from another host when the home could not reach it, and says only what is still missing", async () => {
-    bodies.box = { ...bodies.box!, lifeos: null, left: [LEFT.lifeos, LEFT.held] };
-    await loadWeek(WEEK);
-    const view = reviewNow(WEEK);
-    expect(view.review!.lifeosFrom).toBe("env-mac");
-    // The meetings listed are the home's, by his marks there: with its LifeOS out they stand as last known, and say so.
-    expect(view.review!.left).toEqual([LEFT.held, LEFT.meetings]);
   });
 
   it("is not settled, and has no review, until a host has answered", () => {

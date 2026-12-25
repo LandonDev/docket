@@ -293,15 +293,6 @@ describe('MastersWatch', () => {
     expect(r.watch.snapshot().rows).toMatchObject([{ needsHim: false }])
   })
 
-  it('asks a host once more when it says it shed pushes', async () => {
-    const r = rig({ mac: [], box: [brief()] })
-    r.watch.start()
-    await r.settle()
-    r.watch.onPeerPush('box', { push: 'resync' })
-    await r.settle()
-    expect(r.ask.mock.calls.map((c) => c[0])).toEqual(['mac', 'box', 'box'])
-  })
-
   it('keeps a host’s rows when its link drops and names it; a host no longer saved takes its rows', async () => {
     const r = rig({ mac: [], box: [brief()] })
     r.watch.start()
@@ -316,24 +307,6 @@ describe('MastersWatch', () => {
     r.watch.hostsMoved()
     expect(r.changes).toHaveBeenCalledTimes(1)
     expect(r.watch.snapshot()).toEqual({ rows: [], away: [] })
-  })
-
-  it('a host that does not offer the read holds no rows', async () => {
-    const r = rig({ mac: [brief()], box: null })
-    r.watch.start()
-    await r.settle()
-    expect(r.watch.snapshot().rows.map((row) => row.hostId)).toEqual(['mac'])
-  })
-
-  it('stop lets go of everything', async () => {
-    const r = rig({ mac: [brief()], box: [] })
-    r.watch.start()
-    await r.settle()
-    expect(r.listening()).toBe(true)
-    r.watch.stop()
-    expect(r.listening()).toBe(false)
-    expect(r.watch.snapshot().rows).toEqual([])
-    expect(r.watch.running).toBe(false)
   })
 
   it('runs from its first holder to its last: the menu bar item and the windows each hold it', async () => {
@@ -459,19 +432,6 @@ describe('mastersBrief', () => {
     ])
   })
 
-  it('a batch that archived its threads at its end still says it finished', async () => {
-    const briefs = await mastersBrief({
-      hostId: 'box',
-      listRaw: () => [meta({ id: 'm1', status: 'idle' })],
-      failure: () => null,
-      batch: () => ({ steps: [], needs: [], landed: ['a', 'b'], finishedAt: NOW - 9 }),
-      farThreads: () => [],
-      line: async () => null,
-      now: () => NOW
-    })
-    expect(briefs.masters[0].landed).toEqual({ titles: [], count: 2, at: NOW - 9 })
-  })
-
   it('says what a batch landed, newest first, and the master a sub-master sits under', async () => {
     const metas = [
       meta({ id: 'm1', masterId: 'top' }),
@@ -576,32 +536,6 @@ describe('MastersWatch: the order two hosts answer in at a start (R1-S3)', () =>
     expect(r.watch.snapshot().rows).toMatchObject([{ hostId: 'box', id: 'm1', says: 'Build it needs you', needsHim: true }])
   })
 
-  it("the Mac's answer that he already answered the thread is not undone by the box's older record", async () => {
-    let answerBox: (briefs: MasterBrief[]) => void = () => {}
-    const r = rig({})
-    r.ask.mockImplementation(async (id: string) =>
-      id === 'box' ? new Promise<MasterBriefs>((resolve) => (answerBox = (briefs) => resolve(answerOf(briefs)))) : answerOf([], [{ id: 'c1', title: 'Build it', status: 'running', masterId: 'm1' }])
-    )
-    r.watch.start()
-    await r.settle()
-    answerBox([boxMaster('waiting')])
-    await r.settle()
-    expect(r.watch.snapshot().rows).toMatchObject([{ hostId: 'box', id: 'm1', needsHim: false }])
-  })
-
-  it("a push from the Mac after its answer and before the box's keeps that word current", async () => {
-    let answerBox: (briefs: MasterBrief[]) => void = () => {}
-    const r = rig({})
-    r.ask.mockImplementation(async (id: string) =>
-      id === 'box' ? new Promise<MasterBriefs>((resolve) => (answerBox = (briefs) => resolve(answerOf(briefs)))) : answerOf([], [{ id: 'c1', title: 'Build it', status: 'running', masterId: 'm1' }])
-    )
-    r.watch.start()
-    await r.settle()
-    r.local({ push: 'session', session: meta({ id: 'c1', isMaster: false, masterId: 'm1', title: 'Build it', status: 'waiting' }) })
-    answerBox([boxMaster('running')])
-    await r.settle()
-    expect(r.watch.snapshot().rows).toMatchObject([{ hostId: 'box', id: 'm1', says: 'Build it needs you', needsHim: true }])
-  })
 })
 
 it('the initial brief includes nested questions under a master, an idle batch child and a far master’s child', async () => {

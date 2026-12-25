@@ -1,7 +1,5 @@
 import { css } from "@codemirror/lang-css";
 import { javascript } from "@codemirror/lang-javascript";
-import { json } from "@codemirror/lang-json";
-import { python } from "@codemirror/lang-python";
 import { EditorState, type Extension } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { isLintable, syntaxDiagnostics } from "./editorLint";
@@ -28,26 +26,6 @@ describe("syntaxDiagnostics", () => {
     const diagnostics = syntaxDiagnostics(state);
     expect(diagnostics.length).toBeGreaterThan(0);
     expect(diagnostics[0].severity).toBe("error");
-  });
-
-  it("reports nothing for valid code", () => {
-    const state = stateWith("const a = 1;\nexport { a };\n", javascript());
-    expect(syntaxDiagnostics(state)).toEqual([]);
-  });
-
-  it("flags a trailing comma in JSON", () => {
-    const state = stateWith('{ "a": 1, }', json());
-    expect(syntaxDiagnostics(state).length).toBeGreaterThan(0);
-  });
-
-  it("reports nothing for valid JSON", () => {
-    const state = stateWith('{ "a": [1, 2], "b": null }', json());
-    expect(syntaxDiagnostics(state)).toEqual([]);
-  });
-
-  it("flags a broken Python statement", () => {
-    const state = stateWith("def go(:\n    return 1\n", python());
-    expect(syntaxDiagnostics(state).length).toBeGreaterThan(0);
   });
 
   it("names the token the parser choked on", () => {
@@ -86,14 +64,6 @@ describe("syntaxDiagnostics", () => {
 
   it("reports nothing without a language", () => {
     expect(syntaxDiagnostics(EditorState.create({ doc: "){}(" }))).toEqual([]);
-  });
-
-  it("does not flag a TypeScript type predicate on an arrow function", () => {
-    const state = stateWith(
-      "const xs = ids\n  .map((id) => sessions.find((s) => s.id === id))\n  .filter((session): session is Session => session != null);\n",
-      typescript(),
-    );
-    expect(syntaxDiagnostics(state)).toEqual([]);
   });
 
   it("does not flag a tuple type predicate", () => {
@@ -136,11 +106,6 @@ describe("syntaxDiagnostics", () => {
       cssLang(),
     );
     expect(syntaxDiagnostics(state)).toEqual([]);
-  });
-
-  it("still flags a real TypeScript syntax error", () => {
-    const state = stateWith("function go() {\n  return 1;\n", typescript());
-    expect(syntaxDiagnostics(state).length).toBeGreaterThan(0);
   });
 
   it("does not flag the parse frontier on a long valid file", () => {

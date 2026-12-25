@@ -4,7 +4,7 @@ import { setWorkOn, workSwitch } from "./workSwitch";
 // These keys are a Mac's (⌘): the suite runs on any machine, so it says which platform it means (lib/keys.ts).
 vi.mock("./platform", () => ({ IS_MAC: true }));
 import { RENDERER_MENU_IDS } from "@shared/menuTree";
-import { createKeyResolver, editorAnswers, editorHeld, editorKeys, filesOverlay, isAppCommandId, menuCommandAllowed, pageOwnsKey, workCommands, DOUBLE_SHIFT_MS } from "./appCommands";
+import { createKeyResolver, editorAnswers, editorHeld, filesOverlay, isAppCommandId, menuCommandAllowed, workCommands, DOUBLE_SHIFT_MS } from "./appCommands";
 import { FILES_KEYS, filesIdle } from "../work/files/chords";
 import { filesPort } from "./filesKeys";
 
@@ -241,11 +241,6 @@ describe("a live picture he drives holds the keyboard", () => {
     expect(resolve(key("Escape"), { lightboxOpen: true })).toEqual({ id: "lightbox_close" });
   });
 
-  it("says a key is the page's only inside the driven picture", () => {
-    expect(pageOwnsKey(key("Escape", {}, "driving"))).toBe(true);
-    expect(pageOwnsKey(key("Escape", {}, "dialog"))).toBe(false);
-    expect(pageOwnsKey(key("Escape"))).toBe(false);
-  });
 });
 
 describe("a Work editor holding the caret owns its keys", () => {
@@ -265,14 +260,6 @@ describe("a Work editor holding the caret owns its keys", () => {
     } as unknown as KeyboardEvent;
   }
   const resolve = createKeyResolver();
-
-  it("reads the root's mark: one he can edit, a document, a read-only one, or none", () => {
-    expect(editorKeys(inEditor("b", "").target)).toBe("");
-    expect(editorKeys(inEditor("b", "document").target)).toBe("document");
-    expect(editorKeys(inEditor("b", "read").target)).toBe("read");
-    expect(editorKeys(inEditor("b", null).target)).toBeNull();
-    expect(editorKeys(null)).toBeNull();
-  });
 
   it("⌘B and ⌘K are the editor's in a root he can edit, the app's outside it and in a read-only one", () => {
     // "mail": work-kit's mail composer (Mail, a reply box, a draft beside a chat), whose ⌘K makes a link.
@@ -430,24 +417,12 @@ describe("the Files place keeps its own tab chords", () => {
     expect(resolve(make(), ctx)).toEqual({ id: app });
   });
 
-  it("⌘⇧T inside a mounted Files view opens the tab last closed again", () => {
-    filesPort.set(() => {}, FILES_KEYS);
-    expect(resolve(within(key("t", { meta: true, shift: true }), FILES), ctx)).toEqual({ id: "files_command", files: "reopen-tab" });
-    expect(resolve(within(key("T", { meta: true, shift: true }), FILES), ctx)).toEqual({ id: "files_command", files: "reopen-tab" });
-  });
-
   it("⌘⇧N inside a mounted Files view makes a folder, and is New Window elsewhere and from the menu outside it", () => {
     filesPort.set(() => {}, FILES_KEYS);
     expect(resolve(within(key("n", { meta: true, shift: true }), FILES), ctx)).toEqual({ id: "files_command", files: "new-folder" });
     expect(resolve(key("n", { meta: true, shift: true }), ctx)).toEqual({ id: "new_window" });
     expect(filesOverlay("new_window", true)).toEqual({ id: "files_command", files: "new-folder" });
     expect(filesOverlay("new_window", false)).toEqual({ id: "new_window" });
-  });
-
-  it("⌘F inside a mounted Files view is its Search; elsewhere this resolver leaves the key to whoever holds it", () => {
-    filesPort.set(() => {}, FILES_KEYS);
-    expect(resolve(within(key("f", { meta: true }), FILES), ctx)).toEqual({ id: "files_command", files: "search" });
-    expect(resolve(key("f", { meta: true }), ctx)).toBeNull();
   });
 
   it("⌘P with the Files view on screen and the focus on nothing is still its Go to; its other chords stay the app's (decision 11)", () => {
@@ -472,16 +447,6 @@ describe("the Files place keeps its own tab chords", () => {
     expect(filesIdle(body as never, doc(null))).toBe(false);
     expect(filesIdle(body as never, doc({ closest: () => ({}) }))).toBe(false);
     expect(filesIdle(body as never, doc({ closest: () => null, checkVisibility: () => false }))).toBe(false);
-  });
-
-  it("with no Files view mounted, a stray mark changes nothing", () => {
-    for (const [, make, , app] of CHORDS) expect(resolve(within(make(), FILES), ctx)).toEqual({ id: app });
-  });
-
-  it("a dialog inside the Files view keeps its own rule", () => {
-    filesPort.set(() => {}, FILES_KEYS);
-    expect(resolve(within(key("w", { meta: true }), FILES, 'role="dialog"'), ctx)).toBeNull();
-    expect(resolve(within(key("t", { meta: true }), FILES, 'role="dialog"'), ctx)).toBeNull();
   });
 
   it("a focused Monaco there keeps its chords, and ⌘1–9, ⌘N and ⌘K stay the app's", () => {

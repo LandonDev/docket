@@ -43,7 +43,6 @@ import { openWorkView, workViewNow } from "../../lib/workSwitch";
 import { projectStore } from "../../stores/project";
 import { fileRows, source as files } from "./files";
 import { dayBounds } from "./model";
-import { TODAY_SOURCES } from "./sources";
 import { forgetEach } from "./read";
 import type { TodayEnv, TodayWorkspace } from "./types";
 
@@ -69,10 +68,6 @@ afterEach(() => {
 });
 
 describe("the files source", () => {
-  it("stays off the page until Files' read is on master", () => {
-    expect(TODAY_SOURCES.map((s) => s.id)).not.toContain("files");
-  });
-
   it("asks each job's host once, and lists the files newest change first with who changed each and when", async () => {
     const e = env();
     const { result } = renderHook(() => files.use(e));

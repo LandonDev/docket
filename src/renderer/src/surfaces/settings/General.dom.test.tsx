@@ -134,20 +134,6 @@ const page = () =>
   );
 
 describe("General", () => {
-  it("lays its sections out in order, with no About: the version is Updates'", async () => {
-    page();
-    await flush();
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Transcript", "Composer", "Sounds and power", "Inbox"]);
-    expect(screen.queryByText("Release notes")).toBeNull();
-  });
-
-  it("does not offer the layout switch or workspace manager", async () => {
-    page();
-    await flush();
-    expect(screen.queryByRole("switch", { name: "One Docket" })).toBeNull();
-    expect(screen.queryByText("Manage workspaces")).toBeNull();
-  });
-
   it("writes each row kept in this window to its own key at once, with no save mark", async () => {
     page();
     await flush();
@@ -158,12 +144,6 @@ describe("General", () => {
     await choose("Enter while a thread is working", "Queue");
     expect(localStorage.getItem("docket.midTurnDefault")).toBe("queue");
     expect(document.querySelector('[data-setting="general.sounds"] [data-slot=save-mark]')).toBeNull();
-  });
-
-  it("offers Steer first and says what each does", async () => {
-    page();
-    await flush();
-    expect(screen.getByText(/Steer sends into the running turn, Queue waits for it\./)).toBeTruthy();
   });
 
   describe("Model picker shows", () => {

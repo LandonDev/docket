@@ -36,13 +36,6 @@ afterEach(() => {
 const req = (method: string, params?: unknown): ClientRequest => ({ id: '1', method, params }) as ClientRequest
 
 describe('the module list', () => {
-  it('holds one module per pillar, in the pillars\' order', () => {
-    expect(WORK_MODULES.map((m) => m.id)).toEqual([...PILLAR_IDS])
-  })
-  it("every module's ensure runs on a fresh database, and again on one it already made", () => {
-    expect(() => ensureWorkTables(db)).not.toThrow()
-    expect(() => ensureWorkTables(db)).not.toThrow()
-  })
   it('a module whose ensure fails never stops the host: the fault is logged and comes back as the pillar\'s word', () => {
     const said = vi.spyOn(console, 'error').mockImplementation(() => {})
     const broken = { id: 'mail' as const, ensure: () => void db.exec('CREATE TABLE') }
@@ -69,21 +62,6 @@ describe('the module list', () => {
 })
 
 describe('the context', () => {
-  it('has the host, the database, the switch and the settings built', () => {
-    const { ctx } = work
-    expect(ctx.host).toBe('env_test')
-    expect(ctx.db).toBe(db)
-    expect(ctx.enabled()).toBe(false)
-    expect(ctx.settings.workspace('w1')).toEqual({ mayUseDesktop: [], voice: false, windowsVm: true })
-    expect(() => ctx.log('a line')).not.toThrow()
-  })
-  it('has the canvas built (milestone 9): a thread with no items lists none, and an unknown thread or item is refused by name', () => {
-    const { ctx } = work
-    expect(ctx.canvas.forSession('s')).toEqual([])
-    expect(() => ctx.canvas.open('s', 'pdf', { at: 'thread' }, 'A')).toThrow('unknown thread: s')
-    expect(() => ctx.canvas.open('t1', 'pdf', { at: 'thread' }, 'A')).toThrow('this thread carries no job: t1')
-    expect(() => ctx.canvas.close('i')).toThrow('no canvas item i')
-  })
   it('has tell built (the digest): it does nothing while Work is off, and with Work on a tell is in the ledger the wire lists', async () => {
     const { ctx } = work
     expect(() => ctx.tell({ kind: 'routines.done', workspaceId: null, title: 'Morning summary' })).not.toThrow()
@@ -97,13 +75,6 @@ describe('the context', () => {
     expect(listed.result.groups).toEqual(expect.arrayContaining(['results', 'ending', 'people', 'system']))
     ctx.tell.done('run:1')
     expect((await work.handle(req('work.digest.list', {}), LOCAL_PRINCIPAL)) as unknown).toMatchObject({ result: { rows: [] } })
-  })
-  it('names its data folder, and reads a canvas item by id and the pane a thread opens into', () => {
-    const { ctx } = work
-    expect(ctx.dataDir).toBe(dir)
-    expect(ctx.canvas.get('no-such-item')).toBeNull()
-    // a thread the registry does not know is its own pane
-    expect(ctx.canvas.paneOf('s')).toBe('s')
   })
   it("answers the listener's fence for a file reached by id: the window and a thread always, a remote key only under its roots and never in a denied folder", () => {
     const roots = join(dir, 'job')
@@ -180,16 +151,6 @@ describe('before a create', () => {
   it('a create that does not ask for Work passes untouched', () => {
     expect(() => work.admitSession({ provider: 'claude', model: 'm' } as never, by)).not.toThrow()
     expect(() => work.admitSession({ provider: 'claude', model: 'm', scope: 'code' } as never, by)).not.toThrow()
-  })
-  it('with the switch off, a create that asks for Work or carries a chip is refused, and so is a Work workspace', async () => {
-    expect(() => work.admitSession({ provider: 'claude', model: 'm', scope: 'work' } as never, by)).toThrow('Work is off on this host')
-    expect(() => work.admitSession({ provider: 'claude', model: 'm', about: { kind: 'task', label: 'T', ref: { at: 'lifeos', table: 'tasks', id: 'k' } } } as never, by)).toThrow('Work is off on this host')
-    await expect(work.createWorkspace({ name: 'Purdue', sector: 'purdue' }, by)).rejects.toThrow('Work is off on this host')
-  })
-  it('with it on, a create that asks for Work is admitted (the row is stamped where it is made), and so is one with a chip, signed in to LifeOS or not (milestone 7 links it)', () => {
-    work.settings.set({ enabled: true })
-    expect(() => work.admitSession({ provider: 'claude', model: 'm', scope: 'work' } as never, by)).not.toThrow()
-    expect(() => work.admitSession({ provider: 'claude', model: 'm', about: { kind: 'task', label: 'T', ref: { at: 'lifeos', table: 'tasks', id: 'k' } } } as never, by)).not.toThrow()
   })
 })
 

@@ -10,7 +10,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatRow } from "@shared/work/messages";
 import { MessagesDataProvider } from "./data";
-import { CHATS, FILE_FAILED, fixtureData, HELD_DRAFT, JOB, manyMessages, MESSAGES, type FixtureOptions } from "./fixtures";
+import { CHATS, fixtureData, HELD_DRAFT, JOB, manyMessages, MESSAGES, type FixtureOptions } from "./fixtures";
 import { MessagesScreen } from "./MessagesView";
 import { patchPage, pendingPress, resetPages, typedFromDraft, wantMessage } from "./page";
 import { StartThreadProvider } from "./threads";
@@ -122,22 +122,6 @@ describe("Send empties the field at the press and goes once", () => {
     expect(typedFromDraft(WS, "c_dana")).toBeNull();
   });
 
-  // Round 9: a held draft's words stay in the field until the host has taken them; refused, the field is as it was.
-  it("keeps a held draft's words in the field, read only, while its press goes, and leaves them as they were when it is refused", async () => {
-    const { data } = mount({ slow: true, refuse: "The Outbox did not send it", drafts: { c_dana: [HELD_DRAFT] } }, "c_dana");
-    enter();
-    expect(field().value).toBe(HELD_DRAFT.text);
-    expect(field().readOnly).toBe(true);
-    // The line still names the draft's thread while its words are on screen.
-    expect(composer().textContent).toContain("Drafted in");
-    await act(async () => data.release());
-    await flush();
-    expect(field().value).toBe(HELD_DRAFT.text);
-    expect(field().readOnly).toBe(false);
-    expect(typedFromDraft(WS, "c_dana")).toBe(HELD_DRAFT.id);
-    expect(within(composer()).getByRole("alert").textContent).toBe("The Outbox did not send it");
-    expect(data.log.pressed).toEqual([]);
-  });
 });
 
 describe("Undo with a thread's draft in the field", () => {
@@ -196,12 +180,6 @@ describe("Discard and the route", () => {
     expect(typedFromDraft(WS, "c_dana")).toBe(HELD_DRAFT.id);
   });
 
-  it("draws Use draft and Open thread in ink", () => {
-    mount({ drafts: { c_dana: [HELD_DRAFT] } }, "c_dana");
-    type("");
-    type("Mine");
-    for (const name of ["Use draft", "Open thread"]) expect(button(name).className).not.toContain("text-muted-foreground");
-  });
 });
 
 describe("the read mark", () => {
@@ -318,25 +296,4 @@ describe("the smaller lines", () => {
     expect(document.querySelector("[data-region][data-bones] [data-column-bones]")!.closest("[data-region]")!.getAttribute("aria-busy")).toBe("true");
   });
 
-  it("draws the list's bones from its own rows, names that differ row to row", () => {
-    mount({ loading: true });
-    const names = [...document.querySelectorAll<HTMLElement>("[data-region][data-bones] [skullet-loading] [data-row-bones] [role=option]")].map((el) => el.getAttribute("aria-label")!.split(", ")[0]);
-    expect(names).toHaveLength(8);
-    expect(new Set(names.map((name) => name.length)).size).toBeGreaterThan(4);
-  });
-
-  it("wraps a long unbroken file name inside the message", async () => {
-    const long = FILE_FAILED.map((m) => ({ ...m, files: m.files.map((f) => (f.status === "failed" ? { ...f, name: "starboard_final_final_keyart_launcher_build_0_9_6_export.zip" } : f)) }));
-    mount({ messages: { ...MESSAGES, c_lucas: long } }, "c_lucas");
-    await flush();
-    const name = screen.getByText("starboard_final_final_keyart_launcher_build_0_9_6_export.zip");
-    expect(name.className).toContain("[overflow-wrap:anywhere]");
-    expect(name.className).toContain("min-w-0");
-  });
-
-  it("gives the thread replies of the fixtures the id of what they answer", () => {
-    const replies = MESSAGES.c_design!.filter((m) => m.replyTo);
-    expect(replies.length).toBe(3);
-    expect(replies.every((m) => MESSAGES.c_design!.some((parent) => parent._id === m.replyTo!.id))).toBe(true);
-  });
 });

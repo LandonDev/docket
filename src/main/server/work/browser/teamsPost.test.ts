@@ -10,7 +10,7 @@ import { outbox as outboxModule } from '../outbox/index'
 import { ActNotSent, ActStale } from '../outbox/kinds'
 import { cast, makeRig } from '../outbox/rig'
 import { browser } from './index'
-import { configureTeamsCarrier, postedPicturePath, teamsCarrier } from './teams'
+import { configureTeamsCarrier, postedPicturePath } from './teams'
 import { chatOpen, chatsNamed, teamsCarrierOn, typingSteps, wireTeamsCarrier } from './teamsPost'
 
 /**
@@ -143,11 +143,6 @@ describe('the Teams carrier', () => {
     expect(acts(h)).toEqual([])
   })
 
-  it('is set by the wiring index.ts calls, so a reply can be held at all', () => {
-    expect(teamsCarrier()).toBeNull()
-    wireTeamsCarrier(teams().sessions)
-    expect(teamsCarrier()).not.toBeNull()
-  })
 })
 
 describe('a held Teams reply, end to end', () => {

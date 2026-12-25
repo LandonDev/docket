@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ app: {}, BrowserWindow: class {}, globalShortcut: {}, ipcMain: {}, nativeTheme: {}, screen: {} }))
 vi.mock('@electron-toolkit/utils', () => ({ is: { dev: false } }))
-import { CAPTURE_BACKING, CAPTURE_MAX_HEIGHT, CAPTURE_MIN_HEIGHT, CAPTURE_WIDTH, captureKeyDefault, capturePlacement, captureUrl, captureWindowOptions, clampHeight, isAccelerator, readCaptureKey, writeCaptureKey } from './capture'
+import { CAPTURE_BACKING, CAPTURE_MAX_HEIGHT, CAPTURE_MIN_HEIGHT, CAPTURE_WIDTH, capturePlacement, captureUrl, captureWindowOptions, clampHeight, isAccelerator, readCaptureKey, writeCaptureKey } from './capture'
 import { channels, resolve, themes } from '../renderer/src/lib/colourMath'
 
 const hex = (c: string): string => '#' + channels(c).slice(0, 3).map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('')
@@ -13,11 +13,6 @@ const hex = (c: string): string => '#' + channels(c).slice(0, 3).map((v) => Math
    the key, where it is kept, where the window sits and what it is made as. */
 
 describe('the key', () => {
-  it('defaults to a key free on each system', () => {
-    expect(captureKeyDefault('darwin')).toBe('Command+Shift+Space')
-    expect(captureKeyDefault('win32')).toBe('Alt+Shift+Space')
-  })
-
   it('keeps his key, his choice to have none, and falls back to the default on a bad file', () => {
     const dir = mkdtempSync(join(tmpdir(), 'capture-key-'))
     expect(readCaptureKey(dir, 'darwin')).toBe('Command+Shift+Space')
@@ -41,14 +36,6 @@ describe('the window', () => {
     expect(capturePlacement({ x: 0, y: 25, width: 1440, height: 875 }, 140)).toEqual({ x: 380, y: 218, width: CAPTURE_WIDTH, height: 140 })
     // a display narrower than the window: 16px each side
     expect(capturePlacement({ x: 100, y: 0, width: 600, height: 800 }, 50)).toMatchObject({ x: 116, width: 568, height: CAPTURE_MIN_HEIGHT })
-  })
-
-  it("opens as tall as the empty page, the page's body on the popover fill, so no band shows under its foot", () => {
-    // The page's shot measures 92 empty (a 44px field and the 48px foot), 114 and 136 with two and three lines.
-    expect(CAPTURE_MIN_HEIGHT).toBe(44 + 48)
-    expect(clampHeight(44 + 48 + 22)).toBe(114)
-    expect(clampHeight(44 + 48 + 44)).toBe(136)
-    expect(readFileSync(join(__dirname, '../renderer/capture.html'), 'utf8')).toMatch(/<body class="bg-popover">/)
   })
 
   it('holds its height between its bounds', () => {

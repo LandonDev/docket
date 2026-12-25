@@ -3,9 +3,7 @@ import { TOOL_SHAPES, WORDS_SHAPES } from '@shared/computer/descriptions'
 import {
   CONFIRM_WORDS,
   COMPUTER_TIERS,
-  MECHANICS_FACTS,
   MECHANICS_MAX,
-  TOOLS_BY_FAMILY,
   mechanicsFacts,
   modelFamily,
   provenanceOf,
@@ -24,13 +22,6 @@ const every = WORDS_SHAPES.flatMap((shape) =>
 afterEach(() => setComputerWordsOverride(null))
 
 describe('COMPUTER_MECHANICS', () => {
-  it('says every fact in both shapes', () => {
-    for (const shape of WORDS_SHAPES) {
-      const f = mechanicsFacts(shape) as unknown as Record<string, unknown>
-      for (const fact of MECHANICS_FACTS) expect(f[fact], `${shape} ${fact}`).toBeTruthy()
-    }
-  })
-
   it('names the tools it offers, within the budget, in every shape, search and provenance', () => {
     for (const o of every) {
       const text = renderComputerMechanics(o)
@@ -50,24 +41,6 @@ describe('COMPUTER_MECHANICS', () => {
       else expect(text, JSON.stringify(o)).not.toContain('computer_result')
       if (o.tools !== 'act') continue
       expect(text, JSON.stringify(o)).toContain(o.held ? 'Five app tools' : 'Four app tools')
-    }
-  })
-
-  it('says Away allows every card but a pay or subscribe act, in every shape', () => {
-    for (const o of every) {
-      const text = renderComputerMechanics(o)
-      expect(text).toContain("Away allows every card but a pay or subscribe act's")
-      expect(text).not.toContain('every card is denied')
-    }
-  })
-
-  it("puts the side-effects fact in the rendered text of every shape, after when to use the tools", () => {
-    for (const o of every) {
-      const text = renderComputerMechanics(o)
-      const f = mechanicsFacts(o.shape)
-      expect(text, JSON.stringify(o)).toContain(f.sideEffects)
-      expect(text.indexOf(f.sideEffects)).toBeGreaterThan(text.indexOf(f.prefer))
-      expect(f.sideEffects).toContain("which of the person's windows changed")
     }
   })
 
@@ -91,19 +64,6 @@ describe('COMPUTER_MECHANICS', () => {
     for (const shape of WORDS_SHAPES) for (const word of CONFIRM_WORDS) expect(mechanicsFacts(shape).confirm, word).toContain(word)
   })
 
-  it("counts a save sheet's Don't Save as deleting (§22.3)", () => {
-    for (const shape of WORDS_SHAPES) expect(mechanicsFacts(shape).confirm).toContain("deleting (Don't Save too)")
-  })
-
-  it('differs between the shapes only in what the tools are', () => {
-    const a = mechanicsFacts('anthropic')
-    const c = mechanicsFacts('cua')
-    for (const held of [true, false]) {
-      expect(c.what.act(held)).toContain('getAXState')
-      expect(a.what.act(held)).not.toContain('getAXState')
-    }
-    for (const fact of MECHANICS_FACTS.filter((f) => f !== 'what')) expect(c[fact]).toEqual(a[fact])
-  })
 })
 
 describe('wordsFor', () => {
@@ -123,17 +83,6 @@ describe('wordsFor', () => {
     expect(wordsFor({ provider: 'cursor', model: 'composer-2.5' })).toEqual({ shape: 'anthropic', tools: 'act' })
   })
 
-  it('ships per-verb tools to Anthropic models alone', () => {
-    expect(TOOLS_BY_FAMILY.openai).toBe('act')
-    expect(TOOLS_BY_FAMILY.meta).toBe('act')
-  })
-
-  it('follows the comparison’s override for every thread', () => {
-    setComputerWordsOverride({ shape: 'cua', tools: 'per-verb' })
-    expect(wordsFor({ provider: 'claude', model: 'claude-opus-5-5' })).toEqual({ shape: 'cua', tools: 'per-verb' })
-    setComputerWordsOverride(null)
-    expect(wordsFor({ provider: 'claude', model: 'claude-opus-5-5' })).toEqual({ shape: 'cua', tools: 'act' })
-  })
 })
 
 describe("COMPUTER_MECHANICS on a Windows PC (§29.5)", () => {

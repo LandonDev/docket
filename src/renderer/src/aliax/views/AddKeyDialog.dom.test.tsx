@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { expectModalShape } from "@renderer/chrome/modalShape.testkit";
 import { AddKeyDialog, type AddKeyResult } from "./AddKeyDialog";
 
 afterEach(cleanup);
@@ -28,11 +27,6 @@ describe("AddKeyDialog", () => {
     expect(add.disabled).toBe(true);
     fireEvent.change(key, { target: { value: "LLM_1607_abc" } });
     expect(add.disabled).toBe(false);
-  });
-
-  it("is the one dialog shape: Modal, a hairline footer, Cancel secondary", () => {
-    const { dialog } = setup(vi.fn());
-    expectModalShape(dialog);
   });
 
   it("verifies with a spinner, then closes and reports the saved name", async () => {

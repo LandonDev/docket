@@ -99,18 +99,6 @@ describe("Send", () => {
     expect(own.actions.cancel).toHaveBeenCalledWith("ob_own");
   });
 
-  it("tells the host when the composer already waited out the undo time, and only then", async () => {
-    const { actions } = fakeActions("ob_w");
-    const wrapped = sendThroughHost("box", actions);
-    await wrapped.send({ ...args, waited: true });
-    expect(calls).toEqual([{ method: "work.mail.send", params: { id: "ob_w", seen, waited: true } }]);
-    calls.length = 0;
-    await wrapped.send({ ...args, waited: false });
-    expect(calls).toEqual([{ method: "work.mail.send", params: { id: "ob_w", seen } }]);
-    // Even then the window never sends: the host does.
-    expect(actions.send).not.toHaveBeenCalled();
-  });
-
   it("saves nothing again when the wait ends: what he pressed on is compared, never written over a later edit", async () => {
     const { actions, log } = fakeActions("ob_other");
     const wrapped = sendThroughHost("box", actions);

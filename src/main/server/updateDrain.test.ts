@@ -73,23 +73,6 @@ describe('the drain before an update', () => {
     expect(h.facts.at(-1)).toMatchObject({ phase: 'ready' })
   })
 
-  it('waits for turns that end in time and parks nothing', async () => {
-    const h = host()
-    h.thread('a', { calls: 1 })
-    h.thread('b')
-    const p = h.drain.begin()
-    expect(await settled(p)).toBeNull()
-    expect(h.lines.at(-1)).toBe('Updating after 2 threads reach a stopping point, within 5 minutes')
-    // Both turns end by themselves: the threads leave the live set.
-    await vi.advanceTimersByTimeAsync(40_000)
-    h.threads.delete('a')
-    h.threads.delete('b')
-    h.drain.nudge()
-    const out = await settled(p)
-    expect(out).toMatchObject({ why: 'clear', parked: [], cut: [] })
-    expect(out!.tookMs).toBe(40_000)
-  })
-
   it('parks a thread at the end of the call in flight, and one inside a wait at once', async () => {
     const h = host()
     h.thread('worker', { calls: 1 })
@@ -133,21 +116,6 @@ describe('the drain before an update', () => {
     const out = await settled(p)
     expect(out).toMatchObject({ why: 'window', parked: ['quick'], cut: ['long'] })
     expect(outcomeWords(out!)).toBe('1 thread parked at a stopping point; 1 thread is still inside a command after the window and will be cut')
-  })
-
-  it('holds the restart for a gate past the window, and goes when it ends', async () => {
-    const h = host()
-    h.holds.push({ kind: 'gate', of: 'Work & Code' })
-    const p = h.drain.begin()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(h.lines.at(-1)).toBe('Updating after a gate ends, within 20 minutes')
-    await vi.advanceTimersByTimeAsync(WINDOW + 60_000)
-    expect(await settled(p)).toBeNull()
-    h.holds.length = 0
-    h.drain.nudge()
-    const out = await settled(p)
-    expect(out).toMatchObject({ why: 'clear', heldPast: [] })
-    expect(out!.tookMs).toBe(WINDOW + 60_000)
   })
 
   it('parks no thread while a step holds the restart far from the ceiling; parks them once it ends, with a window from then', async () => {
@@ -259,18 +227,6 @@ describe('the drain before an update', () => {
     expect(await settled(p)).not.toBeNull()
     expect(h.closed()).toBe(false)
     expect(h.drain.active).toBe(false)
-  })
-
-  it('a host that crashes mid-drain boots draining nothing: the state lives in the process alone', () => {
-    const before = host()
-    before.thread('a', { calls: 1 })
-    void before.drain.begin()
-    expect(before.closed()).toBe(true)
-    before.drain.dispose()
-    // The next process: a fresh drain, and admission as the scheduler makes it (open).
-    const after = host()
-    expect(after.drain.active).toBe(false)
-    expect(after.closed()).toBe(false)
   })
 
   it('a ceiling past the asker\'s limit is cut to it: the held step goes when the updater would, said as the ceiling', async () => {

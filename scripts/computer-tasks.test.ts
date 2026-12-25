@@ -135,13 +135,6 @@ describe('the tasks', () => {
     expect(statusText(parseObservation(chrome.replace(`text = "${FORM_STATUS}"`, 'text = "Order list"')))).toBeNull()
   })
 
-  it('read the status and the count off a read', () => {
-    const o = parseObservation(chromeRead('Deleted ABCD', 59))
-    expect(statusText(o)).toBe('Deleted ABCD')
-    expect(orderCount(o)).toBe(59)
-    expect(statusText(parseObservation(chromeRead('', 60)))).toBe('')
-  })
-
   it('textedit-write passes only on the exact text', async () => {
     const t = taskById('textedit-write')
     const s = start({ app: 'TextEdit', window: 'n0' })

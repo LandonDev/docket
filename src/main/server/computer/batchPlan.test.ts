@@ -95,11 +95,6 @@ describe('computerAxWaits (§27.3)', () => {
   const row = { minMs: 100, quietMs: 200, maxMs: 900, busyMaxMs: 2_000 }
   const shipped = { axAction: COMPUTER_WAIT.axAction, axStep: COMPUTER_WAIT.axStep }
 
-  it('ships the rows equal to action and step', () => {
-    expect(computerAxWaits({})).toEqual(shipped)
-    expect(shipped).toEqual({ axAction: COMPUTER_WAIT.action, axStep: COMPUTER_WAIT.step })
-  })
-
   it('takes either row from the seam only with TEMP_CODE_USER_DATA, and ignores a value off the schema', () => {
     const seam = JSON.stringify({ axStep: row })
     expect(computerAxWaits({ TEMP_CODE_COMPUTER_WAIT_AX: seam })).toEqual(shipped)

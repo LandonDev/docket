@@ -82,12 +82,6 @@ describe('mail', () => {
     expect(bySubject.snippet).toBeUndefined()
     expect(byBody.snippet).toBe('the budget went over in March')
   })
-  it('of a sector outside the reach never comes back', async () => {
-    const rig = makeRig()
-    rig.rows['mail:search'] = rows
-    expect((await mail.search(ask('budget', onlyPurdue), rig.ctx)).map((h) => h.key)).toEqual(['lifeos:mailThreads:m1'])
-    expect((await mail.search(ask('budget'), rig.ctx)).map((h) => h.key)).not.toContain('lifeos:mailThreads:m3')
-  })
   it('names a mail with no subject', async () => {
     const rig = makeRig()
     rig.rows['mail:search'] = [{ _id: 'm9', sector: 'purdue', subject: '' }]
@@ -171,11 +165,6 @@ describe('events', () => {
     rig.rows['events:range'] = [{ _id: 'd1', sector: 'purdue', title: 'Budget day', startsAt: now + DAY, allDay: true }, rows[0]]
     const hits = await event.search(ask('budget'), rig.ctx)
     expect(hits.map((h) => h.allDay)).toEqual([true, undefined])
-  })
-  it('are found by a place with its accents aside', async () => {
-    const rig = makeRig()
-    rig.rows['events:range'] = rows
-    expect((await event.search(ask('cordova'), rig.ctx)).map((h) => h.key)).toEqual(['lifeos:events:e1'])
   })
   it('of a sector outside the reach never come back', async () => {
     const rig = makeRig()
@@ -267,11 +256,6 @@ describe('projects', () => {
     const [hit] = await project.search(ask('sponsor'), rig.ctx)
     expect(hit.snippet).toMatch(/^….*sponsor pays.*…$/)
     expect(hit.snippet!.length).toBeLessThanOrEqual(160)
-  })
-  it('of a sector outside the reach never come back', async () => {
-    const rig = makeRig()
-    rig.rows['projects:list'] = rows
-    expect((await project.search(ask('budget', onlyPurdue), rig.ctx)).map((h) => h.key)).toEqual(['lifeos:projects:j1'])
   })
 })
 

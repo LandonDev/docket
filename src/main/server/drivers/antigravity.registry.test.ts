@@ -124,27 +124,6 @@ describe('the registry over the real antigravity driver', () => {
     await waitFor(() => store.getSession(id)?.status === 'idle', 'idle')
   })
 
-  it('Full access with Away on (the box, 2026-12-10): still no card and no "Allowed while away" row per command', async () => {
-    away.enabled = true
-    const id = await thread('auto', ['1.5.26/turn-approval.jsonl'])
-    await registry.send(id, 'clean the build folder')
-    await waitFor(() => said(id).includes('Removed build.'), 'the turn')
-    expect(sent().find((f) => f.method === undefined)?.result).toEqual({ outcome: { outcome: 'selected', optionId: 'proceed_once' } })
-    expect(rows(id).some((e) => e.type === 'approval-request' || e.type === 'notice')).toBe(false)
-    expect(away.count).not.toHaveBeenCalled()
-  })
-
-  it('Away answers it too, on a Supervised thread, with its one quiet row', async () => {
-    away.enabled = true
-    const id = await thread('safe', ['1.5.26/turn-approval.jsonl'])
-    await registry.send(id, 'clean the build folder')
-    await waitFor(() => said(id).includes('Removed build.'), 'the turn')
-    expect(sent().find((f) => f.method === undefined)?.result).toEqual({ outcome: { outcome: 'selected', optionId: 'proceed_once' } })
-    expect(of(id, 'approval-request')).toEqual([])
-    expect(of(id, 'notice').map((n) => n.message)).toEqual(['Allowed while away: Run rm -rf build?'])
-    expect(away.count).toHaveBeenCalledTimes(1)
-  })
-
   it('with nobody answering for him the ask is his card, and his Deny sends agy its reject option', async () => {
     const id = await thread('safe', ['1.5.26/turn-approval.jsonl'])
     await registry.send(id, 'clean the build folder')

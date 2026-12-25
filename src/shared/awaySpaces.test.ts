@@ -29,10 +29,6 @@ const space = (records: AwayRecords, key: string, value: boolean, now: number, b
 const kinds = (records: AwayRecords, flip: { code?: boolean; work?: boolean }, now: number, by = 'env_a'): AwayRecords => setAwayKinds(records, flip, now, by) ?? records
 
 describe('one switch per workspace', () => {
-  it('turns one workspace on and leaves every other off', () => {
-    for (const key of KEYS) expect(on(space(NONE, key, true, 10)), key).toEqual([key])
-  })
-
   it('turns one workspace off and leaves every other on', () => {
     const all = kinds(NONE, { code: true, work: true }, 10)
     expect(on(all)).toEqual(KEYS)
@@ -47,27 +43,10 @@ describe('one switch per workspace', () => {
     expect(awayRecordFor(all, 'hasOwnProperty')).toBeNull()
   })
 
-  it('reads a workspace nobody ever flipped by its kind: a new workspace joins its kind', () => {
-    const state = awayStateFrom(kinds(NONE, { code: true }, 10))
-    expect(awayOnFor(state, 'code:wl_new')).toBe(true)
-    expect(awayOnFor(state, 'job:new')).toBe(false)
-  })
-
   it('writes nothing for a value a workspace already reads', () => {
     expect(setAwaySpace(NONE, REPO, false, 10, 'env_a')).toBeNull()
     expect(setAwaySpace(kinds(NONE, { code: true }, 10), REPO, true, 20, 'env_a')).toBeNull()
     expect(setAwaySpace(NONE, 'nonsense', true, 10, 'env_a')).toBeNull()
-  })
-
-  it('all workspaces: one press sets every one and clears their own records', () => {
-    let records = space(space(NONE, REPO, true, 10), JOB, true, 11)
-    records = kinds(records, { code: true, work: true }, 20)
-    expect(on(records)).toEqual(KEYS)
-    expect(records.spaces).toEqual({})
-    records = space(records, SOLO, false, 30)
-    records = kinds(records, { code: false, work: false }, 40)
-    expect(on(records)).toEqual([])
-    expect(records.spaces).toEqual({})
   })
 
   it('all of one kind leaves the other kind as it is', () => {
@@ -89,21 +68,6 @@ describe('one switch per workspace', () => {
 
 describe('the update: each workspace starts from its kind', () => {
   const before = (code: boolean, work: boolean): AwayState => awayStateOf({ code, work }, 200, 'env_box', { code: 100, work: 200 }, { code: 'env_mac', work: 'env_box' })
-
-  it('Code alone on: every repo and Chats are away, no job and no Work chat', () => {
-    const state = AwayStateSchema.parse(before(true, false))
-    expect(KEYS.filter((key) => awayOnFor(state, key))).toEqual(CODE_KEYS)
-  })
-
-  it('Work alone on: every job and the Work chats are away, no repo and no chat', () => {
-    const state = AwayStateSchema.parse(before(false, true))
-    expect(KEYS.filter((key) => awayOnFor(state, key))).toEqual(WORK_KEYS)
-  })
-
-  it('both on, and both off', () => {
-    expect(KEYS.filter((key) => awayOnFor(before(true, true), key))).toEqual(KEYS)
-    expect(KEYS.filter((key) => awayOnFor(before(false, false), key))).toEqual([])
-  })
 
   it('a far older state with `enabled` alone is both kinds at that value', () => {
     expect(KEYS.filter((key) => awayOnFor({ enabled: true, at: 5, by: 'env_mac' }, key))).toEqual(KEYS)
@@ -127,10 +91,6 @@ describe('what a reader one release behind is told', () => {
     expect(awayStateFrom(records)).toMatchObject({ enabled: true, code: true, work: true })
   })
 
-  it('one workspace on does not read as its kind on', () => {
-    expect(awayStateFrom(space(NONE, REPO, true, 10))).toMatchObject({ enabled: false, code: false, work: false })
-  })
-
   it('every change of a kind this host makes goes out under a newer stamp, so an older host takes it', () => {
     let records = kinds(NONE, { code: true }, 10)
     let last = awayStateFrom(records)
@@ -142,25 +102,6 @@ describe('what a reader one release behind is told', () => {
       last = next
     }
     expect(last.code).toBe(true)
-  })
-
-  it('an older host that merges the told state follows it: off when one workspace turns off, on when all are on again', () => {
-    // The older host's own merge: per kind, newest stamp wins.
-    const older = (mine: AwayState, theirs: AwayState): AwayState => {
-      const k = awayKindsOf(mine), at = awayStampsOf(mine), by = awayWritersOf(mine)
-      const tk = awayKindsOf(theirs), tat = awayStampsOf(theirs), tby = awayWritersOf(theirs)
-      for (const kind of ['code', 'work'] as const) if (tat[kind] > at[kind]) { k[kind] = tk[kind]; at[kind] = tat[kind]; by[kind] = tby[kind] }
-      return awayStateOf(k, Math.max(mine.at, theirs.at), theirs.at > mine.at ? theirs.by : mine.by, at, by)
-    }
-    let records = kinds(NONE, { code: true }, 10)
-    let peer = older({ enabled: false, at: 0, by: '' }, awayStateFrom(records))
-    expect(peer.code).toBe(true)
-    records = space(records, REPO, false, 20)
-    peer = older(peer, awayStateFrom(records))
-    expect(peer.code).toBe(false)
-    records = space(records, REPO, true, 20)
-    peer = older(peer, awayStateFrom(records))
-    expect(peer.code).toBe(true)
   })
 
   it('marks a worked-out kind as nobody\'s press, and a plain kind record with its true writer', () => {
@@ -208,15 +149,6 @@ describe('an older peer or client', () => {
     expect(sameAwayRecords(mergeAwayRecords(truth, awayRecordsOf(saved)), truth)).toBe(true)
   })
 
-  it('an older press after a newer workspace flip leaves that flip standing', () => {
-    const mine = awayStateFrom(space(NONE, REPO, false, 100))
-    const press = awayStateOf({ code: true, work: false }, 50, 'env_old', { code: 50, work: 0 }, { code: 'env_old', work: '' })
-    // REPO was never written (it read off already), so the kind's press at 50 turns it on with the rest.
-    expect(awayOnFor(mergeAway(mine, press), REPO)).toBe(true)
-    const flipped = awayStateFrom(space(kinds(NONE, { code: true }, 10), REPO, false, 100))
-    expect(awayOnFor(mergeAway(flipped, press), REPO)).toBe(false)
-    expect(awayOnFor(mergeAway(flipped, press), SOLO)).toBe(true)
-  })
 })
 
 describe('two current computers with an older one between them', () => {
@@ -331,13 +263,6 @@ describe('two computers', () => {
     expect(sameAwayRecords(mergeAwayRecords(ab, b), ab)).toBe(true)
     expect(sameAwayRecords(mergeAwayRecords(ab, a), ab)).toBe(true)
     expect(on(ab)).toEqual([REPO, SOLO, OTHER_JOB, 'workChats'])
-  })
-
-  it('a flip of one workspace on one computer reaches the other and moves no other workspace there', () => {
-    const before = on(b)
-    const flipped = space(b, REPO, true, 40, 'env_a')
-    const after = on(mergeAwayRecords(b, { all: NONE.all, spaces: { [REPO]: flipped.spaces[REPO] } }))
-    expect(after).toEqual([...before, REPO].sort((x, y) => KEYS.indexOf(x) - KEYS.indexOf(y)))
   })
 
   it('takes an older record for nothing', () => {

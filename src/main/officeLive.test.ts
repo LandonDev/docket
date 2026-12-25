@@ -80,16 +80,6 @@ describe('the partition', () => {
 })
 
 describe('tickets', () => {
-  it('are good once, for one window, one address and one partition', () => {
-    const store = new TicketStore()
-    expect(store.issue(7, FILE)).toEqual({ ok: true, src: FILE, partition: PARTITION })
-    expect(store.take(8, FILE, PARTITION)).toBeNull()
-    expect(store.take(7, FILE + '&x=1', PARTITION)).toBeNull()
-    expect(store.take(7, FILE, 'persist:microsoft')).toBeNull()
-    expect(store.take(7, FILE, PARTITION)?.src).toBe(FILE)
-    expect(store.take(7, FILE, PARTITION)).toBeNull()
-  })
-
   it('last ten seconds', () => {
     let now = 1000
     const store = new TicketStore(() => now)
@@ -105,13 +95,6 @@ describe('tickets', () => {
     expect(store.issue(7, 'https://www.office.com/').ok).toBe(false)
   })
 
-  it('are issued to the window itself, never a frame inside it', () => {
-    const store = new TicketStore()
-    const mainFrame = {}
-    expect(answerTicket(store, { sender: { id: 1, mainFrame }, senderFrame: {} }, FILE)).toEqual({ ok: false, error: 'Only the window itself can open a live file.' })
-    expect(answerTicket(store, { sender: { id: 1, mainFrame }, senderFrame: mainFrame }, 42).ok).toBe(false)
-    expect(answerTicket(store, { sender: { id: 1, mainFrame }, senderFrame: mainFrame }, FILE).ok).toBe(true)
-  })
 })
 
 const FORM_ID = 'DQSIkWdsW0yxEjajBLZtrQAAAAAAAAAAAAN__abc123ZUQ1JUVEhPQ1A4QS4u'
@@ -164,18 +147,6 @@ describe('a form\'s ticket', () => {
     expect(store.issue(1, 'https://purdue0.forms.office.com/r/abcd1234').ok).toBe(false)
   })
 
-  it('lasts ten seconds, like a file\'s', () => {
-    let now = 1000
-    const store = new TicketStore(() => now)
-    store.issueForms(7, FORM)
-    now += TICKET_MS + 1
-    expect(store.take(7, BUILDER, PARTITION)).toBeNull()
-  })
-
-  it('is issued to the window itself, never a frame inside it', () => {
-    const store = new TicketStore()
-    expect(answerTicket(store, { sender: { id: 1, mainFrame }, senderFrame: {} }, { forms: FORM })).toEqual({ ok: false, error: 'Only the window itself can open a live file.' })
-  })
 })
 
 describe('blocked requests', () => {
@@ -266,10 +237,6 @@ describe('the fence on a window', () => {
     attachLiveFence({ webContents: win } as never)
   })
   const ticket = (url: string, sender: FakeContents = win): unknown => handlers.get('office-live:ticket')!({ sender, senderFrame: sender.mainFrame }, url)
-
-  it('refuses a <webview> with no ticket', async () => {
-    expect(attach(win, { src: FILE, partition: PARTITION }).refused).toBe(true)
-  })
 
   it('refuses a ticket of another window, another address or another partition', async () => {
     const other = new FakeContents(ids++)

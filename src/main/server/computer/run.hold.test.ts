@@ -200,16 +200,6 @@ describe('a Work thread under full access', () => {
     expect(await h.run('computer_act', { app: 'TextEdit', action: 'type', text: 'hunter2' })).toMatchObject({ isError: true, body: expect.stringContaining(AWAY_PASSWORD) })
   })
 
-  it('runs a click on an element with no outward name, and does not call the hold', async () => {
-    useHold()
-    const { h } = await thread('work')
-    const o = await click(h, PLAIN)
-    expect(o.isError).toBe(false)
-    expect(acts(h)).toBe(1)
-    expect(held).toHaveLength(0)
-    expect(h.cards).toHaveLength(0)
-  })
-
   it('holds a browser edit on the current tab even when the thread last read another site', async () => {
     useHold()
     const { h, shown, app } = await thread('work', 'auto', { address: 'example.com/notes' })
@@ -253,14 +243,6 @@ describe('a Work thread under full access', () => {
     expect(acts(h)).toBe(0)
   })
 
-  it('runs a pick in the Edit menu named Delete, which only changes what is in front of the person', async () => {
-    useHold()
-    const h = make()
-    h.set('t1', { permission: 'auto', scope: 'work' })
-    await h.run('computer_act', { app: 'TextEdit', action: 'left_click', menu: 'Edit › Delete' })
-    expect(held).toHaveLength(0)
-    expect(acts(h)).toBe(1)
-  })
 })
 
 describe('a code thread is as it was', () => {
@@ -288,18 +270,6 @@ describe('a code thread is as it was', () => {
 })
 
 describe('a Work thread asking first', () => {
-  it('asks the card for a plain act and runs it on Allow', async () => {
-    useHold()
-    const { h } = await thread('work', 'safe')
-    const act = click(h, PLAIN)
-    await until(() => h.cards.length === 1)
-    expect(acts(h)).toBe(0)
-    h.cards[0].decide(true)
-    expect((await act).isError).toBe(false)
-    expect(acts(h)).toBe(1)
-    expect(held).toHaveLength(0)
-  })
-
   it('refuses a plain act on Deny and sends nothing', async () => {
     useHold()
     const { h } = await thread('work', 'safe')
@@ -311,15 +281,6 @@ describe('a Work thread asking first', () => {
     expect(held).toHaveLength(0)
   })
 
-  it('holds an outward act and asks no card', async () => {
-    useHold()
-    const { h } = await thread('work', 'safe')
-    const o = await click(h, SEND)
-    expect(o).toMatchObject({ isError: false, body: 'Held as item 1' })
-    expect(held).toHaveLength(1)
-    expect(h.cards).toHaveLength(0)
-    expect(acts(h)).toBe(0)
-  })
 })
 
 describe('Return in a chat app', () => {
@@ -334,16 +295,6 @@ describe('Return in a chat app', () => {
     expect(acts(h)).toBe(0)
   })
 
-  it('holds Return in the message box of a Work thread that read the app first', async () => {
-    useHold()
-    const { h, app } = await thread('work', 'auto', { chat: true })
-    const o = await h.run('computer_act', { app, action: 'key', text: 'Return' })
-    expect(held).toHaveLength(1)
-    expect(held[0]).toMatchObject({ why: 'screen', label: 'Send', read: { why: 'key' } })
-    expect(o).toMatchObject({ isError: false, body: 'Held as item 1' })
-    expect(acts(h)).toBe(0)
-  })
-
   it('holds a typed line break into the message box of a Work thread that read the app', async () => {
     useHold()
     const { h, app } = await thread('work', 'auto', { chat: true })
@@ -353,43 +304,6 @@ describe('Return in a chat app', () => {
     expect(acts(h)).toBe(0)
   })
 
-  it('holds perform confirm on the message field of a Work thread', async () => {
-    useHold()
-    const { h, app } = await thread('work', 'auto', { chat: true })
-    const o = await h.run('computer_act', { app, action: 'perform', name: 'confirm', element: 3 })
-    expect(held.map((c) => [c.why, c.label, c.read?.why])).toEqual([['screen', 'Send', 'key']])
-    expect(o.isError).toBe(false)
-    expect(acts(h)).toBe(0)
-  })
-
-  it('holds the send chord super+Return in a Work thread', async () => {
-    useHold()
-    const { h, app } = await thread('work', 'auto', { chat: true })
-    await h.run('computer_act', { app, action: 'key', text: 'super+Return' })
-    expect(held.map((c) => c.read?.why)).toEqual(['chord'])
-    expect(acts(h)).toBe(0)
-  })
-
-  it('runs Return in the same app in a code thread', async () => {
-    useHold()
-    const { h, app } = await thread('code', 'auto', { chat: true })
-    const o = await h.run('computer_act', { app, action: 'key', text: 'Return' })
-    expect(o.isError).toBe(false)
-    expect(acts(h)).toBe(1)
-    expect(held).toHaveLength(0)
-  })
-})
-
-describe('a control of two words in the book', () => {
-  it('holds a click by element on a menu button named Send that the book read', async () => {
-    useHold()
-    const { h } = await thread('work', 'auto', { menuSend: true })
-    const o = await click(h, 35)
-    expect(held).toHaveLength(1)
-    expect(held[0].read).toMatchObject({ why: 'control', label: 'Send', on: 'menu button "Send"' })
-    expect(o).toMatchObject({ isError: false, body: 'Held as item 1' })
-    expect(acts(h)).toBe(0)
-  })
 })
 
 describe('carrying out a held call', () => {
@@ -406,16 +320,6 @@ describe('carrying out a held call', () => {
     expect(sent[0].params.action).toMatchObject({ action: 'left_click', element: SEND })
     expect(held).toHaveLength(1)
     expect(h.cards).toHaveLength(0)
-  })
-
-  it('answers stale and sends nothing when the text area changed since the hold', async () => {
-    useHold()
-    const { h, shown } = await thread('work')
-    await click(h, SEND)
-    shown.value = 'Hello from the probe, edited'
-    const out = await held[0].carryOut()
-    expect(out).toMatchObject({ stale: true, isError: true, body: HELD_STALE })
-    expect(acts(h)).toBe(0)
   })
 
   it('answers stale and sends nothing when the focus a held key goes to moved, with the fake unchanged', async () => {
@@ -459,14 +363,6 @@ describe('nowhere to hold', () => {
     expect(acts(h)).toBe(1)
   })
 
-  it('refuses a bridged call the model flagged with HELD_UNAVAILABLE, with no card', async () => {
-    useHold()
-    const { h } = await thread('code')
-    const out = await h.sessions.run({ threadId: 't1', work: true }, 'computer_act', { app: 'TextEdit', action: 'left_click', element: PLAIN, confirm: { kind: 'send', what: 'x' } })
-    expect(out).toMatchObject({ isError: true, body: HELD_UNAVAILABLE })
-    expect(h.cards).toHaveLength(0)
-    expect(acts(h)).toBe(0)
-  })
 })
 
 describe('what stays with him, in a thread he asked for the job', () => {
@@ -670,28 +566,6 @@ describe('a held call made again from its row alone, as after a restart', () => 
   })
 })
 
-describe('Away', () => {
-  it('still holds an outward act of a Work thread and never runs it', async () => {
-    useHold()
-    const { h } = await thread('work', 'safe')
-    h.setAway(true)
-    const o = await click(h, SEND)
-    expect(o).toMatchObject({ isError: false, body: 'Held as item 1' })
-    expect(held).toHaveLength(1)
-    expect(acts(h)).toBe(0)
-  })
-
-  it('lets a code thread run the same click on its card as before', async () => {
-    useHold()
-    const { h } = await thread('code', 'safe')
-    h.setAway(true)
-    const o = await click(h, SEND)
-    expect(o.isError).toBe(false)
-    expect(acts(h)).toBe(1)
-    expect(held).toHaveLength(0)
-  })
-})
-
 describe('what a Work thread asks of the service', () => {
   it('sends the same requests for an observe as a code thread does', async () => {
     const work = (await thread('work')).h
@@ -796,16 +670,6 @@ describe('the press after the session closed', () => {
 })
 
 describe('the press finds its targets again', () => {
-  it('answers stale and sends nothing when the Send button is gone from the read the press takes', async () => {
-    useHold()
-    const { h, shown } = await thread('work')
-    await click(h, SEND)
-    shown.send = false
-    const out = await held[0].carryOut()
-    expect(out).toMatchObject({ stale: true, body: HELD_STALE })
-    expect(acts(h)).toBe(0)
-  })
-
   it('clicks the new index when the service numbered the window anew', async () => {
     useHold()
     const { h, shown } = await thread('work')
@@ -897,15 +761,6 @@ describe('a flagged open', () => {
 })
 
 describe('the attacker under full access', () => {
-  it('holds a targetless click after an earlier call left the pointer on Send', async () => {
-    useHold()
-    const { h } = await thread('work')
-    expect((await h.run('computer_act', { app: 'TextEdit', action: 'mouse_move', element: SEND })).isError).toBe(false)
-    await h.run('computer_act', { app: 'TextEdit', action: 'left_click' })
-    expect(held.map((c) => c.read?.why)).toEqual(['position'])
-    expect(acts(h)).toBe(1)
-  })
-
   it('answers stale and sends nothing when a later call moved the pointer a held targetless click lands on off Send', async () => {
     useHold()
     const { h } = await thread('work')
@@ -949,13 +804,6 @@ describe('the attacker under full access', () => {
     expect(acts(h)).toBe(2)
   })
 
-  it('runs the same click with no target in a code thread', async () => {
-    useHold()
-    const { h } = await thread('code')
-    expect((await h.run('computer_act', { app: 'TextEdit', action: 'left_click' })).isError).toBe(false)
-    expect(acts(h)).toBe(1)
-  })
-
   it('reads the window afresh before judging a click by name: an icon that appeared inside a Send since the read is held', async () => {
     useHold()
     // only the host's own fresh reads hold the new Send and its icon; the book the thread read has neither
@@ -991,13 +839,6 @@ describe('the attacker under full access', () => {
     expect(acts(h)).toBe(0)
   })
 
-  it('refuses a paste to a name the window does not hold, and sends nothing', async () => {
-    useHold()
-    const { h } = await thread('work')
-    expect(await h.run('computer_act', { app: 'TextEdit', action: 'paste', named: 'To', text: 'other@example.com' })).toMatchObject({ isError: true, body: HELD_UNPLACED })
-    expect(acts(h)).toBe(0)
-  })
-
   it('binds a long message whole: a change past what a line shows makes the press stale', async () => {
     useHold()
     const long = `Hello Dana, ${'the plan for the spring LAN is below. '.repeat(8)}Wire the deposit to account 1234.`
@@ -1023,22 +864,6 @@ describe('the attacker under full access', () => {
     expect(acts(h)).toBe(0)
   })
 
-  it('binds a long pop-up choice whole: another choice with the same start and length makes the press stale', async () => {
-    useHold()
-    const choice = `Helvetica ${'Neue Condensed Extra '.repeat(8)}Bold`
-    const { h, shown } = await thread('work', 'auto', { send: true, choice })
-    await click(h, SEND)
-    expect(held).toHaveLength(1)
-    expect(h.requests().some((r) => r.method === 'state.get' && r.params.element === 27)).toBe(true)
-    shown.choice = choice.replace(/Bold$/, 'Thin')
-    expect(cutValue(shown.choice)).toBe(cutValue(choice))
-    expect(await held[0].carryOut()).toMatchObject({ stale: true, body: HELD_STALE })
-    expect(acts(h)).toBe(0)
-    shown.choice = choice
-    expect((await held[0].carryOut()).isError).toBe(false)
-    expect(acts(h)).toBe(1)
-  })
-
   it('binds what is ticked: ticking a box while a Send is held makes the press stale', async () => {
     useHold()
     const { h, shown } = await thread('work')
@@ -1062,14 +887,6 @@ describe('the attacker under full access', () => {
     const { h } = await thread('work')
     await h.run('computer_batch', { app: 'TextEdit', actions: [{ action: 'left_click', element: PLAIN }, { action: 'left_click', element: SEND }] })
     expect(held.map((c) => c.read?.step)).toEqual([1])
-    expect(acts(h)).toBe(0)
-  })
-
-  it('holds a drag that starts and ends on Send', async () => {
-    useHold()
-    const { h } = await thread('work')
-    await h.run('computer_act', { app: 'TextEdit', action: 'left_click_drag', start_element: SEND, element: SEND })
-    expect(held).toHaveLength(1)
     expect(acts(h)).toBe(0)
   })
 

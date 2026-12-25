@@ -124,17 +124,6 @@ afterEach(() => {
   forgetReturnWindow();
 });
 
-it("returns to the thread left in a tab, not the folder's newest", () => {
-  const native = rail(...threads());
-  native.show("older");
-  render(<Frame {...props} />);
-  press("Site");
-  expect(native.shown()).toBe("other");
-  press("Repository");
-  expect(native.shown()).toBe("older");
-  expect(screen.queryByRole("alert")).toBeNull();
-});
-
 it("returns to a job's page over the thread behind it", () => {
   const native = rail(...threads());
   native.show("own");

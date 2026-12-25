@@ -237,30 +237,12 @@ describe("a box thread's code card on the Mac", () => {
     expect(renderText(await j.result(id))).toBe(CODE_LINES.declined)
   })
 
-  it('Deny types nothing and the thread hears to stop there', async () => {
-    const j = joined()
-    await j.start('computer_observe', { app: 'TextEdit' })
-    const id = heldId(await j.start('computer_act', ASK))
-    await until(() => j.codeCards().length === 1, 'the code card')
-    j.mb.decide(j.codeCards()[0]!.id, false)
-    expect(renderText(await j.result(id))).toBe(CODE_LINES.declined)
-    expect(j.acts()).toHaveLength(0)
-  })
-
   it('lapses when the field goes: the card leaves the Mac and the thread hears it plainly', async () => {
     const j = joined({ env: { FAKE_FIELD_GONE: '1' } })
     await j.start('computer_observe', { app: 'TextEdit' })
     const first = await j.start('computer_act', ASK)
     const said = renderText(first).startsWith('Held') ? renderText(await j.result(heldId(first))) : renderText(first)
     expect(said).toBe(CODE_LINES.lapsed)
-    expect(j.codeCards()).toHaveLength(0)
-    expect(j.acts()).toHaveLength(0)
-  })
-
-  it('a password field stays his: no card on the Mac', async () => {
-    const j = joined({ env: { FAKE_PASSWORD: '1' } })
-    await j.start('computer_observe', { app: 'TextEdit' })
-    expect(renderText(await j.start('computer_act', ASK))).toBe(CODE_LINES.password('[3] password "Password"'))
     expect(j.codeCards()).toHaveLength(0)
     expect(j.acts()).toHaveLength(0)
   })

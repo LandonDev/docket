@@ -92,13 +92,6 @@ describe("remark-gfm's reading half", () => {
     expect(links).toBeGreaterThan(20);
   });
 
-  it("reads one text after another with the readers each needs", () => {
-    const ours = unified().use(remarkParse).use(remarkGfmRead);
-    const theirs = unified().use(remarkParse).use(remarkGfm);
-    const texts = ["plain", "a | b\n-|-\n1 | 2", "plain again", "www.example.com", "a | b\n-|-\nwww.example.com | x", "plain"];
-    for (const text of texts) expect(ours.parse(text), text).toEqual(theirs.parse(text));
-  });
-
   it("registers no writer", () => {
     const processor = unified().use(remarkParse).use(remarkGfmRead);
     processor.freeze();

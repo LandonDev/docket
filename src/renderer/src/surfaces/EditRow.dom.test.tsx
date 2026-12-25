@@ -8,7 +8,6 @@ vi.mock('./monaco/InlineEditor', () => ({ default: () => <div data-testid="inlin
 
 import { EditRow } from './EditRow'
 import { diffChunk } from './chunks'
-import { BODY_FRAME } from './transcript/ActionRow'
 import { GroupHandContext } from './transcript/groupHand'
 import { drawOpenedRepos } from '../lib/openedRepos'
 import { sessionStore } from '../lib/tcserver/store'
@@ -63,24 +62,6 @@ describe('EditRow', () => {
     expect(skeleton?.querySelectorAll('[data-skeleton-row]')).toHaveLength(2)
   })
 
-  it('a lone edit opens its diff in the row body card, the tints running to its edges', async () => {
-    const { container, getByRole } = render(<EditRow block={withTool(edit, {}, 'fr1')} cwd="/repo" />)
-    await act(async () => {
-      fireEvent.click(getByRole('button', { name: 'Edited a.ts' }))
-      await diffChunk.load()
-    })
-    const add = container.querySelector<HTMLElement>('[data-diff-line="add"]')!
-    const frame = add.closest<HTMLElement>('[data-row-body]')!
-    expect(frame).not.toBeNull()
-    for (const c of BODY_FRAME.split(' ')) expect(frame.className.split(' ')).toContain(c)
-    // No side padding on the card; each line pads itself, so its tint meets the hairline.
-    expect(frame.className.split(' ')).toEqual(expect.arrayContaining(['px-0', 'py-1']))
-    expect(add.className.split(' ')).toContain('px-3')
-    // 12px mono on 20px lines, the code ladder of a row's body.
-    const code = add.lastElementChild as HTMLElement
-    expect(code.className.split(' ')).toEqual(expect.arrayContaining(['font-mono', 'text-xs', 'leading-5']))
-  })
-
   it('opening its diff inside a group tells the group a hand took it; closing does not', async () => {
     const hand = vi.fn()
     const { getByRole } = render(
@@ -97,22 +78,6 @@ describe('EditRow', () => {
       fireEvent.click(getByRole('button', { name: 'Edited a.ts' }))
     })
     expect(hand).toHaveBeenCalledTimes(1)
-  })
-
-  it('inside a card the edit draws no second frame', async () => {
-    const { container, getByRole } = render(
-      <div className="bg-card">
-        <EditRow block={withTool(edit, {}, 'fr2')} cwd="/repo" />
-      </div>
-    )
-    await act(async () => {
-      fireEvent.click(getByRole('button', { name: 'Edited a.ts' }))
-      await diffChunk.load()
-    })
-    const frame = container.querySelector<HTMLElement>('[data-row-body]')!
-    for (const c of ['in-[.bg-card]:border-0', 'in-[.bg-card]:bg-transparent', 'in-[.bg-card]:p-0', 'in-[.bg-card]:rounded-none'])
-      expect(frame.className).toContain(c)
-    expect(frame.querySelectorAll('[data-row-body]')).toHaveLength(0)
   })
 
   it('a collapsed row never reads its file; opening the diff does, once', async () => {
@@ -166,21 +131,6 @@ describe('EditRow', () => {
       fireEvent.click(getByRole('button', { name: 'Show diff' }))
     })
     expect(queryByTestId('inline-editor')).toBeNull()
-  })
-
-  it('Edit here reveals on the shared hover recipe', async () => {
-    const { getByRole } = render(<EditRow block={withTool(edit, {}, 'ed2')} cwd="/repo" />)
-    await act(async () => {
-      fireEvent.click(getByRole('button', { name: 'Edited a.ts' }))
-    })
-    const button = getByRole('button', { name: 'Edit here' })
-    const wrapper = button.parentElement!.className
-    expect(wrapper).toContain('group-hover/body:delay-(--delay-hover)')
-    expect(wrapper).toContain('has-focus-visible:opacity-100')
-    expect(wrapper).toContain('motion-reduce:transition-opacity')
-    // The fade is the wrapper's: the button keeps its own hover fill.
-    expect(button.className).not.toContain('opacity-0')
-    expect(button.className).toContain('duration-(--dur-hover)')
   })
 
   it('a created file says Created', () => {

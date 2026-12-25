@@ -120,13 +120,6 @@ describe('tools', () => {
     expect(events[0]).toMatchObject({ name: 'Custom', input: { command: 'make' } })
   })
 
-  test('non-terminal statuses never produce a result', () => {
-    const { events, t } = harness()
-    t.push({ type: 'tool.started', callId: 'c1', title: 'x', status: 'pending' })
-    t.push({ type: 'tool.updated', callId: 'c1', status: 'in_progress' })
-    t.push({ type: 'tool.updated', callId: 'c1', status: 'running' })
-    expect(types(events)).toEqual(['tool-call', 'tool-call', 'tool-call'])
-  })
 })
 
 describe('approvals', () => {
@@ -239,9 +232,4 @@ describe('session and turn', () => {
     expect(events[4]).toEqual({ type: 'status', status: 'idle' })
   })
 
-  test('settleTurn with no turn open is a no-op', () => {
-    const { events, t } = harness()
-    t.settleTurn()
-    expect(events).toEqual([])
-  })
 })

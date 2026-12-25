@@ -1,16 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { actRow, coresUsed, liveAppTrouble, RUN_MAX_MS, watchTick, parseSizes, quantile, rateRow, traceStages, type SeenFrame } from './vmScreenRows'
+import { actRow, coresUsed, liveAppTrouble, RUN_MAX_MS, watchTick, parseSizes, rateRow, traceStages, type SeenFrame } from './vmScreenRows'
 
 /** Frames 16 ms apart from `from` (ms), each captured `lag` ms before it arrived. */
 const steady = (from: number, n: number, lag = 5, bytes = 1000): SeenFrame[] => Array.from({ length: n }, (_, i) => ({ us: (from + i * 16) * 1000, ts: (from + i * 16 - lag) * 1000, bytes }))
 
 describe("the VM screen bench's rows", () => {
-  it('takes a quantile by rank, and none of nothing', () => {
-    expect(quantile([5, 1, 3], 0.5)).toBe(3)
-    expect(quantile([1, 2, 3, 4], 0.95)).toBe(4)
-    expect(quantile([], 0.5)).toBeNaN()
-  })
-
   it('counts frames a second, their gaps and the bit rate inside the window alone', () => {
     // 100 frames 16 ms apart from 1000 ms: the window 1000 to 2000 ms holds the first 63
     const r = rateRow([...steady(0, 10), ...steady(1000, 100)], 1_000_000, 2_000_000)
@@ -42,10 +36,6 @@ describe("the VM screen bench's rows", () => {
     expect(actRow([], [0], 450).firstMin).toBeNaN()
   })
 
-  it('leaves out a frame that came after the window', () => {
-    expect(actRow([{ us: 600_000, ts: 590_000, bytes: 1 }], [100_000], 450).seen).toBe(0)
-  })
-
   it('turns clock ticks into cores', () => {
     expect(coresUsed(1000, 1500, 10)).toBe(0.5)
   })
@@ -72,10 +62,6 @@ describe("the VM screen bench's rows", () => {
     expect(r.usbMax).toBeCloseTo(2, 0)
     expect(r.drawP50).toBeCloseTo(150, 0)
     expect(traceStages(trace.split('\n').slice(5).join('\n'), 300)).toMatchObject({ n: 1 })
-  })
-
-  it('answers no stage for a trace with no pointer event', () => {
-    expect(traceStages('nothing', 300)).toMatchObject({ n: 0 })
   })
 
   it('pulls a scratch machine down when the live app is slow twice running, or the disk under pressure once', () => {

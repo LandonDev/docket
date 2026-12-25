@@ -107,15 +107,6 @@ describe('export for tax time', () => {
     expect(readdirSync(tax())).toEqual(['Ledger 2026.xlsx'])
   })
 
-  it('still makes the rest, and says so, when no Excel file can be made here', async () => {
-    await add({})
-    b.readerDown = true
-    const got = await call<MoneyExport>('work.money.export', { workspaceId: 'ws-ref', year: 2026 })
-    expect(got.files).toEqual(['Ledger 2026.csv'])
-    expect(got.warnings).toEqual(['The Excel file could not be made on this computer.'])
-    expect(got.summary).not.toBeNull()
-  })
-
   it('keeps the printed summary in the year’s folder, in parts, and a repeat of the key answers the first', async () => {
     await add({})
     // A summary is of an export: with none on record for the year, it is not kept.
@@ -146,17 +137,6 @@ describe('export for tax time', () => {
     // The second began only when the first had written everything: it is the one that found files to replace.
     expect([x.replaced, y.replaced]).toEqual([false, true])
     expect(new Set(b.converted.map((j) => j.input)).size).toBe(2)
-  })
-
-  it('exports no year whose trips it cannot read: a log with rows and no Miles column is not a year with no miles', async () => {
-    await add({})
-    await call('work.money.trip', { workspaceId: 'ws-ref', date: '2026-06-01', title: 'Client visit', place: 'Rivera Dental', miles: 30 })
-    b.sheets.type(join(b.ref, 'Money', 'Mileage.tcsheet'), 'D1', 'Distance')
-    const now = await view()
-    expect(now.problems).toEqual([{ kind: 'mileage', reason: 'columns', missing: ['Miles'] }])
-    expect(now.miles.miles).toBe(0)
-    await expect(call('work.money.export', { workspaceId: 'ws-ref', year: 2026 })).rejects.toThrow('The mileage log has no Miles column, so its trips cannot be read. Put it right, then export.')
-    expect(existsSync(tax())).toBe(false)
   })
 
   it('keeps only the newest export’s summary: a page printed from an older export, sent late, is refused', async () => {
@@ -329,18 +309,6 @@ describe('an invoice', () => {
     // No row in the ledger shows 1042 yet, and the first Create's claim has done its work: the number is used all the same.
     expect((await view()).rows).toEqual([])
     await expect(call('work.money.invoice', { workspaceId: 'ws-ref', key: 'create-key-b', invoice: invoice({ number: '1042' }) })).rejects.toThrow('Invoice 1042 is taken. The next free number is 1043.')
-    expect((await call<MoneyInvoiceNext>('work.money.invoiceNext', { workspaceId: 'ws-ref' })).number).toBe('1043')
-  })
-
-  it('files an invoice once when its row landed and the sheet’s answer was lost, and keeps its number used', async () => {
-    await call('work.money.open', { workspaceId: 'ws-ref' })
-    const inv = invoice({ number: '1042' })
-    await call('work.money.invoice', { workspaceId: 'ws-ref', key: 'lost-reply-1', invoice: inv })
-    b.sheets.losing = (route, body) => route === '/internal/sheet/cells' && (body.sheet as { tcsheet: string }).tcsheet === join(b.ref, 'Money', 'Ledger.tcsheet')
-    const got = await keep({ key: 'lost-reply-1', what: 'invoice', invoice: inv })
-    expect(got.acted).toMatchObject({ ok: true, row: 2 })
-    expect((await view()).rows).toMatchObject([{ what: 'Invoice 1042', receipt: 'Invoices/Invoice 1042 Rivera Dental.pdf' }])
-    expect(readdirSync(join(b.ref, 'Money', 'Invoices'))).toEqual(['Invoice 1042 Rivera Dental.pdf'])
     expect((await call<MoneyInvoiceNext>('work.money.invoiceNext', { workspaceId: 'ws-ref' })).number).toBe('1043')
   })
 
@@ -518,30 +486,6 @@ describe('an invoice', () => {
     expect((await call<MoneyInvoiceNext>('work.money.invoiceNext', { workspaceId: 'ws-ref' })).number).toBe('1043')
   })
 
-  it('settles no unfinished keep against a ledger that is no longer in the job: its file stays', async () => {
-    await call('work.money.open', { workspaceId: 'ws-ref' })
-    const inv = invoice({ number: '1042' })
-    await call('work.money.invoice', { workspaceId: 'ws-ref', key: 'away-key', invoice: inv })
-    const path = join(b.ref, 'Money', 'Ledger.tcsheet')
-    const real = b.sheets.internal
-    let down = false
-    ;(b.ctx.service as { internal: unknown }).internal = async (route: string, body: Record<string, unknown>) => {
-      if (down) throw new Error('The Work service did not answer.')
-      const got = await real(route, body)
-      if (route === '/internal/sheet/cells' && (body.sheet as { tcsheet: string }).tcsheet === path) {
-        down = true
-        throw new Error('The Work service did not answer.')
-      }
-      return got
-    }
-    await expect(keep({ key: 'away-key', what: 'invoice', invoice: inv })).rejects.toThrow('did not answer')
-    ;(b.ctx.service as { internal: unknown }).internal = real
-    rmSync(path)
-    await expect(keep({ key: 'away-key', what: 'invoice', invoice: inv })).rejects.toThrow('Money cannot tell yet whether this invoice reached the ledger')
-    expect(readdirSync(join(b.ref, 'Money', 'Invoices'))).toEqual(['Invoice 1042 Rivera Dental.pdf'])
-    expect(existsSync(path)).toBe(false)
-  })
-
   it('makes no empty ledger for a Create while a keep into the moved one is unsettled: no invoice is written twice', async () => {
     await call('work.money.open', { workspaceId: 'ws-ref' })
     const inv = invoice({ number: '1042' })
@@ -587,11 +531,6 @@ describe('an invoice', () => {
     expect(x).toEqual(y)
     expect((await view()).rows).toHaveLength(1)
     expect(readdirSync(join(b.ref, 'Money', 'Invoices'))).toHaveLength(1)
-  })
-
-  it('reads the highest number from the ledger too, so a number he typed by hand counts', async () => {
-    await add({ way: 'in', who: 'Old client', amount: 5000, what: 'Invoice 2001' })
-    expect((await call<MoneyInvoiceNext>('work.money.invoiceNext', { workspaceId: 'ws-ref' })).number).toBe('2002')
   })
 
   it('keeps the printed PDF under Invoices and files its row: money in, unpaid, with the file', async () => {

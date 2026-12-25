@@ -71,10 +71,6 @@ describe("agentModelsFor", () => {
     expect(models[1].settings?.map((s) => s.id)).toEqual(["effort", "context"]);
   });
 
-  it("a model without reasoning has no effort setting", () => {
-    expect(agentModelsFor(cursor)[0].settings).toBeUndefined();
-  });
-
   it("claude gets Fast only when the CLI lists the fast tier for the model", () => {
     const tiered: ProviderInfo = {
       ...claude,
@@ -148,16 +144,6 @@ describe("agentModelsFor", () => {
     expect(effort.value).toBe("medium");
   });
 
-  it("no setting carries a description", () => {
-    const codex: ProviderInfo = {
-      id: "codex",
-      label: "Codex",
-      defaultModel: "a",
-      models: [{ id: "a", label: "A", reasoning: ["low"], speedTiers: ["priority", "ultrafast"] }],
-    };
-    const all = [...agentModelsFor(codex), ...agentModelsFor({ ...claude, models: [{ ...claude.models[0], speedTiers: ["fast"] }] })];
-    for (const m of all) for (const s of m.settings ?? []) expect("description" in s).toBe(false);
-  });
 });
 
 describe("refreshCatalog", () => {

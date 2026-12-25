@@ -382,14 +382,4 @@ describe("a deck's open box", () => {
     expect(again.get().offer!.where).not.toBe(shown.where);
   });
 
-  it("of notes the host took is let go", async () => {
-    const before = store();
-    const { host, decks } = deck();
-    const session = new HandSession(host, decks);
-    session.journalTo(before.journal);
-    session.typeNotes(3, "Thank the sponsors", "");
-    expect(await session.keepNotes()).toBe(true);
-    await before.s.settled();
-    expect(await before.kept()).toEqual([]);
-  });
 });

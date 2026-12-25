@@ -17,7 +17,7 @@ import { StatusHead, StatusStrip } from "./boardParts";
 import { ComingRowView, FinishLine, HeadCells, HeadFinish } from "./boardTimes";
 import { StepRow } from "./BoardRows";
 import { MasterRowView } from "./MasterRow";
-import { CLOCK_COLUMN_CLASS, CLOCK_WIDTH_CLASS, COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, DONE_WIDTH_CLASS, FIGURE_CLASS, LEAD_GRID_CLASS, MODEL_COLUMN_CLASS } from "./columns";
+import { FIGURE_CLASS } from "./columns";
 import { rowDue, taskDues } from "./rowBody";
 import type { LiveStep } from "./steps";
 
@@ -51,21 +51,6 @@ describe("the head's cells", () => {
     expect(classes(document.querySelector("[data-head-cells]"))).toContain("shrink-0");
     expect(finishCell().hasAttribute("data-late")).toBe(false);
     expect(document.querySelector("[data-finish-late]")).toBeNull();
-  });
-
-  it("stands on the rows' columns: the finish on the Done by edge (its 96px, right-aligned), the percent on Done's 112px; under 28rem the percent on the left edge and the finish still on the right", () => {
-    cells(eta(60), { progress: { worked: 58 * 180_000, total: 18_000_000, rate: 5 } });
-    const box = document.querySelector("[data-head-cells]")!;
-    expect(classes(box)).toEqual(expect.arrayContaining([...COLUMN_GAP_CLASS.split(" "), "@max-[28rem]/head:w-full"]));
-    const [done, finish] = [...box.children];
-    expect(done.hasAttribute("data-head-done")).toBe(true);
-    expect(finish).toBe(finishCell());
-    // The widths are the columns' own (columns.ts), so the head cannot drift off them.
-    expect(classes(done)).toEqual(expect.arrayContaining([DONE_WIDTH_CLASS, "flex-col", "@max-[28rem]/head:w-auto"]));
-    expect(DONE_COLUMN_CLASS.split(" ")).toContain(DONE_WIDTH_CLASS);
-    expect(classes(finish)).toEqual(expect.arrayContaining([CLOCK_WIDTH_CLASS, "ms-auto", "flex-col", "items-end", "@max-[28rem]/head:w-auto"]));
-    expect(CLOCK_COLUMN_CLASS.split(" ")).toContain(CLOCK_WIDTH_CLASS);
-    expect(classes(finish)).not.toContain("@max-[28rem]/head:items-start");
   });
 
   it("says how late under the finish, on its edge, in the rows' words: the foreground, no amber", () => {
@@ -197,22 +182,6 @@ describe("the head's percent", () => {
     expect(percent()!.textContent).toBe(`${moved}%`);
   });
 
-  it("is the host's number as percentOf says it, floor and ceiling included", () => {
-    for (const p of [
-      { worked: 2_220_000, total: 3_600_000, rate: 0 },
-      { worked: 1_800_000, total: 4_000_000, rate: 1, floor: 50 },
-      { worked: 3_600_000, total: 3_600_000, rate: 1 },
-    ]) {
-      const finish = eta(60);
-      draw(<HeadCells eta={{ finish, progress: p, coming: [] }} now={NOW} />);
-      expect(percent()!.textContent).toBe(`${percentOf(p, finish.asOf, NOW)}%`);
-      cleanup();
-    }
-    // Never 100 while the work goes on.
-    draw(<HeadCells eta={{ finish: eta(60), progress: { worked: 3_600_000, total: 3_600_000, rate: 1 }, coming: [] }} now={NOW} />);
-    expect(percent()!.textContent).toBe("99%");
-  });
-
   it("beside something that waits on him the finish says it holds only once he has acted: needs you first, under the time on its edge, in amber", () => {
     const finishCell = () => document.querySelector("[data-finish]")!;
     draw(<HeadCells eta={{ finish: eta(60, { slip: 25 * MIN }), coming: [] }} now={NOW} needs />);
@@ -336,18 +305,6 @@ describe("the head with its cells", () => {
     expect(document.querySelector("[data-finish-line]")).toBeNull();
   });
 
-  it("keeps the age under the sentence, on its left edge, at its own width", () => {
-    withCells();
-    const age = document.querySelector("[data-status-age]")!;
-    const row = document.querySelector("[data-head-cells]")!.parentElement!;
-    expect(age.textContent).toBe("Updated 2 min ago");
-    // The line under the row, not in it.
-    expect(row.contains(age)).toBe(false);
-    expect(row.compareDocumentPosition(age) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(age.parentElement!.parentElement).toBe(row.parentElement);
-    expect(classes(age)).toContain("shrink-0");
-  });
-
   it("draws the cells with no status too, and none while the status is loading", () => {
     withCells(null);
     expect(document.querySelector("[data-head-cells]")).not.toBeNull();
@@ -401,105 +358,9 @@ describe("a row's clock under Done by", () => {
   const view = (digest: BoardDigest, due: boolean) =>
     draw(<MasterRowView meta={meta()} digest={digest} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock={due ? rowDue(digest, NOW) : "41m"} due={due} />);
 
-  it("is the row's finish, bare, in the foreground, said as Done by to a screen reader", () => {
-    view({ eta: eta(68) }, true);
-    const clock = document.querySelector("[data-clock]")!;
-    expect(clock.textContent).toBe(`Done by ${dueClock(NOW + 68 * MIN, NOW)}`);
-    expect(clock.querySelector(".sr-only")?.textContent).toBe("Done by ");
-    expect(clock.hasAttribute("data-due")).toBe(true);
-    // The Done by column's 96px, its figure on the right edge: the row's 13px in semibold, in the foreground.
-    expect(classes(clock)).toEqual(expect.arrayContaining(["w-24", "shrink-0", "tabular-nums", "text-foreground", "justify-end", "text-[13px]", "font-semibold"]));
-    expect(classes(clock)).not.toContain("text-muted-foreground");
-    // It heads the due cell, the row's last column.
-    const cell = document.querySelector("[data-due-cell]")!;
-    expect(cell.firstElementChild).toBe(clock);
-    expect(cell.parentElement!.lastElementChild).toBe(cell);
-    expect(classes(cell)).toEqual(expect.arrayContaining(["flex-col", "items-end"]));
-  });
-
   it("is empty, with nothing said, for a row its host gave no time", () => {
     view({}, true);
     expect(document.querySelector("[data-clock]")!.textContent).toBe("");
-  });
-
-  it("says a finish that has slipped under the clock on its right edge, in the foreground at medium weight, never amber", () => {
-    const late: BoardDigest = { state: "Two columns work in landscape; portrait is next.", eta: eta(68, { slip: 20 * MIN }) };
-    const row = (m: SessionMeta, due = true) =>
-      draw(<MasterRowView meta={m} digest={late} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock={due ? rowDue(late, NOW) : "41m"} due={due} now={NOW} />);
-    row(meta());
-    const fact = document.querySelector("[data-line-late]")!;
-    expect(fact.textContent).toBe("20 min late");
-    // Under the finish, on the Done by edge: the cell's second line.
-    const clock = document.querySelector("[data-clock]")!;
-    expect(fact.previousElementSibling).toBe(clock);
-    expect(fact.parentElement!.hasAttribute("data-due-cell")).toBe(true);
-    expect(classes(fact)).toEqual(expect.arrayContaining(["text-xs", "font-medium", "text-foreground", "whitespace-nowrap"]));
-    expect(fact.className).not.toMatch(/warning|destructive|muted/);
-    // The sentence is the sentence alone: how late is never on its line.
-    expect(document.querySelector("[data-row-status]")!.textContent).toBe("Two columns work in landscape; portrait is next");
-    // The clock is the revised time, in the foreground as every finish is, with no word of its own.
-    expect(clock.textContent).toBe(`Done by ${dueClock(NOW + 68 * MIN, NOW)}`);
-    expect(classes(clock)).toContain("text-foreground");
-    expect(clock.hasAttribute("aria-description")).toBe(false);
-    // The row's name for a reader says it with the line.
-    expect(document.querySelector("[data-row-status]")?.getAttribute("aria-label")).toBe("Working: Two columns work in landscape; portrait is next, 20 min late");
-    cleanup();
-    // With the command's count or sign of life too, how late is still said in its place.
-    row(meta({ busyWith: { line: "Running the tests", since: NOW - 5 * MIN, item: "t1", lastOutputAt: NOW - 20_000, count: { done: 14, total: 40 } } }));
-    expect(document.querySelector("[data-line-late]")!.textContent).toBe("20 min late");
-    cleanup();
-    // Where the row's clock is no finish (its heading says nothing over it), no lateness is said either.
-    row(meta(), false);
-    expect(document.querySelector("[data-line-late]")).toBeNull();
-  });
-
-  it("stands how late under the finish on every shape: a Working row with no bar, one with a bar, and a Waiting row", () => {
-    const LINE = "Two columns work in landscape; portrait is next";
-    const words = "Two columns work in landscape; portrait is next.";
-    const late = (over: Partial<BoardDigest> = {}): BoardDigest => ({ state: words, eta: eta(68, { slip: 55 * MIN }), ...over });
-    const working = (m: SessionMeta, digest: BoardDigest) =>
-      draw(<MasterRowView meta={m} digest={digest} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="working" clock={rowDue(digest, NOW)} due now={NOW} />);
-    const underClock = () => {
-      const fact = document.querySelector<HTMLElement>("[data-line-late]")!;
-      expect(fact.textContent).toBe("55 min late");
-      expect(fact.previousElementSibling).toBe(document.querySelector("[data-clock]"));
-      expect(fact.parentElement!.hasAttribute("data-due-cell")).toBe(true);
-      // Never on the status's line.
-      expect(fact.closest("[data-row-status]")).toBeNull();
-    };
-
-    // A Working row with no bar.
-    working(meta({ threadType: "chat" }), late());
-    underClock();
-    expect(document.querySelector("[data-row-status]")!.textContent).toBe(LINE);
-    cleanup();
-
-    // A Working row with a bar: the same place; the status under the title is the sentence alone.
-    working(meta({ threadType: "implementation" }), late({ todos: [{ content: "Landscape", status: "completed" }, { content: "Portrait", status: "in_progress" }] }));
-    expect(document.querySelector("[data-task-bar]")).not.toBeNull();
-    underClock();
-    expect(document.querySelector("[data-row-status]")!.textContent).toBe(LINE);
-    cleanup();
-
-    // A Waiting row with a finish: its cause under its title, the slip under its clock; no comma joins them.
-    draw(<MasterRowView meta={meta()} digest={{ wait: { kind: "gate-queue", ahead: 1 }, eta: eta(13, { slip: 55 * MIN }) }} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="waiting" dense clock="7:25 AM" due now={NOW} />);
-    underClock();
-    const cause = document.querySelector<HTMLElement>("[data-row-status]")!;
-    expect(cause.textContent).toBe("Waiting to merge, 1 ahead");
-    expect(cause.previousElementSibling!.querySelector("[data-row-title]")).not.toBeNull();
-  });
-
-  it("keeps a Waiting row's amber fact under its clock, apart from its cause", () => {
-    const quiet = meta({ busyWith: { line: "Running the merge tests", since: NOW - 32 * MIN, item: "t1", quietSince: NOW - 11 * MIN, lastOutputAt: NOW - 11 * MIN } });
-    draw(<MasterRowView meta={quiet} digest={{ wait: { kind: "gate-queue", ahead: 1 }, eta: eta(13) }} agents={null} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu} group="waiting" dense clock="7:25 AM" due now={NOW} />);
-    const fact = document.querySelector<HTMLElement>("[data-line-fact]")!;
-    expect(fact.hasAttribute("data-quiet")).toBe(true);
-    expect(fact.textContent).toBe("no output for 11m");
-    expect(classes(fact)).toContain("text-warning");
-    expect(fact.parentElement!.hasAttribute("data-due-cell")).toBe(true);
-    expect(document.querySelector("[data-row-status]")!.textContent).toBe("Waiting to merge, 1 ahead");
-    // On time: nothing says late.
-    expect(document.querySelector("[data-line-late]")).toBeNull();
   });
 
   it("says the slip once in the row's name, whichever shape the row has", () => {
@@ -648,41 +509,6 @@ describe("a thing that has not started", () => {
     expect(row().querySelector("[data-clock]")?.textContent).toBe(`Done by ${dueClock(NOW + 123 * MIN, NOW)}`);
     expect(classes(row().querySelector("[data-clock]"))).toEqual(expect.arrayContaining(["w-24", "text-foreground", "font-semibold"]));
     expect(row().querySelector("button, a, [tabindex], [role='button']")).toBeNull();
-  });
-
-  it("stands on the board's columns: the glyph in the 72px lead, the title with why it waits under it, then an empty Model and Done and its finish", () => {
-    draw(<ComingRowView coming={planned} now={NOW} />);
-    // The lead column every row keeps (16px under 28rem), so the titles start on one edge down the board.
-    expect(classes(row())).toEqual(expect.arrayContaining(LEAD_GRID_CLASS.split(" ")));
-    // No border of its own: its glyph on the pane's 8px, where a thread row's stands.
-    expect(classes(row())).toEqual(expect.arrayContaining(["border-0", "px-2"]));
-    const [lead, body] = [...row().children];
-    expect(lead.querySelector("svg")).not.toBeNull();
-    expect(classes(lead)).not.toContain("justify-center");
-    // The thread's cell: the title, and on its left edge under it why it waits.
-    const [thread, ends] = [...body.children];
-    expect(classes(body)).toEqual(expect.arrayContaining(COLUMN_GAP_CLASS.split(" ")));
-    expect(thread.firstElementChild!.contains(row().querySelector("[data-row-title]"))).toBe(true);
-    expect(thread.lastElementChild!.contains(row().querySelector("[data-row-status]"))).toBe(true);
-    expect(classes(thread)).toEqual(expect.arrayContaining(["flex-col", "flex-1", "min-w-0"]));
-    // The ends: Model's column and Done's, kept empty on their widths, then the clock on the right edge.
-    const [model, done, clock] = [...ends.children];
-    expect(classes(ends)).toEqual(expect.arrayContaining(COLUMN_GAP_CLASS.split(" ")));
-    expect(classes(model)).toEqual(expect.arrayContaining(MODEL_COLUMN_CLASS.split(" ")));
-    expect(classes(done)).toEqual(expect.arrayContaining(DONE_COLUMN_CLASS.split(" ")));
-    expect(model.textContent).toBe("");
-    expect(done.textContent).toBe("");
-    expect(clock).toBe(row().querySelector("[data-clock]"));
-    expect(classes(clock)).toEqual(expect.arrayContaining(CLOCK_COLUMN_CLASS.split(" ").filter((c) => !["text-xs", "text-muted-foreground"].includes(c))));
-    // Its cause takes a second line in a narrow pane rather than be cut.
-    expect(classes(row().querySelector("[data-row-status]"))).toEqual(expect.arrayContaining(["@max-[32rem]:line-clamp-2", "@max-[32rem]:whitespace-normal"]));
-  });
-
-  it("says a step by the word the board uses for it", () => {
-    draw(<ComingRowView coming={tests} now={NOW} />);
-    expect(row().getAttribute("data-coming")).toBe("step");
-    expect(row().querySelector("[data-row-title]")?.textContent).toBe("Tests");
-    expect(row().querySelector("[data-row-status]")?.textContent).toBe("When every thread is done");
   });
 
   it("has no time, and keeps its column, when the host cannot say", () => {

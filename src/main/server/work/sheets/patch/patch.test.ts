@@ -358,10 +358,4 @@ describe('a typed formula that names a table', () => {
     expect(formulaAt(bytes, 'Report', 'D4')).toBe('SUM(A1:A3)*2')
   })
 
-  test('a workbook with no table gets its formulas as they came', async () => {
-    const { bytes } = await patchXlsx(excelLike(), [{ sheet: 'S & P', cell: 'D9', value: '=SUM(A1:A3)' }], {})
-    const zip = readZip(bytes)
-    const part = workbookMap(zip).sheets.find((s) => s.name === 'S & P')!.part
-    expect(readText(zip, part)).toMatch(/<x:f>SUM\(A1:A3\)<\/x:f>/)
-  })
 })

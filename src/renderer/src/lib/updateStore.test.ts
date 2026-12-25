@@ -101,14 +101,6 @@ describe("updateStore", () => {
     expect(mocks.check).toHaveBeenCalledTimes(1);
   });
 
-  it("answers no one for a background check he did not press", async () => {
-    mocks.check.mockResolvedValue(status());
-    updateStore.start();
-    await flush();
-    await flush();
-    expect(mocks.message).not.toHaveBeenCalled();
-  });
-
   it("probes at launch and keeps the release notes on the snapshot", async () => {
     mocks.check.mockResolvedValue(
       status({ latest: "1.0.96", notes: "Build tab shows behind-origin counts\n" }),

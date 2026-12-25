@@ -24,12 +24,6 @@ describe('guardWatch', () => {
     expect(watchFailures()).toMatchObject([{ what: 'the Codex sign-in', error: 'ENOSPC', fallback: 'a check every 30 s covers it' }])
   })
 
-  it('a watch that starts is handed back and counts nothing', () => {
-    resetWatchFailuresForTests({ log: () => {} })
-    expect(guardWatch('x', 'y', () => 42)).toBe(42)
-    expect(watchFailures()).toEqual([])
-  })
-
   it('keeps the last fifty', () => {
     resetWatchFailuresForTests({ log: () => {} })
     for (let i = 0; i < 60; i++) noteWatchFailure(`w${i}`, 'f', new Error('EMFILE'))

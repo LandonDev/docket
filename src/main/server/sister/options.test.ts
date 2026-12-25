@@ -12,6 +12,7 @@ import type { DriverCtx, DriverHandle } from '../drivers/types'
 import { cancelMirrors } from '../mirror'
 import { SessionRegistry } from '../sessions'
 import { Sisters } from './open'
+import { movedClock } from '../testClock'
 
 /**
  * Her options (docs/agents/sister.md "Her model"): each one he picks is kept, refused when her model does not serve
@@ -76,7 +77,8 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true })
 })
 
-const settle = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const moveClock = movedClock()
+const settle = (ms = 30): Promise<void> => moveClock(ms)
 async function masterThread(): Promise<SessionMeta> {
   const m = await registry.create({ threadType: 'chat', provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', title: 'Ship it', master: true })
   return registry.get(m.id)!

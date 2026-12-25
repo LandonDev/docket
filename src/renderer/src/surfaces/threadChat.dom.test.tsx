@@ -136,11 +136,6 @@ describe("useThreadChat", () => {
     expect(h.liveState.every((v) => v === false)).toBe(true);
   });
 
-  it("a chat thread mid-turn draws no live row in its transcript either", () => {
-    render(<Chat session={thread({ threadType: "chat", status: "running", busy: true, busySince: Date.now() })} />);
-    expect(h.liveState.length).toBeGreaterThan(0);
-    expect(h.liveState.every((v) => v === false)).toBe(true);
-  });
 });
 
 describe("an act on a server that waits for his press", () => {

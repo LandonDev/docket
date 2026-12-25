@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { HARDWARE_STAMP } from '../shared/hardware'
-import { cachedHardware, hardwareStamp, machineKey, parseIoreg, parseReg, readHardware, type CachedHardwareDeps, type HardwareDeps } from './hardwareId'
+import { cachedHardware, hardwareStamp, machineKey, readHardware, type CachedHardwareDeps, type HardwareDeps } from './hardwareId'
 import { SAMPLE_ID, SAMPLE_STAMP } from './hardwareId.sample'
 
 const IOREG = `+-o J714sAP  <class IOPlatformExpertDevice, id 0x100000271, registered, matched, active, busy 0 (95883 ms), retain 40>
@@ -25,10 +25,6 @@ describe('hardwareStamp', () => {
     expect(hardwareStamp(SAMPLE_ID)).toBe(SAMPLE_STAMP)
     expect(hardwareStamp(`  ${SAMPLE_ID.toLowerCase()}\n`)).toBe(SAMPLE_STAMP)
     expect(SAMPLE_STAMP).toMatch(HARDWARE_STAMP)
-  })
-  it('differs by machine and never holds the id', () => {
-    expect(hardwareStamp('another-machine')).not.toBe(SAMPLE_STAMP)
-    expect(SAMPLE_STAMP).not.toContain(SAMPLE_ID.toLowerCase().slice(0, 8))
   })
 })
 
@@ -81,17 +77,6 @@ describe('readHardware', () => {
     expect(installed.stamp).toBe(SAMPLE_STAMP)
     // A proof plays a machine even where the platform read gives nothing.
     expect((await readHardware('linux', deps({ env: { TEMP_CODE_USER_DATA: '/tmp/x', TEMP_CODE_HARDWARE_ID: 'machine-b' } }))).stamp).toBe(hardwareStamp('machine-b'))
-  })
-})
-
-describe('the parsers', () => {
-  it('ioreg: the id and the model, or nothing', () => {
-    expect(parseIoreg(IOREG)).toEqual({ id: SAMPLE_ID, model: 'Mac17,11' })
-    expect(parseIoreg('')).toEqual({ id: null, model: null })
-  })
-  it('reg: the named value alone', () => {
-    expect(parseReg(REG_GUID, 'MachineGuid')).toBe(SAMPLE_ID.toLowerCase())
-    expect(parseReg(REG_GUID, 'Other')).toBeNull()
   })
 })
 

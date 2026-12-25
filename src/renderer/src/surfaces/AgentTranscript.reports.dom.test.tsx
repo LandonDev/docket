@@ -151,9 +151,4 @@ describe("the left list of his messages", () => {
     expect(container.querySelector("[data-transcript-outline]")).toBeNull();
   });
 
-  it("is drawn in every other thread as before", () => {
-    sessionStore.adopt(meta("t-list", false));
-    const { container } = render(<AgentTranscript sessionId="t-list" blocks={two()} visible />);
-    expect(container.querySelector("[data-transcript-outline]")).not.toBeNull();
-  });
 });

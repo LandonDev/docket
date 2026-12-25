@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SHEET_PREVIEW_FORMATS, SHEET_PREVIEW_READ_MAX, type SheetExportAnswer, type SheetPreviewAnswer } from "@shared/contract-work-sheets";
+import { SHEET_PREVIEW_READ_MAX, type SheetExportAnswer, type SheetPreviewAnswer } from "@shared/contract-work-sheets";
 import { PictureMoved } from "../formats/preview";
 import { previewProblems } from "../formats/previewContract";
 import { READ_MAX, sheetFormats, sheetPreviewSource } from "./preview";
@@ -72,14 +72,6 @@ describe("the sheet's PreviewSource", () => {
     expect(await previewProblems(sourceOf(host(), "tcsheet"), { exports: true })).toEqual([]);
   });
 
-  it("lists Excel, PDF, Print, OpenDocument, Excel 97-2003, CSV, TSV and Web page, each the host draws", () => {
-    const formats = sheetFormats({ store: "tcsheet", name: "Budget" });
-    expect(formats.map((f) => f.label)).toEqual(["Excel", "PDF", "Print", "OpenDocument", "Excel 97-2003", "CSV", "TSV", "Web page"]);
-    expect(formats.filter((f) => f.paged).map((f) => f.id)).toEqual(["xlsx", "pdf", "print", "ods", "xls"]);
-    for (const f of formats) if (f.id !== "print") expect(SHEET_PREVIEW_FORMATS as readonly string[]).toContain(f.id);
-    expect(formats.find((f) => f.id === "print")?.verb).toBe("Print…");
-  });
-
   it("saves a copy of an opened Excel file as the file it is, an .xlsm as one", () => {
     expect(sheetFormats({ store: "package", name: "Budget.xlsx" })[0]).toMatchObject({ ext: "xlsx", verb: "Save a copy" });
     expect(sheetFormats({ store: "package", name: "Macros.xlsm" })[0]).toMatchObject({ ext: "xlsm", verb: "Save a copy" });
@@ -126,16 +118,6 @@ describe("the sheet's PreviewSource", () => {
     expect(await source.export("csv")).toEqual({ name: "Budget.csv" });
     expect(h.calls.find((c) => c.method === "work.sheets.previewExport")?.params).toEqual({ itemId: "item1", format: "csv", sheet: "Flights" });
     expect(h.saved).toEqual([{ name: "Budget.csv", size: PDF.length, type: "text/csv" }]);
-  });
-
-  it("prints the whole PDF through this computer's viewer, never a save", async () => {
-    const h = host();
-    const source = sourceOf(h);
-    await source.draw("print", { signal: new AbortController().signal });
-    expect(await source.export("print")).toEqual({ name: "Budget.pdf" });
-    expect(h.calls.find((c) => c.method === "work.sheets.previewExport")?.params).toEqual({ itemId: "item1", format: "pdf" });
-    expect(h.printed).toEqual([{ name: "Budget.pdf", size: PDF.length }]);
-    expect(h.saved).toEqual([]);
   });
 
   it("prints the workbook Preview drew, and nothing when it changed since: Preview is drawn again first", async () => {

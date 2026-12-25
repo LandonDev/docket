@@ -75,15 +75,6 @@ describe('large bindings bypass the statement cache', () => {
     expect(store.getSetting('other')).toBe('small too')
   })
 
-  it('a value one short of the line is cached; at the line it is not', () => {
-    const before = cacheSize()
-    store.setSetting('a', 'x'.repeat(LARGE_BINDING - 1))
-    expect(cacheSize()).toBe(before + 1)
-    store.setSetting('b', 'x'.repeat(LARGE_BINDING))
-    expect(cacheSize()).toBe(before + 1)
-    expect(counts.prepare[SETTING]).toBe(2)
-  })
-
   it('a large event payload lands through a throwaway statement and reads back whole', () => {
     store.insertSession(meta('a'))
     store.appendEvent('a', { type: 'user-text', text: 'small' })

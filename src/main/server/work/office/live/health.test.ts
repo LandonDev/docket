@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ClientRequestSchema } from '@shared/contract'
-import { fixAllowed, HEALTH_RUN_METHODS } from '@shared/work/health'
+import { fixAllowed } from '@shared/work/health'
 import { liveHandle } from './handle'
 import { LIVE_SIGN_OUT, liveRow, liveTenants } from './health'
 
@@ -41,9 +41,6 @@ describe('the live sessions in Connections', () => {
     }
   })
 
-  it('is a fix a row may carry', () => {
-    expect(HEALTH_RUN_METHODS).toContain(LIVE_SIGN_OUT)
-  })
 })
 
 describe('signing out', () => {

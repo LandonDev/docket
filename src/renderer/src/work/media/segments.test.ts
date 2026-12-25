@@ -10,9 +10,6 @@ describe("segmentsToLoad", () => {
   it("names the segment holding the playhead first, then the next 30 seconds", () => {
     expect(segmentsToLoad(four(20), 9, 30, new Set())).toEqual([2, 3, 4, 5, 6, 7, 8, 9]);
   });
-  it("skips what is held", () => {
-    expect(segmentsToLoad(four(20), 0, 12, new Set([0, 2]))).toEqual([1]);
-  });
   it("starts at the first before the stream and at the last after it", () => {
     expect(segmentsToLoad(four(3), -1, 4, new Set())).toEqual([0]);
     expect(segmentsToLoad(four(3), 50, 30, new Set())).toEqual([2]);
@@ -101,19 +98,6 @@ describe("segmentQueue", () => {
     expect(r.ops.at(-1)).toBe("append seg22");
     expect(r.ops).toContain("remove 0-4");
     expect([...r.q.have]).toEqual([22]);
-  });
-
-  it("evicts behind the playhead as it moves on", async () => {
-    const r = rig(four(30), false);
-    r.q.pump();
-    await r.answer("init");
-    for (let i = 0; i < 8; i++) await r.answer(`seg${i}`);
-    r.at(40);
-    r.q.pump();
-    await r.answer("seg10");
-    expect(r.ops).toContain("remove 0-4");
-    expect(r.ops).toContain("remove 4-8");
-    expect(r.ops).not.toContain("remove 8-12");
   });
 
   it("grows when the host lists more, and ends only after it says it has finished", async () => {

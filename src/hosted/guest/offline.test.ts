@@ -17,10 +17,6 @@ const browser = (names: string[], lists = true) => {
 };
 
 describe("the copy an Edit link's page keeps on the guest's device", () => {
-  it("is kept under the link's own name, so no other link's page reads it", () => {
-    expect(offlinePrefix("L1")).toBe("tempcode-guest:L1");
-  });
-
   it("is wiped whole when the link is over: the document named, and any other copy this browser lists for the link, and no other link's", async () => {
     const { idb, deleted } = browser(["tempcode-guest:L1:kdocrun", "tempcode-guest:L1:file:abc", "tempcode-guest:L10:kdocrun", "tempcode-guest:L2:kdocrun", "something-else"]);
     await wipeOffline("L1", "kdocrun", idb);

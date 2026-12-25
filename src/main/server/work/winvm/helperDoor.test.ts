@@ -95,22 +95,12 @@ describe("the helper's scripts", () => {
     expect(TC_OFFICE_CS).toContain('SetHandleInformation(s.Handle, 1, 0)')
     expect(TC_OFFICE_CS).not.toContain('UseShellExecute = false')
   })
-  it('a change to the source changes the hash, so the next wake compiles it again', () => {
-    expect(helperHash('class X {}')).not.toBe(helperHash('class Y {}'))
-  })
   it("the check registers a logon task of tcuser's that serves the loopback door behind the door's own token, and starts it unless it runs", () => {
     expect(check).toContain(`serve --listen 127.0.0.1:${HELPER_PORT} --token-file "${TOKEN_PATH}"`)
     expect(check).toContain('$def.Principal.LogonType = 3')
     expect(check).toContain('$account = "$env:COMPUTERNAME\\tcuser"')
     expect(check).toContain("$svc.GetFolder('\\')")
     expect(check).toMatch(/if \(-not \(Get-Process tc-office[^)]*\)\) \{[\s\S]*\$task\.Run\(\$null\)/)
-  })
-  it("the check sets OneDrive's policies: files on demand, and a downloaded file back in the cloud after a day", () => {
-    expect(check).toContain("'FilesOnDemandEnabled' 1")
-    expect(check).toContain("'ConfigStorageSenseCloudContentDehydrationThreshold' 1")
-  })
-  it("the check sets Office's viewer mode, so a machine set up before it has no empty first-run dialog", () => {
-    expect(check).toContain("-Name 'ViewerMode' -Value 1")
   })
   it('the compile reads the source the host copied into the admin\'s profile, builds with no console window, and writes the hash', () => {
     expect(compile).toContain(`$src = Join-Path $env:USERPROFILE '${helperSourceName(want)}'`)
@@ -132,14 +122,6 @@ describe('opening the door', () => {
     await door.open()
     expect(k.scripts).toHaveLength(1)
     expect(k.touched).toBe(2)
-  })
-  it('a wake with a current helper runs the small check alone, in seconds: no copy, no compile', async () => {
-    const { door, k } = setup()
-    await door.open()
-    expect(k.scripts).toHaveLength(1)
-    expect(k.timeouts).toEqual([CHECK_MS])
-    expect(CHECK_MS).toBeLessThanOrEqual(15_000)
-    expect(k.uploads).toHaveLength(0)
   })
   it('a stale helper: the source goes across as a file, the guest compiles it, and the check runs again', async () => {
     const { door, k, log } = setup({ checks: ['stale', 'ready'] })

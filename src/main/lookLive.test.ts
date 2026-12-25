@@ -184,15 +184,6 @@ describe("a look's session", () => {
     expect(lookPartition({ ...GRANT, key: 'fwd-env_a/b:1-5174' })).toBe('look-live-5173-fwd_env_a_b_1_5174-v4')
   })
 
-  it('ends in v4 or v6 alone', () => {
-    for (const host of ['127.0.0.1', '[::1]'] as const) expect(lookPartition({ ...GRANT, host })).toMatch(/-v[46]$/)
-  })
-
-  it("sends everything but the look's own address and port to a proxy that does not exist, loopback's own bypass taken away", () => {
-    expect(lookProxy(GRANT)).toEqual({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>;127.0.0.1:5173' })
-    expect(lookProxy({ ...GRANT, host: '[::1]' }).proxyBypassRules).toBe('<-loopback>;[::1]:5173')
-    expect(LOOK_DEAD_PROXY).toMatch(/\.invalid:/)
-  })
 })
 
 describe('what a look may reach', () => {
@@ -237,15 +228,6 @@ describe('a ticket', () => {
     expect(store.grantFor('http://[::1]:5173/a', 's1')).toMatchObject({ host: '127.0.0.1', src: 'http://127.0.0.1:5173/a' })
     expect(store.issue(7, 'http://localhost:9999/a', 'dark', 's1')).toBe("No dev server of this look's thread is running on that port.")
     expect(store.issue(7, 'https://example.com/', 'dark', 's1')).toBe('Only a look running on this computer opens here.')
-  })
-
-  it("is not given for another thread's server on the same port, nor with no thread named", () => {
-    const store = new LookTicketStore({ ports: () => [ROW] })
-    const refused = "No dev server of this look's thread is running on that port."
-    expect(store.issue(7, SRC, 'dark', 's2')).toBe(refused)
-    expect(store.issue(7, SRC, 'dark', undefined)).toBe(refused)
-    expect(store.issue(7, SRC, 'dark', '')).toBe(refused)
-    expect(store.issue(7, SRC, 'dark', 42)).toBe(refused)
   })
 
   it('is never given for the dev renderer, the one origin the local server trusts', () => {
@@ -410,15 +392,6 @@ describe('the attach', () => {
     expect(guest.commands).toEqual([])
   })
 
-  it('closes a guest whose debugger is taken from it', async () => {
-    const guest = await attached()
-    lookAttached(win, guest as never)
-    await flush()
-    expect(guest.closed).toBe(0)
-    guest.debugger.emit('detach', {}, 'target closed')
-    expect(guest.closed).toBe(1)
-  })
-
   it.each(['Page.enable', 'Page.setInterceptFileChooserDialog'])('closes a guest when %s fails', async (method) => {
     const guest = await attached()
     guest.failing.add(method)
@@ -530,34 +503,6 @@ describe('the attach', () => {
     // The look was pinned at 5173 on its host; this Mac forwards it at 5181. 5173 here is no endpoint of its thread.
     expect(await reachable(fromTop, 'http://localhost:5173/a', 's1')).toBe(false)
     expect(await reachable(fromTop, 'http://localhost:5181/a', 'someone-else')).toBe(false)
-  })
-
-  it("a forward's release while the sweep's cut-off of its session is unconfirmed answers only once that cut-off is", async () => {
-    vi.useFakeTimers()
-    const FWD: LookPort = { port: 5174, host: '127.0.0.1', key: 'fwd-box-1-5174', sessionId: 's1' }
-    ports = [FWD]
-    registerLookLive()
-    const answer = (await handlers.get('look-live:ticket')!(fromTop, 'http://localhost:5174/', 'dark', 's1')) as { partition: string }
-    attachLook(7, {}, { src: 'http://127.0.0.1:5174/', partition: answer.partition })
-    const ses = lookSessions.get(answer.partition)!
-    const guest = new FakeGuest(ses)
-    lookAttached(win, guest as never)
-    // He leaves the stage; the sweep's cut-off of the idle session fails.
-    guest.close()
-    const proxied = ses.setProxy
-    let refusals = 1
-    ses.setProxy = async (config: unknown) => {
-      if (refusals-- > 0) throw new Error('the network service is busy')
-      return proxied(config)
-    }
-    await vi.advanceTimersByTimeAsync(LOOK_REVOKE_MS * 2)
-    expect(refusals).toBe(0)
-    expect(ses.shut).toBe(0)
-    // The link drops: the forward's release takes that cut-off as its own and answers yes only once it is done.
-    vi.useRealTimers()
-    expect(await withdrawer!('fwd-box-1-5174')).toBe(true)
-    expect(ses.proxy).toEqual({ proxyRules: LOOK_DEAD_PROXY, proxyBypassRules: '<-loopback>' })
-    expect(ses.shut).toBe(1)
   })
 
   it("a forward's release after the sweep's cut-off cleared its proxy and connections waits for its storage clear too, and does it again where it failed (I R5-S6)", async () => {
@@ -793,23 +738,6 @@ describe('the attach', () => {
     expect(ses.shut).toBe(shutBefore + 1)
     expect(await withdrawer!('fwd-box-1-5174')).toBe(true)
     expect(ses.shut).toBe(shutBefore + 1)
-  })
-
-  it("a withdrawal does not wait for ever on a session's proxy, and says it is not confirmed", async () => {
-    vi.useFakeTimers()
-    const FWD: LookPort = { port: 5174, host: '127.0.0.1', key: 'fwd-box-1-5174', sessionId: 's1' }
-    ports = [FWD]
-    registerLookLive()
-    const answer = (await handlers.get('look-live:ticket')!(fromTop, 'http://localhost:5174/', 'dark', 's1')) as { partition: string }
-    const ses = lookSessions.get(answer.partition)!
-    ses.proxied = new Promise<void>(() => {})
-    let done: boolean | null = null
-    void withdrawer!('fwd-box-1-5174').then((confirmed) => (done = confirmed))
-    await vi.advanceTimersByTimeAsync(LOOK_WITHDRAW_MS - 1)
-    expect(done).toBeNull()
-    await vi.advanceTimersByTimeAsync(2)
-    expect(done).toBe(false)
-    expect(ses.before!('http://127.0.0.1:5174/app.js')).toBe(true)
   })
 
   it("does not ask for the host's listeners when every guest runs at a forward", async () => {

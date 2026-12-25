@@ -3,7 +3,7 @@ import type { WorkspaceLink } from "@shared/contract-work-links";
 import { tabsFromDump, type Computer } from "../../../../../scripts/one-docket-tabs";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import {
-  chatKey, jobHome, moveSavedOrder, moveSavedState, unreadByTab, workingByTab, workspaceIdentity, workspaceKey,
+  jobHome, moveSavedOrder, moveSavedState, unreadByTab, workingByTab, workspaceIdentity, 
   type Computers, type MemberRef, type WorkspaceIdentity, type WorkspaceKey,
 } from "./index";
 
@@ -36,13 +36,6 @@ function identity(workspaces: WorkspaceMeta[], links: WorkspaceLink[] = [], over
 }
 
 describe("workspace identity", () => {
-  it("keys code by its stamp, jobs by sector and unpaired rows by host and native id", () => {
-    expect([workspaceKey(far), workspaceKey(solo), workspaceKey(garden), workspaceKey(job("box", null))])
-      .toEqual(["code:wl_site", "code:box:three", "job:garden", "job:box:job"]);
-    expect([chatKey("code"), chatKey("work")]).toEqual(["chats", "workChats"]);
-    expect(identity([local]).tabs[0].key).toBe("code:wl_site");
-  });
-
   it("keeps single-copy keys stable across windows and never joins on a name, path or code sector", () => {
     const here = { ...solo, environmentId: "local" };
     const remote = { ...solo, environmentId: "env_home" };

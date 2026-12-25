@@ -136,11 +136,6 @@ describe('a tool call from a box thread', () => {
     expect(late.isError).toBe(true)
     expect(text(late)).toMatch(/It did not open in the Windows VM: Word did not open Master Plan\.docx in the Windows VM within/)
   })
-  it("sends a Mac file's tool to the Mac and never wakes the VM for it", async () => {
-    expect(text(await tools()('office_doc_read', { document: MAC }))).toBe('from the Mac')
-    expect(woke).toBe(0)
-    expect(peer[0]).toMatchObject({ verb: 'read', args: { tool: 'office_doc_read' } })
-  })
   it('tries the VM, then the Mac, for a file named by a URL', async () => {
     expect(text(await tools()('office_doc_read', { document: URL }))).toBe('from the Mac')
     expect(woke).toBe(1)

@@ -7,7 +7,6 @@ import {
   changeWords,
   diffQuestions,
   formIdOf,
-  fromOurQuestion,
   hasFormLink,
   isFormsHost,
   payloadText,
@@ -91,12 +90,6 @@ describe('Forms hosts and addresses', () => {
 describe('questions', () => {
   const name: MsQuestion = { title: 'Name', type: 'text', required: true }
   const night: MsQuestion = { title: 'Which night?', type: 'choice', options: ['Mon', 'Tue', 'Wed'], required: false }
-
-  it('maps our form types', () => {
-    expect(fromOurQuestion({ label: 'Notes', type: 'long' })).toEqual({ title: 'Notes', type: 'text', long: true, required: false })
-    expect(fromOurQuestion({ label: 'Size', type: 'dropdown', options: ['S', 'M'], required: true })).toEqual({ title: 'Size', type: 'choice', dropdown: true, options: ['S', 'M'], required: true })
-    expect(fromOurQuestion({ label: 'Part 2', type: 'section', required: true }).required).toBe(false)
-  })
 
   it('says a change in words', () => {
     expect(changeWords({ op: 'add', question: night }, [name])).toBe('Add a Choice “Which night?” with Mon, Tue, Wed')

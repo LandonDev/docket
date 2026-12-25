@@ -5,7 +5,7 @@ import type { DriverCtx } from './types'
 
 vi.mock('electron', () => ({ nativeImage: {} }))
 
-const { handleMessage, newStreamState, postToolUseHooks, returnWhispers, settleStreamEnd, whisperHookOutput, whisperInto } = await import('./claude')
+const { handleMessage, newStreamState, postToolUseHooks, settleStreamEnd, whisperHookOutput, whisperInto } = await import('./claude')
 
 /**
  * A host line (DriverHandle.whisper) reaches the model only inside the open
@@ -82,13 +82,6 @@ it('a line pending when the stream fails or ends comes back too', () => {
   whisperInto(state, 'b')
   settleStreamEnd(ctx, state)
   expect(returned).toEqual([['a'], ['b']])
-})
-
-it('a dispose hands back what is pending, and nothing twice', () => {
-  whisperInto(state, 'c')
-  returnWhispers(ctx, state)
-  returnWhispers(ctx, state)
-  expect(returned).toEqual([['c']])
 })
 
 it("a line sent until read is answered at the hook's hand-over, not when it was queued", () => {

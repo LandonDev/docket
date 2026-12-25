@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { settingsList, type ListWindow } from "./list";
-import { ADD_COMPUTER_RESULT, SIGN_IN_NAMES, searchSettings, type SearchWindow } from "./search";
+import { ADD_COMPUTER_RESULT, searchSettings, type SearchWindow } from "./search";
 
 const MAC: ListWindow = {
   web: false,
@@ -159,10 +159,6 @@ describe("search", () => {
     expect(searchSettings("appshot", groups, {}, [], { web: false, mac: false, work: true }).some((result) => result.row === "keys.appshot")).toBe(false);
   });
 
-  it("says no old home for Away's switches: the rail's switch still stands", () => {
-    expect(find("all workspaces").find((result) => result.row === "away.all")?.was).toBeUndefined();
-  });
-
   it("finds an add-on or a skill by its name", () => {
     const hits = searchSettings("linear", settingsList(MAC), {}, [{ title: "linear", page: "addons", path: "Everywhere, Add-ons" }]);
     expect(hits.map((result) => result.title)).toContain("linear");
@@ -176,17 +172,6 @@ describe("rows a window cannot draw", () => {
     expect(at({ work: true, workHere: true }, "open capture")).toContain("keys.capture");
     expect(at({ web: true }, "addresses")).not.toContain("pc.addresses");
     expect(at({}, "addresses")).toContain("pc.addresses");
-  });
-  it("finds Updates and Sharing by what Hosts held", () => {
-    const pages = searchSettings("code updates", settingsList(MAC), { mac: "this Mac" }, []).map((r) => r.page);
-    expect(pages).toContain("updates");
-  });
-});
-
-describe("sign-ins by name", () => {
-  it("finds LifeOS's sign-in on Connections", () => {
-    const results = searchSettings("lifeos", settingsList(MAC), { mac: "this Mac" }, SIGN_IN_NAMES);
-    expect(results.map((result) => [result.title, result.page])).toContainEqual(["LifeOS sign-in", "connections"]);
   });
 });
 

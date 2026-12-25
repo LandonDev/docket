@@ -8,6 +8,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SheetReach } from "@shared/contract-work-sheets";
+import { untilShown } from "../../test/untilShown";
 import { canvasItem } from "../canvas/testkit";
 import { resetSheetSyncs, syncOf } from "./sync";
 import { fakeGrid, fakeSheetHost, sheetView, workbookOf, type FakeSheetHost } from "./testkit";
@@ -89,7 +90,7 @@ describe("the full editor's line and switch agree in every window", () => {
   it.each(cells)("%s, the box's page carried beyond it: %s", async (window, carried) => {
     draw(window, carried);
     const offered = OFFERED[window][carried ? "carried" : "notCarried"];
-    const line = await waitFor(() => document.querySelector("[data-sheet-waits]")!.textContent);
+    const line = (await untilShown("[data-sheet-waits]")).textContent;
     // The switch is drawn once the sync holds the host's view: wait for that, then read both.
     await waitFor(() => expect(syncOf(`${WINDOWS[window].env}\n${ITEM.id}`, () => null as never).state.view).not.toBeNull());
     if (offered) {

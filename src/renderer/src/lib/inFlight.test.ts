@@ -9,8 +9,6 @@ import {
   isInFlightSession,
   markTurnInterrupted,
   quitWhileBusyMessage,
-  shouldWriteInFlightSnapshot,
-  workspaceFromResumed,
 } from "./inFlight";
 import { newSession, type Session } from "./session";
 
@@ -180,26 +178,6 @@ describe("quitWhileBusyMessage", () => {
   });
 });
 
-describe("workspaceFromResumed", () => {
-  it("opens one tab per restored chat", () => {
-    const first = chat("/tmp/a");
-    const second = chat("/tmp/b");
-    const workspace = workspaceFromResumed([first, second]);
-    expect(workspace?.projectCwd).toBe("/tmp/a");
-    expect(workspace?.sessions.map((session) => session.id)).toEqual([
-      first.id,
-      second.id,
-    ]);
-    expect(workspace?.tabs).toHaveLength(2);
-    expect(workspace?.tabs[0]?.focusedId).toBe(first.id);
-    expect(workspace?.activeTabId).toBe(workspace?.tabs[0]?.id);
-  });
-
-  it("returns null when there is nothing to restore", () => {
-    expect(workspaceFromResumed([])).toBeNull();
-  });
-});
-
 describe("canAutoContinue", () => {
   it("needs a provider thread and an interrupt note as the last block", () => {
     const interrupted = markTurnInterrupted(
@@ -231,27 +209,5 @@ describe("canAutoContinue", () => {
     const last = interrupted.blocks[interrupted.blocks.length - 1]!;
     const old = { ...interrupted, blocks: [...interrupted.blocks.slice(0, -1), { ...last, text: "Turn interrupted when MonoCode quit." }] };
     expect(canAutoContinue(old)).toBe(true);
-  });
-});
-
-describe("shouldWriteInFlightSnapshot", () => {
-  it("does not wipe a disk snapshot on the first idle paint", () => {
-    expect(shouldWriteInFlightSnapshot("", [], null, false)).toBe(false);
-  });
-
-  it("writes when a chat becomes in-flight", () => {
-    expect(
-      shouldWriteInFlightSnapshot("a", [{ sessionId: "a", cwd: "/tmp" }], null, false),
-    ).toBe(true);
-  });
-
-  it("clears after this process has seen an in-flight chat", () => {
-    expect(shouldWriteInFlightSnapshot("", [], "a", true)).toBe(true);
-  });
-
-  it("skips unchanged keys", () => {
-    expect(
-      shouldWriteInFlightSnapshot("a", [{ sessionId: "a", cwd: "/tmp" }], "a", true),
-    ).toBe(false);
   });
 });

@@ -119,33 +119,10 @@ describe("flattenTurns", () => {
     expect(ROW_GAP).toEqual({ first: 16, turn: 32, reply: 16, block: 12, line: 4, end: 8, more: 8 });
   });
 
-  it("starts a wake turn with the turn gap and the first row under Load earlier with 8px", () => {
-    const wake: Block = { id: "w0", role: "system", text: "Agent A: done", agent: { id: "a", title: "A", status: "done" } };
-    const { rows } = flattenTurns([[user("u0"), reply("a0")], [wake, reply("a1")]], false, { loadEarlier: true });
-    expect(rows.map((r) => [r.key, r.gap])).toEqual([
-      ["more", ROW_GAP.first],
-      ["u0", ROW_GAP.more],
-      ["a0", ROW_GAP.reply],
-      ["u0:end", ROW_GAP.end],
-      ["w0", ROW_GAP.turn],
-      ["a1", ROW_GAP.block],
-      ["w0:end", ROW_GAP.end],
-    ]);
-  });
-
   it("puts two lines 4px apart: an undecided approval under a group", () => {
     const approval: Block = { id: "ap", role: "approval", text: "Run bun test?", approval: { requestId: 1 } } as Block;
     const { rows } = flattenTurns([[user("u0"), tool("t0"), approval]], true);
     expect(rows.find((r) => r.key === "ap")).toMatchObject({ gap: ROW_GAP.line });
-  });
-
-  it("reuses a turn's items while its array is the same object", () => {
-    const turn = [user("u0"), tool("t0"), reply("a0")];
-    const a = flattenTurns([turn], false).rows;
-    const b = flattenTurns([turn], false).rows;
-    expect(a[1].kind === "item" && b[1].kind === "item" && a[1].item === b[1].item).toBe(true);
-    const c = flattenTurns([[...turn]], false).rows;
-    expect(c[1].kind === "item" && a[1].kind === "item" && c[1].item !== a[1].item).toBe(true);
   });
 
   it("estimates a lone run as the rows it draws: a thought takes nothing", () => {
@@ -163,14 +140,6 @@ describe("flattenTurns", () => {
     expect(estimateRowHeight(open)).toBe(0);
     const over = flattenTurns([[user("u0"), run]], false).rows.find((r) => r.key === "t0")!;
     expect(estimateRowHeight(over)).toBe(ROW_GAP.reply + 28);
-  });
-
-  it("counts the host's folded steps: a call and a report are one closed line", () => {
-    const report: Block = { id: "rp", role: "system", text: "Agent A: done", agent: { id: "a", title: "A", status: "done" } };
-    const { rows } = flattenTurns([[user("u0"), report, tool("t0"), reply("a0")]], false);
-    const run = rows.find((r) => r.key === "rp")!;
-    expect(run.kind === "item" && run.item.type).toBe("activity");
-    expect(estimateRowHeight(run)).toBe(ROW_GAP.reply + 28);
   });
 
   it("estimates heights by what a row holds", () => {

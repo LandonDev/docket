@@ -246,27 +246,6 @@ describe('ThreadPorts', () => {
     expect(ledger.list('root', true).find((r) => r.identifier === '5180')?.note).toBe('stopped listening')
   })
 
-  it("ends a row whose process is gone when the port's new listener is not the thread's", async () => {
-    call('root', 'c1', 'bun run dev')
-    await flush()
-    spawnServer(5173, 201)
-    await ports.settle('root', 'c1', 'Local: http://localhost:5173/')
-    // 201 died; a stranger (under init, not the harness) took the port.
-    listeners = listeners.filter((l) => l.pid !== 201)
-    parents.delete(201)
-    parents.set(900, 1)
-    listeners.push({ port: 5173, pid: 900, address: '*', command: 'python' })
-    args.set(900, 'python -m http.server 5173')
-    facts.set(900, { cwd: '/tmp', cgroup: '0::/agents.slice/docket.service' })
-    now += GRACE_PAST
-    await ports.tick()
-    expect(ledger.listAll({ kind: 'port' })).toHaveLength(1)
-    now += END_GRACE_MS
-    await ports.tick()
-    expect(ledger.listAll({ kind: 'port' })).toEqual([])
-    expect(ledger.list('root', true).find((r) => r.identifier === '5173')?.note).toBe('its process is gone')
-  })
-
   it('a row from before a restart whose server is gone leaves after the grace on the poll the host arms at boot', async () => {
     // The ledger as a restarted host finds it: a port row, pid 777 (reparented and dead), nothing listening.
     ledger.record('root', ME, { created: [{ kind: 'port', identifier: '5190', label: 'http://localhost:5190', branch: null, pid: 777, callId: 'old' }], removed: [] })

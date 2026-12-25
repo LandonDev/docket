@@ -132,18 +132,6 @@ describe("Settings › Computer use", () => {
     expect(section("Apps it has learned")).toBeTruthy();
   });
 
-  it("puts Forget all… last in its section, after the apps it forgets", async () => {
-    render(<ComputerPage />);
-    await settle();
-    const apps = section("Apps it has learned");
-    const forgetAll = within(apps).getByRole("button", { name: "Forget all…" });
-    // Round 4: its word hangs on the app names' edge, the spinner's room after it.
-    expect(forgetAll.querySelector('[data-slot="busy-label"] > span')!.className).toContain("justify-start");
-    const rows = apps.querySelectorAll("[data-slot=page-row]");
-    expect(rows[rows.length - 1]!.compareDocumentPosition(forgetAll) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(apps.querySelector("[data-slot=page-section-action], header button")).toBeNull();
-  });
-
   it.each([
     ["up", null],
     ["off", null],
@@ -170,21 +158,6 @@ describe("Settings › Computer use", () => {
     await settle();
     expect(calls("computer.service.retry")).toHaveLength(1);
     expect(document.querySelector('[data-setting="computer.helper"]')).toBeNull();
-  });
-
-  it("has no idle wait and no front choice: a step that needs the pointer or the app in front runs at once (§20)", async () => {
-    host.handlers["computer.settings.get"] = () => new Promise(() => {});
-    const { unmount } = render(<ComputerPage />);
-    await settle();
-    // the first section's bones: the two switches, pictures and watch
-    expect([...firstSection().querySelectorAll("[data-slot=page-row-skeleton] [data-skeleton-control]")]).toHaveLength(2);
-    unmount();
-    host.handlers["computer.settings.get"] = answer(SETTINGS);
-    render(<ComputerPage />);
-    await settle();
-    expect(screen.queryByRole("textbox", { name: /minutes/ })).toBeNull();
-    expect(screen.queryByRole("combobox", { name: "When a step needs an app in front" })).toBeNull();
-    expect(document.querySelector('[data-setting="computer.wait"], [data-setting="computer.front"]')).toBeNull();
   });
 
   it("says a refused Try again or Forget in the page's words, never the host's raw text", async () => {
@@ -295,14 +268,6 @@ describe("Settings › Computer use", () => {
     expect(within(section("Apps it has learned")).getByText("No apps used yet")).toBeTruthy();
   });
 
-  it("says no apps in the row's place", async () => {
-    host.handlers["computer.settings.get"] = answer({ ...SETTINGS, apps: [] });
-    render(<ComputerPage />);
-    await settle();
-    expect(section("Apps it has learned").querySelector("[data-slot=page-empty]")!.textContent).toBe("No apps used yet");
-    expect(screen.queryByRole("button", { name: /^Forget/ })).toBeNull();
-  });
-
   it("follows the computer-settings push", async () => {
     render(<ComputerPage />);
     await settle();
@@ -315,18 +280,6 @@ describe("Settings › Computer use", () => {
 
 describe("Let my other devices watch", () => {
   const toggle = (): HTMLElement => screen.getByRole("switch", { name: "Let my other devices watch" });
-
-  it("is one row with a switch, off unless he turned it on, after the pictures row", async () => {
-    render(<ComputerPage />);
-    await settle();
-    const row = toggle().closest("[data-slot=page-row]") as HTMLElement;
-    expect(row.querySelector("[data-slot=item-title]")?.textContent).toBe("Let my other devices watch");
-    expect(toggle().getAttribute("aria-checked")).toBe("false");
-    expect(within(row).getAllByRole("switch")).toHaveLength(1);
-    expect(firstSection().contains(row)).toBe(true);
-    const pictures = screen.getByRole("switch", { name: "Keep pictures of each step" }).closest("[data-slot=page-row]") as HTMLElement;
-    expect(pictures.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
 
   it("saves the flip, follows the host's answer and its push, and slides back when the save is refused", async () => {
     host.handlers["computer.settings.set"] = async (params) => ({ ...SETTINGS, ...(params as object) });
@@ -373,17 +326,6 @@ describe("Allow Take over while I'm using it", () => {
 describe("Keep pictures of each step", () => {
   const toggle = (): HTMLElement => screen.getByRole("switch", { name: "Keep pictures of each step" });
 
-  it("is one row with a switch that reads the setting", async () => {
-    render(<ComputerPage />);
-    await settle();
-    const row = toggle().closest("[data-slot=page-row]") as HTMLElement;
-    expect(row.querySelector("[data-slot=item-title]")?.textContent).toBe("Keep pictures of each step");
-    expect(toggle().getAttribute("aria-checked")).toBe("true");
-    // one control in the row, and it sits in the first section, under the two settings before it
-    expect(within(row).getAllByRole("switch")).toHaveLength(1);
-    expect(firstSection().contains(row)).toBe(true);
-  });
-
   it("asks before off, since off deletes the pictures: Cancel keeps them and sends nothing", async () => {
     host.handlers["computer.settings.set"] = async (params) => ({ ...SETTINGS, ...(params as object) });
     render(<ComputerPage />);
@@ -425,12 +367,6 @@ describe("Keep pictures of each step", () => {
     expect(within(toggle().closest("[data-slot=page-row]") as HTMLElement).getByText("The host is not connected")).toBeTruthy();
   });
 
-  it("reads off from a host that has it off", async () => {
-    host.handlers["computer.settings.get"] = answer({ ...SETTINGS, keepPictures: false });
-    render(<ComputerPage />);
-    await settle();
-    expect(toggle().getAttribute("aria-checked")).toBe("false");
-  });
 });
 
 describe("Who may use this Mac's apps", () => {

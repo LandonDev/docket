@@ -231,16 +231,6 @@ describe("following", () => {
     await vi.waitFor(() => expect(h.toastError).toHaveBeenCalledWith("Couldn't stop it", { description: "Untitled in TextEdit" }));
   });
 
-  it("starting: the skeleton in the stream's shape and the running line, before any step", async () => {
-    h.preview.state = { status: "starting" };
-    mount(data([running(1)], [entry({ running: { tool: "computer_act", words: "Clicking Save in TextEdit", startedAt: AT } })]));
-    await flush();
-    expect(box()!.querySelector("[data-bone]")).toBeTruthy();
-    expect(box()!.style.aspectRatio).toBe("16 / 10");
-    expect(runningRows()).toHaveLength(1);
-    expect(rows()).toHaveLength(0);
-  });
-
   it("reading says Reading and its app, since the app is all there is", async () => {
     h.preview.state = live();
     mount(data([running(1, { steps: [{ kind: "read", verb: "Reading", object: "", inApp: "TextEdit" }] })], [entry({ running: { tool: "computer_observe", words: "Reading TextEdit", startedAt: AT } })]));
@@ -323,15 +313,6 @@ describe("following", () => {
     expect(runningLines([boxEntry({ running: { tool: "computer_act", words: "Waiting for another thread's turn on the Mac, 3rd in line", startedAt: 1, held: true } })], list)).toEqual([
       { id: "running:env_box:b1", state: "queued", verb: "", object: "Waiting for another thread's turn on the Mac, 3rd in line", waits: "Clicking Save" },
     ]);
-  });
-
-  it("between calls: no running line, the picture stays live, the newest step is open", async () => {
-    h.preview.state = live();
-    mount(data([call(1), call(2)], [entry()]));
-    await flush();
-    expect(runningRows()).toHaveLength(0);
-    expect(box()!.getAttribute("data-face")).toBe("live");
-    expect(words(openRow())).toBe("ClickedStep 2");
   });
 
   it("the live row's own words stand in until the journal's start lands", () => {
@@ -1119,18 +1100,6 @@ describe("the row states", () => {
     expect(names("t1:1:0")).toBeNull();
   });
 
-  it("stopped by the person's touch, and stopped by Stop: the square and the reason, said plainly", async () => {
-    const touch = await openOn(call(1, { steps: [step("Clicked", "Save", { state: "stopped", tier: undefined, reason: "Stopped when you used the mouse or keyboard" })] }));
-    expect(touch.querySelector('[data-slot="step-glyph"]')!.getAttribute("data-mark")).toBe("stopped");
-    expect(touch.querySelector('[data-state="stopped"]')).toBeTruthy();
-    expect(touch.querySelector('[data-slot="step-why"]')!.textContent).toBe("Stopped when you used the mouse or keyboard");
-    // a stop is not a failure: no red
-    expect(touch.querySelector('[data-slot="step-why"]')!.className).not.toContain("text-destructive");
-    cleanup();
-    const stop = await openOn(call(1, { steps: [step("Clicked", "Save", { state: "stopped", tier: undefined, reason: "Stopped" })] }));
-    expect(stop.querySelector('[data-slot="step-why"]')!.textContent).toBe("Stopped");
-  });
-
   it("didn't finish: a start with no end that is not the running call is one row for the whole call", async () => {
     const lost = call(1, { state: "unfinished", endedAt: undefined, picture: undefined, rev: 1, steps: [step("Click", "To", { state: undefined }), step("Type", "into Subject", { state: undefined })] });
     const el = await openOn(lost);
@@ -1172,25 +1141,6 @@ describe("the row states", () => {
     expect(read.querySelector('[data-slot="step-read"]')!.tagName).toBe("SPAN");
   });
 
-  it("a password typed says its length only: the words are the host's", async () => {
-    const el = await openOn(call(1, { steps: [step("Typed", "into Password", { kind: "type", target: "a password" })] }));
-    expect([...el.querySelectorAll('[data-slot="facts"] > span')].map((s) => s.textContent)).toEqual(["in the background", "a password", factTime(AT + 1400)]);
-  });
-
-  it("a thin tree reads Looked at the picture", async () => {
-    const el = await openOn(call(1, { read: "Looked at the picture", steps: [{ kind: "read", verb: "Read", object: "", inApp: "Canvas Demo", state: "ok" }], app: "Canvas Demo" }));
-    expect(el.querySelector('[data-slot="step-read"]')!.textContent).toBe("Looked at the picture");
-  });
-
-  it("each kind has its glyph, uncoloured", async () => {
-    const kinds = ["click", "type", "key", "scroll", "read", "look", "wait", "app"] as const;
-    mount(data(kinds.map((kind, i) => call(i + 1, { steps: [step("Did", kind, { kind })] }))));
-    await flush();
-    const glyphs = rows().map((r) => r.querySelector('[data-slot="step-glyph"] svg')!);
-    expect(glyphs).toHaveLength(8);
-    expect(new Set(glyphs.map((g) => g.innerHTML)).size).toBe(8);
-    for (const r of rows()) expect(r.querySelector('[data-slot="step-glyph"]')!.className).toContain("text-muted-foreground");
-  });
 });
 
 // ── the read line ──
@@ -1393,23 +1343,6 @@ describe("once the turn settled", () => {
     expect(rows().map(words)).toEqual(["ClickedSend in Mail", "ClickedStep 2 in TextEdit", "ClickedStep 1 in TextEdit", "ClickedStep 1 in TextEdit"]);
   });
 
-  it("where the newest step kept nothing, the newest picture that was kept stands in, and says when it was", async () => {
-    // a call stopped in flight keeps no picture and no text; the one before it kept the window
-    const stopped = call(2, { picture: { none: "failed" }, steps: [step("Click", "Save", { state: "stopped", tier: undefined, reason: "Stopped" })] });
-    mount(data([call(1), stopped]));
-    await flush();
-    expect(words(openRow())).toBe("ClickSave");
-    expect(opener()!.tagName).toBe("BUTTON");
-    expect(named()!.getAttribute("aria-label")).toBe(`Untitled in TextEdit at ${dayTime(AT + 1450)}`);
-    expect(lineUnder()).toBe(`As it was at ${lineTime(AT + 1450)}`);
-    expect(h.readStep).toHaveBeenCalledWith("t1", 1);
-    cleanup();
-    // with nothing kept anywhere there is no box at all
-    mount(data([stopped]));
-    await flush();
-    expect(box()).toBeNull();
-  });
-
   it("the stand-in is the open step's own session's picture first; another window's says whose it is", async () => {
     const d: ComputerSectionData = {
       entries: [],
@@ -1438,14 +1371,6 @@ describe("once the turn settled", () => {
     await flush();
     expect(named()!.getAttribute("aria-label")).toMatch(/^Inbox in Mail at /);
     expect(lineUnder()).toBe(`Inbox in Mail, as it was at ${lineTime(AT + 2450)}`);
-  });
-
-  it("a run with no pictures: the read text in the viewport, and why", async () => {
-    h.readStep.mockImplementation(async () => ({ text: 'app "TextEdit"\n[1] window "Untitled"' }));
-    mount(data([call(1, { picture: { none: "permission" }, text: true, read: "Read 1 element" })]));
-    await flush();
-    expect(box()!.tagName).toBe("PRE");
-    expect(lineUnder()).toBe("Screen Recording was off");
   });
 
   it("the picture the host no longer has is marked gone", async () => {

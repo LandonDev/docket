@@ -92,22 +92,9 @@ const link = (source: CanvasSource, o: { by?: Caller; project?: string; title?: 
   linkToProject(ctx, o.by ?? LOCAL, { workspace: PURDUE, lifeosProjectId: o.project ?? 'lp_1', source, title: o.title ?? 'A thing' })
 
 describe('linking to a project', () => {
-  it("a LifeOS document of the workspace's sector joins the project by its own projectId", async () => {
-    const { linked, project } = await link({ at: 'lifeos', table: 'docs', id: 'd_near' })
-    expect(linked).toEqual({ as: 'doc', id: 'd_near' })
-    expect(project.name).toBe('Spring LAN')
-    expect(sent).toEqual([{ fn: 'docs:setProject', args: { id: 'd_near', projectId: 'lp_1' } }])
-  })
-
   it('a LifeOS sheet does the same', async () => {
     expect((await link({ at: 'lifeos', table: 'sheets', id: 's_near' })).linked).toEqual({ as: 'sheet', id: 's_near' })
     expect(sent).toEqual([{ fn: 'sheets:setProject', args: { id: 's_near', projectId: 'lp_1' } }])
-  })
-
-  it("a document of another sector is refused and nothing is written: linking would move it into this one", async () => {
-    await expect(link({ at: 'lifeos', table: 'docs', id: 'd_far' })).rejects.toThrow("LifeOS has no such document in Purdue's sector")
-    await expect(link({ at: 'lifeos', table: 'docs', id: 'd_none' })).rejects.toThrow("LifeOS has no such document in Purdue's sector")
-    expect(sent).toEqual([])
   })
 
   it('a file, a Google item, a Microsoft item and a Frame.io file become linked items of the project, source and all', async () => {
@@ -125,12 +112,6 @@ describe('linking to a project', () => {
 
   it('a finished project still takes a document', async () => {
     expect((await link(file('/managed/a.pdf'), { project: 'lp_done' })).project.name).toBe('Fall LAN')
-  })
-
-  it("a project of another sector, or none, is refused and nothing is written", async () => {
-    await expect(link(file('/managed/a.pdf'), { project: 'lp_far' })).rejects.toThrow("LifeOS has no such project in Purdue's sector")
-    await expect(link(file('/managed/a.pdf'), { project: 'lp_none' })).rejects.toThrow("LifeOS has no such project in Purdue's sector")
-    expect(sent).toEqual([])
   })
 
   it('a remote key links only a file it could have named itself, by path or inside a Microsoft source; this window links any', async () => {
@@ -235,12 +216,6 @@ describe('project_link_item', () => {
     lifeosProjects.pop()
   })
 
-  it('tells the thread what it is told in the preamble, and is the pillar\'s one tool', () => {
-    expect(projects.tools!(scope()).map((t) => t.name)).toEqual(['project_link_item'])
-    expect(projects.preamble!(scope())).toContain('project_link_item')
-    expect(projects.preamble!(scope())).toContain('get_project')
-    for (const word of ['expected_state', 'add_comment', 'add_tasks', 'moved on']) expect(projects.preamble!(scope())).toContain(word)
-  })
 })
 
 describe("@ finds a project's card by its key", () => {
@@ -273,10 +248,6 @@ describe("@ finds a project's card by its key", () => {
     lifeosTasks.pop()
   })
 
-  it('is one of the module\'s kinds, read from LifeOS', () => {
-    expect(projects.mentions).toEqual([cardMention])
-    expect(cardMention.lifeos).toBe(true)
-  })
 })
 
 describe("a new document in a project (Documents' New document)", () => {

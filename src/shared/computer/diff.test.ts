@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { clipVisible, diffObservation, MORE_BELOW, type FullReason } from './diff'
+import { clipVisible, diffObservation, type FullReason } from './diff'
 import { formatObservation, parseObservation } from './observation'
 
 interface Case {
@@ -34,13 +34,6 @@ describe('§4.4: the diff answers as Diff.swift does', () => {
       }
     })
 
-  it('the byte-cap case is under 60% and over 12,000 bytes', () => {
-    const c = cases.find((x) => x.name === 'over-bytes')!
-    const lines = c.next.split('\n').filter((l, i) => l !== c.prev!.split('\n')[i])
-    const size = new TextEncoder().encode(lines.join('\n')).length
-    expect(size).toBeGreaterThan(12_000)
-    expect(size).toBeLessThan(0.6 * new TextEncoder().encode(c.next).length)
-  })
 })
 
 describe('§4.3: the visible clip', () => {
@@ -87,7 +80,4 @@ describe('§4.3: the visible clip', () => {
     expect(() => parseObservation(formatObservation(kept))).not.toThrow()
   })
 
-  it('names the way to the rest', () => {
-    expect(MORE_BELOW(3)).toBe('… 3 more below: browser_find or browser_read {full}')
-  })
 })

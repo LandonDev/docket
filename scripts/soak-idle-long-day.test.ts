@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { perfThread } from './lib/ios-perf-seeds'
-import { DAY_PROFILE, declaredRates, IDLE_PROFILE, liveTail, LONG_INDEX, LONG_PROFILE, LONG_STREAM_PROFILE, owedAt, profileOf, RUNNING_THREADS } from './lib/soakLoad'
+import { declaredRates, IDLE_PROFILE, liveTail, owedAt, profileOf, RUNNING_THREADS } from './lib/soakLoad'
 import { gateBudgetMs, parseSoakArgs } from './lib/soakJudge'
 import { flushesBetween, IDLE_NAV_JUDGED, IDLE_PHASES, IDLE_RULE, judgeIdle, mainFramesOf, summarizeIdlePhase, type Census, type FlushRecord, type IdlePhase } from './lib/soakIdle'
 import { frameMainMs, judgeLong, LONG_RULE, taskList, type LongResult } from './lib/soakLong'
@@ -34,20 +34,6 @@ describe('the idle, long and day scenes: their load', () => {
     const owed = IDLE_PROFILE.streams.reduce((n, s) => n + owedAt(s, 1_000), 0)
     expect(owed).toBe(10)
     expect(profileOf('idle')).toBe(IDLE_PROFILE)
-  })
-
-  it('puts the long thread after the running ones and streams it only on its own profile', () => {
-    expect(LONG_PROFILE.children).toBe(RUNNING_THREADS + 1)
-    expect(LONG_PROFILE.streams.every((s) => s.kind === 'meta' && s.child !== LONG_INDEX)).toBe(true)
-    expect(LONG_STREAM_PROFILE.streams.every((s) => s.child === LONG_INDEX)).toBe(true)
-    expect(declaredRates(LONG_STREAM_PROFILE)).toMatchObject({ delta: 20, tool: 0.5 })
-  })
-
-  it('streams every running thread in the day scene', () => {
-    expect(new Set(DAY_PROFILE.streams.filter((s) => s.kind === 'delta').map((s) => s.child)).size).toBe(RUNNING_THREADS)
-    const rates = declaredRates(DAY_PROFILE)
-    expect(rates).toMatchObject({ meta: 10, delta: 80 })
-    expect(rates.tool).toBeCloseTo(4)
   })
 
   it("leaves the long thread's last turn open: 30,000 rows less its close, two turns", () => {

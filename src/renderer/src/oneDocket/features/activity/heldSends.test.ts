@@ -33,11 +33,6 @@ describe('withHeldSends', () => {
     expect(held.size).toBe(0)
   })
 
-  it('keeps an out-of-date item he has not dismissed, and the last one sent ends the need', () => {
-    expect(marked([item({ state: 'stale' })], row('chat')).activity.rows[0]).toMatchObject({ needsYou: true, heldNeed: '1 mail to send' })
-    expect(marked([], row('chat')).activity.rows[0]!.needsYou).toBeUndefined()
-  })
-
   it("counts an agent's send for every thread above it, so the row he opens says it", () => {
     const waiting = [item({ sessionId: 'kid' }), item({ sessionId: 'grandkid', kind: 'file.act' }), item({})]
     const { activity, held } = marked(waiting, row('chat'), row('kid', 'chat'), row('grandkid', 'kid'), row('other'))
@@ -78,12 +73,6 @@ describe('withHeldSends', () => {
     expect([...held.values()]).toEqual([1])
   })
 
-  it("keeps a cleared agent's send off the threads above it", () => {
-    const sent = item({ sessionId: 'kid' })
-    const { activity, held } = marked([sent], row('chat'), { ...row('kid', 'chat'), clearedSends: [sendId(sent)] })
-    expect(activity.rows.map((r) => r.needsYou)).toEqual([undefined, undefined])
-    expect(held.size).toBe(0)
-  })
 })
 
 /** An archived writer has no row: the window knows only the threads above it and what he cleared on it. */

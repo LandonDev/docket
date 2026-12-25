@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import { win32 } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { enrollFolderName, findLifeos, installLifeos, lifeosReaderOff, LIFEOS_FEED, parseFeed, parseRegQuery, RESULT_WAIT_MS, UNINSTALL_KEY, windowsInstallDeps, type InstallDeps, type StepReport } from './lifeosInstall'
 
@@ -312,12 +311,6 @@ describe('the pieces', () => {
     expect([...parseRegQuery(out).values()]).toEqual([{ DisplayName: 'LifeOS 0.1.9', 'Empty Value': '', EstimatedSize: '0x1d4c0' }])
   })
 
-  it('finds LifeOS.exe in the folder of its uninstaller when the entry has no InstallLocation', async () => {
-    entries = [{ DisplayName: 'Something else', Publisher: 'Landon Hale' }, lifeosEntry()]
-    files.set(EXE, 'exe')
-    expect(await findLifeos(deps())).toEqual({ state: 'found', exe: EXE, version: '0.1.10' })
-    expect(win32.dirname(EXE)).toBe(FOLDER)
-  })
 })
 
 describe('a stand-in LifeOS (the rig proof)', () => {

@@ -85,28 +85,6 @@ describe("the caret in a document", () => {
     app.off();
   });
 
-  it("without the editor's mark, as before this rule, ⌘B was the sidebar's and nothing went bold", async () => {
-    const app = appKeys();
-    const { editor, text } = await mount(null);
-    chooseFirstWord(editor);
-    press(text, "b");
-    expect(app.ran).toEqual([{ id: "toggle_sidebar" }]);
-    expect(boldWords(editor)).toEqual([]);
-    app.off();
-  });
-
-  it("⌘K reaches the editor, not Search", async () => {
-    const app = appKeys();
-    const { editor, text } = await mount("document");
-    chooseFirstWord(editor);
-    const heard: string[] = [];
-    text.addEventListener("keydown", (e) => heard.push(e.key));
-    press(text, "k");
-    expect(heard).toEqual(["k"]);
-    expect(app.ran).toEqual([]);
-    app.off();
-  });
-
   it("in a document he can only read, ⌘B and ⌘K stay the app's", async () => {
     const app = appKeys();
     const { text } = await mount("read");

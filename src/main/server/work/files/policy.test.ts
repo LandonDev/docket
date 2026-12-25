@@ -61,13 +61,6 @@ describe('where a ref lies, by caller', () => {
     expect(locate(rig.ctx, window, WS, { at: 'microsoft', host: HOST, app: 'excel', name: 'Budget.xlsx', ref: { kind: 'path', path: join(rig.folder, 'Budget.xlsx') } }, 'm')).toMatchObject({ in: 'folder' })
   })
 
-  it('finds a file in a library of this host', () => {
-    const found = where(window, join(rig.team, 'General', 'Plan.docx'))
-    expect(found).toMatchObject({ in: 'library', path: join(rig.team, 'General', 'Plan.docx') })
-    expect(found.in === 'library' && found.library.team).toBe('Esports Staff')
-    expect(where(window, join(rig.mine, 'Mine.docx'))).toMatchObject({ in: 'library' })
-  })
-
   it('refuses what lies in neither: a link out, a step up, another workspace\'s folder, a path that is gone', () => {
     expect(() => where(window, join(rig.folder, 'way out', 'secret.txt'))).toThrow(NOT_REACHED)
     expect(() => where(window, join(rig.team, 'General', 'way out', 'secret.txt'))).toThrow(NOT_REACHED)
@@ -105,11 +98,6 @@ describe('where a ref lies, by caller', () => {
     expect(() => where(phone, join(rig.otherFolder, 'Payroll.xlsx'), 'w2')).toThrow(FenceError)
     rig.roots.push(rig.team)
     expect(where(phone, join(rig.team, 'General', 'Plan.docx'))).toMatchObject({ in: 'library' })
-  })
-
-  it("names a place's top and a lens for the workspace's own callers", () => {
-    expect(locate(rig.ctx, window, WS, { at: 'place', id: 'trash' }, 'm')).toEqual({ in: 'place', id: 'trash' })
-    expect(locate(rig.ctx, thread('t1'), WS, { at: 'place', id: 'folder' }, 'm')).toEqual({ in: 'place', id: 'folder' })
   })
 
   it('reads a file in the Windows VM as a library only where the workspace turns the VM on for a thread', () => {

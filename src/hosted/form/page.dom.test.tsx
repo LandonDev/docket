@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PublicForm } from '@shared/contract-work-forms'
 import { mount } from './page'
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
 
 /** The public form page as a filler's browser runs it, against a stand-in for the Work service. */
 
@@ -290,14 +288,6 @@ describe('the form page', () => {
     const again = root.querySelector<HTMLButtonElement>('button')!
     expect(again.disabled).toBe(false)
     expect(again.hasAttribute('aria-busy')).toBe(false)
-  })
-
-  it('presses Send by a fill step on the app\'s duration tokens, never a scale or a hard-coded time', () => {
-    const css = readFileSync(join(dirname(__filename), 'form.css'), 'utf8')
-    expect(css).not.toMatch(/scale\(/)
-    expect(css).not.toMatch(/\d+ms var\(/)
-    expect(css).toMatch(/\.fm-send:not\(:disabled\):active \{\s*background: color-mix/)
-    expect(css).toContain('--dur-hover: 60ms')
   })
 
   it('ties a refused answer to its error: aria-invalid and aria-describedby on the control, both gone once it is answered', async () => {

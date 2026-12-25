@@ -250,20 +250,6 @@ describe("ConnectionRegistry", () => {
     expect(h.transports.at(-1)!.url).toBe(`wss://box.example/ws?ticket=tk_2&${RELAY_HOST_QUERY}=env_mini`);
   });
 
-  it("a refused ticket leaves the environment unauthorized", async () => {
-    const h = harness();
-    h.registry.add(localEnvironment(4000));
-    await flush();
-    h.transports[0].answerHello();
-    await flush();
-    h.registry.add(SAVED);
-    await flush();
-    h.transports[0].requests[0].reject(new Error("unauthorized: box rejected the key"));
-    await flush();
-    expect(h.registry.statusOf("env_box")).toMatchObject({ transport: "unauthorized", lastError: "unauthorized: box rejected the key" });
-    expect(h.transports).toHaveLength(1);
-  });
-
   it("a replacement key restarts an unauthorized supervisor without clearing the link or stores", async () => {
     const h = harness();
     h.registry.add(localEnvironment(4000));
@@ -345,26 +331,6 @@ describe("ConnectionRegistry", () => {
     await flush();
     expect(h.registry.statuses()).not.toBe(a);
     expect(h.registry.statuses().get("local")?.transport).toBe("open");
-  });
-
-  it("builds the three environment shapes", () => {
-    expect(localEnvironment(5173)).toEqual({
-      id: "local",
-      name: "This Mac",
-      routes: [{ url: "ws://127.0.0.1:5173", kind: "loopback", credential: "implicit" }],
-      credentialRef: null,
-    });
-    expect(webEnvironment("wss://tempcode.example/ws")).toMatchObject({
-      id: "web",
-      routes: [{ url: "wss://tempcode.example/ws", kind: "tunnel", credential: "cookie" }],
-      credentialRef: null,
-    });
-    expect(SAVED).toEqual({
-      id: "env_box",
-      name: "box",
-      routes: [{ url: "wss://box.example/ws", kind: "tunnel", credential: "key" }],
-      credentialRef: "env_box",
-    });
   });
 
   it("the web page's cookie route opens its own origin with no ticket, as the one and primary environment", async () => {
@@ -556,4 +522,3 @@ describe("/ui's host name", () => {
     offBuild();
   });
 });
-

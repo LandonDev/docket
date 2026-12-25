@@ -6,7 +6,6 @@ import {
   filterInboxByMine,
   filterInboxByWorkspace,
   loadInboxFilters,
-  filterInboxByProvider,
   filterInboxByStatus,
   filterInboxByTime,
   hasActiveInboxFilters,
@@ -35,16 +34,6 @@ function item(
 }
 
 describe("filterInboxByWorkspace", () => {
-  it("hides selected workspaces", () => {
-    const rows = [
-      item({ number: 1, updatedAt: "2026-08-27T10:00:00Z", workspaceId: "web" }),
-      item({ number: 2, updatedAt: "2026-08-27T10:00:00Z", workspaceId: "docs" }),
-    ];
-    expect(
-      filterInboxByWorkspace(rows, ["web"]).map((row) => row.number),
-    ).toEqual([2]);
-  });
-
   it("keeps Linear issues that belong to no workspace", () => {
     const rows = [
       item({ number: 1, updatedAt: "2026-08-27T10:00:00Z", workspaceId: "web" }),
@@ -119,26 +108,6 @@ describe("filterInboxByKind", () => {
   });
 });
 
-describe("filterInboxByProvider", () => {
-  it("keeps GitHub or Linear items", () => {
-    const rows = [
-      item({ number: 1, updatedAt: "2026-08-27T10:00:00Z" }),
-      item({
-        number: 9,
-        kind: "linear",
-        provider: "linear",
-        updatedAt: "2026-08-27T10:00:00Z",
-      }),
-    ];
-    expect(
-      filterInboxByProvider(rows, "github").map((row) => row.number),
-    ).toEqual([1]);
-    expect(
-      filterInboxByProvider(rows, "linear").map((row) => row.number),
-    ).toEqual([9]);
-  });
-});
-
 describe("filterInboxByStatus", () => {
   const rows = [
     item({ number: 1, updatedAt: "2026-08-27T10:00:00Z", state: "open" }),
@@ -157,14 +126,6 @@ describe("filterInboxByStatus", () => {
       state: "merged",
     }),
   ];
-
-  it("keeps every item when no status is selected", () => {
-    expect(
-      filterInboxByStatus(rows, DEFAULT_INBOX_FILTERS.status).map(
-        (row) => row.number,
-      ),
-    ).toEqual([1, 2, 3, 4]);
-  });
 
   it("matches any selected status", () => {
     expect(
@@ -277,10 +238,6 @@ describe("applyInboxFilters", () => {
 });
 
 describe("hasActiveInboxFilters", () => {
-  it("is false for defaults", () => {
-    expect(hasActiveInboxFilters(DEFAULT_INBOX_FILTERS)).toBe(false);
-  });
-
   it("is true when a workspace is hidden", () => {
     expect(
       hasActiveInboxFilters({

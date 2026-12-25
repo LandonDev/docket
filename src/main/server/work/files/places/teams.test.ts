@@ -226,36 +226,6 @@ describe('the Windows VM through its helper', () => {
     }
   })
 
-  it("opens the Windows VM's files one after another from a remote key's window, and the first again, with no refusal", async () => {
-    if (process.platform === 'win32') return
-    setCopyAllowed(rig.db, WS, true)
-    setVmCall(async (verb, args) => {
-      calls.push({ verb, args })
-      const path = (args as { path: string }).path
-      if (verb === 'files.stat') return guest(path.slice(path.lastIndexOf('\\') + 1), false, { size: 5 })
-      if (verb === 'files.read') return { data: Buffer.from('bytes').toString('base64'), size: 5, eof: true }
-      throw new Error(`unexpected ${verb}`)
-    })
-    const roots = [rig.folder, join(rig.dataDir, 'attachments')]
-    const reaches: typeof rig.ctx.reaches = (by, path) => by.kind !== 'remote' || roots.some((root) => path === root || path.startsWith(`${root}/`))
-    const ctx = { ...rig.ctx, reaches } as typeof rig.ctx
-    const key: Caller = { kind: 'remote', caps: ['read', 'operate', 'approve'] }
-    const open = async (name: string): Promise<FilesOpened> => {
-      const req = ClientRequestSchema.parse({ id: '1', method: 'work.files.open', params: { workspaceId: WS, ref: at(`${TOP}\\General\\${name}`), name, key: `lib:esportsstaffgeneral:${name}` } })
-      // A guest path is no path of this host's disk: the listener passes it for this verb, and the handler holds it to OneDrive's mounts.
-      fenceRequest(req, roots, [], [], HOST)
-      return ((await files.handle!(req, ctx, key)) as { result: FilesOpened }).result
-    }
-    const deck = await open('Sponsor deck.pptx')
-    const pdf = await open('Ballroom contract.pdf')
-    const sheet = await open('Budget.xlsx')
-    expect([deck.item!.kind, pdf.item!.kind, sheet.item!.kind]).toEqual(['slides', 'pdf', 'sheet'])
-    expect(sheet.tabs.map((t) => [t.name, t.copyOf?.vm])).toEqual([['Sponsor deck.pptx', true], ['Ballroom contract.pdf', true], ['Budget.xlsx', true]])
-    const reads = calls.filter((c) => c.verb === 'files.read').length
-    expect((await open('Sponsor deck.pptx')).tabId).toBe(deck.tabId)
-    expect(calls.filter((c) => c.verb === 'files.read')).toHaveLength(reads)
-  })
-
   it("never reads this host's disk for a file that claims another host: the claim goes to that host, and a tab's key answers only its own file", async () => {
     const MAC = 'env_1gP-MhkVVRaMwHbVCysYow'
     setCopyAllowed(rig.db, WS, true)

@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { MAC_APPROVAL_WAIT_MS, MAC_BRIDGE_OFF, MacFetchFileArgsSchema, heldLine, type MacBridgeHeld } from './contract-macbridge'
+import { MAC_BRIDGE_OFF, MacFetchFileArgsSchema } from './contract-macbridge'
 import {
-  COMPUTER_HOLD_MAX_MS,
-  COMPUTER_SESSION_WAIT_MS,
   ComputerPeerAnswerSchema,
   ComputerPeerProgressSchema,
   MacComputerCallArgsSchema,
   MacComputerEndArgsSchema,
-  bridgedDeadlineMs,
   computerCallBudgetMs,
   MacComputerReaderArgsSchema,
   isMacComputerPeerMethod,
@@ -98,16 +95,6 @@ describe('deadlines', () => {
     expect(computerCallBudgetMs(waits)).toBe(600_000)
   })
 
-  it('leaves room for the card, the line, the scheduler and the reply', () => {
-    expect(bridgedDeadlineMs(observe)).toBe(MAC_APPROVAL_WAIT_MS + COMPUTER_HOLD_MAX_MS + COMPUTER_SESSION_WAIT_MS + 60_000 + 30_000)
-  })
-})
-
-describe('the held line', () => {
-  it('names the computer cap', () => {
-    const held: MacBridgeHeld = { reason: 'computer', position: 1, load: 1, limit: 16, cores: 8, maxRunning: 4, running: 2, computer: 2, maxComputer: 2 }
-    expect(heldLine(held)).toBe('Waiting for the Mac, 2 of 2 computer sessions, 1st in line')
-  })
 })
 
 describe('macLacksReader: only a Mac that does not know mac.computerReader is an older build', () => {

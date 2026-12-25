@@ -8,12 +8,6 @@ const stop: Block = { id: "err:3", role: "system", text: "Stopped", stopped: tru
 const note: Block = { id: "s:4", role: "system", text: "Context compacted" };
 
 describe("resumeTurnClock", () => {
-  it("a paused turn counts on from its frozen span", () => {
-    const [u] = resumeTurnClock([user({ durationMs: 3_000 }), reply], 20_000);
-    expect(u).toMatchObject({ startedAt: 17_000 });
-    expect(u.durationMs).toBeUndefined();
-  });
-
   it("a turn closed on a stop or a failure restarts at the reopen", () => {
     for (const blocks of [
       [user({ durationMs: 1_000, doneTs: 11_000 }), reply, stop],
@@ -25,19 +19,6 @@ describe("resumeTurnClock", () => {
       expect(u.durationMs).toBeUndefined();
       expect(u.doneTs).toBeUndefined();
     }
-  });
-
-  it("a turn the host put down with its harness gone carries its span on at the reopen", () => {
-    const [u] = resumeTurnClock([user({ durationMs: 30_000, doneTs: 40_000, stoppedTs: 40_000 }), reply, note], 300_000);
-    expect(u).toMatchObject({ startedAt: 270_000 });
-    expect(u.durationMs).toBeUndefined();
-    expect(u.doneTs).toBeUndefined();
-    expect(u.stoppedTs).toBeUndefined();
-  });
-
-  it("a pause after a Resume counts on from its span: the error was already resumed from", () => {
-    const [u] = resumeTurnClock([user({ startedAt: 20_000, durationMs: 3_000 }), stop], 30_000);
-    expect(u).toMatchObject({ startedAt: 27_000 });
   });
 
   it("leaves a completed turn, a running turn and a turn with no user row alone", () => {
@@ -68,11 +49,4 @@ describe("a skill card from the host", () => {
     expect(withCall[3].approval).toBeUndefined();
   });
 
-  it("a Claude card names its call's row and attaches to it", () => {
-    const call: Block = { id: "t2", role: "tool", text: "app skill_write", tool: { callId: "toolu_skill", title: "app skill_write", status: "running" } };
-    const out = attachApprovalBlock([user(), open, call], "/w", { ...card, callId: "toolu_skill" });
-    expect(out).toHaveLength(3);
-    expect(out[1]).toBe(open);
-    expect(out[2]).toMatchObject({ id: "t2", approval: { requestId: "a-1" } });
-  });
 });

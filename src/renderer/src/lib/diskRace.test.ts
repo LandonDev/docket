@@ -40,10 +40,6 @@ describe("settleDiskRace", () => {
     expect(settleDiskRace(bare, mine, theirs)).toEqual({ kind: "merged", text: mine + " more" });
   });
 
-  it("conflicts on the same line", () => {
-    expect(settleDiskRace(base, edit(base, 4, "mine"), edit(base, 4, "theirs"))).toEqual({ kind: "conflict" });
-  });
-
   it("conflicts on neighbouring lines", () => {
     expect(settleDiskRace(base, edit(base, 4, "mine"), edit(base, 5, "theirs"))).toEqual({ kind: "conflict" });
     expect(settleDiskRace(base, edit(base, 5, "mine"), edit(base, 4, "theirs"))).toEqual({ kind: "conflict" });

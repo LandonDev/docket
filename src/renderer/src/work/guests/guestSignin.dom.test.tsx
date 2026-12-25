@@ -176,15 +176,6 @@ describe("the Guest sign-in dialog", () => {
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("never shows a kept secret: its field is empty and says Saved", async () => {
-    await opened({ ...OFF, google: { clientId: GOOGLE_ID, secretSet: true } });
-    const secret = group("google").getByLabelText("Client secret") as HTMLInputElement;
-    expect(secret.value).toBe("");
-    expect(secret.placeholder).toBe("Saved");
-    expect((group("google").getByLabelText("Client ID") as HTMLInputElement).value).toBe(GOOGLE_ID);
-    expect((group("microsoft").getByLabelText("Client secret") as HTMLInputElement).placeholder).toBe("");
-  });
-
   it("saves only the way that changed, on the computer that serves guests: the ID trimmed, the secret only when typed", async () => {
     await opened({ ...OFF, google: { clientId: GOOGLE_ID, secretSet: true } });
     type("microsoft", "Client ID", " 11111111-2222-4333-8444-555555555555 ");

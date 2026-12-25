@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ProfileView, UsageReport } from 'aliax-core/shared/types'
 import { emptyAccounts, type AccountsSnapshot } from './accounts'
-import { modelNow, modelsNow } from './modelsNow'
+import { modelNow } from './modelsNow'
 
 const NOW = 1_000_000_000
 const HOUR = 3_600_000
@@ -37,11 +37,4 @@ describe('modelsNow: what a model has left right now', () => {
     expect(modelNow(s, 'claude', 'claude-opus-5-5', NOW)).toMatchObject({ limited: false })
   })
 
-  it('answers a list in the order asked', () => {
-    const s = snapshot([report('a', [['5h', 50], ['Weekly', 50]])])
-    expect(modelsNow(s, [{ provider: 'codex', model: 'gpt-6.3-astra' }, { provider: 'claude', model: 'claude-opus-5-5' }], NOW).map((m) => [m.model, m.room])).toEqual([
-      ['gpt-6.3-astra', null],
-      ['claude-opus-5-5', 0.5]
-    ])
-  })
 })

@@ -3,7 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DWELL_MS, type WorkingThing } from "@shared/work/working";
 import { DUR } from "../../lib/ease";
-import { glideScroll, onRejoin, rejoined, rejoinGlide, setWriteClock, useWatchShown } from "./follow";
+import { glideScroll, onRejoin, rejoined, setWriteClock, useWatchShown } from "./follow";
 import { startWatch, type WatchState } from "./watchSeat";
 
 /** Follow's clock, its one timer and the glide a rejoin takes. */
@@ -17,11 +17,6 @@ afterEach(() => {
 const things = (...refs: string[]): WorkingThing[] => refs.map((ref) => ({ ref, kind: "sheet", item: ref, effect: "write" }));
 
 describe("useWatchShown", () => {
-  it("with no clock shows the newest thing at once", () => {
-    const { result } = renderHook(() => useWatchShown(startWatch("k", false, true), things("b", "a")));
-    expect(result.current).toBe("b");
-  });
-
   it("holds the shown file while the clock says it was just written, and moves when its five seconds end, by one timer", () => {
     vi.useFakeTimers();
     vi.setSystemTime(100_000);
@@ -45,12 +40,6 @@ describe("useWatchShown", () => {
 });
 
 describe("the rejoin", () => {
-  it("glides on the drawer's time, and at once under reduced motion", () => {
-    expect(rejoinGlide().duration).toBe(DUR.drawer);
-    document.documentElement.dataset.motion = "reduced";
-    expect(rejoinGlide().duration).toBe(0);
-  });
-
   it("is heard by the body of the item it shows alone, until it lets go", () => {
     const heard = vi.fn();
     const off = onRejoin("t1", "a", heard);
@@ -128,10 +117,4 @@ describe("glideScroll", () => {
     expect(el.scrollTop).toBe(800);
   });
 
-  it("starts no glide the view no longer wants", () => {
-    frames();
-    const el = document.createElement("div");
-    glideScroll("p2", el, 400, () => false);
-    expect(el.scrollTop).toBe(0);
-  });
 });

@@ -8,7 +8,6 @@ import {
   loadProjectRailOrder,
   loadRecents,
   looksLikeProject,
-  projectRailItems,
   projectRailSections,
   rememberProject,
   savePinnedProjects,
@@ -64,23 +63,6 @@ describe("looksLikeProject", () => {
 });
 
 describe("projectRailSections", () => {
-  it("keeps saved order and does not move the current project first", () => {
-    const recents = [
-      { path: "/tmp/older", openedAt: 1 },
-      { path: "/tmp/current", openedAt: 2 },
-    ];
-    const { pinned, projects } = projectRailSections(
-      recents,
-      "/tmp/current/",
-      ["/tmp/older", "/tmp/current"],
-      [],
-    );
-    expect([...pinned, ...projects].map((item) => item.path)).toEqual([
-      "/tmp/older",
-      "/tmp/current",
-    ]);
-  });
-
   it("places pinned projects before unpinned ones", () => {
     const recents = [
       { path: "/tmp/a", openedAt: 1 },
@@ -124,16 +106,6 @@ describe("projectRailSections without a current folder", () => {
       "/tmp/ws",
       "/tmp/ws/app",
     ]);
-  });
-});
-
-describe("projectRailItems", () => {
-  it("ignores home as a current folder", () => {
-    expect(
-      projectRailItems([{ path: "/tmp/app", openedAt: 1 }], "/Users/me").map(
-        (item) => item.path,
-      ),
-    ).toEqual(["/tmp/app"]);
   });
 });
 
@@ -201,29 +173,5 @@ describe("archiveProject", () => {
     forgetProject("/tmp/gone");
     expect(loadArchivedProjects()).toEqual([]);
     expect(loadRecents()).toEqual([]);
-  });
-});
-
-
-describe("looksLikeProject", () => {
-  it("rejects the home directory so it is never indexed", () => {
-    // Home arrives expanded from `default_cwd`. Walking it reaches
-    // ~/Library, which makes macOS prompt for access to other apps' data.
-    expect(looksLikeProject("/Users/me")).toBe(false);
-    expect(looksLikeProject("/Users/me/")).toBe(false);
-    expect(looksLikeProject("/home/me")).toBe(false);
-    expect(looksLikeProject("~")).toBe(false);
-  });
-
-  it("rejects system roots and app bundles", () => {
-    expect(looksLikeProject("/")).toBe(false);
-    expect(looksLikeProject("")).toBe(false);
-    expect(looksLikeProject("/Applications/Some.app/Contents")).toBe(false);
-  });
-
-  it("accepts real projects, including ones directly under home", () => {
-    expect(looksLikeProject("/Users/me/code/app")).toBe(true);
-    expect(looksLikeProject("/Users/me/Desktop")).toBe(true);
-    expect(looksLikeProject("/tmp/scratch")).toBe(true);
   });
 });

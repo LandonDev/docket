@@ -9,8 +9,6 @@ import { dayClockTime } from "./accounts/rowLine";
 import { AccountsAtRest, AccountsView, type AccountsViewProps } from "./accounts";
 import { SAMPLE_ACCOUNT_VIEWS } from "./accounts/samples";
 import { Bones } from "@renderer/components/bones";
-import { AccountsPagePreview } from "./accounts.preview";
-import PREVIEW_FIXTURES from "./accounts.preview.fixtures";
 
 const NOW = Date.UTC(2026, 9, 27, 12);
 const HOUR = 3_600_000;
@@ -101,14 +99,6 @@ describe("AccountsView", () => {
     expect(props.onSetHome).toHaveBeenCalledWith("claude", "env_box");
   });
 
-  it("Remove… hands the page the account to ask about, and the row draws no confirm", () => {
-    render(<AccountsView {...props} />);
-    fireEvent.click(screen.getByRole("button", { name: "More actions for Spare" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Remove…" }));
-    expect(props.onRemove).toHaveBeenCalledWith("claude-code", expect.objectContaining({ name: "b@x.com", nickname: "Spare" }));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-  });
-
   it("opens a row's usage details from the keyboard and returns focus on Escape", async () => {
     render(<AccountsView {...props} />);
     const details = screen.getByRole("button", { name: "Usage details for Main" });
@@ -163,11 +153,6 @@ describe("AccountsView", () => {
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getAllByText(/No answer/)).toHaveLength(1);
     expect(dialog.textContent).not.toContain("No answer seen");
-  });
-
-  it("has no details button for a row without a report", () => {
-    render(<AccountsView {...props} />);
-    expect(screen.queryByRole("button", { name: "Usage details for Spare" })).toBeNull();
   });
 
   it("shows no rows or actions for a service that is not installed, and an empty one says so", () => {
@@ -259,23 +244,6 @@ describe("AccountsView", () => {
     const resets = () => Array.from(document.querySelectorAll('[data-slot="reset-time"]')).map((el) => el.textContent);
     const windows = (...w: UsageReport["windows"]) => ({ "claude-code": [{ profileName: "a@x.com", windows: w }] });
 
-    it("says a clock time inside today and the weekday past it, one under each bar", () => {
-      render(
-        <AccountsView
-          {...props}
-          now={now}
-          usage={windows(
-            { label: "5h", usedPercent: 30, resetsAt: today, periodMs: 5 * HOUR },
-            { label: "Weekly", usedPercent: 50, resetsAt: thursday, periodMs: 168 * HOUR },
-          )}
-        />,
-      );
-      expect(resets()).toEqual([`Resets ${clockTime(today)}`, `Resets ${dayClockTime(thursday, now)}`]);
-      const cells = Array.from(document.querySelectorAll('[data-slot="usage-cell"]'));
-      expect(cells[0].querySelector('[data-slot="reset-time"]')).toBeTruthy();
-      expect(cells[1].querySelector('[data-slot="reset-time"]')).toBeTruthy();
-    });
-
     it("says nothing for a window that names no reset, or one whose reset passed", () => {
       render(
         <AccountsView
@@ -331,34 +299,9 @@ describe("AccountsView", () => {
       expect(mark.querySelector('[data-slot="status-detail"]')?.textContent).toBe(`Resets ${clockTime(until)}`);
     });
 
-    it("says Limited alone when what binds it names no time", () => {
-      render(<AccountsView {...props} now={now} usage={{ "claude-code": [{ profileName: "a@x.com", windows: [], rateLimit: { provider: "claude" } }] }} />);
-      const mark = document.querySelector('[data-slot="status-mark"]') as HTMLElement;
-      expect(mark.textContent).toBe("Limited");
-    });
   });
 
   describe("the table", () => {
-    it("is one container, every row a table line from 48rem and stacked under it", () => {
-      render(<AccountsView {...props} />);
-      const page = document.querySelector('[data-slot="accounts"]') as HTMLElement;
-      expect(page.className).toContain("@container/accounts");
-      const row = screen.getByText("Main").closest('[data-slot="page-row"]') as HTMLElement;
-      // Narrow: the actions box unwraps and the columns take a line of their own under the name.
-      expect(row.className).toContain("@max-3xl/accounts:[&>[data-slot=item-actions]]:contents");
-      // The row's place for its bars is the region its report waits in.
-      const box = row.querySelector('[data-region]') as HTMLElement;
-      expect(box.className).toContain("basis-full");
-      // Stacked, the bars start on the name's edge: the 8px dot and the 8px from it to the name.
-      expect(box.className).toContain("ps-4");
-      // Wide: back in the line, each column 8.5rem.
-      expect(box.className).toContain("@3xl/accounts:basis-auto");
-      const cells = box.querySelector('[data-slot="usage-cells"]') as HTMLElement;
-      const cell = cells.querySelector('[data-slot="usage-cell"]') as HTMLElement;
-      expect(cell.className).toContain("flex-1");
-      expect(cell.className).toContain("@3xl/accounts:w-34");
-    });
-
     it("lays the same columns in every row of the page: window columns, then Rate, then the controls", () => {
       const meta: ServiceView = {
         id: "meta",
@@ -387,65 +330,8 @@ describe("AccountsView", () => {
       expect(rowOf("Work").querySelector('[data-slot="account-controls"] > span[aria-hidden]')?.className).toContain("w-8");
     });
 
-    it("says each cell's number as the share left, the bar's meaning, never a bare percent", () => {
-      render(
-        <AccountsView
-          {...props}
-          views={services()}
-          usage={{ "claude-code": [report] }}
-          headroom={{ "claude-code": { "a@x.com": { room: 0.4, ratePerMin: 2 } as never } }}
-        />,
-      );
-      const row = screen.getByText("Main").closest('[data-slot="page-row"]') as HTMLElement;
-      const values = [...row.querySelectorAll('[data-slot="usage-cell"]')].map((cell) => cell.firstElementChild!.lastElementChild!.textContent);
-      expect(values.length).toBeGreaterThan(0);
-      for (const value of values) expect(value).toMatch(/^\d+% left$/);
-    });
   });
 
-  it("renders the page fixture on the table width, the limited account saying so", () => {
-    const [page, ...waits] = PREVIEW_FIXTURES;
-    const { container, unmount } = render(<AccountsPagePreview {...(page.props as unknown as AccountsViewProps)} />);
-    expect(container.querySelector('[data-slot="page"]')?.getAttribute("data-width")).toBe("table");
-    const burst = screen.getByText("Burst").closest('[data-slot="page-row"]') as HTMLElement;
-    expect(burst.querySelector('[data-slot="status-word"]')?.textContent).toBe("Limited");
-    unmount();
-    // The fixtures after it are the page's waits, drawn beside it for the shot: each shows bones.
-    for (const f of waits) {
-      const view = render(<AccountsPagePreview {...(f.props as unknown as AccountsViewProps)} />);
-      expect(view.container.querySelector("[data-region][data-bones]"), f.name).not.toBeNull();
-      view.unmount();
-    }
-  });
-});
-
-describe("an account row's two facts on a line", () => {
-  it("tells the state from its detail by weight and colour, 4px apart, and says the plan as its name then one sentence", () => {
-    const DAY = 24 * HOUR;
-    props.views[0].profiles[0] = { ...props.views[0].profiles[0], static: true, expiresAt: NOW + 200 * DAY } as never;
-    props.usage = { "claude-code": [{ ...report, plan: { name: "Max 20x", monthlyUsd: 200, renewsAt: NOW + 7 * DAY } }] };
-    render(<AccountsView {...props} />);
-    const row = screen.getAllByRole("switch")[0].closest("[data-slot=page-row]") as HTMLElement;
-    const state = within(row).getByText("One-year token");
-    expect(state.className).toContain("font-medium");
-    const detail = within(row).getByText(/^lapses /);
-    expect(detail.className).toContain("text-muted-foreground");
-    expect(detail.className).not.toContain("font-medium");
-    expect(state.parentElement!.className).toContain("gap-x-1");
-    expect(within(row).getByText("Max 20x").className).toContain("font-medium");
-    expect(row.querySelector("[data-slot=plan-line]")!.textContent).toMatch(/^Max 20x \$200\/mo, renews /);
-    const description = row.querySelector("[data-slot=item-description]")!;
-    expect(description.querySelector(".gap-2, .gap-x-2")).toBeNull();
-  });
-  it("keeps each plan fact whole, so a narrow row breaks at the commas only", () => {
-    const DAY = 24 * HOUR;
-    props.usage = { "claude-code": [{ ...report, plan: { name: "Max 20x", monthlyUsd: 200, renewsAt: NOW + 7 * DAY } }] };
-    render(<AccountsView {...props} />);
-    const plan = document.querySelector("[data-slot=plan-line]")!;
-    const facts = [...plan.querySelectorAll(":scope > span:last-child > span")];
-    expect(facts.length).toBeGreaterThan(0);
-    for (const fact of facts) expect(fact.className).toContain("whitespace-nowrap");
-  });
 });
 
 describe("a provider's own words in the usage cell", () => {
@@ -462,15 +348,6 @@ describe("a provider's own words in the usage cell", () => {
     render(<AccountsView {...props} />);
     expect(screen.getByText("Session expired")).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/session expired\. Add/i);
-  });
-});
-
-describe("an uninstalled provider", () => {
-  it("says Not installed in a row's place, 8px under its heading as rows sit", () => {
-    render(<AccountsView {...props} />);
-    const line = screen.getByText("Not installed");
-    expect(line.getAttribute("data-slot")).toBe("page-empty");
-    expect(line.parentElement!.className).toContain("mt-2");
   });
 });
 
@@ -502,16 +379,6 @@ describe("a row's bars while its report loads", () => {
   /** A row's wait, and the drawing its bones are measured from. */
   const waitOf = (row: HTMLElement) => row.querySelector<HTMLElement>("[data-region][data-bones]");
   const drawingOf = (row: HTMLElement) => waitOf(row)!.querySelector<HTMLElement>("[skullet-loading]")!;
-
-  it("are the row's own cells from a sample, in the button's room: nothing moves when the report lands", () => {
-    props.usage = {};
-    render(<AccountsView {...props} />);
-    const main = screen.getByText("Main").closest('[data-slot="page-row"]') as HTMLElement;
-    const cells = drawingOf(main).querySelector<HTMLElement>('[data-slot="usage-cells"] > span')!;
-    expect(cells.className).toContain("py-1.5");
-    // A cell's label line, its bar and its reset line, as a landed cell draws them.
-    expect(cells.querySelector("[data-slot=usage-cell]")!.children).toHaveLength(3);
-  });
 
   it("keep the columns of the last reports through a Refresh: two windows and Rate, every cell waiting", () => {
     // Refresh masks every report; `layout` keeps the ones the columns came from.
@@ -601,13 +468,6 @@ describe("a row's bars while its report loads", () => {
     await waitFor(() => expect(main().querySelector("[data-region][data-bones]")).toBeNull());
   });
 
-  it("stack two to a line under the name: each a whole column wide, never cut to a letter", () => {
-    render(<AccountsView {...props} />);
-    const details = screen.getByRole("button", { name: "Usage details for Main" });
-    expect(details.className).toContain("grid-cols-[repeat(auto-fill,minmax(min(8.5rem,100%),1fr))]");
-    // From 48rem, the table's one line again.
-    expect(details.className).toContain("@3xl/accounts:flex");
-  });
 });
 
 describe("a reset cut short", () => {

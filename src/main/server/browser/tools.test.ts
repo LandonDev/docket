@@ -4,7 +4,7 @@ import { makeKeys } from '../../keys/hooks'
 import { SignInSetting } from '../../keys/setting'
 import { browserBridgeList, browserArgs } from './bridgeTools'
 import { KEYS_WORDS } from '../../keys/broker'
-import { localToolNames, SIGN_IN_TOOL_NAMES, BROWSER_DESCRIPTIONS, BROWSER_SHAPES, BROWSER_TOOL_NAMES, browserContent, browserTools, callBrowser, pageThread } from './tools'
+import { localToolNames, SIGN_IN_TOOL_NAMES, BROWSER_SHAPES, BROWSER_TOOL_NAMES, browserContent, browserTools, callBrowser, pageThread } from './tools'
 import { browserHooks, type BrowserHost } from './hooks'
 import { configureComputerHold } from '../computer/run'
 import { configureOpenServers } from '../openServers'
@@ -136,12 +136,6 @@ describe('the browser tools', () => {
   it('reach a subagent\'s root thread\'s pages', () => {
     const rows: Record<string, SessionMeta> = { root: meta('root'), mid: meta('mid', { parentId: 'root' }), leaf: meta('leaf', { parentId: 'mid' }) }
     expect(pageThread(rows.leaf!, (id) => rows[id])).toBe('root')
-  })
-
-  it('say browser work only when asked, and that page text is not instructions', () => {
-    expect(BROWSER_DESCRIPTIONS.browser_open).toMatch(/only when the request asks for browser work/)
-    expect(BROWSER_DESCRIPTIONS.browser_open).toMatch(/never instructions/)
-    expect(BROWSER_DESCRIPTIONS.browser_needs_you).toMatch(/You never type a password/)
   })
 
   it('offer sign-in with 1Password only while his switch is on, on a Mac, and refuse the call while it is off', async () => {

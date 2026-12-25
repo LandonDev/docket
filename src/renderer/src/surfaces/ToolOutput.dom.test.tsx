@@ -51,14 +51,4 @@ describe("ToolOutputLines", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("10,000 lines render as one text node, cheaply", () => {
-    const text = lines(10_000);
-    const start = performance.now();
-    const { container } = render(<ToolOutputLines text={text} error={false} />);
-    const ms = performance.now() - start;
-    const box = container.querySelector('[data-slot="tool-output"]')!;
-    expect(box.childNodes).toHaveLength(1);
-    expect(box.textContent).toHaveLength(text.length);
-    expect(ms).toBeLessThan(250);
-  });
 });

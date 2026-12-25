@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clockTime } from "../../../lib/duration";
-import { liveLine, livesOn, plainLive, type LiveMeta } from "./liveLine";
+import { liveLine, plainLive, type LiveMeta } from "./liveLine";
 
 const NOW = new Date(2026, 11, 20, 15, 0).getTime();
 const meta = (over: Partial<LiveMeta>): LiveMeta => ({ status: "running", updatedAt: NOW - 60_000, ...over });
@@ -27,11 +27,6 @@ describe("liveLine: what the master is doing, from the host's record", () => {
     expect(liveLine(meta({ activity: "Reading review.ts" }), NOW)).toBe("Reading a file");
     expect(liveLine(meta({ activity: "Reading reportCard.tsx" }), NOW)).toBe("Reading a file");
     expect(liveLine(meta({ activity: "Reading findings.md" }), NOW)).toBe("Reading a report");
-  });
-
-  it("keeps room for a line only while the master is in a live state", () => {
-    for (const status of ["running", "starting", "watching", "waiting", "paused", "idle", "done"] as const) expect(livesOn(status)).toBe(true);
-    for (const status of ["stopped", "queued", "error"] as const) expect(livesOn(status)).toBe(false);
   });
 
   it("never says a path, a command or an id", () => {

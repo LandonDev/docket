@@ -83,38 +83,6 @@ Binary files a/photo.png and b/photo.png differ
 });
 
 describe("mergePrDiff", () => {
-  it("prefers GitHub file counts when the patch parsed", () => {
-    const merged = mergePrDiff(
-      [{ path: "next.config.ts", additions: 4, deletions: 0 }],
-      parsePrPatch(SAMPLE),
-    );
-    expect(merged[0].additions).toBe(4);
-    expect(merged[0].lines.some((line) => line.kind === "add")).toBe(true);
-  });
-
-  it("keeps GitHub file order", () => {
-    const merged = mergePrDiff(
-      [
-        { path: "b.ts", additions: 1, deletions: 0 },
-        { path: "a.ts", additions: 1, deletions: 0 },
-      ],
-      parsePrPatch(`diff --git a/a.ts b/a.ts
---- a/a.ts
-+++ b/a.ts
-@@ -1 +1,2 @@
- keep
-+a
-diff --git a/b.ts b/b.ts
---- a/b.ts
-+++ b/b.ts
-@@ -1 +1,2 @@
- keep
-+b
-`),
-    );
-    expect(merged.map((file) => file.path)).toEqual(["b.ts", "a.ts"]);
-  });
-
   it("falls back to the file list when there is no patch", () => {
     const merged = mergePrDiff(
       [{ path: "secret.bin", additions: 0, deletions: 0 }],

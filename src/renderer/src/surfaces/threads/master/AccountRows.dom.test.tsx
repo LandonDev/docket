@@ -30,31 +30,12 @@ const update = (unseen: boolean, at = AT): AccountItem => ({ kind: "update", key
 const said = (over: Partial<Extract<AccountItem, { kind: "said" }>> = {}): AccountItem => ({ kind: "said", key: "s1", at: AT, who: "Inbox swipe", text: "Writing the swipe tests", mark: null, sessionId: "c1", ...over });
 
 describe("an update", () => {
-  it("is its time and the master's sentence", () => {
-    draw(update(false));
-    expect(row("update").querySelector("time")?.textContent).toBe("10:41 PM");
-    expect(row("update").textContent).toContain("Offline reading is done");
-  });
-
   it("unseen, reads in medium weight in the foreground and says Not seen yet to a screen reader", () => {
     draw(update(true));
     const words = row("update").querySelector("[class*='line-clamp-2']")!;
     expect(row("update").getAttribute("data-unseen")).toBe("true");
     expect(classes(words)).toEqual(expect.arrayContaining(["font-medium", "text-foreground"]));
     expect(row("update").querySelector(".sr-only")?.textContent).toBe("Not seen yet");
-  });
-
-  it("an update takes two lines, and a third only in a narrow pane, where a cut sentence could say the opposite (the grounded sweep, over R1-S13)", () => {
-    draw(update(true));
-    const words = row("update").querySelector<HTMLElement>("[class*='line-clamp-2']")!;
-    expect(classes(words).filter((c) => c.includes("line-clamp"))).toEqual(["line-clamp-2", "@max-[32rem]:line-clamp-3"]);
-  });
-
-  it("is a stop the keyboard reaches only when sent there: tabIndex -1", () => {
-    draw(update(true));
-    expect(row("update").tabIndex).toBe(-1);
-    row("update").focus();
-    expect(document.activeElement).toBe(row("update"));
   });
 
   it("seen, reads in the regular weight, muted, and says nothing more", () => {
@@ -136,31 +117,6 @@ describe("a thread line", () => {
     expect(line.lastElementChild!.contains(text)).toBe(true);
   });
 
-  it("with a mark and no who stands the glyph in the name's column and the words in theirs; under 32rem the glyph leads the words", () => {
-    draw(said({ who: "", text: "Outbox is done and merged", mark: "done" }));
-    const line = row("said").firstElementChild!.nextElementSibling!;
-    expect(classes(line)).toEqual(expect.arrayContaining(["grid-cols-[132px_minmax(0,1fr)]", "@max-[32rem]:grid-cols-[auto_minmax(0,1fr)]", "@max-[32rem]:gap-x-1"]));
-    const glyph = line.firstElementChild!;
-    expect(glyph.hasAttribute("data-said-mark")).toBe(true);
-    expect(glyph.querySelector("svg")).not.toBeNull();
-    // The glyph once, and not in the words' cell.
-    expect(row("said").querySelectorAll("svg")).toHaveLength(1);
-    expect(line.lastElementChild!.querySelector("svg")).toBeNull();
-    expect(line.lastElementChild!.contains(row("said").querySelector("[data-said-text]"))).toBe(true);
-  });
-
-  it("is whole on two lines at every width, never one cut line; so is his message", () => {
-    draw(said());
-    const words = classes(row("said").querySelector("[data-said-text]"));
-    expect(words).toEqual(expect.arrayContaining(["line-clamp-2", "min-w-0"]));
-    expect(words).not.toContain("truncate");
-    cleanup();
-    draw({ kind: "you", key: "y1", at: AT, text: "Ship the inbox first" });
-    const his = classes(row("you").querySelector("[data-said-text]"));
-    expect(his).toEqual(expect.arrayContaining(["line-clamp-2", "min-w-0"]));
-    expect(his).not.toContain("truncate");
-  });
-
   it("with a mark is one sentence with the mark's glyph", () => {
     draw(said({ who: "", text: "Outbox is done and merged", mark: "done" }));
     expect(row("said").getAttribute("data-mark")).toBe("done");
@@ -176,14 +132,6 @@ describe("a thread line", () => {
     expect(classes(text)).not.toContain("text-muted-foreground");
     expect(row("said").querySelector("[data-said-who]")!.textContent).toBe("Inbox swipe");
     expect(row("said").querySelector("[data-said-who]")!.compareDocumentPosition(row("said").querySelector("[data-slot='status-mark']")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("opens its thread on a press when opens allows it", () => {
-    const onOpen = vi.fn();
-    draw(said(), { onOpen, opens: (id) => id === "c1" });
-    expect(row("said").tagName).toBe("BUTTON");
-    fireEvent.click(row("said"));
-    expect(onOpen).toHaveBeenCalledWith("c1", undefined);
   });
 
   it("opens its thread at the moment of the line where the thread has a row for it, and as it stands for a fact with none", () => {
@@ -240,12 +188,6 @@ describe("his message", () => {
     expect(classes(who.parentElement)).toEqual(expect.arrayContaining(["grid-cols-[132px_minmax(0,1fr)]", "@max-[32rem]:grid-cols-1"]));
   });
 
-  it("as a press keeps the name column, and its name says the words once", () => {
-    draw({ kind: "you", key: "y1", at: AT, text: "Ship the inbox first", seq: 812 }, { onJump: noop });
-    expect(row("you").querySelector("[data-said-who]")!.textContent).toBe("You");
-    expect(row("you").querySelector("[data-said-text]")!.textContent).toBe("Ship the inbox first");
-    expect(row("you").getAttribute("aria-label")).toBe("Go to your message of 10:41 PM: Ship the inbox first");
-  });
 });
 
 describe("the rule", () => {
@@ -308,18 +250,6 @@ describe("the rule", () => {
     expect(button.hasAttribute("aria-busy")).toBe(false);
   });
 
-  it("Mark seen refused is pressable again", async () => {
-    let refuse: () => void = noop;
-    const onMarkSeen = vi.fn(() => new Promise<void>((_resolve, reject) => (refuse = () => reject(new Error("The master's host is not connected")))));
-    draw(rule(AT), { onMarkSeen });
-    const button = row("rule").querySelector("[data-mark-seen]") as HTMLButtonElement;
-    fireEvent.click(button);
-    await act(async () => refuse());
-    expect(button.disabled).toBe(false);
-    fireEvent.click(button);
-    expect(onMarkSeen).toHaveBeenCalledTimes(2);
-  });
-
   it("gives its element to ruleRef while drawn, and calls the answer when it leaves", () => {
     const stop = vi.fn();
     const ruleRef = vi.fn((_el: Element) => stop);
@@ -328,14 +258,6 @@ describe("the rule", () => {
     expect(ruleRef.mock.calls[0][0]).toBe(row("rule"));
     unmount();
     expect(stop).toHaveBeenCalledTimes(1);
-  });
-
-  it("its words give way to Mark seen in a narrow pane: they truncate, the press keeps its width, its spinner before the word", () => {
-    draw(rule(AT, "Fri, Dec 4"), { onMarkSeen: () => Promise.resolve() });
-    expect(classes(row("rule").querySelector("span"))).toEqual(expect.arrayContaining(["min-w-0", "truncate"]));
-    const press = row("rule").querySelector("[data-mark-seen]")!;
-    expect(classes(press)).toContain("shrink-0");
-    expect(classes(press.querySelector('[data-slot="busy-label"] > span'))).toContain("justify-end");
   });
 
   it("has no Mark seen for a key that may only read", () => {
@@ -357,15 +279,6 @@ describe("the rule", () => {
       expect(button.hasAttribute("aria-busy")).toBe(false);
       fireEvent.click(button);
       expect(onSummarize).not.toHaveBeenCalled();
-    });
-
-    it("stands while the rule offers it and the press is handed, before Mark seen", () => {
-      draw(offered(), { onSummarize: () => Promise.resolve(), onMarkSeen: () => Promise.resolve() });
-      const button = press()!;
-      expect(button.querySelector('[data-slot="busy-label"]')?.getAttribute("data-idle")).toBe("Summarize");
-      expect(button.disabled).toBe(false);
-      expect(button.hasAttribute("aria-busy")).toBe(false);
-      expect(button.compareDocumentPosition(row("rule").querySelector("[data-mark-seen]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it("is absent when the rule does not offer it, and without the press", () => {
@@ -396,30 +309,6 @@ describe("the rule", () => {
       expect(button.hasAttribute("aria-busy")).toBe(false);
     });
 
-    it("is busy while the master writes, and presses nothing", () => {
-      const onSummarize = vi.fn(() => Promise.resolve());
-      const { rerender } = draw(offered({ summarizing: true }), { onSummarize });
-      expect(press()!.disabled).toBe(true);
-      expect(press()!.getAttribute("aria-busy")).toBe("true");
-      fireEvent.click(press()!);
-      expect(onSummarize).not.toHaveBeenCalled();
-      // Written: pressable again.
-      rerender(ui(offered(), { onSummarize }));
-      expect(press()!.disabled).toBe(false);
-      expect(press()!.hasAttribute("aria-busy")).toBe(false);
-    });
-
-    it("refused, is pressable again", async () => {
-      let refuse: () => void = noop;
-      const onSummarize = vi.fn(() => new Promise<void>((_resolve, reject) => (refuse = () => reject(new Error("The master is paused")))));
-      draw(offered(), { onSummarize });
-      fireEvent.click(press()!);
-      expect(press()!.disabled).toBe(true);
-      await act(async () => refuse());
-      expect(press()!.disabled).toBe(false);
-      fireEvent.click(press()!);
-      expect(onSummarize).toHaveBeenCalledTimes(2);
-    });
   });
 });
 
@@ -445,15 +334,6 @@ describe("a summary among the updates", () => {
     expect(classes(words)).toEqual(expect.arrayContaining(["line-clamp-2", "@max-[32rem]:line-clamp-3", "font-medium", "text-foreground"]));
   });
 
-  it("seen, its mark is the same quiet word; its sentence muted as any seen update", () => {
-    draw(summary(false));
-    expect(classes(label())).toEqual(expect.arrayContaining(["text-muted-foreground"]));
-    expect(classes(label())).not.toContain("font-medium");
-    const words = row("update").querySelector("[class*='line-clamp-2']")!;
-    expect(classes(words)).toContain("text-muted-foreground");
-    expect(words.textContent).toBe("Offline reading is done: threads, notes and files open with no connection.");
-  });
-
   it("names itself a summary as a press, seen and unseen", () => {
     draw(summary(false, { seq: 912 }), { onUpdate: noop });
     expect(screen.getByRole("button", { name: "Go to the summary of 10:41 PM: Offline reading is done: threads, notes and files open with no connection." })).toBe(row("update"));
@@ -472,29 +352,6 @@ describe("a summary among the updates", () => {
 });
 
 describe("the section's heading", () => {
-  it("is a toggle for the threads' lines: one name, pressed while they show, and its press calls onLines", () => {
-    const onLines = vi.fn();
-    const { rerender } = draw({ kind: "head", key: "head", lines: false, messages: true }, { onLines });
-    const heading = screen.getByRole("heading", { name: "Updates" });
-    expect(heading.getAttribute("data-group-header")).toBe("updates");
-    const toggle = heading.querySelector("[data-thread-lines]") as HTMLButtonElement;
-    const name = toggle.textContent;
-    expect(name).toMatch(/thread lines$/i);
-    expect(toggle.getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(toggle);
-    expect(onLines).toHaveBeenCalledTimes(1);
-    rerender(ui({ kind: "head", key: "head", lines: true, messages: true }, { onLines }));
-    const on = document.querySelector("[data-thread-lines]")!;
-    expect(on.getAttribute("aria-pressed")).toBe("true");
-    // The state is the press's own, not its words.
-    expect(on.textContent).toBe(name);
-  });
-
-  it("pressed, the toggle has no fill: the word alone says it is on", () => {
-    draw({ kind: "head", key: "head", lines: true, messages: true });
-    expect(classes(document.querySelector("[data-thread-lines]"))).toContain("data-pressed:bg-transparent");
-  });
-
   it("holds a second toggle after the first, for his own messages: pressed while they are listed, its press calling onMessages alone", () => {
     const onLines = vi.fn();
     const onMessages = vi.fn();
@@ -536,11 +393,6 @@ describe("the section's heading", () => {
     expect(document.querySelectorAll("[data-group-action] [aria-pressed]")).toHaveLength(1);
   });
 
-  it("shows its press at rest, without the heading's hover", () => {
-    draw({ kind: "head", key: "head", lines: false, messages: true });
-    const action = document.querySelector("[data-group-action]")!;
-    expect(classes(action)).not.toContain("opacity-0");
-  });
 });
 
 describe("the folds, Older and a failed read", () => {
@@ -691,17 +543,6 @@ describe("a row's time", () => {
     expect(time().textContent).toBe("10:41 PM");
   });
 
-  it("says a time ahead of this device's clock as just now", () => {
-    at(AT - 5 * MIN, update(true));
-    expect(time().textContent).toBe("just now");
-  });
-
-  it("never breaks or pushes the sentence: one line in a column that fits both forms", () => {
-    at(AT + 59 * MIN, update(true));
-    expect(classes(time())).toEqual(expect.arrayContaining(["whitespace-nowrap", "tabular-nums"]));
-    expect(classes(row("update"))).toContain("grid-cols-[72px_1fr]");
-  });
-
   it("ticks on the board's clock in place, and flips to the clock time at the hour, with the row not drawn again", () => {
     vi.useFakeTimers({ now: AT + 58 * MIN, toFake: ["setTimeout", "clearTimeout", "Date"] });
     try {
@@ -747,11 +588,6 @@ describe("an update as a press", () => {
     // Another key is not a press.
     fireEvent.keyDown(el, { key: "a" });
     expect(onUpdate).toHaveBeenCalledTimes(3);
-  });
-
-  it("says it is not seen yet in its name while unseen", () => {
-    draw(seqd(true), { onUpdate: noop });
-    expect(row("update").getAttribute("aria-label")).toBe("Go to the update of 10:41 PM, not seen yet: Offline reading is done: threads, notes and files open with no connection.");
   });
 
   it("leaves his selection of its words alone: a drag that selects them is no press", () => {

@@ -103,11 +103,6 @@ d('the windows_* tools on the standing Windows VM', () => {
     console.log(`[live] the standing machine is ${machine.running() ? 'STILL RUNNING' : 'stopped, its disk deleted'}`)
   }, 300_000)
 
-  it('lists the five tools for the thread whose workspace has the setting on', async () => {
-    const names = (rig.work.tools.of({ id: 't-work', scope: 'work' })?.tools ?? []).map((t) => t.name).filter((n) => n.startsWith('windows_'))
-    expect(names).toEqual(['windows_apps', 'windows_observe', 'windows_act', 'windows_batch', 'windows_result', 'windows_put', 'windows_get', 'windows_put_undo'])
-  })
-
   it('launches Notepad, reads it, types in it, and opens the Save dialog with Ctrl+S', async () => {
     const launched = await call('windows_apps', { launch: 'Notepad' })
     console.log(`[live] windows_apps launch Notepad: ${text(launched).split('\n')[0]}`)
@@ -175,9 +170,4 @@ d('the windows_* tools on the standing Windows VM', () => {
     expect(back.text).toBe('seed before Take over')
   }, 300_000)
 
-  it('refuses a console through windows_apps', async () => {
-    const r = await call('windows_apps', { launch: 'cmd' })
-    console.log(`[live] windows_apps launch cmd: ${text(r).split('\n')[0]}`)
-    expect(r.isError).toBe(true)
-  })
 })

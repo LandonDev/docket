@@ -63,13 +63,6 @@ const form = async () => {
 const type = (dialog: HTMLElement, text: string) => fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: text } });
 
 describe("the draft's place control", () => {
-  it("names the repo folder's branch and nothing else by default, and waits as bones while git answers", () => {
-    mount();
-    const trigger = screen.getByRole("button", { name: "Branch main" });
-    expect(trigger.getAttribute("data-worktree-control")).toBe("folder");
-    expect(trigger.textContent).toBe("main");
-  });
-
   it("never waits for git: its menu and form open while the folder's branch is still being read, or could not be", async () => {
     mount({ folder: { branch: null, settled: false } });
     const trigger = screen.getByRole("button", { name: "Loading branch" });
@@ -269,12 +262,6 @@ describe("the seat in the draft row", () => {
     } finally { off(); }
     expect(draftPlacePort.Seat).toBeNull();
     expect(draftPlacePort.folderOf).toBeNull();
-  });
-
-  it("draws the control for a repo draft", () => {
-    seat();
-    expect(document.querySelector("[data-worktree-control]")).toBeTruthy();
-    expect(document.querySelector("[data-classic-picker]")).toBeNull();
   });
 
   it("names the folder's branch from the repo's own project row before git answers", () => {

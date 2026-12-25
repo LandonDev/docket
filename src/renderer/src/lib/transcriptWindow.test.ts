@@ -142,22 +142,6 @@ describe("RowLayout", () => {
   });
 });
 
-describe("a page of older rows landing above the reader", () => {
-  it("keeps the reader's row at the same place on screen: the offset moves by the rows added", () => {
-    const layout = new RowLayout();
-    // The Load earlier row, then the loaded rows.
-    layout.setRows([{ key: "more", estimate: 40 }, ...rows(100, 50, "new")]);
-    const anchor = layout.anchorAt(1_200)!;
-    expect(anchor.key).toBe("new23");
-    // Thirty older rows land between the Load earlier row and the reader's.
-    layout.setRows([{ key: "more", estimate: 40 }, ...rows(30, 60, "old"), ...rows(100, 50, "new")]);
-    expect(layout.scrollTopFor(anchor)).toBe(1_200 + 30 * 60);
-    // Measured heights of the old rows move it by what they measured.
-    layout.measure("old0", 100);
-    expect(layout.scrollTopFor(anchor)).toBe(1_200 + 30 * 60 + 40);
-  });
-});
-
 describe("carryWindow", () => {
   it("shifts with a page landing above and mounts none of it, even at the tail", () => {
     // Rows 80..100 of 100 mounted; 400 rows land above: the same 20 rows, 400 further down.

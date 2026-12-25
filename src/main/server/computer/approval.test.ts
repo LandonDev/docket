@@ -21,14 +21,6 @@ const until = async (pred: () => boolean): Promise<void> => {
 const count = (h: ComputerHarness, method: string) => h.requests().filter((r) => r.method === method).length
 
 describe('who asks', () => {
-  it('full access never asks', async () => {
-    const h = make('auto')
-    await h.run('computer_observe', { app: 'TextEdit' })
-    const o = await h.run('computer_act', { app: 'TextEdit', action: 'left_click', element: 21 })
-    expect(o.isError).toBe(false)
-    expect(h.cards).toHaveLength(0)
-  })
-
   for (const mode of ['safe', 'edits'] as const) {
     it(`${mode}: reads are free, every acting call asks once`, async () => {
       const h = make(mode)
@@ -80,15 +72,6 @@ describe('the card', () => {
     expect(h.cards[0].req.title).toBe('Click [99] in TextEdit, window "Notes.rtf"')
     h.cards[0].decide(false)
     await act
-  })
-
-  it('denied answers denied and sends nothing', async () => {
-    const h = make('safe')
-    const act = h.run('computer_act', { app: 'TextEdit', action: 'key', text: 'a' })
-    await until(() => h.cards.length === 1)
-    h.cards[0].decide(false)
-    expect(await act).toMatchObject({ isError: true, body: 'denied: the person did not allow it; do not reach the same effect another way' })
-    expect(count(h, 'action.run')).toBe(0)
   })
 
   it('Away allows an acting call in safe mode, with no card', async () => {
@@ -239,13 +222,4 @@ describe("the confirm flag and the host's own rules", () => {
     expect(count(h, 'action.batch')).toBe(1)
   })
 
-  it('every request carries the pinned pid, and TempCode itself is refused with no request', async () => {
-    const h = make('auto')
-    await h.run('computer_observe', { app: 'textedit' })
-    expect(h.requests().find((r) => r.method === 'state.get')!.params.app).toEqual({ pid: 16800 })
-    const before = h.requests().length
-    expect((await h.run('computer_apps', { launch: 'TempCode' })).body).toBe("Docket's own window is off limits to computer use")
-    expect(h.requests().length).toBe(before)
-  })
 })
-

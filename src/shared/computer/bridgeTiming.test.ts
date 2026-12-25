@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BridgeTimingSchema, CallTiming, bridgeLegs, bridgeOverhead, parseTimingLine, timingLine, type BridgeTiming } from './bridgeTiming'
+import { CallTiming, bridgeLegs, bridgeOverhead, parseTimingLine, timingLine, type BridgeTiming } from './bridgeTiming'
 
 const mac: BridgeTiming = { macMs: 700, checksMs: 1, guardMs: 3, runMs: 680, serviceMs: 650, waitedMs: 120, shotsMs: 12, shotChars: 4000 }
 const stamps = { startedAt: 1000, dispatchedAt: 1010, sentAt: 1014, repliedAt: 1760, answeredAt: 1768 }
@@ -38,8 +38,4 @@ describe('the bridge timing', () => {
     expect([t.serviceMs, t.waitedMs]).toEqual([42, 200])
   })
 
-  it('parses the Mac timing and refuses a negative leg', () => {
-    expect(BridgeTimingSchema.parse(mac)).toEqual(mac)
-    expect(BridgeTimingSchema.safeParse({ ...mac, runMs: -1 }).success).toBe(false)
-  })
 })

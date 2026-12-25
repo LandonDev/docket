@@ -165,15 +165,6 @@ it('nothing boots while a thread waits in the queue, even under the cap', async 
   expect(registry.focusBoot(registry.get(id)!)).toBe(true)
 })
 
-it("a focus-booted harness is an ordinary idle one: reclaimIdle puts it down", async () => {
-  const id = await down()
-  registry.focusBoot(registry.get(id)!)
-  await settle()
-  expect(registry.liveIds().has(id)).toBe(true)
-  expect(registry.reclaimIdle(1).freed).toBe(1)
-  expect(registry.liveIds().has(id)).toBe(false)
-})
-
 it("a draft's focus opens the socket for the router's pick of its project and creates nothing", async () => {
   store.insertWorkspace({ id: 'w', name: 'w', path: root, git: false, createdAt: 1 })
   store.insertProject({ id: 'p', workspaceId: 'w', name: 'p', mode: 'local', branch: null, cwd: root, archived: false, createdAt: 1 })

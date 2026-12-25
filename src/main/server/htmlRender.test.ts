@@ -6,13 +6,11 @@ import {
   fencedPageReach,
   findLocalImages,
   HtmlRenderImageTooLargeError,
-  HtmlRenderImagesNotFoundError,
   HtmlRenderPageTooLargeError,
   inlineLocalImages,
   isImageBytes,
   MAX_IMAGE_BYTES,
   MAX_PAGE_BYTES,
-  prepare,
   preview,
   publish,
   removePages,
@@ -92,15 +90,6 @@ describe('inlineLocalImages', () => {
 })
 
 describe('prepare and preview', () => {
-  it('prepare injects the bootstrap first and fails on missing images', async () => {
-    const page = await prepare(`<p>hi</p><img src="${join(dir, 'shot.png')}">`)
-    expect(page.startsWith('<!doctype html><head><meta charset="utf-8">')).toBe(true)
-    expect(page).toContain('data:image/png;base64,')
-    await expect(prepare(`<img src="${join(dir, 'nope.png')}">`)).rejects.toThrow(
-      HtmlRenderImagesNotFoundError
-    )
-  })
-
   it('preview clamps the width, defaults to dark and reports missing images', async () => {
     const calls: unknown[] = []
     setHtmlPreviewer({

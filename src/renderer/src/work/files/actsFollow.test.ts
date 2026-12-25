@@ -67,12 +67,6 @@ describe("a far file whose copy is open", () => {
     expect(movedPairs([a, b, c], went).map(([x, y]) => [x.ref, y.ref])).toEqual([[c.ref, { at: "file", host: MAC, path: "/T/Out/Roster.xlsx" }]]);
   });
 
-  it("tells it though no tab here shows the file: a closed tab's waiting copy, a Word file's record or a link follow too", async () => {
-    world.answers["work.files.rename"] = { entries: [file("/T/General/Roster 2026.xlsx")], refused: [], op: "o" };
-    await renameTo(of, macCopy, file("/T/General/Roster.xlsx"), "Roster 2026.xlsx");
-    expect(world.calls.map((c) => c.method)).toEqual(["work.files.rename", "work.files.copiesMoved"]);
-  });
-
   it("asks nothing more when the file is the workspace host's own: that host carries its copies itself", async () => {
     world.tabs = [copyTab("/T/General/Roster.xlsx")];
     world.answers["work.files.rename"] = { entries: [file("/T/General/Roster 2026.xlsx")], refused: [], op: "o" };

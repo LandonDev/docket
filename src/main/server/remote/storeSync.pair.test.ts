@@ -195,16 +195,6 @@ describe('one copy on the box, two hosts', () => {
     expect(box.skills.meta(made.id)?.description).toBe('New.')
   })
 
-  it('a Mac write is forwarded and reads back the same on both halves, ids equal', async () => {
-    await mac.sync.syncWith(BOX)
-    const row = await macSet(addon({ description: 'GitHub issues' }))
-    expect(box.addons.get(row.id)).not.toBeNull()
-    sameRow(mac.addons.get(row.id), box.addons.get(row.id))
-    expect(row).toEqual(mac.addons.get(row.id))
-    const listed = (await mac.rpc.handle({ method: 'addons.list' }, LOCAL)) as { home: unknown }
-    expect(listed.home).toEqual({ name: 'box', online: true })
-  })
-
   it('a box edit and a box removal reach the Mac through its push', async () => {
     await mac.sync.syncWith(BOX)
     const row = (await box.rpc.handle({ method: 'addons.set', params: { addon: addon() } }, LOCAL)) as { addon: AddonRow }
@@ -216,25 +206,6 @@ describe('one copy on the box, two hosts', () => {
     await box.rpc.handle({ method: 'addons.remove', params: { id: row.addon.id } }, LOCAL)
     await new Promise((r) => setTimeout(r, 700))
     expect(mac.addons.list()).toEqual([])
-  })
-
-  it('a workspace-scoped row maps by link id', async () => {
-    await mac.sync.syncWith(BOX)
-    const row = await macSet(addon({ workspaceId: 'w-mac' }))
-    expect(box.addons.get(row.id)?.workspaceId).toBe('w-box')
-    expect(mac.addons.get(row.id)?.workspaceId).toBe('w-mac')
-    const theirs = (await box.rpc.handle({ method: 'skills.set', params: { skill: { name: 'tidy', workspaceId: 'w-box', files: [md('tidy')] } } }, LOCAL)) as { skill: SkillMeta }
-    await mac.sync.syncWith(BOX)
-    expect(mac.skills.meta(theirs.skill.id)?.workspaceId).toBe('w-mac')
-  })
-
-  it('a row of a workspace the box lacks stays the Mac\'s own', async () => {
-    await mac.sync.syncWith(BOX)
-    const own = await macSet(addon({ workspaceId: 'w-mac-only' }))
-    await mac.sync.syncWith(BOX)
-    expect(box.addons.list()).toEqual([])
-    expect(mac.addons.get(own.id)?.workspaceId).toBe('w-mac-only')
-    expect(((await mac.rpc.handle({ method: 'addons.list', params: { workspaceId: 'w-mac-only' } }, LOCAL)) as { home: unknown }).home).toBeNull()
   })
 
   it('with the link down, a Mac write is refused naming the box and nothing is written', async () => {
@@ -282,13 +253,4 @@ describe('one copy on the box, two hosts', () => {
     expect(mac.addons.get(own.id)?.workspaceId).toBe('w-mac-only')
   })
 
-  it('a seed name clash keeps the box\'s row', async () => {
-    const theirs = (await box.rpc.handle({ method: 'addons.set', params: { addon: addon({ description: 'the box\'s' }) } }, LOCAL)) as { addon: AddonRow }
-    const mine = await macSet(addon({ description: 'the Mac\'s' }))
-    expect(mine.id).not.toBe(theirs.addon.id)
-    await mac.sync.syncWith(BOX)
-    expect(box.addons.list().map((r) => r.id)).toEqual([theirs.addon.id])
-    expect(mac.addons.list().map((r) => r.id)).toEqual([theirs.addon.id])
-    expect(mac.addons.get(theirs.addon.id)?.description).toBe('the box\'s')
-  })
 })

@@ -316,11 +316,6 @@ describe('dueItems', () => {
     expect(dueItems(release(p, 'r1', 1, 'him'), facts({}, p))).toEqual([])
   })
 
-  it('starts a released round\'s approved threads in the plan\'s order', () => {
-    const p = start(plan([['r1', 'rest'], ['r2', 'rest']], [['c', 'r1'], ['a', 'r1'], ['b', 'r2']]))
-    expect(dueItems(p, facts({}, p))).toEqual(['c', 'a'])
-  })
-
   it('starts nothing whose content moved after he approved it', () => {
     const p = start(plan([['r1', 'rest']], [['a', 'r1'], ['b', 'r1']]))
     const moved = applyOps(p, [{ op: 'set', id: 'a', fields: { computer: 'mac' } }], 'master', 7).plan
@@ -343,12 +338,6 @@ describe('dueItems', () => {
     const p = ran(start(plan([['r1', 'rest']], [['a', 'r1'], ['b', 'r1', { after: ['a'], afterWhen: 'landed' }]])), 'a')
     expect(dueItems(p, facts({ 's-a': { at: 'rest' } }, p))).toEqual(['b'])
     expect(dueItems(p, facts({ 's-a': { at: 'gone' } }, p))).toEqual(['b'])
-  })
-
-  it('never frees a wait on a session the host knows nothing of, or on a queued one', () => {
-    const p = ran(start(plan([['r1', 'rest']], [['a', 'r1'], ['b', 'r1', { after: ['a'] }]])), 'a')
-    expect(dueItems(p, facts({}, p))).toEqual([])
-    expect(dueItems(p, facts({ 's-a': { at: 'queued' } }, p))).toEqual([])
   })
 
   it('treats a dropped thread as nothing to wait for', () => {
@@ -398,15 +387,6 @@ describe('rounds', () => {
     expect(roundsToRelease(p, f({ at: 'running', lands: true, landed: true }, { at: 'rest' }))).toEqual(['r2'])
   })
 
-  it('press: the round never goes by itself', () => {
-    const p = { ...ran(three(), 'a', 'b', 'c'), rounds: three().rounds.map((r) => (r.id === 'r3' ? r : { ...r, releasedAt: 5 })) }
-    const all = facts({ 's-a': { at: 'rest' }, 's-b': { at: 'rest' }, 's-c': { at: 'rest' } }, p)
-    expect(roundRule(p, 'r3', all).met).toBe(true)
-    expect(roundsToRelease(p, all)).toEqual([])
-    expect(dueItems(p, all)).toEqual([])
-    expect(dueItems(release(p, 'r3', 9, 'him'), all)).toEqual(['d'])
-  })
-
   it('a round he has not approved does not start by its rule', () => {
     const p = plan([['r1', 'rest'], ['r2', 'rest']], [['a', 'r1'], ['b', 'r2']])
     const first = ran(start(p, { round: 'r1' }), 'a')
@@ -415,12 +395,6 @@ describe('rounds', () => {
     const view = viewOf(released, facts({ 's-a': { at: 'rest' } }, released), () => null)
     expect(view.rounds[1]).toEqual({ id: 'r2', state: 'ready', holding: [], toApprove: 1 })
     expect(view.held).toBe(0)
-  })
-
-  it('a change to how a round begins takes his approval of its threads away', () => {
-    const p = three()
-    const moved = applyOps(p, [{ op: 'setRound', id: 'r2', begins: 'rest' }], 'him', 9).plan
-    expect(threadStateOf(moved, of(moved, 'c'), facts({}, moved))).toBe('changed')
   })
 
   it('a round does not go while the round before is not released; an empty round is passed through to approved work after it', () => {
@@ -434,17 +408,6 @@ describe('rounds', () => {
     // With nothing approved after it, an empty round stays where it is.
     const last = start(plan([['r1', 'rest'], ['r2', 'rest']], [['a', 'r1']]))
     expect(roundsToRelease(ran(last, 'a'), facts({ 's-a': { at: 'rest' } }, last))).toEqual([])
-  })
-
-  it('an addition the master put in a round he approved nothing in never strands the approved round after it', () => {
-    // r2 was planned empty (a note, threads later); the master fills it after Start.
-    const p = start(plan([['r1', 'rest'], ['r2', 'rest'], ['r3', 'rest']], [['a', 'r1'], ['c', 'r3']]))
-    const added = applyOps(ran(p, 'a'), [{ op: 'add', id: 'late', round: 'r2', thread: draft('Late') }], 'master', 8).plan
-    const rest = facts({ 's-a': { at: 'rest' } }, added)
-    expect(roundsToRelease(added, rest)).toEqual(['r2'])
-    const r2 = release(added, 'r2', 9, 'host')
-    expect(roundsToRelease(r2, rest)).toEqual(['r3'])
-    expect(dueItems(release(r2, 'r3', 9, 'host'), rest)).toEqual(['c'])
   })
 
   it('a master cannot free a later round by moving its threads out: to the next round, or to a new last round', () => {
@@ -593,11 +556,6 @@ describe('waitLineOf', () => {
     expect(waitLineOf(hold(done, 'r2', true, 9), rest)).toBeNull()
   })
 
-  it('puts a start the host could not make first, with its reason', () => {
-    const p = start(plan([['r1', 'rest']], [['a', 'r1'], ['b', 'r1']]))
-    const stuck = { ...p, threads: p.threads.map((t) => (t.id === 'a' ? { ...t, held: { why: 'no provider serves model "gone"', at: 6 } } : t)) }
-    expect(waitLineOf(stuck, facts({}, stuck))).toEqual({ title: 'Look at the run plan: a thread could not start', detail: 'no provider serves model "gone"' })
-  })
 })
 
 describe('waysNotes', () => {

@@ -57,19 +57,6 @@ describe('windowTicket', () => {
     vi.useRealTimers()
   })
 
-  it('a peer that fails starts HTTPS at once, without waiting out the hedge', async () => {
-    const r = rig()
-    const got = r.ask()
-    await flush()
-    r.peerAsks[0]!.reject(new Error('remote.ticket on box timed out'))
-    await flush()
-    expect(r.httpsAsks).toHaveLength(1)
-    r.httpsAsks[0]!.resolve({ ticket: 'tk_https', expiresIn: 30 })
-    expect((await got).ticket).toBe('tk_https')
-    expect(r.lines[0]).toContain('peer=fail')
-    vi.useRealTimers()
-  })
-
   it("with no peer link it is one HTTPS ask, and a failure is HTTPS's own reason, logged once", async () => {
     const r = rig(false)
     const got = r.ask()

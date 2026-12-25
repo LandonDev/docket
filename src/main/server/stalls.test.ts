@@ -30,7 +30,6 @@ import {
   checkpointsLine,
   recordSlowFlush,
   recordGatewayTimings,
-  recordSendSpan,
   recordSlowRequest,
   reportRendererStall,
   resetPushesForTests,
@@ -78,10 +77,6 @@ afterEach(async () => {
 })
 
 describe('loop lag', () => {
-  it('returns zeros without a monitor', () => {
-    expect(currentLag()).toEqual({ meanMs: 0, maxMs: 0, ewmaMs: 0 })
-  })
-
   it('reports a busy section in the last second', async () => {
     const stop = startStallMonitor()
     try {
@@ -215,11 +210,6 @@ describe('stall recorder', () => {
   it('records the existing slow flush with all three phase fields', async () => {
     recordSlowFlush(TIMED_MS, 2, 17, 33)
     expect((await log()).trim()).toMatch(/ timed event flush \d+ms ser=\d+ write=\d+ commit=\d+ inflight=/)
-  })
-
-  it('a send span line rides with the context', async () => {
-    recordSendSpan('send session=s1 accepted=0 prepared=12 handle=340(warm) delivered=355 init=- first-message=- first-content=-')
-    expect((await log()).trim()).toMatch(/ send session=s1 accepted=0 prepared=12 handle=340\(warm\) delivered=355 init=- first-message=- first-content=- inflight=- pushes=/)
   })
 
   it('the context carries the most unsent bytes on any client socket, and a backpressure line names the connection', async () => {

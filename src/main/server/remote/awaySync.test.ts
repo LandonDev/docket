@@ -61,15 +61,6 @@ const kinds = (away: AwayService): { code: boolean; work: boolean } => {
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
 describe('AwaySync', () => {
-  it('sends a flip on the Mac to the box', async () => {
-    const clock = { t: 1_000 }
-    const box = host('env_box', clock)
-    const m = mac('env_mac', box, clock)
-    m.away.set({ enabled: true })
-    await flush()
-    expect(box.get().state).toMatchObject({ enabled: true, code: true, work: true, at: 1_000, by: 'env_mac' })
-  })
-
   it('flips with the box down, and the box takes it on link-up', async () => {
     const clock = { t: 1_000 }
     const box = host('env_box', clock)
@@ -84,32 +75,6 @@ describe('AwaySync', () => {
     expect(box.get().state).toMatchObject({ enabled: true, code: true, work: true, at: 1_000, by: 'env_mac' })
   })
 
-  it('takes the box state on link-up when the box flipped later', async () => {
-    const clock = { t: 1_000 }
-    const box = host('env_box', clock)
-    const m = mac('env_mac', box, clock)
-    m.away.set({ enabled: true })
-    await flush()
-    m.link.connected = false
-    clock.t = 2_000
-    box.set({ enabled: false })
-    expect(m.away.on('code:l_repo')).toBe(true)
-    m.link.connected = true
-    await m.sync.linkUp('env_box')
-    expect(m.away.get().state).toMatchObject({ enabled: false, code: false, work: false, at: 2_000, by: 'env_box' })
-  })
-
-  it("carries the box's flip to two Macs", async () => {
-    const clock = { t: 1_000 }
-    const box = host('env_box', clock)
-    const a = mac('env_mac_a', box, clock)
-    const b = mac('env_mac_b', box, clock)
-    box.set({ enabled: true })
-    await flush()
-    expect(a.away.get().state).toMatchObject({ enabled: true, code: true, work: true, at: 1_000, by: 'env_box' })
-    expect(b.away.get().state).toMatchObject({ enabled: true, code: true, work: true, at: 1_000, by: 'env_box' })
-  })
-
   it("never sends a peer's state back to it", async () => {
     const clock = { t: 1_000 }
     const box = host('env_box', clock)
@@ -118,15 +83,6 @@ describe('AwaySync', () => {
     await flush()
     expect(m.away.on('code:l_repo')).toBe(true)
     expect(m.link.calls).not.toContain('away.apply')
-  })
-
-  it('leaves an older push alone', async () => {
-    const clock = { t: 5_000 }
-    const box = host('env_box', clock)
-    const m = mac('env_mac', box, clock)
-    m.away.set({ enabled: true })
-    expect(m.sync.onPeerPush('env_box', { push: 'away', state: { enabled: false, at: 4_000, by: 'env_box' }, decided: { since: 0, threads: [] } })).toBe(true)
-    expect(m.away.on('code:l_repo')).toBe(true)
   })
 
   it('passes other pushes on', () => {

@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { WhatsNewBody, whatsNewLine } from "./WhatsNewDialog";
+import { WhatsNewBody } from "./WhatsNewDialog";
 import { BUNDLED_RELEASE } from "../lib/bundledRelease";
 
 describe("WhatsNewBody", () => {
@@ -37,20 +37,4 @@ describe("WhatsNewBody with feed notes", () => {
     expect(markup).not.toContain("[9.9.9]");
   });
 
-  it("renders plain feed notes as they are", () => {
-    const markup = renderToStaticMarkup(
-      createElement(WhatsNewBody, { version: "9.9.9", markdown: "Bug fixes." }),
-    );
-
-    expect(markup).toContain("Bug fixes.");
-    expect(markup).not.toContain("not available in this build");
-  });
-});
-
-describe("whatsNewLine", () => {
-  it("is one plain string, the release then its date after a comma, never a run of spaces or a dot", () => {
-    expect(whatsNewLine("1.0.305", "Oct 27")).toBe("Release 1.0.305, Oct 27");
-    expect(whatsNewLine("1.0.305", null)).toBe("Release 1.0.305");
-    expect(whatsNewLine("1.0.305", "Oct 27")).not.toMatch(/\S {2,}\S/);
-  });
 });

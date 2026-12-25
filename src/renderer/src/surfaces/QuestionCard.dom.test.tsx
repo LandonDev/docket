@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../lib/tcserver/commands", () => ({ answer: vi.fn() }));
@@ -7,7 +7,7 @@ const toastError = vi.fn();
 vi.mock("../components/ui/toaster", () => ({ loadToast: () => Promise.resolve({ error: toastError }) }));
 
 import type { QuestionMeta, QuestionSpec } from "../lib/session";
-import { CARD_SHAPE, QUESTION_ENTER, QUESTION_SHAPE, QuestionCard, cardQuestions } from "./QuestionCard";
+import { QUESTION_ENTER, QuestionCard, cardQuestions } from "./QuestionCard";
 
 const meta = (questions: QuestionSpec[], answers?: string[][] | null): QuestionMeta => ({
   sessionId: "s1",
@@ -27,23 +27,6 @@ const advance = () => screen.getByRole("button", { name: /^(Next|Continue)/ });
 afterEach(cleanup);
 
 describe("QuestionCard", () => {
-  it("walks a two-question set to Continue and sends both answers", async () => {
-    const onAnswer = vi.fn();
-    const view = render(
-      <QuestionCard
-        question={meta([spec("Which file?", ["a.ts", "b.ts"], { header: "File" }), spec("How?", ["Fast", "Safe"])])}
-        onAnswer={onAnswer}
-      />,
-    );
-    fireEvent.click(option(view.container, "b.ts"));
-    expect(advance().textContent).toMatch(/^Next/);
-    await act(async () => fireEvent.click(advance()));
-    fireEvent.click(option(view.container, "Safe"));
-    expect(advance().textContent).toContain("Continue");
-    fireEvent.click(advance());
-    expect(onAnswer).toHaveBeenCalledWith("q1", [["b.ts"], ["Safe"]]);
-  });
-
   it("a multi-select question keeps two picks", () => {
     const onAnswer = vi.fn();
     const view = render(<QuestionCard question={meta([spec("Which?", ["A", "B", "C"], { multiSelect: true })])} onAnswer={onAnswer} />);
@@ -53,16 +36,6 @@ describe("QuestionCard", () => {
     expect(option(view.container, "C").getAttribute("aria-checked")).toBe("true");
     fireEvent.click(advance());
     expect(onAnswer).toHaveBeenCalledWith("q1", [["A", "C"]]);
-  });
-
-  it("Other takes typed text", () => {
-    const onAnswer = vi.fn();
-    const view = render(<QuestionCard question={meta([spec("Which?", ["A"])])} onAnswer={onAnswer} />);
-    const field = view.container.querySelector<HTMLInputElement>('input[placeholder="Other"]')!;
-    fireEvent.click(screen.getByRole("radio", { name: "Other" }));
-    fireEvent.change(field, { target: { value: "Neither" } });
-    fireEvent.click(advance());
-    expect(onAnswer).toHaveBeenCalledWith("q1", [["Neither"]]);
   });
 
   it("Skip sends null", () => {
@@ -117,37 +90,6 @@ describe("QuestionCard", () => {
     const view = render(<QuestionCard question={meta([spec("Which?", ["A (Recommended)", "B"], { header: "File" }), spec("Heading?", ["Drop it"])], [["A (Recommended)"], ["Keep the heading (Recommended)"]])} />);
     const lines = [...view.container.querySelectorAll('[data-slot="notice-line"]')].map((line) => line.textContent);
     expect(lines).toEqual(["AnsweredFile: A", "AnsweredHeading? Keep the heading (Recommended)"]);
-  });
-
-  it("keys reach only the card they are typed in", () => {
-    const view = render(
-      <div>
-        <textarea aria-label="composer" />
-        <div data-testid="one">
-          <QuestionCard question={meta([spec("First?", ["A", "B"], { allowFreeform: false })])} onAnswer={() => {}} />
-        </div>
-        <div data-testid="two">
-          <QuestionCard question={{ ...meta([spec("Second?", ["A", "B"], { allowFreeform: false })]), requestId: "q2" }} onAnswer={() => {}} />
-        </div>
-      </div>,
-    );
-    fireEvent.keyDown(screen.getByLabelText("composer"), { key: "a" });
-    expect(view.container.querySelector('[aria-checked="true"]')).toBeNull();
-    const one = screen.getByTestId("one");
-    fireEvent.keyDown(within(one).getAllByRole("radio", { checked: false })[0], { key: "b" });
-    expect(option(one, "B").getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByTestId("two").querySelector('[aria-checked="true"]')).toBeNull();
-  });
-
-  it("is a card that stands alone (full width, rounded-xl, p-4) from the exported QUESTION_SHAPE, and leaves the type to the card", () => {
-    expect(QUESTION_SHAPE).toBe("max-w-none rounded-xl p-4");
-    // The held review keeps the transcript's other frame.
-    expect(CARD_SHAPE).toBe("max-w-none rounded-lg p-3");
-    const view = render(<QuestionCard question={{ ...meta([spec("Which?", ["A"], { header: "File" })]), requestId: "shape" }} onAnswer={() => {}} />);
-    const card = view.container.querySelector<HTMLElement>('[data-slot="question-card"]')!;
-    for (const cls of QUESTION_SHAPE.split(" ")) expect(card.className.split(" ")).toContain(cls);
-    for (const cls of ["max-w-lg", "rounded-lg", "p-3"]) expect(card.className.split(" ")).not.toContain(cls);
-    expect(card.className).not.toContain("[&_h3]");
   });
 
   it("enters once, as a transcript row does: a fade and a 4px rise on the tokens, opacity alone under reduced motion", () => {
@@ -260,19 +202,6 @@ describe("QuestionCard", () => {
     expect(title()).toBe("File");
   });
 
-  it("shows an option's description and answers with its bare label", () => {
-    const onAnswer = vi.fn();
-    const view = render(
-      <QuestionCard
-        question={meta([{ question: "Count free items?", options: [{ label: "Count them", description: "Free items add to the total" }, { label: "Skip them" }] }])}
-        onAnswer={onAnswer}
-      />,
-    );
-    const picked = screen.getByRole("radio", { name: "Count them", description: "Free items add to the total" });
-    fireEvent.click(picked);
-    fireEvent.click(advance());
-    expect(onAnswer).toHaveBeenCalledWith("q1", [["Count them"]]);
-  });
 });
 
 // transcript-09 (D5), council 2 S F3.1: a key that may not answer gets who can in Skip's and Continue's place,

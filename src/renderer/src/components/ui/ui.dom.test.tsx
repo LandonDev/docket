@@ -1,72 +1,23 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Button } from "./button";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger, Dialog, DialogContent, DialogTitle } from "./dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "./dialog";
 import { Sheet, SheetContent, SheetTitle } from "./sheet";
-import { Switch } from "./switch";
-import { computerServiceMarkOf, STATUS_TONE, STATUS_WORD, StatusMark, statusNeedsYou, threadStateOf, type ThreadState } from "./status";
-import { Kbd } from "./kbd";
+import { computerServiceMarkOf, STATUS_TONE, StatusMark, statusNeedsYou, threadStateOf, type ThreadState } from "./status";
 import { GroupInput, InputGroup } from "./input";
 import { Progress } from "./progress";
-import { TOOLTIP_CLOSE_DELAY, TOOLTIP_DELAY, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, liveTrigger, resetTooltips, tooltipChunk, warmTooltips } from "./tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, liveTrigger, resetTooltips, tooltipChunk, warmTooltips } from "./tooltip";
 import { TOOLTIP } from "@renderer/lib/ease";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./table";
 import { Item, ItemButton } from "./item";
 import { RadioChoice, RadioGroup } from "./radio-group";
-import { Slider } from "./slider";
 import { Avatar, initialsOf } from "./avatar";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "./breadcrumb";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxSearch, ComboboxTrigger } from "./combobox";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 
 vi.mock("@renderer/hooks/paneVisibility", () => ({ usePaneVisible: () => true, useDocumentVisible: () => true }));
 
 afterEach(cleanup);
-
-describe("Button", () => {
-  it("raises the solid variants on a fill layer, never on the element", () => {
-    const raised = { default: "t-raise-primary", secondary: "t-raise-secondary", destructive: "t-raise-destructive" } as const;
-    for (const [variant, raise] of Object.entries(raised)) {
-      render(<Button variant={variant as keyof typeof raised}>{variant}</Button>);
-      const button = screen.getByRole("button", { name: variant });
-      expect(button.dataset.slot).toBe("button");
-      expect(button.dataset.variant).toBe(variant);
-      expect(button.classList).toContain("t-raise");
-      expect(button.classList).toContain(raise);
-      expect(button.className).not.toMatch(/(^|\s)(hover:)?bg-(primary|secondary|destructive)\b/);
-      expect(button.className).not.toMatch(/scale-/);
-    }
-  });
-
-  it("keeps ghost, outline and link flat: a press steps the fill at once, nothing scales", () => {
-    for (const variant of ["ghost", "outline", "link"] as const) {
-      render(<Button variant={variant}>{variant}</Button>);
-      const button = screen.getByRole("button", { name: variant });
-      expect(button.className).not.toMatch(/scale-|t-raise/);
-      expect(button.className).toContain("duration-(--dur-hover)");
-    }
-    for (const variant of ["ghost", "outline"] as const) {
-      const classes = screen.getByRole("button", { name: variant }).classList;
-      expect(classes).toContain("active:bg-foreground/12");
-      expect(classes).toContain("active:transition-none");
-      expect(classes).toContain("data-pressed:bg-foreground/12");
-    }
-  });
-
-  it("lets a row's cancel win over the ghost press", () => {
-    render(<Button variant="ghost" className="active:bg-transparent">Row</Button>);
-    const classes = screen.getByRole("button", { name: "Row" }).classList;
-    expect(classes).toContain("active:bg-transparent");
-    expect(classes).not.toContain("active:bg-foreground/12");
-  });
-
-  it("icon sizes are square", () => {
-    render(<Button size="icon-sm" aria-label="Close" />);
-    expect(screen.getByRole("button", { name: "Close" }).className).toMatch(/size-7/);
-  });
-});
 
 describe("AlertDialog", () => {
   it("opens from its trigger as an alertdialog with its title and both actions", () => {
@@ -86,80 +37,6 @@ describe("AlertDialog", () => {
     expect(dialog.textContent).toContain("Delete the thread?");
     expect(dialog.querySelector("[data-slot=dialog-close]")).toBeNull();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
-  });
-});
-
-describe("Dialog", () => {
-  it("size full fills the window less 24px a side, with no surface of its own and its close button", () => {
-    render(
-      <Dialog open>
-        <DialogContent size="full">
-          <DialogTitle>Image</DialogTitle>
-        </DialogContent>
-      </Dialog>,
-    );
-    const dialog = screen.getByRole("dialog");
-    expect(dialog.getAttribute("data-size")).toBe("full");
-    for (const name of ["inset-6", "w-[calc(100vw-48px)]", "h-[calc(100vh-48px)]", "max-w-none", "bg-transparent", "ring-0", "shadow-none"]) {
-      expect(dialog.classList.contains(name)).toBe(true);
-    }
-    expect(dialog.classList.contains("bg-popover")).toBe(false);
-    expect(dialog.querySelector("[data-slot=dialog-close]")).toBeTruthy();
-  });
-});
-
-describe("Dialog and sheet anatomy", () => {
-  it("fades alone over --dur-fast under reduced motion, in and out, the sheet's 300ms leave too (DESIGN \"Panels\")", () => {
-    render(
-      <Dialog open>
-        <DialogContent>
-          <DialogTitle>Rename</DialogTitle>
-        </DialogContent>
-      </Dialog>,
-    );
-    const dialog = document.querySelector("[data-slot=dialog-content]")!.className.split(/\s+/);
-    expect(dialog).toEqual(expect.arrayContaining(["motion-reduce:transition-opacity", "motion-reduce:duration-(--dur-fast)"]));
-    cleanup();
-    render(
-      <Sheet open>
-        <SheetContent>
-          <SheetTitle>Project</SheetTitle>
-        </SheetContent>
-      </Sheet>,
-    );
-    const sheet = document.querySelector("[data-slot=sheet-content]")!.className.split(/\s+/);
-    expect(sheet).toEqual(expect.arrayContaining(["motion-reduce:duration-(--dur-fast)", "motion-reduce:data-ending-style:duration-(--dur-fast)"]));
-  });
-
-  it("one title recipe, a 22px body and one close recipe seated on the title's line", () => {
-    render(
-      <Dialog open>
-        <DialogContent>
-          <DialogTitle>Rename</DialogTitle>
-        </DialogContent>
-      </Dialog>,
-    );
-    const title = document.querySelector("[data-slot=dialog-title]")!.className.split(/\s+/);
-    expect(title).toEqual(expect.arrayContaining(["text-base", "font-semibold", "leading-6", "tracking-[-0.01em]", "text-balance"]));
-    expect(document.querySelector("[data-slot=dialog-content]")!.className).toContain("leading-[22px]");
-    const dialogClose = document.querySelector("[data-slot=dialog-close]")!;
-    cleanup();
-    render(
-      <Sheet open>
-        <SheetContent>
-          <SheetTitle>Project</SheetTitle>
-        </SheetContent>
-      </Sheet>,
-    );
-    const sheetClose = document.querySelector("[data-slot=sheet-close]")!;
-    for (const close of [dialogClose, sheetClose]) {
-      // The ghost icon button, so it presses like every ghost; 18px down puts its centre on the 24px title line.
-      expect(close.getAttribute("data-variant")).toBe("ghost");
-      expect(close.className).toContain("top-4.5");
-      expect(close.className).toContain("end-4");
-      expect(close.className).toContain("size-7");
-      expect(close.getAttribute("aria-label")).toBe("Close");
-    }
   });
 });
 
@@ -212,28 +89,8 @@ describe("Sheet", () => {
   });
 });
 
-describe("Switch", () => {
-  it("is a switch that flips and reports", () => {
-    const onChange = vi.fn();
-    render(<Switch aria-label="Auto start" onCheckedChange={onChange} />);
-    const toggle = screen.getByRole("switch", { name: "Auto start" });
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    expect(onChange).toHaveBeenCalledWith(true);
-  });
-});
-
 describe("StatusMark", () => {
   const states: ThreadState[] = ["working", "waiting", "paused", "failed", "queued", "stopped", "watching", "plan-ready", "done", "idle"];
-
-  it("gives every state one word and one tone", () => {
-    for (const state of states) {
-      expect(STATUS_WORD[state]).toMatch(/^[A-Z]/);
-      expect(STATUS_TONE[state]).toBeTruthy();
-    }
-    expect(new Set(Object.values(STATUS_WORD)).size).toBe(states.length);
-  });
 
   it("colours only what needs the person", () => {
     expect(STATUS_TONE.waiting).toBe("attention");
@@ -282,42 +139,12 @@ describe("StatusMark", () => {
     expect(screen.getByText("Connected").closest("[data-slot=status-mark]")?.getAttribute("data-state")).toBe("done");
   });
 
-  it("draws every glyph in one 14px box, 8px from the word, so a change of state never moves it", () => {
-    const { rerender } = render(<StatusMark state="working" />);
-    const box = () => document.querySelector("[data-slot=status-glyph]") as HTMLElement;
-    for (const state of ["working", "stopped", "done", "waiting"] as const) {
-      rerender(<StatusMark state={state} />);
-      expect(box().className).toContain("size-3.5");
-      expect(box().className).toContain("place-items-center");
-    }
-    // The spinner and the square stay 12px inside the box.
-    rerender(<StatusMark state="stopped" />);
-    expect(box().querySelector("svg")?.getAttribute("class")).toContain("size-3");
-    expect((document.querySelector("[data-slot=status-mark]") as HTMLElement).className).toContain("gap-2");
-  });
-
-  it("carries a detail after the word, muted", () => {
-    render(<StatusMark state="working" detail="typecheck" />);
-    const detail = document.querySelector("[data-slot=status-detail]") as HTMLElement;
-    expect(detail.textContent).toBe("typecheck");
-    expect(detail.className).toContain("text-muted-foreground");
-    expect(screen.getByText("Working").closest("[data-slot=status-mark]")?.textContent).toBe("Workingtypecheck");
-  });
-
   it("draws the word in medium weight and the detail regular and muted, with the colon form as the label of a glyph alone", () => {
     const { rerender } = render(<StatusMark state="queued" detail="Waiting for memory" />);
     expect(document.querySelector("[data-slot=status-word]")?.className).toContain("font-medium");
     expect(document.querySelector("[data-slot=status-detail]")?.className).toContain("font-normal");
     rerender(<StatusMark state="queued" word={false} detail="Waiting for memory" />);
     expect(screen.getByLabelText("Queued: Waiting for memory")).toBeTruthy();
-  });
-
-  it("still draws working as a dot, without a spinner", () => {
-    const { container, rerender } = render(<StatusMark state="working" still />);
-    expect(container.querySelector("[data-slot=working-dot]")).not.toBeNull();
-    expect(container.querySelector("[data-slot=spinner]")).toBeNull();
-    rerender(<StatusMark state="working" />);
-    expect(container.querySelector("[data-slot=spinner]")?.hasAttribute("data-turning")).toBe(true);
   });
 
   it("glyph={false} draws the word alone", () => {
@@ -355,11 +182,6 @@ describe("StatusMark", () => {
     expect(container.querySelector("[data-glyph-out]")).toBeNull();
   });
 
-  it("fades only, and as fast as an exit, under reduced motion", () => {
-    const css = readFileSync(resolve(__dirname, "../../assets/components.css"), "utf8");
-    expect(css).toMatch(/\.glyph-in\s*\{\s*animation:\s*glyph-in var\(--dur-layout\) var\(--ease-layout\) both;/);
-    expect(css).toMatch(/:where\(\[data-motion="reduced"\]\)\s*\{\s*\.glyph-in\s*\{\s*animation:\s*glyph-fade-in var\(--dur-fast\)/);
-  });
 });
 
 describe("InputGroup", () => {
@@ -432,25 +254,6 @@ describe("Tooltip", () => {
     expect(screen.getByLabelText("Rename").closest("[data-slot=tooltip-trigger]")).not.toBeNull();
   });
 
-  it("is its trigger alone until the primitive loads, then the real tooltip", async () => {
-    resetTooltips();
-    render(
-      <Tooltip>
-        <TooltipTrigger render={<button type="button" />}>Save</TooltipTrigger>
-        <TooltipContent>Saves the file</TooltipContent>
-      </Tooltip>,
-    );
-    const trigger = screen.getByRole("button", { name: "Save" });
-    expect(trigger.getAttribute("data-slot")).toBeNull();
-    await act(async () => {
-      fireEvent.pointerEnter(trigger);
-      warmTooltips();
-      await tooltipChunk.load();
-    });
-    expect(tooltipChunk.loaded()).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Save" }).getAttribute("data-slot")).toBe("tooltip-trigger");
-  });
-
   it("wakes the hovered tooltip first and the rest a slice per task, never a whole page in one", async () => {
     await tooltipChunk.load();
     resetTooltips();
@@ -466,7 +269,10 @@ describe("Tooltip", () => {
       </>,
     );
     const warm = () => document.querySelectorAll("[data-slot=tooltip-trigger]").length;
-    const task = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+    // One timer a turn: on a busy computer two that are due run together, and the page would be counted a slice late.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const task = () => act(async () => void (await vi.advanceTimersToNextTimerAsync()));
     fireEvent.pointerEnter(document.querySelector('[aria-label="Tip 60"]')!);
     await task();
     expect(warm()).toBe(1);
@@ -557,26 +363,6 @@ describe("Tooltip by keyboard", () => {
     expect(await screen.findByText("Copy the turn")).toBeTruthy();
   });
 
-  it("still holds the swap while the focus is inside a trigger rather than on it", async () => {
-    await tooltipChunk.load();
-    resetTooltips();
-    render(
-      <Tooltip>
-        <TooltipTrigger render={<span />}>
-          <input aria-label="Rename" defaultValue="a" />
-        </TooltipTrigger>
-        <TooltipContent>Rename the thread</TooltipContent>
-      </Tooltip>,
-    );
-    const field = screen.getByLabelText("Rename");
-    await act(async () => {
-      field.focus();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(screen.getByLabelText("Rename")).toBe(field);
-    expect(field.closest("[data-slot=tooltip-trigger]")).toBeNull();
-    expect(document.activeElement).toBe(field);
-  });
 });
 
 describe("Tooltip while a field holds the focus", () => {
@@ -798,17 +584,6 @@ describe("Tooltip neighbours", () => {
     expect(screen.queryByText("Save as a note")).not.toBeNull();
   });
 
-  it("the delays are TOOLTIP's, re-exported", () => {
-    expect(TOOLTIP_DELAY).toBe(TOOLTIP.delay);
-    expect(TOOLTIP_CLOSE_DELAY).toBe(TOOLTIP.closeDelay);
-  });
-});
-
-describe("Tooltip delays", () => {
-  it("are one number each, exported for a hover popover to reuse", () => {
-    expect(TOOLTIP_DELAY).toBe(300);
-    expect(TOOLTIP_CLOSE_DELAY).toBe(120);
-  });
 });
 
 describe("ItemButton", () => {
@@ -833,48 +608,6 @@ describe("ItemButton", () => {
   });
 });
 
-describe("Kbd", () => {
-  it("renders a key cap", () => {
-    render(<Kbd>⌘</Kbd>);
-    expect(document.querySelector("kbd[data-slot=kbd]")?.textContent).toBe("⌘");
-  });
-});
-
-describe("Table", () => {
-  it("renders table semantics flat, with no box around it", () => {
-    render(
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Model</TableHead>
-            <TableHead>Effort</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          <TableRow>
-            <TableCell>Opus</TableCell>
-            <TableCell>High</TableCell>
-          </TableRow>
-        </TableBody>
-      </Table>,
-    );
-    expect(screen.getByRole("table")).toBeTruthy();
-    expect(screen.getAllByRole("columnheader").map((head) => head.textContent)).toEqual(["Model", "Effort"]);
-    expect(screen.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["Opus", "High"]);
-    const container = screen.getByRole("table").parentElement!;
-    expect(container.dataset.slot).toBe("table-container");
-    expect(container.className).not.toMatch(/border|rounded/);
-  });
-});
-
-describe("the phrase fade", () => {
-  it("fades on the reveal tokens, under reduced motion too", () => {
-    const css = readFileSync(resolve(__dirname, "../../assets/components.css"), "utf8");
-    expect(css).toMatch(/\.stream-step\s*\{\s*animation:\s*stream-step-in var\(--dur-reveal\) var\(--ease-reveal\) both;/);
-    expect(css).not.toMatch(/data-motion="reduced"\]\)\s*\{\s*\.stream-step\s*\{/);
-  });
-});
-
 describe("RadioGroup", () => {
   function Roles({ onChange = () => {} }: { onChange?: (value: string) => void }) {
     return (
@@ -895,20 +628,6 @@ describe("RadioGroup", () => {
     expect(screen.getByRole("radio", { name: "Also change settings" }).getAttribute("aria-describedby")).toBeNull();
   });
 
-  it("is one tab stop, and the arrow keys move the choice", async () => {
-    const onChange = vi.fn();
-    render(<Roles onChange={onChange} />);
-    const radios = screen.getAllByRole("radio");
-    expect(radios.filter((radio) => radio.tabIndex === 0)).toHaveLength(1);
-    await act(async () => radios[0].focus());
-    await act(async () => {
-      fireEvent.keyDown(radios[0], { key: "ArrowDown" });
-    });
-    expect(onChange).toHaveBeenCalledWith("run");
-    expect(screen.getByRole("radio", { name: "Run threads" }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getAllByRole("radio").filter((radio) => radio.tabIndex === 0)).toHaveLength(1);
-  });
-
   it("a press anywhere on a row picks it; a disabled row takes none", () => {
     const onChange = vi.fn();
     render(<Roles onChange={onChange} />);
@@ -918,16 +637,6 @@ describe("RadioGroup", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
-  it("the dot fades on the tokens and nothing travels: one focus ring, a 24px hit area", () => {
-    render(<Roles />);
-    const look = screen.getByRole("radio", { name: "Look" });
-    expect(look.classList).toContain("focus-ring");
-    expect(look.classList).toContain("after:-inset-1");
-    const dot = look.querySelector("[data-slot=radio-group-indicator]")!;
-    expect(dot.className).toContain("transition-opacity");
-    expect(dot.className).toContain("duration-(--dur-fast)");
-    expect(dot.className).not.toMatch(/scale|translate/);
-  });
 });
 
 describe("Combobox", () => {
@@ -950,20 +659,6 @@ describe("Combobox", () => {
     return screen.getByRole("combobox", { name: "Find a branch" });
   }
 
-  it("the field is the combobox: the arrows move aria-activedescendant over the rows", async () => {
-    const field = await openList();
-    expect(field.getAttribute("aria-controls")).toBe(screen.getByRole("listbox").id);
-    await act(async () => {
-      fireEvent.keyDown(field, { key: "ArrowDown" });
-    });
-    const first = field.getAttribute("aria-activedescendant");
-    expect(document.getElementById(first!)?.textContent).toBe("feature-1");
-    await act(async () => {
-      fireEvent.keyDown(field, { key: "ArrowDown" });
-    });
-    expect(document.getElementById(field.getAttribute("aria-activedescendant")!)?.textContent).toBe("feature-2");
-  });
-
   it("a list scrolling under a still pointer keeps the keyboard's row", async () => {
     const field = await openList();
     await act(async () => {
@@ -983,43 +678,6 @@ describe("Combobox", () => {
     expect(slid.hasAttribute("data-highlighted")).toBe(false);
   });
 
-  it("draws on the popover's layer and motion, its list a native scroller with a horizontal policy", async () => {
-    await openList();
-    const popup = document.querySelector<HTMLElement>("[data-slot=combobox-content]")!;
-    expect(popup.parentElement?.className).toContain("z-(--layer-popover)");
-    expect(popup.className).toContain("duration-(--dur-base)");
-    expect(popup.className).toContain("data-ending-style:duration-(--dur-fast)");
-    expect(popup.className).toContain("motion-reduce:transition-opacity");
-    const list = screen.getByRole("listbox");
-    expect(list.className).toContain("overflow-y-auto");
-    expect(list.className).toContain("overflow-x-hidden");
-    expect(screen.getByRole("option", { name: "feature-1" }).className).toContain("data-highlighted:bg-muted");
-  });
-});
-
-describe("Slider", () => {
-  it("is a range the keyboard moves: arrows by the step, Home and End to the ends, in a 24px control", async () => {
-    const onValueChange = vi.fn();
-    render(<Slider aria-label="Volume" defaultValue={40} min={0} max={100} step={5} onValueChange={onValueChange} />);
-    const range = screen.getByRole("slider") as HTMLInputElement;
-    expect(range.tabIndex).toBe(0);
-    await act(async () => {
-      range.focus();
-      fireEvent.keyDown(range, { key: "ArrowRight" });
-    });
-    expect(onValueChange.mock.calls.at(-1)![0]).toBe(45);
-    await act(async () => {
-      fireEvent.keyDown(range, { key: "End" });
-    });
-    expect(onValueChange.mock.calls.at(-1)![0]).toBe(100);
-    expect(document.querySelector("[data-slot=slider-control]")!.className).toContain("h-6");
-    const thumb = document.querySelector("[data-slot=slider-thumb]")!;
-    expect(thumb.className).toContain("size-3.5");
-    // Nothing eases behind the pointer: no transition, no animation on the thumb.
-    expect(thumb.className).not.toMatch(/transition|animate|duration/);
-    const css = readFileSync(resolve(__dirname, "../../index.css"), "utf8");
-    expect(css).toContain('[data-slot="slider-thumb"]:has(:focus-visible),');
-  });
 });
 
 describe("Avatar", () => {

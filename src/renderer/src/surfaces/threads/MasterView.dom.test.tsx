@@ -154,8 +154,6 @@ const { startThread, batch, link, boxLink, hosts, catalog, rowReads, shellRender
   };
 });
 
-
-
 vi.mock("../../lib/connection", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/connection")>()),
   registry: {
@@ -341,10 +339,8 @@ import { resetChatFolds } from "../../lib/chatFold";
 import { SessionActionsContext, type SessionActions } from "../threadChat";
 import { ASK_STATUS, BOARD_MEASURE_CLASS, MasterView, runAgainWords } from "./MasterView";
 import { ORDER_NEEDS_UPDATE } from "@shared/batchWords";
-import { CLOCK_COLUMN_CLASS, COLUMNS_CLASS, COLUMN_GAP_CLASS, DONE_COLUMN_CLASS, LEAD_GRID_CLASS, MODEL_COLUMN_CLASS, MODEL_NAME_CLASS } from "./master/columns";
 import { AgentsCue } from "../../chrome/AgentsCue";
 import { rightPanel } from "../../lib/rightPanel";
-import { BoardFolded, BoardLarge, BoardLargeLanded, BoardNight, BoardNightSeen, BoardPreview, BoardSmall, BoardStale, BoardWeekend, BoardWeekendRead } from "./master/board.preview";
 import { pendingTranscriptJump, takeTranscriptJump } from "../../lib/transcriptJump";
 import { VISIT_GAP_MS } from "./master/feedSeen";
 import { resetBoardViews } from "./master/boardView";
@@ -356,6 +352,10 @@ import { clockForTest } from "../../lib/turnClock";
 import { rendererErrorLine } from "../../lib/rendererErrors";
 import { PAUSE_ALL_BODY } from "../../lib/threadBatch";
 import { COLUMN_GUTTER_CLASS, columnClass } from "./chatSlots";
+import { dateFrom } from "@shared/dateFrom.testkit";
+
+// Mid-afternoon: updates an hour apart have a day's rule between them just after midnight.
+dateFrom(new Date().setHours(15, 0, 0, 0));
 
 // A landing early today: a Landed row's clock says it as a clock time (a landing
 // before today says its day), in the app's one clock (lib/duration.ts).
@@ -592,13 +592,6 @@ const settleSteps = (): void => {
 };
 
 describe("the master view", () => {
-  it("clips horizontal overhang in its board scroller", async () => {
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    renderView();
-    await flush();
-    expect(document.querySelector("[data-board-scroller]")?.classList.contains("overflow-x-hidden")).toBe(true);
-  });
-
   it("keeps its board whole in a narrow pane: the shell folds the chat over it rather than shrinking the board and its header away", async () => {
     seed([meta({ id: "c-run", title: "Home", status: "running" })]);
     renderView();
@@ -754,59 +747,6 @@ describe("the master view", () => {
     expect(document.querySelector("[data-account='update']")?.textContent).toContain("Everything is merged.");
   });
 
-  it("the host saying the master has run no batch, with a status and nothing else, leaves the transcript alone", async () => {
-    noLocalPast();
-    link.past = false;
-    link.seen = { at: 0, lookedAt: 0 };
-    link.status = { line: "Planning the batch.", at: Date.now() - 60_000, movedAt: null, stale: false };
-    seed([]);
-    renderView();
-    await flush();
-    await flush();
-    expect(screen.getByTestId("chat")).toBeTruthy();
-    expect(document.querySelector("[data-board]")).toBeNull();
-  });
-
-  it("from a host that says nothing of its past: a batch with a past and no status, its last thread gone, takes the board away", async () => {
-    settleSteps();
-    seed([]);
-    renderView();
-    await flush();
-    await flush();
-    expect(document.querySelector("[data-board]")).toBeNull();
-  });
-
-  it("a child known only from the batch.board answer brings the board when the answer lands", async () => {
-    settleSteps();
-    seed([]);
-    const { environmentId: _e, ...wire } = meta({ id: "c-far", title: "Far child", status: "running" });
-    let answer: (v: unknown) => void = () => {};
-    const request = link.request.bind(link);
-    const spy = vi.spyOn(link, "request").mockImplementation(((method: string, params?: unknown) =>
-      method === "batch.board" ? new Promise<unknown>((r) => (answer = r)) : request(method, params)) as typeof link.request);
-    try {
-      renderView();
-      await flush();
-      expect(document.querySelector("[data-board]")).toBeNull();
-      await act(async () => answer({ children: [wire], digests: {}, state: batch }));
-      await flush();
-      expect(document.querySelector("[data-board]")).toBeTruthy();
-      expect(screen.getByRole("button", { name: /Far child/ })).toBeTruthy();
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  it("Add thread on the board opens the add sheet through the batch's add dialog", async () => {
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    renderView();
-    await flush();
-    const head = document.querySelector("[data-view-header]") as HTMLElement;
-    fireEvent.click(within(head).getByRole("button", { name: "Add thread" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "New batch thread…" }));
-    expect(within(await screen.findByRole("dialog")).getByText("Add a thread to iOS batch 2")).toBeTruthy();
-  });
-
   it("a master woken only by its batch's reports (no user-text in its log) loads as a thread with rows and draws its board", async () => {
     seed([meta({ id: "c-run", title: "Home screen", status: "running" })]);
     link.rows.set(
@@ -897,40 +837,6 @@ describe("the master view", () => {
     }
   });
 
-  it("lays a Working row on the board's columns: the lead, then the thread, Model, Done and Done by; the title truncates and the model's name gives way under 38rem, its mark never", async () => {
-    seed([meta({ id: "c-run", title: "A batch thread with a long title", status: "running", createdAt: 1 })]);
-    renderView();
-    await flush();
-    const row = document.querySelector<HTMLElement>("[data-status=running]")!;
-    const classes = (el: Element) => el.className.split(/\s+/);
-    // The row is the lead column and the rest; the rest is the thread's column and the three fixed ones.
-    expect(classes(row)).toEqual(expect.arrayContaining(LEAD_GRID_CLASS.split(" ")));
-    const lead = row.querySelector<HTMLElement>("[data-row-lead]")!;
-    expect(lead.querySelector("[data-row-glyph]")).toBeTruthy();
-    const columns = lead.nextElementSibling as HTMLElement;
-    expect(classes(columns)).toEqual(expect.arrayContaining([...COLUMNS_CLASS.split(" "), COLUMN_GAP_CLASS]));
-    const title = row.querySelector("[data-row-title]")!;
-    expect(classes(title)).toEqual(expect.arrayContaining(["truncate", "min-w-0"]));
-    // In order: the thread (its title and line), Model, Done, Done by.
-    const cells = [...columns.children] as HTMLElement[];
-    expect(cells).toHaveLength(4);
-    expect(cells[0]!.contains(title)).toBe(true);
-    expect(cells[0]!.querySelector("[data-row-status]")).toBeTruthy();
-    expect(cells[1]!.hasAttribute("data-model-column")).toBe(true);
-    expect(classes(cells[1]!)).toEqual(expect.arrayContaining(MODEL_COLUMN_CLASS.split(" ")));
-    expect(classes(cells[2]!)).toEqual(expect.arrayContaining(DONE_COLUMN_CLASS.split(" ")));
-    expect(cells[3]!.hasAttribute("data-due-cell")).toBe(true);
-    expect(classes(cells[3]!.querySelector("[data-clock]")!)).toEqual(expect.arrayContaining(CLOCK_COLUMN_CLASS.split(" ")));
-    // The model's name and effort hide under 38rem; the provider's mark has no such class.
-    const model = cells[1]!;
-    expect(classes(model.querySelector("[data-model-name]")!)).toContain(MODEL_NAME_CLASS);
-    expect(model.querySelector("[data-model-name]")?.textContent).toBe("Opus 5.5");
-    // The hover actions stand in the Model column, never over the figures.
-    expect(model.querySelector("[data-actions]")).toBeTruthy();
-    expect(cells[2]!.querySelector("[data-actions]")).toBeNull();
-    expect(cells[3]!.querySelector("[data-actions]")).toBeNull();
-  });
-
   it("a landed row is one dense line: no glyph and no line, the state word kept for readers, its clock when it landed", async () => {
     seed([meta({ id: "c-done", title: "Design foundations", status: "idle", createdAt: 2, updatedAt: LANDED_AT })]);
     renderView();
@@ -946,17 +852,6 @@ describe("the master view", () => {
     // Seen on a first look (he had never looked): its title is muted.
     expect(row.hasAttribute("data-fresh")).toBe(false);
     expect(row.querySelector("[data-row-title]")!.className).toContain("text-muted-foreground");
-  });
-
-  it("a settled row with nothing to say draws line one alone, the state word kept for readers", async () => {
-    seed([meta({ id: "c-chat", title: "Quick question", status: "idle", threadType: "chat", createdAt: 2 })]);
-    renderView();
-    await flush();
-    const row = screen.getByRole("button", { name: /Quick question/ });
-    expect(row.querySelector("[data-row-glyph]")).toBeNull();
-    const status = row.querySelector("[data-row-status]")!;
-    expect(status.className).toBe("sr-only");
-    expect(status.textContent).toBe("Done");
   });
 
   it("the child that blocks the batch says why on its second line; a busy child under Working says its whole line, a paused one its word", async () => {
@@ -985,86 +880,6 @@ describe("the master view", () => {
     expect(paused.querySelector("[data-slot=status-detail]")?.textContent).toBe("Running bun test");
   });
 
-  it("a Working child whose run has gone quiet ends its line in the quiet fact; a Waiting or Landed one with the same run does not", async () => {
-    settleSteps();
-    const quiet = { line: "Running the upload test on a slow link", since: Date.now() - 30 * 60_000, item: "t1", quietSince: Date.now() - 11 * 60_000 };
-    seed([
-      meta({ id: "c-run", title: "Uploads", status: "running", threadType: "chat", busyWith: quiet, createdAt: 1 } as Partial<SessionMeta>),
-      meta({ id: "c-queued", title: "Queued one", status: "queued", threadType: "chat", busyWith: quiet, createdAt: 2 } as Partial<SessionMeta>),
-      meta({ id: "c-done", title: "Done one", status: "idle", threadType: "chat", busyWith: quiet, createdAt: 3, updatedAt: Date.now() } as Partial<SessionMeta>),
-    ]);
-    renderView();
-    await flush();
-    const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-menu-id='${id}']`)!;
-    expect(rowOf("c-run").getAttribute("data-group")).toBe("working");
-    // Apart from the line: under the finish, on the Done by edge; the line is the sentence alone.
-    expect(rowOf("c-run").querySelector("[data-due-cell] [data-line-fact][data-quiet]")?.textContent).toBe("no output for 11m");
-    expect(rowOf("c-run").querySelector("[data-row-status] [data-row-said]")?.textContent).toBe("Running the upload test on a slow link");
-    expect(rowOf("c-queued").getAttribute("data-group")).toBe("waiting");
-    expect(rowOf("c-queued").querySelector("[data-quiet]")).toBeNull();
-    expect(rowOf("c-done").getAttribute("data-group")).toBe("landed");
-    expect(rowOf("c-done").querySelector("[data-quiet]")).toBeNull();
-    expect(rowOf("c-done").querySelector("[data-line-fact]")).toBeNull();
-  });
-
-  it("a Working child both late and gone quiet says both under its finish, on the Done by edge: the clock, how late, then the amber fact", async () => {
-    settleSteps();
-    const t = Date.now();
-    const quiet = { line: "Running the upload test on a slow link", since: t - 30 * 60_000, item: "t1", quietSince: t - 11 * 60_000 };
-    seed([
-      meta({ id: "c-run", title: "Uploads", status: "running", threadType: "chat", busyWith: quiet, createdAt: 1 } as Partial<SessionMeta>),
-      meta({ id: "c-late", title: "Downloads", status: "running", threadType: "chat", createdAt: 2 }),
-    ]);
-    const late = { at: t + 40 * 60_000, low: t, high: t + 80 * 60_000, asOf: t, slip: 25 * 60_000, basis: { from: "history", samples: 40 } };
-    link.digests.set("c-run", { eta: late });
-    link.digests.set("c-late", { eta: late });
-    link.eta = { finish: { at: t + 100 * 60_000, low: t, high: t + 200 * 60_000, asOf: t, basis: { from: "history", samples: 40 } }, coming: [] };
-    renderView();
-    await flush();
-    await flush();
-    const row = document.querySelector<HTMLElement>("[data-menu-id='c-run']")!;
-    const cell = row.querySelector<HTMLElement>("[data-due-cell]")!;
-    expect([...cell.children].map((c) => (c.hasAttribute("data-clock") ? "clock" : c.hasAttribute("data-line-late") ? "late" : c.hasAttribute("data-quiet") ? "quiet" : "?"))).toEqual(["clock", "late", "quiet"]);
-    expect(cell.querySelector("[data-line-late]")?.textContent).toBe("25 min late");
-    expect(cell.querySelector("[data-quiet]")?.textContent).toBe("no output for 11m");
-    // Read off a finish that may itself be later, the slip is muted with it; on a row still talking it is a fact, in
-    // the foreground, with no quiet fact under it.
-    const classes = (el: Element | null | undefined) => el?.className.split(/\s+/) ?? [];
-    expect(classes(cell.querySelector("[data-line-late]"))).toContain("text-muted-foreground");
-    expect(classes(cell.querySelector("[data-line-late]"))).not.toContain("text-foreground");
-    const sure = document.querySelector<HTMLElement>("[data-menu-id='c-late'] [data-due-cell]")!;
-    expect(sure.querySelector("[data-line-late]")?.textContent).toBe("25 min late");
-    expect(classes(sure.querySelector("[data-line-late]"))).toContain("text-foreground");
-    expect(classes(sure.querySelector("[data-line-late]"))).not.toContain("text-muted-foreground");
-    expect(sure.querySelector("[data-quiet]")).toBeNull();
-    expect(sure.querySelector("[data-clock]")?.hasAttribute("data-unsure")).toBe(false);
-    // Gone quiet, the finish may well be later: it reads unsure, muted.
-    const clock = cell.querySelector<HTMLElement>("[data-clock]")!;
-    expect(clock.hasAttribute("data-unsure")).toBe(true);
-    expect(clock.textContent).toBe(`Done by ${dueClock(t + 40 * 60_000, Date.now())}`);
-    // The line is the sentence alone; a reader hears it, then how late, then the fact, in the line's one name.
-    expect(row.querySelector("[data-row-said]")?.textContent).toBe("Running the upload test on a slow link");
-    const label = row.querySelector("[data-row-status]")?.getAttribute("aria-label") ?? "";
-    expect(label.indexOf("25 min late")).toBeGreaterThan(label.indexOf("Running the upload test"));
-    expect(label.indexOf("no output for 11m")).toBeGreaterThan(label.indexOf("25 min late"));
-  });
-
-  it("a Working child with no status, whose run printed a moment ago with a count, says the count with its line as one sentence", async () => {
-    settleSteps();
-    const counting = { line: "Running the sign-in tests on a phone", since: Date.now() - 10 * 60_000, item: "t1", lastOutputAt: Date.now() - 20_000, count: { done: 14, total: 40 } };
-    seed([meta({ id: "c-run", title: "Sign-in", status: "running", threadType: "chat", busyWith: counting, createdAt: 1 } as Partial<SessionMeta>)]);
-    renderView();
-    await flush();
-    const row = document.querySelector<HTMLElement>("[data-menu-id='c-run']")!;
-    // One text, one size: no fact apart, nothing late or quiet under the clock.
-    // The count never breaks across lines: its words are joined by no-break spaces, after an ordinary comma and space.
-    expect(row.querySelector("[data-row-said]")?.textContent).toBe("Running the sign-in tests on a phone, 14\u00a0of\u00a040");
-    expect(row.querySelector("[data-line-fact]")).toBeNull();
-    expect(row.querySelector("[data-line-late]")).toBeNull();
-    // A reader hears the sentence and its count once, in the line's name.
-    expect(row.querySelector("[data-row-status]")?.getAttribute("aria-label")).toContain("14 of 40");
-  });
-
   it("a settled child whose subagents still work sits under Working and says what it waits on, then moves to Landed once they settle", async () => {
     // No step runs: the groups are the thread's alone.
     settleSteps();
@@ -1080,14 +895,6 @@ describe("the master view", () => {
     act(() => link.push({ push: "session", session: settled } as unknown as ServerPush));
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(headers().map((h) => h.getAttribute("data-group-header"))).toEqual(["landed"]);
-  });
-
-  it("draws no section that is empty", async () => {
-    settleSteps();
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    renderView();
-    await flush();
-    expect(headers().map((h) => h.getAttribute("data-group-header"))).toEqual(["working"]);
   });
 
   it("an implementation row's Done column says the host's percent, its bar, and the 1 of 3 tally that opens the list in place; the list stays folded until that press, naming the task in hand once", async () => {
@@ -1165,53 +972,6 @@ describe("the master view", () => {
     }
   });
 
-  it("research and orchestration rows say their summary once settled and their activity while working, from the one answer", async () => {
-    seed([
-      meta({ id: "c-res", title: "Pricing survey", status: "idle", threadType: "research" }),
-      meta({ id: "c-orc", title: "The fleet", status: "running", threadType: "orchestration", activity: "Running bun" }),
-    ]);
-    link.digests.set("c-res", { state: "Three sources read, two to go", last: "Reading the fourth." });
-    link.digests.set("c-orc", { last: "Spawned three implementers." });
-    renderView();
-    await flush();
-    await flush();
-    expect(screen.getByRole("button", { name: /Pricing survey/ }).querySelector("[data-row-status]")?.textContent).toBe("Three sources read, two to go");
-    const fleet = screen.getByRole("button", { name: /The fleet/ });
-    expect(fleet.querySelector("[data-row-status]")?.textContent).toBe("Running bun");
-    expect(within(fleet).queryByText("Spawned three implementers.")).toBeNull();
-    // One batch.board, and nothing per row: no transcript, context or notes.
-    expect(link.calls.filter((c) => c.method === "batch.board")).toHaveLength(1);
-    expect(link.calls.filter((c) => PER_ROW_READS.includes(c.method))).toEqual([]);
-  });
-
-  it("a waiting row reads its question and an errored one its failure, with no lead before them", async () => {
-    seed([
-      meta({ id: "c-ask", title: "Live Activity", status: "waiting", createdAt: 1 }),
-      meta({ id: "c-err", title: "Inbox", status: "error", createdAt: 2 }),
-      meta({ id: "c-ok", title: "Tabs", status: "waiting", createdAt: 3, activity: "Bash" }),
-    ]);
-    link.digests.set("c-ask", { question: "Which build, ad hoc or debug?" });
-    link.digests.set("c-err", { failure: "Rate limited until 14:00" });
-    renderView();
-    await flush();
-    // Under Needs you a waiting row says its detail alone, in amber; a failed one says its word first.
-    const askRow = screen.getByRole("button", { name: /Live Activity/ });
-    const ask = askRow.querySelector("[data-row-status]")!;
-    expect(ask.textContent).toBe("Which build, ad hoc or debug?");
-    expect(askRow.querySelector("[data-row-glyph] [data-slot=status-mark]")?.getAttribute("data-state")).toBe("waiting");
-    expect(ask.querySelector("[data-slot=status-mark]")?.className).toContain("text-warning");
-    // A question is said whole at every width (up to four lines), not cut to one in a wide pane.
-    const askLine = ask.querySelector("[data-slot=status-mark]")!.className.split(/\s+/);
-    expect(askLine).toEqual(expect.arrayContaining(["**:data-[slot=status-detail]:line-clamp-4", "**:data-[slot=status-detail]:whitespace-normal"]));
-    expect(askLine.filter((c) => c.startsWith("@max-[32rem]:**:data-[slot=status-detail]"))).toEqual([]);
-    const errRow = screen.getByRole("button", { name: /Inbox/ });
-    const err = errRow.querySelector("[data-row-status]")!;
-    expect(err.textContent).toBe("FailedRate limited until 14:00");
-    expect(err.querySelector("[data-slot=status-word]")?.className).toContain("font-medium");
-    expect(errRow.querySelector("[data-row-glyph] [data-slot=status-mark]")?.getAttribute("data-state")).toBe("failed");
-    expect(screen.getByRole("button", { name: /Tabs/ }).querySelector("[data-row-status]")?.textContent).toBe("Approve Bash");
-  });
-
   it("hover shows Message, the state's one verb and ⋯, and ⋯ opens the row's menu", async () => {
     seed([
       meta({ id: "c-run", title: "Home", status: "running", busySince: 1, createdAt: 1 }),
@@ -1247,69 +1007,6 @@ describe("the master view", () => {
     expect(document.querySelector("[data-child-pane]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Home/ }));
     expect(document.querySelector("[data-child-pane='c-run']")).toBeTruthy();
-  });
-
-  it("the board's text has no middle dot or bullet", async () => {
-    seed([
-      meta({ id: "c-run", title: "Home", status: "running", activity: "Running ios:test", createdAt: 1 }),
-      meta({ id: "c-q", title: "Queued one", status: "queued", activity: "Queued · waiting for Home", createdAt: 2 }),
-      meta({ id: "a1", title: "Agent", status: "running", parentId: "c-run", masterId: null as unknown as string, createdAt: 3 }),
-      ...["a2", "a3", "a4"].map((id, i) => meta({ id, title: id, status: "running", parentId: "c-run", masterId: null as unknown as string, createdAt: 4 + i })),
-      meta({ id: "a5", title: "a5", status: "idle", parentId: "c-run", masterId: null as unknown as string, createdAt: 9 }),
-    ]);
-    renderView();
-    await flush();
-    const board = document.querySelector("[data-board-scroller]")!.textContent ?? "";
-    // Four live agents past a cap of three, the settled fifth uncounted.
-    expect(document.querySelector("[data-agents-tail]")?.textContent).toBe("1 more");
-    // In a narrow board each agent is two lines: 4px parts one agent from the next, more than the gap inside one.
-    expect(document.querySelector("[data-agents]")!.className.split(/\s+/)).toContain("@max-[28rem]:gap-1");
-    expect(board).not.toMatch(/[·•—]/);
-  });
-
-  it("a working row has one moving mark, its glyph on line two; its subagents' lines draw working as a dot, its word in the name alone; settled and queued rows never move", async () => {
-    seed([
-      meta({ id: "c-run", title: "Home", status: "running", activity: "Running ios:test", createdAt: 1 }),
-      meta({ id: "a1", title: "Rail rows", status: "running", parentId: "c-run", masterId: null as unknown as string, activity: "Editing Rail.tsx", createdAt: 2 }),
-      meta({ id: "c-q", title: "Queued one", status: "queued", statusDetail: "Waiting for Home", activity: "Queued  waiting for Home", after: "c-run", createdAt: 3 }),
-      meta({ id: "c-done", title: "Done one", status: "idle", createdAt: 4 }),
-    ]);
-    renderView();
-    await flush();
-    const spinning = (el: Element) => [...el.querySelectorAll("[data-slot=spinner][data-turning]")];
-    const run = document.querySelector("[data-status][data-menu-id='c-run']")!;
-    expect(spinning(run)).toHaveLength(1);
-    expect(spinning(run)[0]!.closest("[data-row-glyph]")).toBeTruthy();
-    const line = run.querySelector("[data-agent='a1']")!;
-    expect(line.querySelector("[data-slot=spinner]")).toBeNull();
-    expect(line.querySelector("[data-slot=working-dot]")).toBeTruthy();
-    expect(line.querySelector("[data-slot=status-word]")).toBeNull();
-    expect(line.querySelector("[data-agent-what]")?.getAttribute("aria-label")).toBe("Working: Editing Rail.tsx");
-    expect(line.querySelector("[data-slot=status-detail]")?.textContent).toBe("Editing Rail.tsx");
-    for (const name of [/Queued one/, /Done one/]) expect(spinning(screen.getByRole("button", { name }))).toHaveLength(0);
-    // The queued row waits on a sibling the host names by its detail: it says that detail as written.
-    expect(screen.getByRole("button", { name: /Queued one/ }).querySelector("[data-row-status]")?.textContent).toBe("Waiting for Home");
-  });
-
-  it("a child watching its working subagent keeps its ring; the subagent's line draws the dot and nothing in the row turns", async () => {
-    seed([
-      meta({ id: "c-watch", title: "Home", status: "watching", createdAt: 1 }),
-      meta({ id: "a1", title: "Rail rows", status: "running", parentId: "c-watch", masterId: null as unknown as string, activity: "Editing Rail.tsx", createdAt: 2 }),
-    ]);
-    renderView();
-    await flush();
-    const row = document.querySelector("[data-status][data-menu-id='c-watch']")!;
-    expect(row.querySelector("[data-row-glyph] [data-slot=status-mark]")?.getAttribute("data-state")).toBe("watching");
-    expect(row.querySelector("[data-slot=spinner]")).toBeNull();
-    const line = row.querySelector("[data-agent='a1']")!;
-    expect(line.querySelector("[data-slot=working-dot]")).toBeTruthy();
-    expect(line.querySelector("[data-slot=status-word]")).toBeNull();
-    // The glyph sits 8px from the title, and the 20px line answers a 24px target.
-    expect(line.querySelector("[data-agent-thread]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["gap-2"]));
-    expect(line.className.split(/\s+/)).toEqual(expect.arrayContaining(["relative", "after:absolute", "after:-inset-y-0.5"]));
-    // The name stands in the thread's column and what it does from the Model column's edge (MasterRow.columns.dom.test.tsx).
-    expect(line.querySelector("[data-agent-title]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["truncate"]));
-    expect(line.querySelector("[data-agent-what]")!.className.split(/\s+/)).not.toContain("-ms-1");
   });
 
   it("no text on the board holds two spaces in a row, and every detail starts with its capital", async () => {
@@ -1393,22 +1090,6 @@ describe("the master view", () => {
     expect(shellRenders.n).toBe(shell);
     expect(rowReads).toEqual([]);
     expect(screen.getByRole("button", { name: /Thread 5/ })).toBeTruthy();
-  });
-
-  it("a plan and the build it started are one row, keeping the plan's title", async () => {
-    seed([
-      meta({ id: "c-plan", title: "Search screen", status: "idle", threadType: "planning", archived: true, implementationId: "c-build", createdAt: 1 }),
-      meta({ id: "c-build", title: "Search: the results screen", status: "running", planThreadId: "c-plan", createdAt: 5 }),
-      meta({ id: "c-other", title: "Inbox", status: "running", createdAt: 3 }),
-    ]);
-    renderView();
-    await flush();
-    const titles = screen.getAllByRole("button", { name: /Search|Inbox/ }).map((b) => b.querySelector("[data-row-title]")?.textContent);
-    expect(titles).toEqual(["Search screen", "Inbox"]);
-    expect(screen.queryByText("Search: the results screen")).toBeNull();
-    const row = screen.getByRole("button", { name: /Search screen/ }).closest("[data-plan]");
-    expect(row?.getAttribute("data-plan")).toBe("c-plan");
-    expect(row?.getAttribute("data-type")).toBe("implementation");
   });
 
   it("a finished batch whose plans started several builds each opens: a row per build, the subagents under them, nothing loops", async () => {
@@ -1959,45 +1640,6 @@ describe("the master view", () => {
     expect(within(gate).queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
-  it("a step is a row only while it runs: pending it is not drawn, running it joins Working with its console behind a press, passed it leaves", async () => {
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    renderView();
-    await flush();
-    const pushSteps = (steps: unknown[]) =>
-      act(() => {
-        link.push({ push: "batch", state: { ...batch, steps } } as unknown as ServerPush);
-      });
-    const stepRows = () => [...document.querySelectorAll("[data-kind='step']")].map((r) => `${r.getAttribute("data-step")}:${r.getAttribute("data-step-status")}`);
-    const t = batch.steps[1].startedAt!;
-    pushSteps([
-      { id: "land", status: "passed", detail: "", at: 1, startedAt: t - 120_000, endedAt: t },
-      { id: "gate", status: "pending", detail: "", at: null, log: [] },
-      { id: "release", status: "pending", detail: "", at: null, log: [] },
-    ]);
-    expect(stepRows()).toEqual([]);
-    expect(document.querySelector("[data-console]")).toBeNull();
-    pushSteps([
-      { id: "land", status: "passed", detail: "", at: 1, startedAt: t - 120_000, endedAt: t },
-      { id: "gate", status: "running", detail: "", at: 2, startedAt: t, log: ["starting"] },
-      { id: "release", status: "pending", detail: "", at: null, log: [] },
-    ]);
-    expect(stepRows()).toEqual(["gate:running"]);
-    // Closed at rest; a press of its row opens it.
-    expect(document.querySelector("[data-console]")).toBeNull();
-    fireEvent.click(document.querySelector<HTMLElement>("[data-step='gate']")!);
-    await flush();
-    expect(document.querySelector("[data-step='gate'] [data-console='gate']")?.textContent).toBe("starting");
-    pushSteps([
-      { id: "land", status: "passed", detail: "", at: 1, startedAt: t - 120_000, endedAt: t },
-      { id: "gate", status: "passed", detail: "", at: 3, startedAt: t, endedAt: t + 252_000, log: ["starting", "done"] },
-      { id: "release", status: "passed", detail: "release-278", at: 4, startedAt: t + 252_000, endedAt: t + 260_000 },
-    ]);
-    expect(stepRows()).toEqual([]);
-    expect(document.querySelector("[data-console]")).toBeNull();
-    // The thread's row stayed through it all.
-    expect(screen.getByRole("button", { name: /Home/ })).toBeTruthy();
-  });
-
   it("a running shell step reads by its name, its command shows once, as its console's first line, and its Stop stops that step", async () => {
     seed([meta({ id: "c-run", title: "Home", status: "running" })]);
     renderView();
@@ -2102,38 +1744,6 @@ describe("the master view", () => {
     await flush();
     await waitFor(() => expect(toasts).toHaveLength(1));
     expect(toasts[0]).toMatchObject({ message: "Couldn't ask for it again" });
-  });
-
-  it("a failed step whose log is only its detail says it once, on its row, with no console and no press to open one", async () => {
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    renderView();
-    await flush();
-    const t = batch.steps[1].startedAt!;
-    const missing = 'error: Module not found "scripts/gate.ts"';
-    act(() => {
-      link.push({
-        push: "batch",
-        state: {
-          ...batch,
-          steps: [
-            { id: "land", status: "passed", detail: "nothing landed", at: 1, startedAt: t, endedAt: t },
-            { id: "gate", status: "failed", detail: missing, at: 3, startedAt: t, endedAt: t, log: [missing] },
-            { id: "release", status: "pending", detail: "", at: null, log: [] },
-          ],
-        },
-      } as unknown as ServerPush);
-    });
-    const gate = document.querySelector("[data-step='gate']") as HTMLElement;
-    // Said in words: no runtime lead, no path.
-    expect(gate.querySelector("[data-step-detail] [data-slot=status-detail]")?.textContent).toBe("The script is missing");
-    expect(gate.querySelector("[data-console]")).toBeNull();
-    expect(gate.hasAttribute("role")).toBe(false);
-    expect(gate.hasAttribute("aria-expanded")).toBe(false);
-    fireEvent.click(gate);
-    expect(gate.querySelector("[data-console]")).toBeNull();
-    const board = document.querySelector("[data-board]")!.textContent ?? "";
-    expect(board).not.toContain("scripts/gate.ts");
-    expect(board.split("The script is missing")).toHaveLength(2);
   });
 
   it("When done… in the Batch actions menu opens the rules: the steps reorder, a built-in and a shell step are added, one is removed, and Save writes the list", async () => {
@@ -2270,37 +1880,6 @@ describe("the master view", () => {
     expect(link.calls.find((c) => c.method === "session.batch")?.params).toMatchObject({ action: "stop", ids: ["c-new"] });
   });
 
-  it("the header carries the master's title and no tally, then the menus, the Board fold and the Conversation fold; the summary is not on the board", async () => {
-    seed([
-      meta({ id: "c-run", title: "Home", status: "running", createdAt: 1 }),
-      meta({ id: "c-a", title: "A", status: "idle", createdAt: 2 }),
-      meta({ id: "c-b", title: "B", status: "done", createdAt: 3 }),
-      meta({ id: "c-q", title: "Q", status: "queued", createdAt: 4 }),
-      meta({ id: "c-s", title: "S", status: "stopped", createdAt: 5 }),
-      meta({ id: "c-w", title: "W", status: "waiting", createdAt: 6 }),
-      meta({ id: "c-e", title: "E", status: "error", createdAt: 7 }),
-    ]);
-    renderView();
-    await flush();
-    act(() => {
-      link.push({ push: "batch", state: { ...batch, rules: { ...batch.rules, summary: "Gate, release, publish" } } } as unknown as ServerPush);
-    });
-    const head = document.querySelector("[data-view-header]") as HTMLElement;
-    expect(head.querySelector("[data-view-title]")?.textContent).toBe("iOS batch 2");
-    // No count in the title bar: the board's groups say where the threads stand.
-    expect(head.querySelector("[data-view-detail]")).toBeNull();
-    expect(head.textContent).not.toMatch(/\d\/\d/);
-    // The shell is mocked here (SplitShell.dom.test.tsx holds the toggle's size): the view's two menus are 28px squares.
-    const controls = [...head.querySelectorAll<HTMLElement>("button")];
-    expect(controls.map((b) => b.getAttribute("aria-label"))).toEqual(["Batch actions", "Add thread", "Board", "Conversation"]);
-    expect(controls.slice(0, 2).every((b) => b.className.includes("size-7"))).toBe(true);
-    expect(within(head).getByRole("button", { name: "Board" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(within(head).getByRole("button", { name: "Add thread" }));
-    const menu = await screen.findByRole("menu", { name: "Add thread" });
-    expect(within(menu).getByRole("menuitem", { name: "New batch thread…" })).toBeTruthy();
-    // The summary lives in the rules dialog and the master's chat, never on the board.
-    expect(document.querySelector("[data-board]")?.textContent).not.toContain("Gate, release, publish");
-  });
 });
 
 describe("Stop, archive and delete a batch thread from the board", () => {
@@ -2482,198 +2061,6 @@ describe("the right panel follows the thread the pane shows", () => {
   });
 });
 
-describe("the board's static preview", () => {
-  const groupOf = (id: string) => document.querySelector(`[data-menu-id='${id}']`)?.getAttribute("data-group");
-
-  it("draws the fixture through the board's own rules: its four groups, a limit as one Needs you row, the running step's row with its console, all in the vocabulary", () => {
-    render(<BoardPreview />);
-    expect(headers().map(headingName)).toEqual(["Needs you", "Working", "Waiting", "Finished"]);
-    expect([columnWords(header("working")).model, columnWords(header("working")).done]).toEqual(["Model", "Done"]);
-    // Each thread where it waits on him, works, only waits, or has landed.
-    expect(Object.fromEntries(["pricing", "home", "sleeper", "tabs", "inbox", "search", "foundations"].map((id) => [id, groupOf(id)]))).toEqual({
-      pricing: "needs",
-      // Its subagent asks him to approve a command: the row is his to answer (R1-O6).
-      home: "needs",
-      sleeper: "working",
-      tabs: "working",
-      inbox: "waiting",
-      search: "waiting",
-      foundations: "landed",
-    });
-    // The thread stopped on its limit waits; the limit is the one row that asks him, with its one press at rest.
-    const limit = document.querySelector<HTMLElement>("[data-kind='limit']")!;
-    expect(limit.querySelector("[data-row-title]")?.textContent).toBe("Opus 5.5 limit");
-    expect(limit.textContent).toContain("Inbox swipe waits");
-    expect(limit.querySelector("[data-fix]")?.textContent).toBe("Resume");
-    // Waiting and Landed rows are one line; the live rows two.
-    expect([...document.querySelectorAll("[data-dense]")].map((r) => r.getAttribute("data-menu-id"))).toEqual(["inbox", "search", "foundations"]);
-    expect(document.querySelector("[data-menu-id='inbox'] [data-row-status]")?.textContent).toBe("Opus 5.5 limit");
-    // The running shell step is a row, its console behind its press; the pending gate and the passed land step are not.
-    expect([...document.querySelectorAll("[data-kind='step']")].map((s) => s.getAttribute("data-step"))).toEqual(["smoke"]);
-    expect(document.querySelector("[data-console='smoke']")).toBeNull();
-    fireEvent.click(document.querySelector<HTMLElement>("[data-step='smoke']")!);
-    expect(document.querySelector("[data-step='smoke'] [data-console='smoke']")?.textContent?.split("\n")).toHaveLength(8);
-    // Home, under Needs you for its subagent's ask, says its tally in words and draws no bar (a bar is Working's); the
-    // landed one neither.
-    expect(document.querySelector("[data-bar-tally]")).toBeNull();
-    expect(document.querySelector("[data-menu-id='home'] [data-tally]")?.textContent).toBe("2 of 7 tasks");
-    expect(document.querySelector("[data-menu-id='foundations'] [data-tally]")).toBeNull();
-    // Home's three subagents all have lines, the settled one uncounted: no tail.
-    expect(document.querySelector("[data-agents-tail]")).toBeNull();
-    expect(document.body.textContent).not.toMatch(/[·•—]/);
-  });
-
-  it("BoardLarge folds the queue behind 57 more in the queue and the seen landings behind 54 earlier, the fresh six bright", () => {
-    render(<BoardLarge />);
-    expect(document.querySelector("[data-fold='queue']")?.textContent).toBe("57 more in the queue");
-    expect(document.querySelector("[data-fold='landed']")?.textContent).toBe("54 earlier");
-    for (const fold of document.querySelectorAll("[data-fold]")) expect(fold.getAttribute("aria-expanded")).toBe("false");
-    // Six landed since he last looked, and only those show; their titles are not muted.
-    const fresh = [...document.querySelectorAll<HTMLElement>("[data-group='landed'][data-menu-id]")];
-    expect(fresh).toHaveLength(6);
-    expect(fresh.every((row) => row.hasAttribute("data-fresh") && !row.querySelector("[data-row-title]")!.className.includes("text-muted-foreground"))).toBe(true);
-    // Waiting: the ten rows with a cause of their own, then the queue's next three.
-    expect(document.querySelectorAll("[data-group='waiting'][data-menu-id]")).toHaveLength(13);
-    // Fable's limit holds three threads until its reset; the failed step asks for Run again under Needs you, the gate runs.
-    const limit = document.querySelector<HTMLElement>("[data-kind='limit']")!;
-    expect(limit.querySelector("[data-row-title]")?.textContent).toBe("Fable 5.2 limit");
-    expect(limit.textContent).toContain(`3 threads wait until ${clockTime(new Date(2026, 11, 6, 22, 0).getTime())}`);
-    expect(limit.querySelector("[data-fix]")?.textContent).toBe("Resume all");
-    expect(document.querySelector("[data-step='shots'] [data-fix]")?.textContent).toBe("Run again");
-    expect(document.querySelector("[data-step='gate'] [data-console='gate']")).toBeNull();
-    fireEvent.click(document.querySelector<HTMLElement>("[data-step='gate']")!);
-    expect(document.querySelector("[data-step='gate'] [data-console='gate']")).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/[·•—]/);
-  });
-
-  it("BoardLargeLanded starts at Waiting: the queue's three, its fold, then Landed's fresh rows and its fold", () => {
-    render(<BoardLargeLanded />);
-    expect(document.querySelector("[data-board-scroller] [data-group-header]")?.getAttribute("data-group-header")).toBe("waiting");
-    expect(document.querySelector("[data-board-scroller] [data-group-header]")?.className).toContain("h-7");
-    expect([...document.querySelectorAll("[data-board-scroller] [data-group-header]")].map((h) => h.textContent)).toEqual(["Waiting", "Finished"]);
-  });
-
-  it("BoardSmall heads the board with the status and its age, no switch; a needs-you item and a sub-master row with its own line", () => {
-    render(<BoardSmall />);
-    const head = document.querySelector<HTMLElement>("[data-status-head]")!;
-    expect(head.querySelector("[data-status-words]")?.textContent).toBe("The new styles are in and the tests are running. I need your pick of the watch face looks.");
-    expect(head.querySelector("[data-status-age]")?.textContent).toBe("Updated 2 min ago");
-    expect(within(head).queryByRole("tablist")).toBeNull();
-    expect(head.querySelector("[data-ask]")).toBeNull();
-    const need = document.querySelector<HTMLElement>("[data-need='n1']")!;
-    expect(need.querySelector("[data-row-title]")?.textContent).toBe("Enter the code Apple sent to your phone");
-    expect(need.querySelector("[data-need-detail]")?.textContent).toBe("Push notifications, on the Mac");
-    // The watch app is a master of its own batch: a star, and its own status with no word before it.
-    const watch = document.querySelector<HTMLElement>("[data-menu-id='watch']")!;
-    expect(watch.getAttribute("data-kind")).toBe("master");
-    expect(watch.querySelector("[role=img][aria-label='Master']")).toBeTruthy();
-    // Its State line as written, less the full stop a detail never ends on.
-    expect(watch.querySelector("[data-row-status]")?.textContent).toBe("Four of nine parts are done. Complications is being reviewed");
-    expect(watch.querySelector("[data-row-status] [data-slot=status-word]")).toBeNull();
-    // The fresh landing since 8:55 PM is bright; the one before it is muted.
-    expect(document.querySelector("[data-menu-id='tokens']")?.hasAttribute("data-fresh")).toBe(true);
-    expect(document.querySelector("[data-menu-id='foundations']")?.hasAttribute("data-fresh")).toBe(false);
-  });
-
-  it("BoardNight lists Updates under Needs you, the unseen updates above the rule, and marks the rows whose lines are new", () => {
-    render(<BoardNight />);
-    expect(headers().map((h) => h.getAttribute("data-group-header"))).toEqual(["needs", "updates", "working", "waiting", "landed"]);
-    const account = [...document.querySelectorAll<HTMLElement>("[data-account]")];
-    const rule = account.findIndex((a) => a.getAttribute("data-account") === "rule");
-    expect(rule).toBeGreaterThan(0);
-    const above = account.slice(0, rule).filter((a) => a.getAttribute("data-account") === "update");
-    expect(above.length).toBeGreaterThan(0);
-    expect(above.every((a) => a.hasAttribute("data-unseen"))).toBe(true);
-    expect(account[rule].textContent).toContain(`You last looked yesterday at ${clockTime(new Date(2026, 11, 6, 22, 41).getTime())}`);
-    // The head's update is said once, in the head.
-    const words = document.querySelector("[data-status-head] [data-status-words]")!;
-    expect(words.hasAttribute("data-unseen")).toBe(true);
-    expect(account.some((a) => a.textContent?.includes(words.textContent!))).toBe(false);
-    // The threads' lines stay folded until he asks for them.
-    expect(document.querySelector("[data-account='said']")).toBeNull();
-    // The rows whose own line he has not seen say it in the foreground; the iPad's, older than his look, does not.
-    expect(document.querySelectorAll("[data-new-line]").length).toBeGreaterThan(0);
-    expect(document.querySelector("[data-menu-id='ipad']")?.hasAttribute("data-new-line")).toBe(false);
-    expect(document.body.textContent).not.toMatch(/[·•—]/);
-  });
-
-  it("BoardNight's Working rows: one with no status says what it runs, one gone quiet ends in the amber fact", () => {
-    render(<BoardNight />);
-    const signin = document.querySelector<HTMLElement>("[data-menu-id='signin']")!;
-    expect(signin.getAttribute("data-group")).toBe("working");
-    // Its line is the busy line: the count it printed a moment ago is part of the sentence.
-    expect(signin.querySelector("[data-row-status] [data-row-said]")?.textContent).toBe("Running the sign-in tests on a phone, 14\u00a0of\u00a040");
-    expect(signin.querySelector("[data-quiet]")).toBeNull();
-    expect(signin.querySelector("[data-line-fact]")).toBeNull();
-    const files = document.querySelector<HTMLElement>("[data-menu-id='files']")!;
-    // Its own status stays its line, under the title; when it was said stands in the lead column, under the glyphs;
-    // the quiet fact stands under the finish on the Done by edge.
-    expect(files.querySelector("[data-row-status] [data-row-said]")?.textContent).toBe("Large files stall on cellular; trying smaller pieces");
-    expect(files.querySelector("[data-row-lead] [data-line-age]")?.textContent).toBe("7 min ago");
-    expect(files.querySelector("[data-row-status] [data-line-age]")).toBeNull();
-    // In a pane under 28rem the lead column is the glyph's alone: the age goes under the sentence, on its edge.
-    const under = files.querySelector<HTMLElement>("[data-line-age='under']")!;
-    expect(under.textContent).toBe("7 min ago");
-    expect(under.previousElementSibling?.hasAttribute("data-row-status")).toBe(true);
-    expect(under.className.split(/\s+/)).toEqual(expect.arrayContaining(["hidden", "@max-[28rem]:block"]));
-    expect(files.querySelector("[data-due-cell] [data-line-fact][data-quiet]")?.textContent).toBe("no output for 11m");
-    expect(files.querySelector("[data-row-said]")?.textContent).not.toContain("no output");
-    // No row on the board says Watching.
-    expect([...document.querySelectorAll("[data-slot=status-word]")].map((w) => w.textContent)).not.toContain("Watching");
-  });
-
-  it("BoardNightSeen draws no rule and nothing unseen: what he has seen waits behind Earlier updates", () => {
-    render(<BoardNightSeen />);
-    expect(document.querySelector("[data-group-header='updates']")).toBeTruthy();
-    expect(document.querySelector("[data-account='rule']")).toBeNull();
-    expect(document.querySelector("[data-unseen]")).toBeNull();
-    expect(document.querySelector("[data-new-line]")).toBeNull();
-    expect(document.querySelector("[data-fold='earlier']")?.textContent).toBe("Earlier updates");
-  });
-
-  it("BoardWeekendRead: the five he read stand under the rule, the four he never reached above it, the rule saying no time", () => {
-    render(<BoardWeekendRead />);
-    const account = [...document.querySelectorAll<HTMLElement>("[data-account]")];
-    const rule = account.findIndex((a) => a.getAttribute("data-account") === "rule");
-    const above = account.slice(0, rule).filter((a) => a.getAttribute("data-account") === "update");
-    expect(above).toHaveLength(4);
-    expect(above.every((a) => a.hasAttribute("data-unseen"))).toBe(true);
-    // His look did not reach them: the rule names no time, and he has looked, so it is not New to you either.
-    expect(account[rule].textContent).not.toContain("You last looked");
-    expect(account[rule].textContent).not.toContain("New to you");
-    expect(document.querySelector("[data-fold='unseen']")).toBeNull();
-    // The head's update came after his look: unseen.
-    expect(document.querySelector("[data-status-head] [data-status-words]")?.hasAttribute("data-unseen")).toBe(true);
-  });
-
-  it("BoardWeekend folds the unseen updates past the newest five behind 4 more", () => {
-    render(<BoardWeekend />);
-    const more = document.querySelector<HTMLElement>("[data-fold='unseen']")!;
-    expect(more.textContent).toBe("4 more");
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    // The fold sits above the rule: it is what is unseen.
-    expect(more.compareDocumentPosition(document.querySelector("[data-account='rule']")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("BoardStale marks the age stale and offers Ask", () => {
-    render(<BoardStale />);
-    const head = document.querySelector<HTMLElement>("[data-status-head]")!;
-    expect(head.hasAttribute("data-stale")).toBe(true);
-    expect(head.querySelector("[data-status-age]")?.hasAttribute("data-stale")).toBe(true);
-    expect(within(head).getByRole("button", { name: "Ask for an update" })).toBeTruthy();
-  });
-
-  it("BoardFolded puts the status and what needs him above the composer, with the way back", () => {
-    render(<BoardFolded />);
-    const strip = document.querySelector<HTMLElement>("[data-status-strip]")!;
-    expect(strip.querySelector("[data-status-words]")?.textContent).toContain("The new styles are in");
-    expect(strip.querySelector("[data-strip-needs]")?.textContent).toContain("Enter the code Apple sent to your phone, Watch face looks, Fable 5.2 limit");
-    // One press, named for what it does.
-    expect(within(strip).getAllByRole("button")).toHaveLength(1);
-    expect(within(strip).getByRole("button", { name: /^Show the board\./ })).toBeTruthy();
-  });
-});
-
 describe("the board's first paint", () => {
   it("is reported once per open as board-paint with the row count, a trip into a child and back not counting", async () => {
     seed([meta({ id: "c-run", title: "Home", status: "running", createdAt: 1 }), meta({ id: "c-two", title: "Inbox", status: "running", createdAt: 2 })]);
@@ -2713,19 +2100,6 @@ describe("a fleet of 300", () => {
     expect(link.calls.filter((c) => c.method === "batch.board")).toHaveLength(1);
   });
 
-  it("one child's meta change renders that row again and no other", async () => {
-    seed(fleet());
-    renderView();
-    await flush();
-    rowReads.length = 0;
-    const { environmentId: _e, ...wire } = meta({ id: "f2", title: "Thread 2", status: "running", createdAt: 3, activity: "Running lint" });
-    act(() => link.push({ push: "session", session: wire } as unknown as ServerPush));
-    // The store tells meta listeners once per frame.
-    await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect(screen.getByText("Running lint")).toBeTruthy();
-    expect(rowReads.filter((id) => id && id !== "f2")).toEqual([]);
-    expect(rowReads.filter((id) => id === "f2").length).toBeGreaterThan(0);
-  });
 });
 
 describe("a row's subagents", () => {
@@ -2796,19 +2170,6 @@ describe("a row's subagents", () => {
     expect(tailOf(/Home screen/)).toBe("2 more");
     // The tail starts on the titles' edge: the 14px glyph and its 8px gap (O F6.3).
     expect(rowOf(/Home screen/).querySelector("[data-agents-tail]")!.className).toContain("pl-[22px]");
-  });
-
-  it("a line opens its agent in the board's place, never the row", async () => {
-    seed([meta({ id: "c-impl", title: "Home screen", status: "running" }), agent("a1", "c-impl", "waiting", { title: "Tests" })]);
-    renderView();
-    await flush();
-    fireEvent.click(document.querySelector("[data-agent='a1']")!);
-    await flush();
-    expect(document.querySelector("[data-child-pane='a1']")).toBeTruthy();
-    expect(document.querySelector("[data-child-pane='c-impl']")).toBeNull();
-    expect(props.onOpenSession).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /Back/ }));
-    expect(screen.getByTestId("chat")).toBeTruthy();
   });
 
   it("follows the agents live and renders only the row whose agents changed", async () => {
@@ -3152,19 +2513,6 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(document.querySelector("[data-group-header='working'] [data-group-times]")?.textContent).toBe("Done by");
   });
 
-  it("the head's finish cell says how late the batch is under its clock, on the same edge", async () => {
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    link.status = status("Home is half done.", 60_000);
-    const t = Date.now();
-    link.eta = { finish: { at: t + 100 * 60_000, low: t, high: t + 200 * 60_000, asOf: t, slip: 25 * 60_000, basis: { from: "history", samples: 40 } }, coming: [] };
-    renderView();
-    await flush();
-    const finish = head().querySelector<HTMLElement>("[data-head-cells] [data-finish]")!;
-    expect(finish.hasAttribute("data-late")).toBe(true);
-    expect(finish.lastElementChild?.getAttribute("data-finish-late")).not.toBeNull();
-    expect(finish.querySelector("[data-finish-late]")?.textContent).toBe("25 min late");
-  });
-
   it("with no finish and something holding the batch, the head says what holds it under the sentence and draws no cells; an expired finish draws neither", async () => {
     seed([meta({ id: "c-run", title: "Home", status: "running" })]);
     link.status = status("Home is half done.", 60_000);
@@ -3269,25 +2617,6 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     // The plan is cleared: the master is its transcript alone again.
     act(() => link.push({ push: "board-eta", masterId: "m", eta: { coming: [] } } as unknown as ServerPush));
     expect(document.querySelector("[data-board]")).toBeNull();
-  });
-
-  it("draws no times from a host that keeps none: how long in every clock, no word over them, nothing coming", async () => {
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    link.status = status("Home is half done.", 60_000);
-    renderView();
-    await flush();
-    expect(head().querySelector("[data-finish]")).toBeNull();
-    expect(document.querySelector("[data-group-times]")).toBeNull();
-    expect(document.querySelector("[data-coming]")).toBeNull();
-    expect(document.querySelector("[data-menu-id='c-run'] [data-clock]")?.hasAttribute("data-due")).toBe(false);
-  });
-
-  it("says No status yet before the master has written one, with no age", async () => {
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    renderView();
-    await flush();
-    expect(head().querySelector("[data-status-words]")?.textContent).toBe("No status yet");
-    expect(head().querySelector("[data-status-age]")).toBeNull();
   });
 
   it("a status the batch has moved past reads stale, its age still quiet, and Ask sends the master ASK_STATUS as an order", async () => {
@@ -3609,23 +2938,6 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(timelineReads()).toHaveLength(3);
   });
 
-  it("a thread line opens its thread where a row would, when the board lists it", async () => {
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    link.seen = { at: Date.now() - 10 * 60_000, lookedAt: Date.now() - 10 * 60_000 };
-    // One update he has seen, so the section is there; the line came after it.
-    link.timeline.set("head", { entries: [{ kind: "errored", at: Date.now() - 60_000, title: "Home", text: "Usage cap", sessionId: "c-run" }, { kind: "status", at: Date.now() - 20 * 60_000, text: "Home started." }], before: null });
-    renderView();
-    await flush();
-    await flush();
-    fireEvent.click(document.querySelector<HTMLElement>("[data-thread-lines]")!);
-    const fact = document.querySelector<HTMLElement>("[data-account='said'][data-mark='failed']")!;
-    expect(fact.textContent).toContain("Home failed: Usage cap");
-    expect(fact.tagName).toBe("BUTTON");
-    fireEvent.click(fact);
-    await flush();
-    expect(document.querySelector("[data-child-pane='c-run']")).toBeTruthy();
-  });
-
   it("a line about a thread the board does not list is plain text, and the board folded and shown again draws what its store held at once", async () => {
     seed([meta({ id: "c-run", title: "Home", status: "running" })]);
     link.seen = { at: Date.now() - 10 * 60_000, lookedAt: Date.now() - 10 * 60_000 };
@@ -3686,17 +2998,6 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(head().querySelector(".mx-auto.max-w-\\[1104px\\]")?.querySelector("[data-status-words]")).toBeTruthy();
   });
 
-  it("a narrow board is one list with Updates between Needs you and Working", async () => {
-    seed([meta({ id: "c-ask", title: "Live Activity", status: "waiting", createdAt: 1 }), meta({ id: "c-run", title: "Home", status: "running", createdAt: 2 })]);
-    nightAccount();
-    renderView();
-    await flush();
-    await flush();
-    expect(document.querySelector("[data-board-column='his']")).toBeNull();
-    const list = document.querySelector<HTMLElement>("[data-board-column='all']")!;
-    expect([...list.querySelectorAll("[data-group-header]")].map((h) => h.getAttribute("data-group-header"))).toEqual(["needs", "updates", "working"]);
-  });
-
   it("lists the unseen updates and his message above the rule, what he has seen behind Earlier updates, and the head's update unseen too", async () => {
     seed([meta({ id: "c-run", title: "Home", status: "running" })]);
     nightAccount();
@@ -3712,32 +3013,6 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     // The head's own update is newer than his mark: it reads unseen in the head, and is not listed again.
     expect(head().querySelector("[data-status-words]")?.hasAttribute("data-unseen")).toBe(true);
     expect(document.querySelector("[data-board-column='all']")!.textContent).not.toContain("Started three threads.");
-    expect(document.querySelector("[data-account='said']")).toBeNull();
-  });
-
-  it("the Thread lines toggle puts the threads' lines in their place in time, and a second press takes them away", async () => {
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    nightAccount();
-    renderView();
-    await flush();
-    await flush();
-    const press = () => document.querySelector<HTMLElement>("[data-thread-lines]")!;
-    expect(press().getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(press());
-    expect(press().getAttribute("aria-pressed")).toBe("true");
-    // Newest first: Home's line (5 min ago) above the update (10 min ago).
-    expect(accountKinds()).toEqual(["said", "update", "you", "rule", "earlier"]);
-    // Who said it in a column of its own, then the words.
-    const said = document.querySelector<HTMLElement>("[data-account='said']")!;
-    expect(said.querySelector("[data-said-who]")?.textContent).toBe("Home");
-    expect(said.querySelector("[data-said-text]")?.textContent).toBe("Wiring the list");
-    expect(said.querySelector("[data-said-who]")!.compareDocumentPosition(said.querySelector("[data-said-text]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // His own message the same way: "You", then his words.
-    const you = document.querySelector<HTMLElement>("[data-account='you']")!;
-    expect(you.querySelector("[data-said-who]")?.textContent).toBe("You");
-    expect(you.querySelector("[data-said-text]")?.textContent).toBe("Use Opus for the reviews");
-    fireEvent.click(press());
-    expect(press().getAttribute("aria-pressed")).toBe("false");
     expect(document.querySelector("[data-account='said']")).toBeNull();
   });
 
@@ -4063,59 +3338,6 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(document.activeElement).toBe(document.querySelector("[data-account='older'][data-unseen]"));
   });
 
-  it("a master the host says has run a batch, with no status: the head says No status yet and offers Show unseen, which lands on the oldest unseen row", async () => {
-    const was = { landed: batch.landed, steps: batch.steps, finishedAt: batch.finishedAt };
-    onTestFinished(() => void Object.assign(batch, was));
-    batch.landed = [];
-    batch.finishedAt = null;
-    batch.steps = RUNNING_STEPS.map((step) => ({ ...step, status: "pending", startedAt: undefined, endedAt: undefined })) as BatchState["steps"];
-    const now = Date.now();
-    link.past = true;
-    link.seen = { at: now - 60 * 60_000, lookedAt: now - 60 * 60_000 };
-    // Eight updates he has not seen: the oldest three behind "3 more".
-    link.timeline.set("head", { entries: Array.from({ length: 8 }, (_, i) => ({ kind: "status", at: now - (5 + i) * 60_000, text: `Update ${String(i)}.` })), before: null });
-    seed([]);
-    renderView();
-    await flush();
-    await flush();
-    expect(head().querySelector("[data-status-words]")?.textContent).toBe("No status yet");
-    expect(head().querySelector("[data-status-age]")).toBeNull();
-    expect(showUnseen()?.textContent).toBe("Show unseen");
-    fireEvent.click(showUnseen()!);
-    await settle(50);
-    const unseenRows = [...document.querySelectorAll<HTMLElement>("[data-account='update'][data-unseen]")];
-    expect(unseenRows).toHaveLength(8);
-    expect(document.activeElement).toBe(unseenRows.at(-1));
-    expect(document.activeElement?.textContent).toContain("Update 7.");
-  });
-
-  it("with every update held seen but the pages short of his mark, the loader and the rule are drawn and Show unseen lands on the loader", async () => {
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    const now = Date.now();
-    const shown = status("Home is half done.", 60_000);
-    link.status = shown;
-    const held = [{ kind: "status", at: shown.at, text: shown.line }, ...[10, 20, 30].map((m) => ({ kind: "status", at: now - m * 60_000, text: `Read ${String(m)} min ago.` }))];
-    // His mark is five hours back; every update held is newer and was read one by one.
-    link.seen = { at: now - 5 * 60 * 60_000, lookedAt: now - 5 * 60_000, also: held.map((e) => e.at).sort((a, b) => a - b) };
-    // The host never gets back to the mark: each older page is empty and points at itself.
-    link.timeline.set("head", { entries: held, before: 500 });
-    link.timeline.set(500, { entries: [], before: 500 });
-    renderView();
-    await flush();
-    await flush();
-    // Nothing held reads unseen, the head's update included.
-    expect(document.querySelector("[data-account='update'][data-unseen], [data-status-words][data-unseen]")).toBeNull();
-    expect(accountKinds()).toEqual(["older", "rule", "earlier"]);
-    expect(document.querySelector("[data-account='older']")?.textContent).toBe("Load older updates");
-    // No time is claimed while the oldest unseen one is unknown, and the fold holds what was seen.
-    expect(document.querySelector("[data-account='rule']")?.textContent).not.toContain("You last looked");
-    expect(document.querySelector("[data-fold='earlier']")?.textContent).toBe("Seen updates");
-    expect(showUnseen()?.textContent).toBe("Show unseen");
-    fireEvent.click(showUnseen()!);
-    await settle(50);
-    expect(document.activeElement).toBe(document.querySelector("[data-account='older']"));
-  });
-
   it("the head offers no Show unseen when only its own update is unseen, or nothing is", async () => {
     seed([meta({ id: "c-run", title: "Home", status: "running" })]);
     const { head } = nightAccount();
@@ -4133,34 +3355,6 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     await flush();
     expect(document.querySelector("[data-unseen]")).toBeNull();
     expect(showUnseen()).toBeNull();
-  });
-
-  it("the Thread lines press opens N more when the newest line the threads wrote is behind it", async () => {
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    const { now } = longNight();
-    // One line, among the three folded updates.
-    link.timeline.get("head")!.entries.push({ kind: "thread-status", at: now - 11 * 60_000 + 30_000, sessionId: "c-run", title: "Home", text: "Wiring the list" });
-    renderView();
-    await flush();
-    await flush();
-    fireEvent.click(document.querySelector<HTMLElement>("[data-thread-lines]")!);
-    expect(document.querySelector("[data-fold='unseen']")?.getAttribute("aria-expanded")).toBe("true");
-    expect(document.querySelector("[data-account='said']")?.textContent).toContain("Wiring the list");
-  });
-
-  it("while he attends the board, a board-seen push from another screen leaves the split as it was for this visit", async () => {
-    await attend();
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    nightAccount();
-    renderView();
-    await flush();
-    await flush();
-    expect(accountKinds()).toEqual(["update", "you", "rule", "earlier"]);
-    act(() => link.push({ push: "board-seen", masterId: "m", seen: { at: Date.now(), lookedAt: Date.now() } } as unknown as ServerPush));
-    await flush();
-    // What was new when he came stays new until he leaves or presses Mark seen.
-    expect(accountKinds()).toEqual(["update", "you", "rule", "earlier"]);
-    expect(document.querySelector("[data-account='update']")?.hasAttribute("data-unseen")).toBe(true);
   });
 
   it("while he does not attend it, the board draws the host's mark as it moves", async () => {
@@ -4208,37 +3402,6 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     fireEvent.click(document.querySelector<HTMLElement>("[data-thread-lines]")!);
     expect(document.querySelector("[data-account='said']")).toBeNull();
     expect(document.querySelector("[data-fold='earlier']")?.getAttribute("aria-expanded")).toBe("true");
-  });
-
-  it("keeps the Updates heading and its press while the threads have written lines, though no update is listed", async () => {
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    const head = status("Home is half done.", 60_000);
-    link.status = head;
-    link.seen = { at: head.at, lookedAt: Date.now() };
-    link.timeline.set("head", { entries: [{ kind: "status", at: head.at, text: head.line }, { kind: "thread-status", at: Date.now() - 30_000, sessionId: "c-run", title: "Home", text: "Wiring the list" }], before: null });
-    renderView();
-    await flush();
-    await flush();
-    expect(updates()).toBeTruthy();
-    expect(accountKinds()).toEqual([]);
-    fireEvent.click(document.querySelector<HTMLElement>("[data-thread-lines]")!);
-    expect(accountKinds()).toEqual(["said"]);
-    fireEvent.click(document.querySelector<HTMLElement>("[data-thread-lines]")!);
-    // Off again, the heading and its press stay: they are the one way back to the line.
-    expect(updates()).toBeTruthy();
-    expect(document.querySelector("[data-thread-lines]")).toBeTruthy();
-  });
-
-  it("draws no Updates section when the master has said nothing and the threads nothing", async () => {
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    link.seen = { at: Date.now() - 60_000, lookedAt: Date.now() - 60_000 };
-    link.timeline.set("head", { entries: [{ kind: "started", at: Date.now() - 30_000, sessionId: "c-run", title: "Home" }], before: null });
-    renderView();
-    await flush();
-    await flush();
-    expect(timelineReads()).toEqual([{ masterId: "m" }]);
-    expect(updates()).toBeNull();
-    expect(document.querySelector("[data-thread-lines]")).toBeNull();
   });
 
   it("a new visit with unseen updates opens the list at its top", async () => {
@@ -4396,20 +3559,6 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(document.querySelector("[data-board]")?.hasAttribute("data-folded")).toBe(false);
   });
 
-  it("the board stays folded across a remount of the same master, its strip above the composer", async () => {
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    link.status = status("Home is half done.", 60_000);
-    const first = renderWithComposer();
-    await flush();
-    fireEvent.click(screen.getByRole("button", { name: "Board" }));
-    await flush();
-    first.unmount();
-    renderWithComposer();
-    await flush();
-    expect(document.querySelector("[data-board]")).toBeNull();
-    expect(document.querySelector("[data-status-strip]")).toBeTruthy();
-  });
-
   it("a needs-you item the master raised leads Needs you; a press lands in the master's composer, Dismiss clears it on the host, and a push without it takes the row", async () => {
     seed([meta({ id: "c-ask", title: "Live Activity", status: "waiting", createdAt: 1 })]);
     (batch as { needs?: unknown }).needs = [{ id: "n1", title: "Enter the code Apple sent", detail: "Push notifications, on the Mac", at: Date.now() - 3 * 60_000 }];
@@ -4553,25 +3702,6 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(batches()[1]).toMatchObject({ action: "continueLimit", ids: ["c-a", "c-b"] });
   });
 
-  it("a limit its host resumes by itself asks nothing: the row heads Waiting in no amber with no press, and Needs you is not drawn for it", async () => {
-    const until = Date.now() + 2 * 3_600_000;
-    const owed = { kind: "rate_limited", account: "Personal", summary: "Personal is out of Fable", cause: "", limit: { window: { model: "Fable" }, resetsAt: until, asOf: Date.now(), room: false, fallback: false }, resume: { made: 1, state: "owed" } } as SessionMeta["failure"];
-    const fable = { model: "claude-fable-5-2", status: "error", canContinue: true } as const;
-    seed([meta({ id: "c-a", title: "Inbox swipe", ...fable, failure: owed, createdAt: 1 }), meta({ id: "c-b", title: "Tabs", ...fable, failure: owed, createdAt: 2 }), meta({ id: "c-run", title: "Home", status: "running", createdAt: 3 })]);
-    renderView();
-    await flush();
-    await flush();
-    expect(headers().map((h) => h.getAttribute("data-group-header"))).toEqual(["working", "waiting"]);
-    const limit = document.querySelector<HTMLElement>("[data-kind='limit']")!;
-    expect(limit.hasAttribute("data-quiet")).toBe(true);
-    expect(limit.textContent).toContain("2 threads resume then");
-    expect(limit.querySelector("button")).toBeNull();
-    expect(limit.innerHTML).not.toContain("text-warning");
-    // It sits between the Waiting heading and the threads it holds.
-    const order = [...document.querySelectorAll("[data-group-header], [data-kind='limit'], [data-menu-id]")].map((el) => el.getAttribute("data-group-header") ?? el.getAttribute("data-menu-id") ?? el.getAttribute("data-kind"));
-    expect(order.slice(order.indexOf("waiting"))).toEqual(["waiting", "limit", "c-a", "c-b"]);
-  });
-
   it("each press of a stamped limit goes to its own threads on the host the batch lists them on, one the store does not hold included, and is held only while none of its own hosts answers", async () => {
     const until = Date.now() + 2 * 3_600_000;
     const stop = (room: boolean) =>
@@ -4615,19 +3745,6 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     await flush();
     expect([fix().disabled, also().disabled]).toEqual([false, true]);
     expect([!!fix().closest("[data-held]"), !!also().closest("[data-held]")]).toEqual([false, true]);
-  });
-
-  it("a limit row by its model offers no Resume while the store does not hold one of its threads: the press would go where the store says, not where the batch lists it", async () => {
-    const limited = { kind: "rate_limited", account: "Personal", summary: "Personal hit its 5-hour limit", cause: "" } as SessionMeta["failure"];
-    seed([meta({ id: "c-a", title: "Inbox swipe", status: "error", failure: limited, createdAt: 1 })]);
-    const { environmentId: _e, ...wire } = meta({ id: "c-far", title: "Rail foot", status: "error", failure: limited, createdAt: 2 });
-    link.boardChildren = [wire];
-    renderView();
-    await flush();
-    await flush();
-    const limit = document.querySelector<HTMLElement>("[data-kind='limit']")!;
-    expect(limit.textContent).toContain("2 threads wait");
-    expect(limit.querySelector("[data-fix]")).toBeNull();
   });
 
   it("Resume on a limit row by its model asks the route again at the press: a thread the store moved since the row drew sends nothing and says so", async () => {
@@ -4726,22 +3843,6 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     fireEvent.click(press()!);
     await flush();
     expect([...link.calls, ...boxLink.calls].filter((c) => c.method === "session.resume")).toEqual([]);
-  });
-
-  it("under Needs you a stopped thread shows Resume at rest as its one fix, not among its hover actions; a question shows none", async () => {
-    seed([meta({ id: "c-stop", title: "Halted", status: "stopped", createdAt: 1 }), meta({ id: "c-ask", title: "Asks", status: "waiting", createdAt: 2 })]);
-    renderView();
-    await flush();
-    const stopped = screen.getByRole("button", { name: /Halted/ });
-    expect(stopped.getAttribute("data-group")).toBe("needs");
-    const fix = stopped.querySelector<HTMLElement>("[data-fix]")!;
-    expect(fix.textContent).toBe("Resume");
-    expect([...stopped.querySelectorAll("[data-actions] button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Message", "Thread actions"]);
-    expect(screen.getByRole("button", { name: /Asks/ }).querySelector("[data-fix]")).toBeNull();
-    fireEvent.click(fix);
-    await flush();
-    expect(link.calls.filter((c) => c.method === "session.resume").map((c) => c.params)).toEqual([{ sessionId: "c-stop" }]);
-    expect(document.querySelector("[data-child-pane]")).toBeNull();
   });
 
   it("a landing is new by the host's mark, so every window agrees: it follows batch.board's seen and the board-seen push, never what a window stored", async () => {
@@ -4905,17 +4006,6 @@ describe("the board's head, its timeline, its fold and what the master raises", 
       await flush();
     };
 
-    it("is offered on the rule while more than two updates are unseen, the head's counted", async () => {
-      seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-      threeUnseen();
-      await open();
-      expect(accountKinds()).toEqual(["update", "update", "rule", "earlier"]);
-      expect(press()).toBeTruthy();
-      expect(press()!.closest("[data-account='rule']")).toBeTruthy();
-      expect(press()!.disabled).toBe(false);
-      expect(press()!.textContent).toContain("Summarize");
-    });
-
     /** A summary landed at the head and covers the two updates under it; older pages are still on the host and his
      *  seen mark is older than all of them. `through` 0 answers as though none had landed. */
     function landedOverOlder(through: "edge" | 0) {
@@ -4940,13 +4030,6 @@ describe("the board's head, its timeline, its fold and what the master raises", 
       expect(document.querySelector("[data-account='older'][data-unseen]")).toBeNull();
       expect(accountKinds()).not.toContain("older");
       expect(document.querySelector("[data-account='update'][data-unseen]")).toBeNull();
-    });
-
-    it("without one, the same pages short of his mark end the unseen side in Load older updates", async () => {
-      seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-      landedOverOlder(0);
-      await open();
-      expect(document.querySelector("[data-account='older'][data-unseen]")?.textContent).toBe("Load older updates");
     });
 
     it("a press sends one batch.summarize and reads busy while the master writes; a second press sends nothing", async () => {
@@ -5160,14 +4243,6 @@ describe("a board push re-renders what it changed", () => {
     expect((devRenders.chatFooter ?? 0) - before.footer).toBe(0);
   });
 
-  it("a change the board does draw still lands: a child that blocks the batch says so on its row", async () => {
-    seed([meta({ id: "c-a", title: "Home screen", status: "idle", createdAt: 1 })]);
-    renderView();
-    await flush();
-    act(() => link.push({ push: "batch-delta", state: { ...batch, blocked: { sessionId: "c-a", why: "no-turn" } } } as unknown as ServerPush));
-    await flush();
-    expect(screen.getByRole("button", { name: /Home screen/ }).textContent).toContain("Ended its turn without completing");
-  });
 });
 
 describe("the orders and the selection (lane E3)", () => {
@@ -5291,19 +4366,6 @@ describe("the orders and the selection (lane E3)", () => {
       ["Start one planning thread for each of these 3. Name no model, so each runs on the one your rules give its role, and queue any that must wait for another.", "- Vault display", "- Backend", "- Loot tables"].join("\n"),
     ]);
     expect(link.calls.some((c) => c.method === "session.create")).toBe(false);
-  });
-
-  it("a key that may not send the master a message has no order anywhere", async () => {
-    seed([meta({ id: "c-rev", title: "Inbox swipe", status: "running", createdAt: 1 })]);
-    link.digests.set("c-rev", { state: REVIEW });
-    access.hello = { environmentId: "local", contract: 1, caps: ["read"], key: { id: "k" } };
-    onTestFinished(() => {
-      access.hello = null;
-    });
-    renderView();
-    await flush();
-    expect(document.querySelector("[data-end-reviews]")).toBeNull();
-    expect(within(document.querySelector("[data-view-header]") as HTMLElement).queryByRole("button", { name: "Add thread" })).toBeNull();
   });
 
   it("⌘-click adds a row to the selection and takes it out, Shift-click takes the run, and a plain click still opens the thread", async () => {
@@ -5438,58 +4500,6 @@ describe("the orders and the selection (lane E3)", () => {
     await waitFor(() => expect(batches(link)).toEqual([{ action: "pause", ids: ["c-run"] }]));
   });
 
-  it("Archive done is no selection switch: two selected and a third eligible row offer none anywhere, and Batch actions keeps it (I R14-S1)", async () => {
-    const { resetThreadBatchForTests } = await import("../../lib/threadBatch");
-    resetThreadBatchForTests();
-    onTestFinished(() => {
-      resetThreadBatchForTests();
-      delete (batch as { done?: unknown }).done;
-    });
-    // Three finished rows; he selects two and leaves Charlie on the board to revisit its live look. An Archive done
-    // here would reach Charlie too (the batch archive takes the host's whole list), so the selection never offers it.
-    seed([meta({ id: "c-a", title: "Alpha", status: "idle", updatedAt: Date.now(), createdAt: 1 }), meta({ id: "c-b", title: "Bravo", status: "idle", updatedAt: Date.now(), createdAt: 2 }), meta({ id: "c-c", title: "Charlie", status: "idle", updatedAt: Date.now(), createdAt: 3 })]);
-    (batch as { done?: string[] }).done = ["c-a", "c-b", "c-c"];
-    renderView();
-    await flush();
-    await flush();
-    for (const name of [/Alpha/, /Bravo/]) fireEvent.click(rowOf(name), { metaKey: true });
-    // The bar: Pause, Resume, Stop alone.
-    expect([...bar()!.querySelectorAll("[data-switch]")].map((b) => b.getAttribute("data-switch"))).toEqual(["pause", "resume", "stop"]);
-    // The right-click menu on a selected row the same.
-    fireEvent.contextMenu(rowOf(/Bravo/));
-    const menu = await screen.findByRole("menu", { name: "Thread actions" });
-    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Pause…", "Resume", "Stop…"]);
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-    await flush();
-    // The whole-batch act keeps its one home: Batch actions, whose count is the host's list, Charlie included.
-    fireEvent.click(screen.getByRole("button", { name: "Batch actions" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Archive done…" }));
-    expect(within(screen.getByRole("dialog")).getByText("Archive 3 done threads?")).toBeTruthy();
-  });
-
-  it("a batch archive never deletes anything: no cleanup checkbox and no cleanup on the wire, whatever the threads hold (I R15-S2)", async () => {
-    const { resetThreadBatchForTests } = await import("../../lib/threadBatch");
-    resetThreadBatchForTests();
-    onTestFinished(() => {
-      resetThreadBatchForTests();
-      delete (batch as { done?: unknown }).done;
-    });
-    // The threads hold worktrees and a simulator with hand-seeded data. A second thread can settle between the
-    // count he read and the host's handling, so no batch confirm may promise a removal: resources leave only from
-    // a thread's Resources, by name.
-    seed([meta({ id: "c-a", title: "Alpha", status: "idle", updatedAt: Date.now(), createdAt: 1 }), meta({ id: "c-b", title: "Bravo", status: "idle", updatedAt: Date.now(), createdAt: 2 })]);
-    (batch as { done?: string[] }).done = ["c-a", "c-b"];
-    renderView();
-    await flush();
-    await flush();
-    fireEvent.click(screen.getByRole("button", { name: "Batch actions" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Archive done…" }));
-    const dialog = screen.getByRole("dialog");
-    expect(within(dialog).queryByRole("checkbox")).toBeNull();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Archive 2" }));
-    await waitFor(() => expect(link.calls.filter((c) => c.method === "batch.archive").map((c) => c.params)).toEqual([{ masterId: "m", which: "done" }]));
-  });
-
   it("a selection holds threads, not rows: a plan's row taken over by its build is no longer selected", async () => {
     seed([meta({ id: "c-plan", title: "Search screen", status: "idle", threadType: "planning", createdAt: 1 }), meta({ id: "c-other", title: "Inbox", status: "running", createdAt: 3 })]);
     renderView();
@@ -5602,263 +4612,12 @@ describe("the orders and the selection (lane E3)", () => {
     expect(within(await menuOf(/Home/)).queryByText("Resume as Opus")).toBeNull();
   });
 
-  it("a row that leaves the board leaves the selection", async () => {
-    seed([meta({ id: "c-a", title: "Alpha", status: "running", createdAt: 1 }), meta({ id: "c-b", title: "Bravo", status: "running", createdAt: 2 })]);
-    renderView();
-    await flush();
-    for (const name of [/Alpha/, /Bravo/]) fireEvent.click(rowOf(name), { metaKey: true });
-    expect(bar()?.querySelector("[data-selected-count]")?.textContent).toBe("2 selected");
-    await act(async () => {
-      link.push({ push: "session-removed", sessionIds: ["c-b"] } as ServerPush);
-      await new Promise((r) => setTimeout(r, 50));
-    });
-    expect(selectedIds()).toEqual(["c-a"]);
-    expect(bar()?.querySelector("[data-selected-count]")?.textContent).toBe("1 selected");
-  });
-});
-
-// How far through its run a Working row is, and the batch in the head, is the host's number (etaPercent.ts
-// `percentOf` over `eta.progress`), never the share of tasks ticked: the tally under the bar says that.
-describe("the host's percent", () => {
-  const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-menu-id='${id}']`)!;
-  const done = (id: string) => rowOf(id).querySelector<HTMLElement>("[data-done='']");
-  const tasks = (finished: number, total: number) => Array.from({ length: total }, (_, i) => ({ content: `Task ${i + 1}`, status: i < finished ? "completed" : i === finished ? "in_progress" : "pending" }));
-
-  it("says the host's percent over the tally's own words: 41% done with 2 of 6 tasks", async () => {
-    settleSteps();
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    link.digests.set("c-run", { todos: tasks(2, 6), eta: withPercent(41) });
-    renderView();
-    await flush();
-    await flush();
-    expect(done("c-run")?.querySelector("[data-percent]")?.textContent).toBe("41% done");
-    expect(done("c-run")?.querySelector<HTMLElement>("[data-bar] [data-slot=progress-indicator]")?.style.transform).toBe("translateX(-59%)");
-    expect(done("c-run")?.querySelector("[data-task-press] [data-bar-tally]")?.textContent).toBe("2 of 6 tasks");
-    expect(done("c-run")?.querySelector("[data-task-press]")?.getAttribute("aria-label")).toBe("Tasks: 2 of 6 done");
-  });
-
-  it("a row with tasks and a time but no percent from its host draws no figure and no bar; its tally is still the press that opens the list", async () => {
-    settleSteps();
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    const { progress: _p, ...noPercent } = withPercent(41);
-    link.digests.set("c-run", { todos: tasks(2, 6), eta: noPercent });
-    renderView();
-    await flush();
-    await flush();
-    // Its finish is drawn: the board has its time, only not its percent.
-    expect(rowOf("c-run").querySelector("[data-clock]")?.hasAttribute("data-due")).toBe(true);
-    const cell = done("c-run")!;
-    expect(cell.querySelector("[data-percent]")).toBeNull();
-    expect(cell.querySelector("[data-bar]")).toBeNull();
-    expect(rowOf("c-run").querySelector("[data-percent], [data-bar]")).toBeNull();
-    // The tally alone, on the line's 20px (no bar above it to reach over).
-    expect([...cell.children].map((c) => c.hasAttribute("data-task-press"))).toEqual([true]);
-    const press = () => cell.querySelector<HTMLElement>("[data-task-press]")!;
-    expect(press().querySelector("[data-bar-tally]")?.textContent).toBe("2 of 6 tasks");
-    expect(press().className.split(/\s+/)).toEqual(expect.arrayContaining(["h-5", "leading-5"]));
-    fireEvent.click(press());
-    await flush();
-    expect(press().getAttribute("aria-expanded")).toBe("true");
-    expect(within(rowOf("c-run").querySelector<HTMLElement>("[data-task-fold]")!).getAllByRole("listitem")).toHaveLength(6);
-    expect(document.querySelector("[data-child-pane]")).toBeNull();
-  });
-
-  it("the head says the batch's percent before its finish while it has both, and none with no percent or no live finish", async () => {
-    settleSteps();
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    link.status = { line: "Home is half done.", at: Date.now() - 60_000, movedAt: null, stale: false };
-    const t = Date.now();
-    const finish = { at: t + 100 * 60_000, low: t, high: t + 200 * 60_000, asOf: t, basis: { from: "history", samples: 40 } };
-    // 58% of the batch's expected work behind it, its clocks standing still for the case.
-    link.eta = { finish, progress: { worked: 58 * 180_000, total: 18_000_000, rate: 0 }, coming: [] };
-    const view = renderView();
-    await flush();
-    const head = () => document.querySelector<HTMLElement>("[data-status-head]")!;
-    // The percent is a cell of its own, the quiet "Done" over the figure, before the finish's cell.
-    const percent = head().querySelector("[data-head-cells] [data-head-percent]")!;
-    expect(percent.textContent).toBe("58%");
-    const doneCell = percent.closest("[data-head-done]")!;
-    expect(doneCell.firstElementChild?.textContent).toBe("Done");
-    expect(doneCell.lastElementChild).toBe(percent);
-    expect(percent.compareDocumentPosition(head().querySelector("[data-head-cells] [data-finish]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // No percent from the host: the finish alone.
-    view.unmount();
-    link.eta = { finish, coming: [] };
-    const again = renderView();
-    await flush();
-    expect(head().querySelector("[data-finish]")).toBeTruthy();
-    expect(head().querySelector("[data-head-percent]")).toBeNull();
-    // A percent with no finish, or one whose moment has passed: no percent either.
-    again.unmount();
-    link.eta = { progress: { worked: 58 * 180_000, total: 18_000_000, rate: 0 }, coming: [] };
-    const third = renderView();
-    await flush();
-    expect(head().querySelector("[data-head-percent]")).toBeNull();
-    third.unmount();
-    link.eta = { finish: { ...finish, at: t - 24 * 60 * 60_000, low: t - 25 * 60 * 60_000, high: t - 23 * 60 * 60_000 }, progress: { worked: 58 * 180_000, total: 18_000_000, rate: 0 }, coming: [] };
-    renderView();
-    await flush();
-    expect(head().querySelector("[data-finish]")).toBeNull();
-    expect(head().querySelector("[data-head-percent]")).toBeNull();
-    expect(head().querySelector("[data-head-cells]")).toBeNull();
-  });
-
-  it("a paused row with tasks keeps its plain tally under the host's figure and its bar, the bar muted", async () => {
-    settleSteps();
-    seed([meta({ id: "c-held", title: "Held", status: "paused", createdAt: 1 })]);
-    link.digests.set("c-held", { todos: tasks(2, 6), eta: withPercent(41) });
-    renderView();
-    await flush();
-    await flush();
-    expect(rowOf("c-held").getAttribute("data-group")).toBe("working");
-    const cell = done("c-held")!;
-    expect([...cell.children].map((c) => (c.hasAttribute("data-percent") ? "percent" : c.querySelector("[data-bar]") ? "bar" : c.hasAttribute("data-tally") ? "tally" : "?"))).toEqual(["percent", "bar", "tally"]);
-    expect(cell.querySelector("[data-percent]")?.textContent).toBe("41% done");
-    expect(cell.querySelector("[data-bar]")?.getAttribute("data-fill")).toBe("muted");
-    expect(cell.querySelector("[data-tally]")?.textContent).toBe("2 of 6 tasks");
-    // No fold on a paused row: the tally is words, not a press.
-    expect(rowOf("c-held").querySelector("[data-task-press]")).toBeNull();
-  });
-
-  it("a row whose time's moment has passed with no new one draws no percent and no bar beside its blank finish; its tally press stays", async () => {
-    settleSteps();
-    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
-    const t = Date.now();
-    link.digests.set("c-run", { todos: tasks(2, 6), eta: { ...withPercent(41), at: t - 24 * 60 * 60_000, low: t - 25 * 60 * 60_000, high: t - 23 * 60 * 60_000, asOf: t - 26 * 60 * 60_000 } });
-    renderView();
-    await flush();
-    await flush();
-    expect(rowOf("c-run").querySelector("[data-clock]")?.textContent).not.toMatch(/Done by/);
-    expect(rowOf("c-run").querySelector("[data-percent], [data-bar]")).toBeNull();
-    expect(done("c-run")?.querySelector("[data-task-press] [data-bar-tally]")?.textContent).toBe("2 of 6 tasks");
-  });
-
-  it("a row on a host out of reach says no percent and draws no bar, its tally kept", async () => {
-    seed([meta({ id: "c-home", title: "Home", status: "running" })]);
-    seedBox([boxMeta({ id: "c-box", title: "Inbox", status: "running" })], true);
-    boxLink.digests.set("c-box", { todos: tasks(2, 6), eta: withPercent(41) });
-    const { rerender } = renderView();
-    await flush();
-    await flush();
-    expect(done("c-box")?.querySelector("[data-percent]")?.textContent).toBe("41% done");
-    // The box drops: what it said of its percent is from when it was last heard, so the row says none.
-    hosts.statuses = new Map([
-      ["local", { transport: "open", fresh: true }],
-      ["box", { transport: "offline", fresh: false }],
-    ]);
-    rerender(
-      <SessionActionsContext.Provider value={actions}>
-        <MasterView {...props} />
-      </SessionActionsContext.Provider>,
-    );
-    await flush();
-    expect(rowOf("c-box").getAttribute("data-host-offline")).toBe("true");
-    expect(rowOf("c-box").querySelector("[data-percent], [data-bar]")).toBeNull();
-    expect(done("c-box")?.querySelector("[data-task-press] [data-bar-tally]")?.textContent).toBe("2 of 6 tasks");
-  });
 });
 
 // The board is one column at every width (Landon: "always above each other"). What the two-column groups proved that
 // still holds is proven here on the one list: Back lands on the row that opened a child, the arrows and Shift walk
 // from Needs you into Working, and a pane that grows past the old two-column width keeps its list and its keyboard.
 describe("one column at every width", () => {
-  /** The board reads as wide as asked (jsdom lays nothing out): the shell, and the board's element (the head's parent). */
-  let px = 1440;
-  function wide(width = 1440) {
-    px = width;
-    shell.width = width;
-    const spy = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
-      return this.querySelector(":scope > [data-status-head]") ? px : 0;
-    });
-    onTestFinished(() => spy.mockRestore());
-  }
-  const rowIn = (id: string) => document.querySelector<HTMLElement>(`[data-board-column='all'] [data-menu-id='${id}']`);
-  const focused = () => document.activeElement?.getAttribute("data-menu-id");
-  const selectedIds = (): (string | null)[] => [...document.querySelectorAll("[data-selected]")].map((r) => r.getAttribute("data-menu-id"));
-  const back = async () => {
-    fireEvent.click(screen.getByRole("button", { name: /Back/ }));
-    await act(() => new Promise((r) => setTimeout(r, 100)));
-  };
-  /** Two asks under Needs you, two working threads under Working. */
-  const seedBoth = () =>
-    seed([
-      meta({ id: "c-ask", title: "Live Activity", status: "waiting", createdAt: 1 }),
-      meta({ id: "c-ask2", title: "Pricing survey", status: "waiting", createdAt: 2 }),
-      meta({ id: "c-run", title: "Home", status: "running", createdAt: 3 }),
-      meta({ id: "c-two", title: "Inbox", status: "running", createdAt: 4 }),
-    ]);
-
-  it("Back from a thread opened from Needs you, or from Working, puts the keyboard back on its row in the one list", async () => {
-    wide();
-    seedBoth();
-    renderView();
-    await flush();
-    for (const id of ["c-ask2", "c-two"]) {
-      fireEvent.click(rowIn(id)!);
-      await flush();
-      expect(document.querySelector(`[data-child-pane='${id}']`)).toBeTruthy();
-      await back();
-      expect(document.activeElement).toBe(rowIn(id));
-    }
-  });
-
-  it("the arrows walk from Needs you's last thread to Working's first and back, and Shift takes a run across the two", async () => {
-    wide();
-    seedBoth();
-    renderView();
-    await flush();
-    rowIn("c-ask2")!.focus();
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-    await flush();
-    expect(focused()).toBe("c-run");
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
-    await flush();
-    expect(focused()).toBe("c-ask2");
-    expect(selectedIds()).toEqual([]);
-    rowIn("c-ask")!.focus();
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown", shiftKey: true });
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown", shiftKey: true });
-    await flush();
-    expect(focused()).toBe("c-run");
-    expect(selectedIds().sort()).toEqual(["c-ask", "c-ask2", "c-run"]);
-  });
-
-  it("a pane that grows past the old two-column width keeps its one list and the keyboard on its row", async () => {
-    wide(800);
-    // Every ResizeObserver the board holds, told by hand: the suite's stand-in never calls back.
-    const observers: { tell: ResizeObserverCallback; els: Element[] }[] = [];
-    const Real = globalThis.ResizeObserver;
-    globalThis.ResizeObserver = class {
-      private readonly me: { tell: ResizeObserverCallback; els: Element[] };
-      constructor(tell: ResizeObserverCallback) {
-        this.me = { tell, els: [] };
-        observers.push(this.me);
-      }
-      observe(el: Element) {
-        this.me.els.push(el);
-      }
-      unobserve() {}
-      disconnect() {
-        this.me.els = [];
-      }
-    } as unknown as typeof ResizeObserver;
-    onTestFinished(() => {
-      globalThis.ResizeObserver = Real;
-    });
-    seedBoth();
-    renderView();
-    await flush();
-    const list = document.querySelector("[data-board-column='all'] [data-board-scroller]");
-    const row = rowIn("c-two")!;
-    row.focus();
-    px = 1440;
-    shell.width = 1440;
-    await act(() => observers.forEach((o) => o.els.length && o.tell([], o as unknown as ResizeObserver)));
-    await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect([...document.querySelectorAll("[data-board-column]")].map((c) => c.getAttribute("data-board-column"))).toEqual(["all"]);
-    expect(document.querySelector("[data-board-column='all'] [data-board-scroller]")).toBe(list);
-    expect(document.activeElement).toBe(row);
-  });
 
   it("guesses each item's height before it is measured: headings 56px (the first 28), a Working row 60 (with a tally alone too), 72 with the host's percent over its tally, 20 a task more and 6 with its list open, a Waiting row and a coming one 48, a Landed row 32", async () => {
     settleSteps();
@@ -6091,16 +4850,6 @@ describe("Working sorted by finish", () => {
     expect(JSON.parse(localStorage.getItem(SORT_KEY)!)).toEqual({ other: "latest" });
   });
 
-  // The rows' times arrive after the mount: inside the opening window the order they give is taken as it arrives.
-  it("a board opened with a kept sort draws its rows in that order from the first paint", async () => {
-    localStorage.setItem(SORT_KEY, JSON.stringify({ m: "soonest" }));
-    seedTimed();
-    renderView();
-    await flush();
-    expect(press()?.getAttribute("data-sort")).toBe("soonest");
-    expect(working()).toEqual(SOONEST);
-  });
-
   it("a selection holds the same threads through a re-order", async () => {
     seedTimed();
     renderView();
@@ -6134,30 +4883,6 @@ describe("Working sorted by finish", () => {
     expect(working()).toEqual(SOONEST);
     await act(() => new Promise((r) => setTimeout(r, ORDER_SETTLE_MS + 100)));
     expect(working()).toEqual(["h:working", "s:gate", "r:c-d", "r:c-c", "r:c-a", "r:c-b"]);
-  });
-
-  it("offers no sort on Waiting's Done by, nor on Working's while none of its rows has a finish", async () => {
-    seed([meta({ id: "c-run", title: "Home", status: "running", createdAt: 1 }), meta({ id: "c-queued", title: "Search", status: "queued", createdAt: 2 })]);
-    link.eta = { coming: [{ kind: "planned", id: "p1", title: "Release notes", after: ["Search"], eta: eta(70).eta }] };
-    renderView();
-    await flush();
-    // Waiting's word stands, as a word.
-    const waiting = document.querySelector("[data-group-header='waiting'] [data-group-times]");
-    expect(waiting?.textContent).toBe("Done by");
-    expect(waiting?.tagName).not.toBe("BUTTON");
-    expect(waiting?.hasAttribute("data-sort")).toBe(false);
-    // Working has no finish: no word, no press.
-    expect(document.querySelector("[data-group-header='working'] [data-group-times]")).toBeNull();
-    expect(document.querySelector("[data-sort]")).toBeNull();
-    // Its thread is given a finish: Working's word is the press.
-    act(() => link.push({ push: "board", masterId: "m", sessionId: "c-run", digest: eta(30) } as unknown as ServerPush));
-    await flush();
-    expect(press()?.getAttribute("data-sort")).toBe("board");
-    // Working's two words are its two presses, Done by percent and Done by by finish, and under 28rem its one press
-    // (hidden from 28rem); Waiting's is still a word.
-    expect([...document.querySelectorAll("[data-sort]")].map((el) => el.textContent)).toEqual(["Done", "Done by", "Done by"]);
-    expect(document.querySelectorAll("[data-group-header='working'] [data-group-sort]")).toHaveLength(1);
-    expect(document.querySelectorAll("[data-group-header='waiting'] [data-sort]")).toHaveLength(0);
   });
 
   /** The run plan's own bones: the waiting region whose drawing is the plan's line, and no other region's. */

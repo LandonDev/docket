@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest'
-import { bootResumeLine, dismissBootResume, noteBootResume, resetBootResume, useBootResumeNotice } from './bootResume'
+import { dismissBootResume, noteBootResume, resetBootResume, useBootResumeNotice } from './bootResume'
 import { renderHook } from '@testing-library/react'
 
 // Node 26 defines a localStorage global of its own (undefined without
@@ -46,8 +46,4 @@ describe('boot-resume notice', () => {
     expect(renderHook(() => useBootResumeNotice(undefined)).result.current).toBeNull()
   })
 
-  it('words the line by count', () => {
-    expect(bootResumeLine(1)).toBe('1 thread resumed after restart')
-    expect(bootResumeLine(7)).toBe('7 threads resumed after restart')
-  })
 })

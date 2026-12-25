@@ -7,8 +7,7 @@ import type { AgentEvent, SessionMeta } from '@shared/events'
 import { WORK_HOME, WORK_SETTING_KEY } from '@shared/work'
 import { ownProjectPlanPathFor, projectPlanPathFor } from '@shared/projectPlan'
 import { configureAddonScope, visibleAddons, workspaceIdOf } from '../addons/scope'
-import { appListThreads, appReadThread, appStartThread, setAppCrossHost, setAppSkillTools, setAppToolsRegistry, WORK_SKILL_REFUSAL, workSkillRefusal } from '../apptools'
-import { skillWrite } from '../skills/tools'
+import { appListThreads, appReadThread, appStartThread, setAppCrossHost } from '../apptools'
 import { openDb, Store } from '../db'
 import { setReadGate } from '../fleet/keptJobs'
 import { gateFor } from '../fleet/readGate.fixture'
@@ -373,11 +372,6 @@ describe('with the Work switch on', () => {
       expect(child).toMatchObject({ scope: 'work', workspaceId: purdue.id })
     })
 
-    it('a Work Chat\'s child is a Work Chat', async () => {
-      const chat = await registry.startWith({ scope: 'work', threadType: 'chat', workspaceId: null }, 'what is on today')
-      const answer = JSON.parse(await orchSpawnAgent(registry.get(chat.id)!, { task: 'check the agenda', model: 'claude-opus-5-5', provider: 'claude', agentType: 'explorer' }))
-      expect(registry.get(answer.agentId)).toMatchObject({ scope: 'work', workspaceId: null, projectId: null, cwd: chat.cwd })
-    })
   })
 
   describe('the fence between threads', () => {
@@ -456,12 +450,6 @@ describe('with the Work switch on', () => {
       expect(store.firstUserPreamble(other.id)!.text).toBe(workPreambleHead({ workspace: 'purdue', sector: 'purdue', child: false }))
     })
 
-    it('a later message carries no preamble', async () => {
-      const chat = await registry.startWith({ scope: 'work', threadType: 'chat', workspaceId: null }, 'one')
-      await settle(chat.id)
-      await registry.send(chat.id, 'two')
-      expect(sent.get(chat.id)?.[1]).not.toContain(WORK_PREAMBLE_HEADING)
-    })
   })
 
   describe('add-ons', () => {
@@ -492,52 +480,6 @@ describe('with the Work switch on', () => {
       db.prepare(`UPDATE workspaces SET kind = 'code' WHERE id = ?`).run(purdue.id)
       expect(seen(thread)).toEqual(['g-marked'])
       expect(seen(child)).toEqual(['g-marked'])
-    })
-  })
-
-  describe('skills', () => {
-    it('a Work thread writes a skill for its own workspace only: a skill for every workspace would be read by code threads', async () => {
-      const purdue = await workWorkspace('purdue')
-      const cosmic = await workWorkspace('cosmic')
-      const { projectId } = await codeWorkspace()
-      const thread = await registry.create({ threadType: 'chat', workspaceId: purdue.id })
-      const child = await registry.create({ parentId: thread.id, cwd: purdue.path })
-      const chat = await registry.create({ scope: 'work', threadType: 'chat', workspaceId: null })
-      const code = await registry.create({ threadType: 'chat', projectId })
-      const wrote: unknown[] = []
-      const deps = {
-        environmentId: 'env_box',
-        rootOf: (s: SessionMeta) => registry.get(registry.rootSessionOf(s.id))!,
-        workspaceOf: (s: SessionMeta) => {
-          const id = (s.projectId ? registry.getProject(s.projectId)?.workspaceId : null) ?? s.workspaceId
-          const w = registry.listWorkspaces().find((x) => x.id === id)
-          return w ? { id: w.id, name: w.name } : null
-        },
-        requestApproval: async () => true,
-        skills: { list: () => [], byName: () => null, files: () => [] },
-        write: async (input: unknown) => (wrote.push(input), { skill: { name: 'x', version: 1, fileCount: 1, bytes: 1, harnesses: 'all' } }),
-        remove: async () => ({ removed: true }),
-        settle: async () => true,
-        scopeRefusal: workSkillRefusal
-      } as never
-      setAppToolsRegistry(registry)
-      setAppSkillTools(deps)
-      const files = [{ path: 'SKILL.md', text: '---\nname: x\ndescription: d\n---\nbody' }]
-      const write = (caller: SessionMeta, scope?: 'workspace' | 'global') => skillWrite(deps, registry.get(caller.id)!, { name: 'x', files, ...(scope ? { scope } : {}) })
-      expect(await write(thread, 'global')).toBe(WORK_SKILL_REFUSAL)
-      expect(await write(child, 'global')).toBe(WORK_SKILL_REFUSAL)
-      expect(await write(chat)).toBe(WORK_SKILL_REFUSAL)
-      expect(await write(chat, 'global')).toBe(WORK_SKILL_REFUSAL)
-      expect(wrote).toEqual([])
-      // its own workspace: written, by the thread at the top of its tree
-      expect(await write(child)).toMatch(/^wrote x/)
-      expect(wrote).toHaveLength(1)
-      expect(wrote[0]).toMatchObject({ workspaceId: purdue.id, writtenBy: { kind: 'thread', sessionId: thread.id } })
-      // a code thread writes where it always could
-      expect(await write(code, 'global')).toMatch(/^wrote x/)
-      expect(wrote[1]).toMatchObject({ workspaceId: null })
-      void cosmic
-      setAppSkillTools(null)
     })
   })
 

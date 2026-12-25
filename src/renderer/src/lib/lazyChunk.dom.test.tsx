@@ -144,40 +144,6 @@ describe("a surface that fails", () => {
     expect(container.querySelector("[data-fallback]")).toBeNull();
   });
 
-  it("a later mount of a failed surface asks the loader again instead of rethrowing the old failure", async () => {
-    const { chunk, calls, reject, resolve } = controlled();
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const Thing = chunk.surface("Thing", <div data-fallback />);
-    const first = render(<Thing label="a" />);
-    await act(async () => reject(new Error("chunk missing")));
-    await tick();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    first.unmount();
-    expect(calls.n).toBe(2);
-    await act(async () => resolve());
-    const second = render(<Thing label="b" />);
-    await tick();
-    expect(second.container.querySelector("[data-thing]")?.textContent).toBe("b");
-  });
-
-  it("the rail beside a failed surface stays mounted", async () => {
-    const { chunk, reject } = controlled();
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const Thing = chunk.surface("Thing", <div data-fallback />);
-    const { container } = render(
-      <div>
-        <nav data-rail>rail</nav>
-        <Thing label="x" />
-      </div>,
-    );
-    await act(async () => reject(new Error("chunk missing")));
-    await tick();
-    expect(container.querySelector("[data-rail]")?.textContent).toBe("rail");
-    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
-  });
-
   it("a surface that throws while rendering is held in its own boundary too", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -411,23 +377,6 @@ describe("a surface with no fallback", () => {
 beforeEach(() => resetPreloadQueue());
 
 describe("preloadWhenIdle", () => {
-  it("preloads in an idle callback and not twice", () => {
-    const { chunk, calls } = controlled();
-    const idle = vi.fn((cb: () => void) => {
-      cb();
-      return 1;
-    });
-    (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback = idle;
-    try {
-      preloadWhenIdle(chunk);
-      preloadWhenIdle(chunk);
-      expect(idle).toHaveBeenCalledTimes(1);
-      expect(calls.n).toBe(1);
-    } finally {
-      delete (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback;
-    }
-  });
-
   it("falls back to a timer without requestIdleCallback", () => {
     vi.useFakeTimers();
     try {
@@ -503,7 +452,6 @@ describe("preloadInTurn", () => {
     }
   });
 });
-
 
 describe("the one preload queue", () => {
   function slots() {

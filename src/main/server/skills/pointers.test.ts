@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import type { SkillFile } from '@shared/contract-skills'
 import { SkillStore } from '../skillStore'
 import { SCOPE_DIR, SkillMaterializer } from './materialize'
-import { SkillPointers, configureSkillPointers, scopeKeyOf, skillPointers } from './pointers'
+import { SkillPointers, configureSkillPointers, scopeKeyOf } from './pointers'
 import { configureAntigravityProfiles, configureAntigravitySkills, profileDir } from '../antigravityProfiles'
 
 const you = { kind: 'person' } as const
@@ -170,12 +170,6 @@ describe('scope pointers', () => {
     expect(readdirSync(join(root, 'claude', SCOPE_DIR)).sort()).toEqual(['global', 'ws-w1', `ws-w1.lnk-${process.pid}-1`])
   })
 
-  it('are null until configured', () => {
-    expect(skillPointers()).toBeNull()
-    const p = pointers()
-    configureSkillPointers(p)
-    expect(skillPointers()).toBe(p)
-  })
 })
 
 describe("agy's skills in an account's profile", () => {

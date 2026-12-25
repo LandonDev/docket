@@ -44,7 +44,7 @@ export interface HostFactsDeps {
   /** Swap in use and the whole, in bytes; null where the machine does not say (admission.ts `swapBytes`). */
   swap?: () => { used: number; total: number } | null
   /** A proof's seam (`TEMP_CODE_TEST_PRESSURE_FILE`, `pressureSeam`): this computer says these numbers in place of its own. */
-  override?: () => { memUsed?: number; memTotal?: number; load1?: number; lagMs?: number } | null
+  override?: () => { cpu?: number; memUsed?: number; memTotal?: number; load1?: number; lagMs?: number } | null
   now?: () => number
 }
 
@@ -275,18 +275,19 @@ export class HostFactsCollector {
 
 /**
  * A proof's seam: with `TEMP_CODE_TEST_PRESSURE_FILE` naming a JSON file, this computer says that file's numbers in
- * place of its own at each read (`{"memShare": 0.96, "lagMs": 700, "load1": 60}`), so two instances on one machine
- * can stand for a tight computer and a free one (docs/agents/host-load.md "Tight, measured"). Unset, as in every
- * installed Docket, it reads nothing. It moves the fact a computer says of itself, never its admission.
+ * place of its own at each read (`{"memShare": 0.96, "lagMs": 700, "load1": 60, "cpu": 2}`, `cpu` in cores busy), so
+ * two instances on one machine can stand for a tight computer and a free one (docs/agents/host-load.md "Tight,
+ * measured"). Unset, as in every installed Docket, it reads nothing. It moves the fact a computer says of itself, never its admission.
  */
 export function pressureSeam(file: string | undefined, read: (path: string) => string | null): HostFactsDeps['override'] {
   if (!file) return undefined
   return () => {
     try {
-      const raw = JSON.parse(read(file) ?? 'null') as { memShare?: unknown; lagMs?: unknown; load1?: unknown; memTotal?: unknown } | null
+      const raw = JSON.parse(read(file) ?? 'null') as { cpu?: unknown; memShare?: unknown; lagMs?: unknown; load1?: unknown; memTotal?: unknown } | null
       if (!raw || typeof raw !== 'object') return null
       const total = typeof raw.memTotal === 'number' ? raw.memTotal : os.totalmem()
       return {
+        ...(typeof raw.cpu === 'number' ? { cpu: raw.cpu } : {}),
         ...(typeof raw.memShare === 'number' ? { memUsed: Math.round(raw.memShare * total), memTotal: total } : {}),
         ...(typeof raw.lagMs === 'number' ? { lagMs: raw.lagMs } : {}),
         ...(typeof raw.load1 === 'number' ? { load1: raw.load1 } : {})

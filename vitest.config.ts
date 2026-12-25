@@ -2,6 +2,7 @@ import { configDefaults, defineConfig } from 'vitest/config'
 import { availableParallelism } from 'node:os'
 import { realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { importsAhead } from './scripts/lib/importsAhead'
 
 // Root vitest: the transplanted renderer tests (src/renderer/src/**) and
 // the server's unit tests (src/main/**). Two projects:
@@ -24,6 +25,7 @@ const modules = realpathSync(resolve(__dirname, 'node_modules'))
 
 export default defineConfig({
   esbuild: { jsx: 'automatic' },
+  plugins: [importsAhead()],
   server: { fs: { allow: [__dirname, modules] } },
   resolve: {
     alias: {

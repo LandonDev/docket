@@ -23,6 +23,7 @@
  *   - `ticket`: every window ticket to a saved host, by leg (remote/windowTicket.ts)
  *   - `launch-snapshot`: the next launch's file had no room for something (`cut bytes= rows= threads= layouts=`) or was
  *     not written (`failed <code>`), each at most once an hour (main/launchSnapshot.ts)
+ *   - `peer-wake`: how each link to a saved host came through this machine's wake, and after how many ms
  *   - `[renderer] …`: a line the renderer sent through `stall.report`
  *   - `window-hang`, `window-back`, `window-ask`, `window-wait`, `window-reload`, `window-reload-forced`,
  *     `window-reloaded`, `window-page-gone`, `window-covered`, `window-quit`, `process-gone`: the window watch
@@ -268,6 +269,11 @@ export function recordDriverNote(body: string): void {
 /** A link's first step refused (remote/linkRefusals.ts): who, the method and the reason, once per link. */
 export function recordLinkRefusal(body: string): void {
   write(`link-refused ${body}`, false)
+}
+
+/** How this machine's own links to its saved hosts came through a wake (remote/peerWake.ts). */
+export function recordPeerWake(line: string): void {
+  write(line, false)
 }
 
 /** What the launch snapshot had no room for, or why it was not written (main/launchSnapshot.ts). */

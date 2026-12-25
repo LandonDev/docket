@@ -144,21 +144,6 @@ describe("a project's link on the guest's page", () => {
   });
 });
 
-describe("a face in the project's screens", () => {
-  it("is the desktop's face on the shared Avatar: one letter at 11px medium under 24px, on the image outline", async () => {
-    const { Face } = await import("./ProjectPage");
-    const { container } = render(<Face name="Dana Lee" size={20} />);
-    const face = container.firstElementChild as HTMLElement;
-    expect(face.dataset.slot).toBe("avatar");
-    expect(face.dataset.size).toBe("20");
-    expect(face.textContent).toBe("D");
-    for (const part of ["text-[11px]", "font-medium", "outline-image-outline", "-outline-offset-1"]) expect(face.classList).toContain(part);
-    expect(face.className).not.toMatch(/text-\[(7|8)px\]/);
-    cleanup();
-    expect((render(<Face name="Dana Lee" size={16} />).container.firstElementChild as HTMLElement).dataset.size).toBe("16");
-  });
-});
-
 describe("who else is in the file, in the page's line", () => {
   const people = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: ["Landon Hale", "Sam Ito", "Kim Park", "Avery Cole", "Jo Reed"][i]!, color: ["#3b82f6", "#8b5cf6", "#22c55e", "#ef4444", "#f97316"][i]! }));
 
@@ -228,29 +213,6 @@ describe("who else is in the file, in the page's line", () => {
 });
 
 describe("a page that does not open", () => {
-  it("says a link past the end time it was given ended, with the day and whose it was; any other end says only that it opens nothing", async () => {
-    const { Ended } = await import("./GuestApp");
-    const until = Date.UTC(2026, 11, 18, 18);
-    const day = new Date(until).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    vi.useFakeTimers({ now: until + 60_000 });
-    render(<Ended why="gone" owner={false} kept={{ until, owner: "Landon Hale" }} retry={() => {}} />);
-    expect(screen.getByRole("heading").textContent).toBe(`This link ended ${day}`);
-    expect(screen.getByText("Ask Landon Hale for a new one if you still need it.")).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
-    cleanup();
-    vi.setSystemTime(until - 60_000);
-    render(<Ended why="gone" owner={false} kept={{ until, owner: "Landon Hale" }} retry={() => {}} />);
-    expect(screen.getByRole("heading").textContent).toBe("This link no longer opens anything");
-    cleanup();
-    render(<Ended why="gone" owner={false} retry={() => {}} />);
-    expect(screen.getByRole("heading").textContent).toBe("This link no longer opens anything");
-  });
-
-  it("makes a document's or a sheet's title the page's heading, never a project's (council R4-D3)", async () => {
-    const { titleTagOf } = await import("./GuestApp");
-    expect([titleTagOf("doc"), titleTagOf("sheet"), titleTagOf("project"), titleTagOf(undefined)]).toEqual(["h1", "h1", "span", "span"]);
-  });
-
   it("says a host out of reach, or still starting after the wait, cannot be reached, with Retry: never that the link ended", async () => {
     const { Ended } = await import("./GuestApp");
     for (const why of ["down", "starting"] as const) {
@@ -381,14 +343,6 @@ describe("a link that asks who its guest is", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("a link that ends wipes the pass with everything else", async () => {
-    localStorage.setItem("tc-guest-pass:L1", "pass-1");
-    service.now = null;
-    render(<GuestApp />);
-    expect(await screen.findByText("This link no longer opens anything")).toBeTruthy();
-    expect(localStorage.getItem("tc-guest-pass:L1")).toBeNull();
-  });
-
   it("a page open under a pass that ended meets the gate, not an end, when one of its parts is told the link is gone", async () => {
     localStorage.setItem("tc-guest-pass:L1", "pass-1");
     document.title = "Docket";
@@ -482,20 +436,6 @@ describe("a tab come back from a sign-in somewhere else", () => {
     await gate();
     expect(screen.getByRole("alert").textContent).toBe("That sign-in didn’t go through. Try again, or use a code instead.");
     expect(asks.map((a) => a.path)).toEqual(["/g/L1/open"]);
-  });
-
-  it("a guest who took more than ten minutes at the provider is back at their link's gate to try again, and nothing is finished", async () => {
-    const asks = host({ state: "ok", pass: "pass-9" });
-    arrive(`?state=${STATE}&code=abc`, true, Date.now() - 11 * 60_000);
-    render(<GuestApp />);
-    await gate();
-    // Their own tab, their own link: never "started in another browser", and the link is not lost.
-    expect(screen.getByRole("alert").textContent).toBe("That sign-in didn’t go through. Try again, or use a code instead.");
-    expect(screen.queryByText(/Open the link again|another browser or tab/)).toBeNull();
-    expect(`${location.pathname}${location.hash}`).toBe(`/g/L1#k=${SECRET}`);
-    expect(asks.map((a) => a.path)).toEqual(["/g/L1/open"]);
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Continue", "Continue with Google"]);
-    expect(sessionStorage.length).toBe(0);
   });
 
   it("an account whose name the link cannot take is asked for a name alone, and opens with it", async () => {

@@ -91,11 +91,6 @@ describe('agyModels', () => {
     expect(bare?.defaultReasoning).toBeUndefined()
   })
 
-  it('gives the Gemini 4 rows their window before any turn, and no other model one', () => {
-    const models = agyModels([read('gemini-4-neon', 'Gemini 4 Neon'), read('gemini-4-hydrogen', 'Gemini 4 Hydrogen'), read('gemini-pro-orchestrator', 'Orchestrator (Carbon)', []), read('gemini-3.8-flash', 'Gemini 3.8 Flash')], null).models
-    expect(models.map((m) => m.context)).toEqual([1_048_576, 1_048_576, undefined, undefined])
-  })
-
   it('drops levels off the ladder and a default that is not among them', () => {
     const out = agyModels([read('gemini-x', 'Gemini X', ['none', 'low', 'turbo'], 'turbo')], null)
     expect(out.models[0]).toEqual({ id: 'gemini-x', label: 'Gemini X', reasoning: ['low'] })

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { registry } from './connection/registry'
 import type { EnvLink } from './connection/link'
 import type { ThreadResource } from '@server/shared/contract-resources'
-import { startThreadResources, KIND_LABEL, hostName, removalClause, rowState, threadResourcesStore } from './threadResources'
+import { startThreadResources, hostName, removalClause, rowState, threadResourcesStore } from './threadResources'
 import { nameInLine } from './hostWords'
 
 const row = (over: Partial<ThreadResource>): ThreadResource => ({
@@ -51,11 +51,7 @@ describe('rowState', () => {
     expect(rowState(row({ removeRequestedAt: 5, removedAt: 6 }))).toBe('removed')
     expect(rowState(row({ removedAt: 6, note: 'branch ios/home deleted' }))).toBe('branch ios/home deleted')
   })
-  it('names every kind in plain words', () => {
-    expect(KIND_LABEL).toEqual({ worktree: 'worktree', simulator: 'simulator', devInstance: 'dev instance', port: 'dev server', computer: 'computer use' })
-  })
 })
-
 
 describe('existing links', () => {
   it('attaches each of two open links once when installed', async () => {

@@ -115,10 +115,6 @@ describe("a chip as the model reads it", () => {
     expect(chipLine({ kind: "chat", label: "Dana Lee in Slack", ref: { at: "lifeos", table: "chats", id: "c1" } })).toBe("About this conversation: Dana Lee in Slack (LifeOS chats c1)");
   });
 
-  it("quotes a task's notes under its line when the chip carries them (a code thread that cannot read LifeOS)", () => {
-    expect(chipLine({ ...task, quote: "Ask for the east hall.\nBudget 2k" })).toBe("About this task: Book the ballroom for April 10 (LifeOS tasks k1)\n> Ask for the east hall.\n> Budget 2k");
-  });
-
   it("quotes a selection's words under its line", () => {
     expect(chipLine(selection)).toBe(
       "About this selection: “Pools run on 24 stations”, Spring LAN run of show (/w/Spring LAN/run of show.tcdoc)\n> Pools run on 24 stations\n> until noon.",

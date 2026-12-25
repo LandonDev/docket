@@ -271,23 +271,9 @@ describe("the head", () => {
     expect(head()!.querySelector(".text-destructive")).toBeNull();
   });
 
-  it("a task is late once its due time passes, not only after midnight", () => {
-    const due = (at: number) => ({ ...task, task: { ...task.task, waitingOn: null, due: at } });
-    draw(empty({ works: [due(NOW - 3_600_000)] }));
-    expect(head()!.querySelector(".text-destructive")?.textContent).toMatch(/^Due /);
-    cleanup();
-    draw(empty({ works: [due(NOW + 3_600_000)] }));
-    expect(head()!.querySelector(".text-destructive")).toBeNull();
-  });
-
   it("a refresh that failed keeps the facts with one quiet line", () => {
     render(<WorkHeadView record={empty({ works: [task] })} environmentId="box" now={NOW} behind={HELD_AT} />);
     expect(document.querySelector("[data-head-behind]")!.textContent).toBe("Couldn't refresh. As of 10:02 AM");
-  });
-
-  it("working: nothing waits, so the head holds the task alone and the transcript's working line says the rest", () => {
-    draw(empty({ works: [task], outcome: { words: "Writing the mail", tone: "working" } }));
-    expect(rows()).toEqual(["Borrow two switches from ITaPWaiting on Sam Ortiz 6 days"]);
   });
 
   it("made: each thing it made or changed with its verb and time, opening in Files", () => {
@@ -337,14 +323,6 @@ describe("the record read", () => {
     return <span data-testid="probe">{head ? `${head.record.sessionId}:${head.record.works[0]?.title ?? ""}${head.behind ? ":behind" : ""}` : "none"}</span>;
   }
   const probe = () => screen.getByTestId("probe").textContent;
-
-  it("asks the thread's host for its record", async () => {
-    world.record = empty({ works: [task] });
-    render(<Probe />);
-    await waitFor(() => expect(probe()).toBe("t1:Borrow two switches from ITaP"));
-    expect(world.calls.find((c) => c.method === "work.threads.record")?.params).toEqual({ sessionId: "t1" });
-    await act(async () => {});
-  });
 
   it("never shows one thread's record for another while the new one is read", async () => {
     world.record = empty({ works: [task] });

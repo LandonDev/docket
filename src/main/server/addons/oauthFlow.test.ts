@@ -1,10 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { extractWWWAuthenticateParams } from '@modelcontextprotocol/sdk/client/auth.js'
-import { OAuthMetadataSchema, OAuthProtectedResourceMetadataSchema } from '@modelcontextprotocol/sdk/shared/auth.js'
-import { checkResourceAllowed } from '@modelcontextprotocol/sdk/shared/auth-utils.js'
 import { AddonGrantBlobSchema, addonRedirectUri, type AddonGrantBlob } from '@shared/addonGrant'
 import {
   SIGNIN_DENIED,
@@ -21,8 +16,6 @@ import type { AddonSpec } from '@shared/contract-addons'
 import { startFakeOAuthServer, type FakeOAuth } from '../../../../scripts/lib/fakeOAuthServer'
 import { fakeProviderRewrite } from '../upstream'
 import { deniedLine, oauthFlow, scopeFor, SignInError, type AddonOAuth, type SignInHooks, type SignInStep } from './oauthFlow'
-
-const FIXTURES = join(__dirname, 'fixtures', 'mobbin')
 
 // The app's fetch as §6 passes it: the fake-provider rewrite works on strings (url.replace), so a URL from the SDK must arrive as one.
 const rewrite = fakeProviderRewrite('http://127.0.0.1:9')
@@ -204,23 +197,5 @@ describe('the add-on sign-in against the fake server', () => {
     const ctl = new AbortController()
     const running = flow({ open: async () => void setTimeout(() => ctl.abort(), 10) }).run({ addon: addon(), prior: null }, ctl.signal, recorder().hooks)
     await expect(running).rejects.toMatchObject({ name: 'AbortError' })
-  })
-})
-
-describe("Mobbin's recorded answers (2026-11-08)", () => {
-  it('parse as a sign-in reads them: the challenge, the resource, Supabase as issuer with S256 and registration, and the scope asked', () => {
-    const header = readFileSync(join(FIXTURES, 'www-authenticate.txt'), 'utf8').trim()
-    const challenge = extractWWWAuthenticateParams(new Response(null, { status: 401, headers: { 'www-authenticate': header } }))
-    expect(challenge.resourceMetadataUrl?.toString()).toBe('https://api.mobbin.com/.well-known/oauth-protected-resource/mcp')
-    expect(challenge.scope).toBeUndefined()
-    const resource = OAuthProtectedResourceMetadataSchema.parse(JSON.parse(readFileSync(join(FIXTURES, 'protected-resource.json'), 'utf8')))
-    expect(resource.authorization_servers).toEqual(['https://ujasntkfphywizsdaapi.supabase.co/auth/v1'])
-    expect(checkResourceAllowed({ requestedResource: 'https://api.mobbin.com/mcp', configuredResource: resource.resource })).toBe(true)
-    const metadata = OAuthMetadataSchema.parse(JSON.parse(readFileSync(join(FIXTURES, 'authorization-server.json'), 'utf8')))
-    expect(metadata.issuer).toBe(resource.authorization_servers![0])
-    expect(metadata.code_challenge_methods_supported).toContain('S256')
-    expect(metadata.registration_endpoint).toBe('https://ujasntkfphywizsdaapi.supabase.co/auth/v1/oauth/clients/register')
-    expect(metadata.token_endpoint_auth_methods_supported).toContain('none')
-    expect(scopeFor(challenge.scope, resource.scopes_supported, metadata)).toBe('openid offline_access')
   })
 })

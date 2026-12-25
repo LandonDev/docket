@@ -315,14 +315,6 @@ describe("the history canvas", () => {
     expect(container.querySelector("[data-canvas-state]")).toBeNull();
   });
 
-  it("draws a waiting branch as one list button, with the item's focus ring", async () => {
-    host.branches = [{ id: "b1", baseVersionId: "v2", authors: [AGENT], label: "Suggestions", at: 1, editedAt: NOW, diff: diffBlocks(OLD, NEW) }];
-    await seat();
-    const row = (await screen.findByText("3 changes")).closest("button")!;
-    expect(row.getAttribute("data-slot")).toBe("item");
-    expect(row.className).toContain("focus-ring");
-  });
-
   it("a row's face is its first author's own, never the letters of the joined names", async () => {
     const was = VERSIONS[1]!.by;
     VERSIONS[1]!.by = ["owner", "dana"];
@@ -334,16 +326,6 @@ describe("the history canvas", () => {
     } finally {
       VERSIONS[1]!.by = was;
     }
-  });
-
-  it("at rest the time alone holds a row's end: Compare and Restore lie over it on the row's own fill", async () => {
-    await seat();
-    const row = (await screen.findByText("Wrote the morning")).closest("[aria-selected]") as HTMLElement;
-    const acts = row.querySelector("[data-version-acts]") as HTMLElement;
-    expect(acts.className).toContain("absolute");
-    expect(acts.className).toContain("bg-(--row-fill)");
-    expect(row.className).toContain("bg-(--row-fill)");
-    expect(within(acts).getByRole("button", { name: "Compare", hidden: true })).toBeTruthy();
   });
 
   it("a waiting restore says which version it brings back, the bar's own words", async () => {

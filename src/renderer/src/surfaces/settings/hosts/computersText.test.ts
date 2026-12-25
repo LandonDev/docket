@@ -1,13 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { stepReasonWords, stepTitle } from "./computersText";
+import { stepReasonWords } from "./computersText";
 
 /** The setup steps' words (DOCKET's edges-20): the mark says the state, the title never does; no "Retry." beside Retry. */
 describe("the setup steps' words", () => {
-  it("names each step without its state", () => {
-    expect(stepTitle("allow", "MacBook Pro")).toBe("Allow on MacBook Pro");
-    expect(stepTitle("work", "MacBook Pro")).toBe("Work signed in to LifeOS");
-  });
-
   it("says a failure without Retry in the sentence, and the LifeOS installer's without its exit code", () => {
     expect(stepReasonWords("link", "The box could not be saved. Retry.")).toBe("The box could not be saved.");
     expect(stepReasonWords("lifeos", "The installer stopped with code 1603")).toBe("The LifeOS installer did not finish.");

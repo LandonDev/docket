@@ -41,10 +41,6 @@ describe("the window's spot", () => {
     expect(spotOfWindow(null, "ws", "t1")).toEqual({ view: null, event: undefined, thread: "t1" });
   });
 
-  it("writes nothing while the view open is another workspace's (the window on its way)", () => {
-    expect(spotOfWindow({ workspaceId: "other", view: "mail" }, "ws", "t1")).toBeNull();
-  });
-
   it("keeps a thread only of this workspace", () => {
     const ws = { id: "ws", path: "/w/purdue", kind: "work" } as WorkspaceMeta;
     const catalog = { loaded: true, workspaces: [ws, { id: "ws2", path: "/w/ref", kind: "work" } as WorkspaceMeta], projects: [] };

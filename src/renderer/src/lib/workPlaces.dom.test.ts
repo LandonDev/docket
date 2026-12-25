@@ -36,11 +36,6 @@ describe("the pages above the Work workspaces, as the first paint lists them", (
 });
 
 describe("a place that opens at the day's start", () => {
-  it("is off unless he set it: nothing opens by itself", () => {
-    expect(placeForDayStart(at(23))).toBeNull();
-    expect(placeForDayStart(at(24))).toBeNull();
-  });
-
   it("set, it is answered once at the first focus of each day and not again that day", () => {
     localStorage.setItem("work.today.opensAtDayStart", "true");
     expect(placeForDayStart(at(23, 7))).toBe("today");

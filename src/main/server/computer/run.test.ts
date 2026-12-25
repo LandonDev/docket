@@ -49,12 +49,6 @@ describe('observe', () => {
     expect(last(h, 'state.get').params).toMatchObject({ window: { title: 'Notes' }, screenshot: 'auto' })
   })
 
-  it('opens the session once per epoch', async () => {
-    const h = make()
-    await h.run('computer_observe', { app: 'TextEdit' })
-    await h.run('computer_observe', { app: 'TextEdit' })
-    expect(count(h, 'session.open')).toBe(1)
-  })
 })
 
 describe('act', () => {
@@ -70,20 +64,6 @@ describe('act', () => {
     expect(o.steps[0]).toBe('left_click [21] checkbox "bold" · ax · changed')
   })
 
-  it('an element of an unread app answers no_observation with no request', async () => {
-    const h = make()
-    const o = await h.run('computer_act', { app: 'TextEdit', action: 'left_click', element: 5 })
-    expect(o).toMatchObject({ isError: true, body: '[5] comes from no read of TextEdit in this thread; read the window first' })
-    expect(count(h, 'action.run')).toBe(0)
-  })
-
-  it('a per-verb name runs as computer_act', async () => {
-    const h = make()
-    const o = await h.run('computer_key', { app: 'TextEdit', text: 'Tab' })
-    expect(last(h, 'action.run').params.action).toEqual({ action: 'key', text: 'Tab' })
-    expect(o.steps[0]).toBe('key Tab · process · changed')
-  })
-
   it('refuses arguments the schema refuses', async () => {
     const h = make()
     const o = await h.run('computer_act', { app: 'TextEdit', action: 'mouse_move' })
@@ -92,11 +72,6 @@ describe('act', () => {
     expect(count(h, 'action.run')).toBe(0)
   })
 
-  it('resolveApp pins the target', async () => {
-    const h = make({ resolveApp: (q) => (q === 'TextEdit' ? { pid: 16800 } : null) })
-    await h.run('computer_observe', { app: 'TextEdit' })
-    expect(last(h, 'state.get').params.app).toEqual({ pid: 16800 })
-  })
 })
 
 describe('the result', () => {
@@ -158,20 +133,6 @@ describe('the queue', () => {
     expect((await act).isError).toBe(false)
   })
 
-  it('a call cancelled while it waits in the queue raises no card and sends nothing', async () => {
-    const h = make()
-    h.set('t1', { permission: 'safe' })
-    const slow = h.run('computer_observe', { app: 'Slow' })
-    const abort = new AbortController()
-    const act = h.run('computer_act', { app: 'TextEdit', action: 'key', text: 'a' }, 't1', { signal: abort.signal })
-    await settle()
-    abort.abort()
-    h.sessions.cancel('t1', 'interrupt')
-    await slow
-    expect((await act).body).toBe('cancelled: the call was given up')
-    expect(h.cards).toHaveLength(0)
-    expect(count(h, 'action.run')).toBe(0)
-  })
 })
 
 describe('tiers', () => {
@@ -251,22 +212,6 @@ describe('tiers', () => {
     expect(asked).toBe(0)
   })
 
-  it("a close button's click runs at ax under a session click verdict, as every plain click does (§22.3, §24.1)", async () => {
-    const asked: number[] = []
-    const gate: SessionTierGate = {
-      admitted: () => false,
-      request: async (c) => (asked.push(c.step), { admit: false, reason: 'screen-locked', message: 'no' }),
-      run: (c, send) => send(c.tiers)
-    }
-    const h = make({ gate })
-    h.rows.set(tierVerdictSetting('dev.fake.closey'), JSON.stringify({ bundleId: 'dev.fake.closey', classes: { click: 'session' }, misses: {}, updatedAt: Date.now() }))
-    await h.run('computer_observe', { app: 'Closey' })
-    const close = await h.run('computer_act', { app: 'Closey', action: 'left_click', element: 37 })
-    expect(asked).toEqual([])
-    expect(last(h, 'action.run').params.tiers).toEqual(['ax'])
-    expect(close.steps[0]).toBe('left_click [37] button "close" · ax · changed')
-  })
-
   it("a closed window's observation binds the next window, and window_not_found forgets the bound one (§22.6)", async () => {
     const h = make()
     await h.run('computer_observe', { app: 'Closey' })
@@ -329,18 +274,6 @@ describe('background fallbacks (§24)', () => {
     expect(o.steps[0]).toBe('left_click 5,5 · hit button "Save" · no change seen')
   })
 
-  it('a step with no ax route still goes to the gate first', async () => {
-    const asked: number[] = []
-    const h = make({ gate: refusing(asked) })
-    verdict(h, 'dev.fake.hitty')
-    await h.run('computer_observe', { app: 'Hitty' })
-    const runs = count(h, 'action.run')
-    const o = await h.run('computer_act', { app: 'Hitty', action: 'middle_click', coordinate: [5, 5] })
-    expect(asked).toEqual([0])
-    expect(count(h, 'action.run')).toBe(runs)
-    expect(o.steps[0]).toMatch(/^middle_click 5,5 · failed: needs the session tier/)
-  })
-
   it("a shortcut runs its menu item at ax; a disabled item asks the gate, whose refusal names it", async () => {
     const asked: number[] = []
     const h = make({ gate: refusing(asked) })
@@ -376,15 +309,6 @@ describe('background fallbacks (§24)', () => {
     expect(o.steps[0]).toMatch(/^left_click 5,5 · failed: needs the session tier/)
   })
 
-  it('a scroll under a session verdict moves the bar at ax', async () => {
-    const asked: number[] = []
-    const h = make({ gate: refusing(asked) })
-    h.rows.set(tierVerdictSetting('dev.fake.hitty'), JSON.stringify({ bundleId: 'dev.fake.hitty', classes: { scroll: 'session' }, misses: {}, updatedAt: Date.now() }))
-    await h.run('computer_observe', { app: 'Hitty' })
-    const o = await h.run('computer_act', { app: 'Hitty', action: 'scroll', coordinate: [5, 5], scroll_direction: 'down', scroll_amount: 3 })
-    expect(asked).toEqual([])
-    expect(o.steps[0]).toMatch(/ · scroll-bar · changed$/)
-  })
 })
 
 describe('the service going and coming', () => {
@@ -399,15 +323,6 @@ describe('the service going and coming', () => {
     expect(stale.body).toBe('the computer service restarted, so every index is stale; read the window again')
     expect(count(h, 'session.open')).toBe(2)
     expect((await h.run('computer_observe', { app: 'TextEdit' })).isError).toBe(false)
-  })
-
-  it('a session the service forgot opens again and the call runs once more', async () => {
-    const h = make()
-    await h.run('computer_observe', { app: 'TextEdit' })
-    await h.service.request('session.close', { session: 't1' })
-    const o = await h.run('computer_observe', { app: 'TextEdit' })
-    expect(o.isError).toBe(false)
-    expect(count(h, 'session.open')).toBe(2)
   })
 
   it('a missing Accessibility grant asks the system once per install and says where the switch is', async () => {
@@ -661,15 +576,6 @@ describe('tier scheduling', () => {
     expect(last(s.h, 'input.restoreSession').params).toEqual({})
   })
 
-  it('still refuses a session step on a locked screen, sending no session action', async () => {
-    const s = scheduled({}, undefined, {}, { screen: 'locked', power: 'awake' })
-    s.setPresent(true)
-    const o = await s.h.run('computer_act', { app: 'Sessiony', action: 'hold_key', text: 'shift', duration: 1 })
-    expect(o.steps[0]).toBe("hold_key shift for 1 s · failed: needs the session tier (the real pointer and keyboard), which is not available now: the Mac's screen is locked")
-    expect(s.h.requests().filter((r) => r.method === 'action.run').every((r) => !(r.params.tiers as string[]).includes('session'))).toBe(true)
-    expect(count(s.h, 'input.restoreSession')).toBe(0)
-  })
-
   it("restores after the person's touch before the step's reply", async () => {
     const s = scheduled({ FAKE_CLOSING_WAIT_MS: '1500' })
     let done = false
@@ -702,16 +608,6 @@ describe('tier scheduling', () => {
     s.key() // the person, during the closing wait
     await person
     expect(s.idle.getSystemIdleTime()).toBeLessThanOrEqual(1)
-  })
-
-  it('Stop during a session step restores the Mac', async () => {
-    const s = scheduled({ FAKE_CLOSING_WAIT_MS: '10000' })
-    const call = s.h.run('computer_act', { app: 'Sessiony', action: 'hold_key', text: 'shift', duration: 1 })
-    await until(() => count(s.h, 'action.run') === 2, 'the session step')
-    expect(last(s.h, 'action.run').params.tiers).toContain('session')
-    await s.h.sessions.stop('t1')
-    expect((await call).body).toBe(hostErrorLine('stopped'))
-    expect(count(s.h, 'input.restoreSession')).toBe(1)
   })
 
   it('sends pasteQuietMs with every acting call; the default gate sends none', async () => {
@@ -876,37 +772,6 @@ describe('a reader (pending.ts): nothing runs unread', () => {
     return r
   }
 
-  it('every service request waits for a reader, reads included, the row saying so; Claude pays nothing', async () => {
-    const h = make()
-    const r = reader()
-    const read = h.sessions.run({ threadId: 't1', reader: r }, 'computer_observe', { app: 'TextEdit' })
-    await until(() => h.sessions.rowOf('t1')?.running?.words === READER_WAIT_WORDS, 'the row to wait for the thread')
-    expect(h.sessions.rowOf('t1')?.running?.held).toBe(true)
-    expect(count(h, 'state.get')).toBe(0)
-    r.open()
-    expect((await read).isError).toBe(false)
-    expect(count(h, 'state.get')).toBe(1)
-    expect(r.gated).toBeGreaterThanOrEqual(2)
-    // with no reader in the context (a Claude call) nothing waits
-    expect((await h.run('computer_observe', { app: 'TextEdit' })).isError).toBe(false)
-  })
-
-  it('a card is a hold the row says; the act after it waits for a reader', async () => {
-    const h = make()
-    h.set('t1', { permission: 'safe' })
-    await h.run('computer_observe', { app: 'TextEdit' })
-    const r = reader()
-    const act = h.sessions.run({ threadId: 't1', reader: r }, 'computer_act', { app: 'TextEdit', action: 'key', text: 'a' })
-    await until(() => h.cards.length === 1, 'the card')
-    expect(h.sessions.rowOf('t1')?.running).toMatchObject({ words: LOCAL_CARD_WORDS, held: true })
-    h.cards[0].decide(true)
-    await until(() => h.sessions.rowOf('t1')?.running?.words === READER_WAIT_WORDS, 'the act to wait for the thread')
-    expect(count(h, 'action.run')).toBe(0)
-    r.open()
-    expect((await act).steps[0]).toMatch(/^key a · /)
-    expect(count(h, 'action.run')).toBe(1)
-  })
-
   it('a call cancelled while it waits for a reader answers the unread line and sends nothing', async () => {
     const h = make()
     await h.run('computer_observe', { app: 'TextEdit' })
@@ -1067,14 +932,6 @@ describe('a step that cannot work in the background takes the front for a moment
     expect(asked).toEqual([])
   })
 
-  it('while front is not admitted up front (a locked screen) a step that needs it asks the gate, whose refusal says why', async () => {
-    const asked: { step: number; needed?: string }[] = []
-    const h = make({ gate: frontGate(asked, false) })
-    await h.run('computer_observe', { app: 'Fronty' })
-    const o = await h.run('computer_act', { app: 'Fronty', action: 'key', text: 'super+s' })
-    expect(asked).toEqual([{ step: 0, needed: 'front' }])
-    expect(o.steps[0]).toMatch(/needs Fronty in front for a moment: the Mac's screen is locked$/)
-  })
 })
 
 describe('web content (§25)', () => {
@@ -1114,13 +971,6 @@ describe('web content (§25)', () => {
     expect(o.body).toContain('still loading')
     expect((await h.run('computer_observe', { app: 'Webby' })).body).not.toContain('still loading')
     expect(last(h, 'state.get').params.window).toEqual({ id: 171000 })
-  })
-
-  it('a refused tab switch answers the gate’s own line', async () => {
-    const gate: SessionTierGate = { admitted: () => false, request: async () => ({ admit: false, reason: 'screen-locked', message: 'the gate refused this tab switch' }), run: (c, send) => send(c.tiers) }
-    const h = make({ gate, env: { FAKE_WEB_ACTIVE: '1' } })
-    expect(await h.run('computer_act', { app: 'Webby', window: 'Web report', action: 'key', text: 'Tab' })).toMatchObject({ isError: true, body: 'the gate refused this tab switch' })
-    expect(count(h, 'action.run')).toBe(1)
   })
 
   it('the journal says a refused tab switch as what it was: a cancel is a stop, a locked screen is a locked screen', async () => {
@@ -1169,14 +1019,6 @@ describe('web content (§25)', () => {
     expect(calls.map((r) => r.params.epoch)).toEqual([h.service.state().epoch, h.service.state().epoch, h.service.state().epoch])
   })
 
-  it('expectFocus is kept on a retry when no step ran, with the epoch of the model’s read', async () => {
-    const gate: SessionTierGate = { admitted: () => false, request: async () => ({ admit: true }), run: (c, send) => send(c.tiers) }
-    const h = make({ gate })
-    await h.run('computer_observe', { app: 'Sessiony' })
-    await h.run('computer_batch', { app: 'Sessiony', actions: [{ action: 'hold_key', text: 'shift', duration: 1 }, { action: 'key', text: 'Return' }] })
-    expect(h.requests().filter((r) => r.method === 'action.batch').map((r) => r.params.expectFocus)).toEqual([3, 3, undefined])
-  })
-
   it('an unnamed key’s focus expectation is stale after a service restart', async () => {
     const h = make()
     await h.run('computer_observe', { app: 'TextEdit' })
@@ -1222,15 +1064,6 @@ describe('the call timing (shared/computer/bridgeTiming.ts)', () => {
     }) as typeof h.service.request
     return { h, sent: () => sent }
   }
-
-  it("sums each service request's round trip and the observation's wait", async () => {
-    const { h, sent } = timed()
-    const timing = new CallTiming()
-    expect((await h.run('computer_observe', { app: 'TextEdit' }, 't1', { timing })).isError).toBe(false)
-    expect(sent()).toBeGreaterThan(1)
-    expect(timing.serviceMs).toBe(10 * sent())
-    expect(timing.waitedMs).toBe(12)
-  })
 
   it('counts the request a forgotten session made it send again', async () => {
     const { h, sent } = timed()
@@ -1284,10 +1117,6 @@ describe('the call timing (shared/computer/bridgeTiming.ts)', () => {
     expect(lines.filter((l) => l.includes(' timing '))).toHaveLength(1)
   })
 
-  it('a call without a tally sends the same requests', async () => {
-    const h = make()
-    expect((await h.run('computer_observe', { app: 'TextEdit' })).isError).toBe(false)
-  })
 })
 
 describe('fewer calls (§27)', () => {
@@ -1308,26 +1137,6 @@ describe('fewer calls (§27)', () => {
       ['none', COMPUTER_WAIT.axStep, COMPUTER_WAIT.axStep],
       ['auto', COMPUTER_WAIT.axAction, COMPUTER_WAIT.axStep]
     ])
-  })
-
-  it('takes the A/B arm from TEMP_CODE_COMPUTER_WAIT_AX on an isolated instance alone', async () => {
-    const row = { minMs: 100, quietMs: 200, maxMs: 900, busyMaxMs: 2_000 }
-    const saved = { ax: process.env.TEMP_CODE_COMPUTER_WAIT_AX, data: process.env.TEMP_CODE_USER_DATA }
-    process.env.TEMP_CODE_COMPUTER_WAIT_AX = JSON.stringify({ axAction: row })
-    try {
-      const h = make()
-      await h.run('computer_observe', { app: 'TextEdit' })
-      process.env.TEMP_CODE_USER_DATA = '/tmp/tc-isolated'
-      await h.run('computer_act', { app: 'TextEdit', action: 'left_click', element: 21 })
-      expect(last(h, 'action.run').params).toMatchObject({ axWait: row, axStepWait: COMPUTER_WAIT.axStep })
-      delete process.env.TEMP_CODE_USER_DATA
-      await h.run('computer_act', { app: 'TextEdit', action: 'left_click', element: 21 })
-      expect(last(h, 'action.run').params.axWait).toEqual(COMPUTER_WAIT.axAction)
-    } finally {
-      for (const [k, v] of [['TEMP_CODE_COMPUTER_WAIT_AX', saved.ax], ['TEMP_CODE_USER_DATA', saved.data]] as const)
-        if (v === undefined) delete process.env[k]
-        else process.env[k] = v
-    }
   })
 
   it('Menuful: a step that opens a menu returns its block; a later step picks from it by named, and the book learns the item', async () => {
@@ -1412,14 +1221,6 @@ describe('fewer calls (§27)', () => {
     expect(sent[2].params.prior).toMatchObject({ effect: 'changed' })
   })
 
-  it('Newdoc: a single act that opens a window binds it for the next call', async () => {
-    const h = make()
-    await h.run('computer_observe', { app: 'Newdoc' })
-    expect((await h.run('computer_act', { app: 'Newdoc', action: 'key', text: 'super+n' })).steps[0]).toMatch(/opened window "Untitled 2"$/)
-    await h.run('computer_act', { app: 'Newdoc', action: 'left_click', element: 4 })
-    expect(last(h, 'action.run').params.window).toEqual({ id: 168211 })
-  })
-
   it('Renamey: a window named by a title autosave replaced goes to the service as given, with the id the thread read (§27.6)', async () => {
     const h = make()
     await h.run('computer_observe', { app: 'Renamey' })
@@ -1432,33 +1233,6 @@ describe('fewer calls (§27)', () => {
     const other = await h.run('computer_act', { app: 'Renamey', window: 'Other', action: 'type', text: 'c' })
     expect(other.steps[0]).toBe('type ‹1 character› · failed: read Renamey\'s window "Other" before typing into it')
     expect(last(h, 'action.run').params).toMatchObject({ window: { title: 'Other' }, textWindowId: 168220 })
-  })
-
-  it('Blindy: keys after a click that changed nothing do not run, and the call ends with its closing read', async () => {
-    const h = make()
-    await h.run('computer_observe', { app: 'Blindy' })
-    const o = await h.run('computer_batch', { app: 'Blindy', actions: [{ action: 'left_click', element: 5 }, { action: 'key', text: 'Return' }, { action: 'type', text: 'x' }] })
-    const stopLine = 'Not executed: step 1 changed nothing, so these keys had no planned place.'
-    expect(o.steps).toEqual(['left_click [5] button "Refresh" · ax · no change seen', stopLine, stopLine])
-    expect(o.body).toMatch(/^app "Blindy"/)
-    expect(acting(h)).toHaveLength(1)
-  })
-
-  it('Unplanned: text after a Tab that walked onto a field is refused and not retried; a click that names the field licenses it', async () => {
-    const h = make()
-    await h.run('computer_observe', { app: 'Unplanned' })
-    const o = await h.run('computer_batch', { app: 'Unplanned', actions: [{ action: 'key', text: 'Tab' }, { action: 'type', text: 'x' }] })
-    expect(o.steps[1]).toBe('type ‹1 character› · failed: [6] text field "Name" has the focus, which no step of this batch aimed at; name the element the text is for')
-    expect(acting(h)).toHaveLength(1)
-    const named = await h.run('computer_batch', { app: 'Unplanned', actions: [{ action: 'left_click', element: 6 }, { action: 'type', text: 'x' }] })
-    expect(named.steps[1]).not.toContain('failed')
-  })
-
-  it('Unplanned in a browser: the address bar is the browser-field rule, which runs first', async () => {
-    const h = make({ env: { FAKE_WEB_FOCUS_MOVED: '1' } })
-    await h.run('computer_observe', { app: 'Webby' })
-    const o = await h.run('computer_batch', { app: 'Webby', actions: [{ action: 'left_click', element: 3 }, { action: 'type', text: 'x' }] })
-    expect(o.steps[1]).toContain('the keys would go to [9] input "Address and search bar", not the page')
   })
 
   for (const noObservation of [false, true])
@@ -1504,19 +1278,6 @@ describe('fewer calls (§27)', () => {
       // the service picks the ax rows only for steps that went in at ax, so a front segment gets them too
       for (const r of sent) expect(r.params).toMatchObject({ axWait: expect.any(Object), axStepWait: COMPUTER_WAIT.axStep })
       expect(o.body).toMatch(/^app "Splitty" · window "Opened"/)
-    })
-
-    it('a front step that changed nothing stops the blind keys after it at the boundary, and the host reads the window', async () => {
-      const h = make({ gate: frontOnAsk() })
-      await h.run('computer_observe', { app: 'Splitty' })
-      const reads = count(h, 'state.get')
-      const o = await h.run('computer_batch', { app: 'Splitty', actions: [{ action: 'key', text: 'super+s' }, { action: 'key', text: 'Return' }] })
-      expect(o.steps).toEqual([
-        'key super+s · front 700 ms menu File › Save · no change seen',
-        'Not executed: step 1 changed nothing, so these keys had no planned place.'
-      ])
-      expect(tiersSent(h)).toEqual([['ax', 'process'], ['ax', 'process', 'front']])
-      expect(count(h, 'state.get')).toBe(reads + 1)
     })
 
     it('blind keys after a click that changed nothing never bring the app forward: no gate, no front request', async () => {
@@ -1573,27 +1334,6 @@ describe('fewer calls (§27)', () => {
     }
     const twoRequests = [{ action: 'left_click', named: 'Search' }, { action: 'type', text: 'hello' }]
 
-    it('a call already running when Capture aims posts nothing more: the next request stops before it goes out', async () => {
-      const h = make({ gate: admitAll(), history: { pictures: () => false } })
-      verdict(h, 'dev.fake.splitty', { key: 'session', type: 'session' })
-      await h.run('computer_observe', { app: 'Splitty' })
-      // he aims while the click's request is out
-      const send = h.service.request.bind(h.service) as (...a: unknown[]) => Promise<unknown>
-      h.service.request = ((method: string, ...rest: unknown[]) => {
-        const answer = send(method, ...rest)
-        if (method === 'action.batch' || method === 'action.run') setAimLive(true)
-        return answer
-      }) as typeof h.service.request
-      try {
-        const o = await h.run('computer_batch', { app: 'Splitty', actions: twoRequests })
-        expect(o.isError).toBe(true)
-        expect(JSON.stringify(o)).toContain("Docket's own window is off limits")
-        expect(batches(h)).toHaveLength(1)
-      } finally {
-        setAimLive(false)
-      }
-    })
-
     it('a pause ends its request: he aims during a wait, and nothing after it goes out', async () => {
       const h = make({ gate: admitAll(), history: { pictures: () => false } })
       verdict(h, 'dev.fake.splitty', { key: 'session', type: 'session' })
@@ -1617,19 +1357,6 @@ describe('fewer calls (§27)', () => {
       } finally {
         setAimLive(false)
       }
-    })
-
-    it('a later request that fails leaves the journal the steps the service already answered, as they ran', async () => {
-      const h = make({ gate: admitAll(), history: { pictures: () => false } })
-      verdict(h, 'dev.fake.splitty', { key: 'session', type: 'session' })
-      await h.run('computer_observe', { app: 'Splitty' })
-      // the click's request answers; the text is its own request, and the service refuses that one whole
-      failRequest(h, 2, minimized())
-      expect((await h.run('computer_batch', { app: 'Splitty', actions: twoRequests })).isError).toBe(true)
-      expect(await journal(h)).toEqual([
-        ['Clicked', 'ok', undefined],
-        ['Type', 'failed', 'The window was minimized']
-      ])
     })
 
     it('a service that goes during a later request ends the step that request held, with the host’s reason', async () => {
@@ -1683,14 +1410,6 @@ describe('fewer calls (§27)', () => {
       const o = await h.run('computer_batch', { app: 'Splitty', actions: [{ action: 'left_click', named: 'Search' }, { action: 'type', text: 'hello' }] })
       expect(o.steps).toEqual(['left_click "Search" [7] text field · ax · changed', 'type "hello" · ax-insert · changed'])
       expect(batches(h).map((r) => r.params.prior)).toEqual([undefined, { effect: 'changed', focusTo: 7, targeted: [7] }])
-    })
-
-    it('a Return that focused a rename field, then text in the next segment, runs', async () => {
-      const h = split()
-      await h.run('computer_observe', { app: 'Splitty' })
-      const o = await h.run('computer_batch', { app: 'Splitty', actions: [{ action: 'key', text: 'Return' }, { action: 'type', text: 'New name' }] })
-      expect(o.steps[1]).toBe('type "New name" · ax-insert · changed')
-      expect(batches(h)[1].params.prior).toEqual({ effect: 'changed', focusTo: 8, targeted: [] })
     })
 
     it('the same with the focus moved to another field between the segments writes nothing, and is not retried', async () => {

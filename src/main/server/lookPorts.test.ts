@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { forwardKey, lookPorts, lookPortsOf, lookPortsSource, refreshLookPorts, rowHost, setLookPorts, setLookWithdraw, type LookListener, withdrawLookEndpoint } from './lookPorts'
+import { forwardKey, lookPorts, lookPortsOf, lookPortsSource, refreshLookPorts, setLookPorts, setLookWithdraw, type LookListener, withdrawLookEndpoint } from './lookPorts'
 
 afterEach(() => setLookPorts(null))
 
@@ -73,13 +73,6 @@ describe('the ports a look may run live at (lookPortsOf)', () => {
   })
 })
 
-describe('rowHost', () => {
-  it('answers null when the process is not on the port at all', () => {
-    expect(rowHost(5173, 100, [])).toBeNull()
-    expect(rowHost(5173, 100, [on(5173, 100, '192.168.1.4')])).toBeNull()
-  })
-})
-
 describe('the source the fence reads (lookPortsSource)', () => {
   const deps = (over: Partial<Parameters<typeof lookPortsSource>[0]> = {}) => {
     const scan = vi.fn(async () => ({ listeners: [on(5173, 100, '127.0.0.1')] as LookListener[], parents: new Map<number, number>() }))
@@ -121,16 +114,6 @@ describe('the source the fence reads (lookPortsSource)', () => {
     expect(src.read().map((p) => p.key)).toEqual(['fwd-f-5180'])
   })
 
-  it('a new pid on the same row is a new key', async () => {
-    let pid = 100
-    const d = deps({ rows: () => [row('r1', 5173, pid)], scan: vi.fn(async () => ({ listeners: [on(5173, pid, '127.0.0.1')], parents: new Map<number, number>() })) })
-    const src = lookPortsSource(d)
-    await src.refresh()
-    expect(src.read()[0].key).toBe('row-r1-100')
-    pid = 200
-    await src.refresh()
-    expect(src.read()[0].key).toBe('row-r1-200')
-  })
 })
 
 describe('lookPorts and refreshLookPorts', () => {

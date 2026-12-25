@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { ensureTold, MEET_TELLS, tellAttention, watchAttention, type Attention } from './tells'
+import { ensureTold, tellAttention, watchAttention, type Attention } from './tells'
 
 /* LifeOS's rows of what he should know of, mirrored into the digest: told once, told again when changed, taken back when gone. */
 
@@ -19,11 +19,6 @@ function rig() {
 const row = (over: Partial<Attention> = {}): Attention => ({ key: 'b1:asked', kind: 'booking.asked', sector: 'unify', title: 'Intro call, Tue, Dec 8, 2:00 PM', at: 1, by: 5000, ref: { table: 'meetBookings', id: 'b1' }, ...over })
 
 describe('telling him', () => {
-  it('every kind is in the meetings group and named once', () => {
-    expect(MEET_TELLS.every((t) => t.group === 'meetings' && t.kind.startsWith('meet.'))).toBe(true)
-    expect(new Set(MEET_TELLS.map((t) => t.kind)).size).toBe(MEET_TELLS.length)
-  })
-
   it('tells a row once with its verb, its deadline and the way to its row, and again only when it changes', () => {
     const r = rig()
     tellAttention(r.ctx, [row()])

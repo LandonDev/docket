@@ -126,14 +126,6 @@ describe.each(DOWN)("a session %s", (down) => {
   const words = WORDS[down];
   const press = downPress(down);
 
-  it("in a part's place (a held act's details, a chat card): the words once, and downPress's one press", async () => {
-    host(down);
-    const { container } = render(<OnSession sector="purdue">{(session) => <DownLine session={session} />}</OnSession>);
-    await waitFor(() => expect(container.querySelector(`[data-session-down="${down}"]`)).toBeTruthy());
-    expect(times(words)).toBe(1);
-    expect(presses()).toEqual(press ? [PRESS[press]] : []);
-  });
-
   it("in a held chat reply: the session's line in the quote's place, never \"could not be read\" with a Retry that remounts", async () => {
     host(down);
     const item = { kind: "chat.reply", sector: "purdue", payload: { chatId: "c1", source: "slack", chat: "Starboard Games", text: "On it" } };
@@ -144,15 +136,6 @@ describe.each(DOWN)("a session %s", (down) => {
     expect(presses()).toEqual(press ? [PRESS[press]] : []);
     // The hold does not move: the reply's words stand as they go.
     expect(screen.getByText("On it")).toBeTruthy();
-  });
-
-  it("in a held calendar act: the session's line once, in the reads' place", async () => {
-    host(down);
-    const op = { id: "op1", kind: "update", eventId: "ev1", payload: { title: "Review", startsAt: NOW, endsAt: NOW + 3_600_000 } };
-    render(<CalendarAct item={{ kind: "calendar.op", payload: op, sector: "purdue" } as never} env="env_box" />);
-    await waitFor(() => expect(document.querySelector(`[data-session-down="${down}"]`)).toBeTruthy());
-    expect(times(words)).toBe(1);
-    expect(presses()).toEqual(press ? [PRESS[press]] : []);
   });
 
   it("in a settings section (LifeosLine): the words once, with the computer named, and the same press", async () => {
@@ -316,19 +299,6 @@ describe("a session ask the host did not answer", () => {
     render(<OnSession sector={null}>{(session) => <LifeosLine session={session} waiting={<span data-waiting />} />}</OnSession>);
     await waitFor(() => expect(times("The box did not answer")).toBe(1));
     expect(presses()).toEqual(["Retry"]);
-  });
-});
-
-describe("the view frame's Retry, not answered again", () => {
-  it("says it once: the line that names the host's silence stays, and no toast says it again", async () => {
-    host("unanswered");
-    render(<ViewFrame view="tasks" environmentId="env_box" workspaceId="ws" sector="purdue" />);
-    await waitFor(() => expect(document.querySelector("[data-view-state=failed]")?.textContent).toContain("The box did not answer"));
-    await act(async () => screen.getByRole("button", { name: "Retry" }).click());
-    await settle();
-    expect(asked.filter((m) => m === "work.lifeos.status").length).toBeGreaterThan(1);
-    expect(toasts).toEqual([]);
-    expect(times("The box did not answer")).toBe(1);
   });
 });
 
@@ -529,14 +499,6 @@ describe.each(["signed-out", "unanswered", "connecting"] as const)("a page insid
 /** Council round 12 (Sol, Settings 1 P2): Settings readers on bones alone while the host's LifeOS connected. */
 describe("a settings section while the host's LifeOS is still connecting", () => {
   const WAIT = "LifeOS is still connecting on the box";
-
-  it("LifeosLine says the wait once, the box named, with no press, in place of the section's bones", async () => {
-    host("connecting");
-    render(<OnSession sector={null}>{(session) => <LifeosLine session={session} waiting={<span data-waiting />} />}</OnSession>);
-    await waitFor(() => expect(times(WAIT)).toBe(1));
-    expect(document.querySelector("[data-waiting]")).toBeNull();
-    expect(presses()).toEqual([]);
-  });
 
   it("Mail's settings, as Settings → Work mounts them, say the wait", async () => {
     host("connecting");

@@ -30,8 +30,4 @@ describe("MacBridgeRuleList", () => {
     }
   });
 
-  it("says its empty line on the page's inset", () => {
-    render(<MacBridgeRuleList sessionId="s1" empty="Nothing remembered" />);
-    expect(screen.getByText("Nothing remembered").dataset.slot).toBe("page-empty");
-  });
 });

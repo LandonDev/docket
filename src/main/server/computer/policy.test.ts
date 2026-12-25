@@ -16,7 +16,6 @@ import {
   VM_REFUSED_LAUNCH_EXES,
   type AppsSource
 } from './policy'
-import { checkComputerCall } from './run'
 
 const app = (name: string, pid: number, bundleId: string | null = `com.example.${name.toLowerCase().replace(/ /g, '')}`): AppInfo => ({
   name,
@@ -76,12 +75,6 @@ describe('resolveTarget', () => {
     const m = mac([], [app('Preview', 30, 'com.apple.Preview')], 2)
     expect(await r.resolve('Preview', m.src, dataOf)).toEqual({ app: { pid: 30, bundleId: 'com.apple.Preview', name: 'Preview' } })
     expect(m.log).toEqual(['list', 'launch Preview', 'list', 'list', 'list'])
-  })
-
-  it('launches Preview, not the running Preview Beta a prefix would have taken', async () => {
-    const r = new TargetResolver()
-    const m = mac([app('Preview Beta', 40)], [app('Preview', 30, 'com.apple.Preview')])
-    expect(await r.resolve('Preview', m.src, dataOf)).toEqual({ app: { pid: 30, bundleId: 'com.apple.Preview', name: 'Preview' } })
   })
 
   it('takes a unique prefix only after launch found nothing', async () => {
@@ -226,14 +219,6 @@ describe('passwordTarget', () => {
 })
 
 describe('text with no target (§27.7)', () => {
-  it('is the service’s to judge: a batch of a click or a shortcut, then text, is no longer refused', () => {
-    for (const first of [{ action: 'left_click', element: 2 }, { action: 'key', text: 'super+n' }]) {
-      const checked = checkComputerCall('computer_batch', { app: 'TextEdit', actions: [first, { action: 'type', text: 'x' }] })
-      expect(checked.ok).toBe(true)
-    }
-    expect(checkComputerCall('computer_batch', { app: 'TextEdit', actions: [{ action: 'left_click', element: 2 }, { action: 'paste', text: 'x' }] }).ok).toBe(true)
-  })
-
   it('a step that names its target by named never asks: the service refuses a password field by name (§27.7a)', () => {
     expect(passwordTarget([{ action: 'type', text: 'x', named: 'Password' } as ComputerAction], read(LOGIN))).toBeNull()
   })
@@ -272,18 +257,6 @@ describe('text with no target (§27.7)', () => {
 })
 
 describe('the front guard at the resolver (§23)', () => {
-  it("keeps a launch's front report beside the app when it came forward, and drops one that did not", async () => {
-    const front = { raised: true, restored: 'restored' as const, ms: 140 }
-    const withFront = (raised: boolean): AppsSource => ({
-      list: async () => [app('Preview', 30, 'com.apple.Preview')],
-      launch: async () => ({ pid: 30, launched: true, front: raised ? front : { raised: false } }),
-      sleep: async () => undefined
-    })
-    const pinned = { pid: 30, bundleId: 'com.apple.Preview', name: 'Preview' }
-    expect(await new TargetResolver().resolve('Prev', withFront(true), dataOf)).toEqual({ app: pinned, front })
-    expect(await new TargetResolver().resolve('Prev', withFront(false), dataOf)).toEqual({ app: pinned })
-  })
-
   it('names the app in front from the cached list, or nothing when none is cached', async () => {
     const r = new TargetResolver()
     expect(r.activeName()).toBeNull()

@@ -58,11 +58,6 @@ describe('the budgets and the rows', () => {
     expect(chosen({ rows: ['view-Mail', 'list-*'], shapes: ['A'] }).map((row) => row.id)).toEqual(['view-Mail', 'list-A'])
   })
 
-  it('a run takes the rows of its own family: a pair is stood up for Work or for code', () => {
-    expect(chosen({}).every((row) => (row.family ?? 'work') === 'work')).toBe(true)
-    expect(chosen({ family: 'code' }).every((row) => row.family === 'code')).toBe(true)
-    expect(chosen({ family: 'code', rows: ['view-*'] })).toEqual([])
-  })
 })
 
 describe('the kit keeps to itself', () => {

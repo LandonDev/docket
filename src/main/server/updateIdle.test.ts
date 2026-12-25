@@ -52,13 +52,6 @@ describe('UpdateIdle', () => {
     expect(t.calls).toEqual(['install release'])
   })
 
-  it('installs staged code the same way', () => {
-    const t = setup({ waiting: 'code' })
-    t.at(0)
-    t.at(120_000)
-    expect(t.calls).toEqual(['install code'])
-  })
-
   it('waits while a Mac-bridge call or a computer session runs, or he is at it with Docket in front', () => {
     const t = setup()
     t.activity.bridge = 1

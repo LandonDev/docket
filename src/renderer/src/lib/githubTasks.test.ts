@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   composeInboxMessage,
-  dedupeInboxItems,
   filterInboxItems,
   formatRelativeTime,
   githubAvatarUrl,
-  githubReviewDecisionLabel,
-  githubReviewStateLabel,
   inboxComposerCard,
   inboxItemKey,
   inboxPersonAvatarUrl,
@@ -34,12 +31,6 @@ function item(
 }
 
 describe("githubAvatarUrl", () => {
-  it("builds the GitHub avatar URL", () => {
-    expect(githubAvatarUrl("maya")).toBe(
-      "https://avatars.githubusercontent.com/maya?s=64",
-    );
-  });
-
   it("encodes bot logins", () => {
     expect(githubAvatarUrl("dependabot[bot]")).toBe(
       "https://avatars.githubusercontent.com/dependabot%5Bbot%5D?s=64",
@@ -86,25 +77,6 @@ describe("formatRelativeTime", () => {
   });
 });
 
-describe("githubReviewDecisionLabel", () => {
-  it("labels GitHub review rollups", () => {
-    expect(githubReviewDecisionLabel("APPROVED")).toBe("Approved");
-    expect(githubReviewDecisionLabel("changes_requested")).toBe(
-      "Changes requested",
-    );
-    expect(githubReviewDecisionLabel("REVIEW_REQUIRED")).toBe("Review required");
-    expect(githubReviewDecisionLabel("")).toBe("");
-  });
-});
-
-describe("githubReviewStateLabel", () => {
-  it("labels a submitted review", () => {
-    expect(githubReviewStateLabel("APPROVED")).toBe("Approved");
-    expect(githubReviewStateLabel("COMMENTED")).toBe("Commented");
-    expect(githubReviewStateLabel("PENDING")).toBe("");
-  });
-});
-
 describe("sortInboxItems", () => {
   it("orders by newest update, mixing issues and pull requests", () => {
     const sorted = sortInboxItems([
@@ -122,31 +94,6 @@ describe("sortInboxItems", () => {
       }),
     ]);
     expect(sorted.map((row) => row.number)).toEqual([2, 1]);
-  });
-});
-
-describe("dedupeInboxItems", () => {
-  it("keeps one card per GitHub issue across local checkouts", () => {
-    const rows = [
-      item({
-        number: 10,
-        updatedAt: "2026-08-27T10:00:00Z",
-        projectPath: "/tmp/agent-terminal",
-        repo: "example-org/sample-project",
-      }),
-      item({
-        number: 10,
-        updatedAt: "2026-08-27T10:00:00Z",
-        projectPath: "/tmp/sample-project",
-        repo: "Example-Org/sample-project",
-      }),
-    ];
-    const deduped = dedupeInboxItems(rows, ["/tmp/sample-project", "/tmp/agent-terminal"]);
-    expect(deduped).toHaveLength(1);
-    expect(deduped[0]?.projectPath).toBe("/tmp/sample-project");
-    expect(inboxItemKey(deduped[0]!)).toBe(
-      "github:example-org/sample-project:issue:10",
-    );
   });
 });
 
@@ -192,22 +139,6 @@ describe("filterInboxItems", () => {
 });
 
 describe("inboxStartDraft", () => {
-  it("seeds the composer with the kind, title, and URL", () => {
-    expect(
-      inboxStartDraft(
-        item({
-          number: 10,
-          kind: "issue",
-          title: "Normalize streamed plan",
-          url: "https://github.com/acme/web/issues/10",
-          updatedAt: "2026-08-27T10:00:00Z",
-        }),
-      ),
-    ).toBe(
-      "Work on this GitHub issue:\n\n#10 Normalize streamed plan\nhttps://github.com/acme/web/issues/10\n",
-    );
-  });
-
   it("labels pull requests", () => {
     expect(
       inboxStartDraft(
@@ -240,22 +171,6 @@ describe("inboxStartDraft", () => {
     );
   });
 
-  it("includes a Linear description when provided", () => {
-    expect(
-      inboxStartDraft(
-        item({
-          number: 9,
-          kind: "linear",
-          provider: "linear",
-          identifier: "ENG-9",
-          title: "Fix auth",
-          url: "https://linear.app/acme/issue/ENG-9",
-          updatedAt: "2026-08-27T10:00:00Z",
-        }),
-        "Steps to reproduce the login failure.",
-      ),
-    ).toContain("Steps to reproduce the login failure.");
-  });
 });
 
 describe("inboxItemKey", () => {

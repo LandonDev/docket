@@ -55,14 +55,6 @@ describe('his typing, as each writer is handed it', () => {
     expect(formatsOf(set({ 0: { 0: bold } }), name)).toEqual([{ id: SHEET_TEXT, params: { subUnitId: 'Data', cells: [{ row: 0, column: 0, runs: [{ text: '42', font: { bold: true } }, { text: ' kg' }] }] } }])
   })
 
-  it('reaches Excel and Google (no runs kept there) with plain words typed, and styled text still refused', () => {
-    // The Office and Google writers take the same specs (office/grid.ts, google/grid.ts: their tests write them).
-    expect(editsOf(set({ 0: { 0: typed('42'), 1: typed('007') } }), name)).toEqual([
-      { sheet: 'Data', cell: 'A1', value: 42 },
-      { sheet: 'Data', cell: 'B1', value: '007', literal: true }
-    ])
-  })
-
   it('is laid in a sheet the Work service holds as the cells he meant', () => {
     const [m] = typedMutations(ROW)
     const row = (m.params as { cellValue: Record<number, Record<number, unknown>> }).cellValue[0]

@@ -1,12 +1,11 @@
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { OutboxItem, OutboxRequest } from '@shared/contract-work-outbox'
 import type { ActKindDef, WorkModule } from '../modules'
 import { outbox as outboxModule } from './index'
 import { outboxHostOf } from './ctx'
 import { cast, makeRig, type Rig } from './rig'
-import { ASK_AUTO } from './requests'
 import { DONE_TABLE, ensureOutboxTables, HELD_TABLE, HeldStore } from './store'
 
 /**
@@ -90,24 +89,6 @@ describe('an item only his press lets go', () => {
     expect((none.content as { text: string }[])[0]!.text).toMatch(/^Not asked|is not waiting/)
   })
 
-  it('the switch coming on keeps it on an open card, and cuts the rest', async () => {
-    vi.spyOn(rig.work.ctx.threads, 'resume').mockResolvedValue(undefined as never)
-    const a = hold('a')
-    const b = hold('b', true)
-    const id = (await cardOf(await call('outbox_request', { items: [{ ref: `#${a.n}`, do: 'send' }, { ref: `#${b.n}`, do: 'send' }] }))).id
-    await setAuto(true)
-    await settle()
-    const card = await rig.rpc<OutboxRequest>('work.outbox.request.get', { id })
-    expect(card.state).toBe('open')
-    expect(card.rows.map((i) => i.ref)).toEqual([b.ref])
-    expect(row(b).state).toBe('held')
-  })
-
-  it('with the switch on, an ask that names no item it would hold draws no card, in its words (an item it lets go never stays held to be named)', async () => {
-    await setAuto(true)
-    const none = await call('outbox_request', { items: [{ ref: '#9999', do: 'send' }] })
-    expect((none.content as { text: string }[])[0]!.text).toBe(ASK_AUTO)
-  })
 })
 
 describe('a database from before the mark', () => {

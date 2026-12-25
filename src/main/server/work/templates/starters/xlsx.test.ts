@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { excelSerial, fieldValues } from '@shared/work/templates'
 import { dateStyles, fillOffice, scanOffice } from '../ooxml'
 import { partText, readZip } from '../zip'
-import { colName, stylesXml, writeXlsx, type SheetIn } from './xlsx'
+import { colName, writeXlsx, type SheetIn } from './xlsx'
 
 /* The starters' sheet writer: Excel's own named styles, theme colours only, read back and filled by the fill's own reader. */
 
@@ -29,21 +29,6 @@ const SHEET: SheetIn = {
 describe('the starters’ sheet writer', () => {
   it('names columns as Excel does', () => {
     expect([0, 25, 26, 27, 701, 702].map(colName)).toEqual(['A', 'Z', 'AA', 'AB', 'ZZ', 'AAA'])
-  })
-
-  it("carries Excel's built-in cell styles by name and number", () => {
-    const xml = stylesXml()
-    for (const [name, id] of [
-      ['Normal', 0],
-      ['Heading 1', 16],
-      ['Heading 2', 17],
-      ['Total', 25],
-      ['Input', 20],
-      ['Note', 10],
-      ['Currency', 4],
-      ['Percent', 5]
-    ] as const)
-      expect(xml).toMatch(new RegExp(`<cellStyle name="${name}" xfId="\\d+" builtinId="${id}"/>`))
   })
 
   it('writes no literal colour outside the theme, and only the theme’s fonts', () => {

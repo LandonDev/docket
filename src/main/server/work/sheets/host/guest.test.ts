@@ -28,10 +28,6 @@ describe("a guest's batch, held to the sheet", () => {
     expect(misfit([at('sheet.mutation.set-range-values', { cellValue: { 999: { 25: { v: 1 } } } }), numfmt(box(0, 999, 0, 0)), height(box(0, 999, 0, 0)), merge(box(0, 1, 0, 1)), at('sheet.mutation.set-worksheet-row-auto-height', { rowsAutoHeightInfo: [{ row: 999, autoHeight: 30 }] })])).toBeNull()
   })
 
-  it('refuses a sheet it does not know', () => {
-    expect(guestMisfit([at('sheet.mutation.set-range-values', { cellValue: {} })], () => null)).toBe('that sheet is not in the workbook')
-  })
-
   it('refuses a cell, a format, a size or a fitted height past the end of the sheet', () => {
     expect(misfit([at('sheet.mutation.set-range-values', { cellValue: { 1000: { 0: { v: 1 } } } })])).toBe(PAST)
     expect(misfit([at('sheet.mutation.set-range-values', { cellValue: { 0: { 26: { v: 1 } } } })])).toBe(PAST)

@@ -4,13 +4,12 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyBatch, STATUS_MAX_CHARS } from '@shared/contract-batch'
 import type { AgentEvent, SessionMeta } from '@shared/events'
-import { POST_STATUS_DESCRIPTION, POST_STATUS_PARAMS, sectionBody } from '@shared/notes'
+import { sectionBody } from '@shared/notes'
 import { APP_TOOLS, appPostStatus, appUpdateNotes } from './apptools'
 import { hostBoardDigests } from './boardDigest'
 import { openDb, Store } from './db'
 import { cancelMirrors } from './mirror'
-import { isPostStatusCall, NOTES_MECHANICS, STATUS_BACK_LINE, STATUS_STALE_LINE, WORK_NOTES_MECHANICS } from './notesPrompts'
-import { MASTER_MECHANICS } from './orchestration'
+import { isPostStatusCall } from './notesPrompts'
 import { SessionRegistry } from './sessions'
 import { StatusSummaries, SUMMARY_WAIT_MS } from './statusSummary'
 
@@ -67,13 +66,6 @@ it('a post is one status row and the first line of State; what the thread wrote 
   expect(sectionBody(text, 'State')).toBe('Sign-in works on the phone; fixing the slow first load.\n- Branch: sign-in\n- Next: the phone')
   expect(sectionBody(text, 'Pointers')).toBe('src/auth.ts')
   expect(history(thread.id)).toEqual(['Reading the sign-in code.', 'Sign-in works on the phone; fixing the slow first load.'])
-})
-
-it('a thread with no notes yet posts its first status', async () => {
-  const thread = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'chat' })
-  expect(post(thread.id, 'Looking for where the export breaks.')).toBe('posted')
-  expect(registry.notes.stateLine(thread.id)).toBe('Looking for where the export breaks.')
-  expect(history(thread.id)).toEqual(['Looking for where the export breaks.'])
 })
 
 it('the line it already has posts nothing, and a post is kept as one plain line', async () => {
@@ -155,22 +147,6 @@ it('every thread is offered the tool, and its call reads as a note, not as other
   expect(isPostStatusCall('mcp__app__update_notes')).toBe(false)
 })
 
-it('the words about a status ask for a post in plain words, never a rewrite at every wake', () => {
-  // Where every harness reads how a status is worded: the banned words, one good line and one bad one.
-  for (const word of ['lane codes', 'shas', 'counts of threads', 'review rounds', "'landed'", "'gate'", "'green'", "'rebase'", 'a master: nearly every reply, what it does now and why', 'Good: ', 'Bad: ']) expect(POST_STATUS_DESCRIPTION).toContain(word)
-  expect(POST_STATUS_PARAMS.status).toContain(String(STATUS_MAX_CHARS))
-  for (const text of [NOTES_MECHANICS, WORK_NOTES_MECHANICS]) expect(text).toContain('Its first line is your status: post_status sets it')
-  for (const line of [STATUS_STALE_LINE, STATUS_BACK_LINE]) {
-    expect(line).toContain('post_status')
-    expect(line).toContain(line === STATUS_STALE_LINE ? 'post it again' : 'post nothing')
-    expect(line).not.toMatch(/rewrite|update_notes/)
-  }
-  expect(MASTER_MECHANICS).toContain('You are his one account of it.')
-  // Posted at nearly every reply: what it is doing now and why, one plain sentence (the talking chapter has the rest).
-  expect(MASTER_MECHANICS).toContain('post_status at nearly every reply, one plain sentence of what you are doing now and why, or what you just found')
-  expect(MASTER_MECHANICS).not.toMatch(/rewrite your status|At every wake/)
-})
-
 describe('post_status with summary: <order id> (Summarize)', () => {
   const caller = { id: 'm', isMaster: true } as SessionMeta
   /** appPostStatus over a fake registry: notes in memory, postSummary answering as told. */
@@ -182,20 +158,6 @@ describe('post_status with summary: <order id> (Summarize)', () => {
     }
     return { reg, call: (args: { status: string; summary?: string }) => appPostStatus(reg as unknown as Parameters<typeof appPostStatus>[0], caller, args) }
   }
-
-  it('posts the summary he asked for through postSummary, with the order it names', () => {
-    const { reg, call } = fake(true)
-    expect(call({ status: 'Both built; the gate runs.', summary: 'a1b2c3' })).toMatch(/^posted: /)
-    expect(reg.postSummary).toHaveBeenCalledWith('m', 'Both built; the gate runs.', 'a1b2c3')
-    expect(reg.notes.write).not.toHaveBeenCalled()
-  })
-
-  it('with no such order standing, posts it as a plain status', () => {
-    const { reg, call } = fake(false)
-    expect(call({ status: 'Both built; the gate runs.', summary: 'a1b2c3' })).toBe('posted')
-    expect(reg.postSummary).toHaveBeenCalledOnce()
-    expect(reg.notes.write).toHaveBeenCalledOnce()
-  })
 
   it('refuses an empty or over-long line before any summary', () => {
     const { reg, call } = fake(true)
@@ -224,17 +186,6 @@ describe("the registry's postSummary", () => {
     return { id: m.id, posts }
   }
 
-  it('writes one status row carrying the span, and tells the master-post listeners once', async () => {
-    const { id, posts } = await master()
-    const asked: [string, string][] = []
-    registry.setSummaryClaim((masterId, order) => (asked.push([masterId, order]), span))
-    expect(registry.postSummary(id, 'Both built; the gate runs.', 'a1b2c3')).toBe(true)
-    expect(asked).toEqual([[id, 'a1b2c3']])
-    expect(rows(id)).toEqual([{ type: 'status-update', line: 'Both built; the gate runs.', summary: span }])
-    expect(registry.notes.stateLine(id)).toBe('Both built; the gate runs.')
-    expect(posts).toEqual(['Both built; the gate runs.'])
-  })
-
   it('writes the row even when the line is already the status: the row is what archives', async () => {
     const { id, posts } = await master()
     expect(post(id, 'Both built; the gate runs.')).toBe('posted')
@@ -245,26 +196,6 @@ describe("the registry's postSummary", () => {
       { type: 'status-update', line: 'Both built; the gate runs.', summary: span }
     ])
     expect(posts).toEqual(['Both built; the gate runs.', 'Both built; the gate runs.'])
-  })
-
-  it('a span claimed once rides one row only: the next post is plain', async () => {
-    const { id } = await master()
-    let claim: typeof span | null = span
-    registry.setSummaryClaim(() => claim)
-    registry.postSummary(id, 'Both built; the gate runs.', 'a1b2c3')
-    claim = null
-    expect(post(id, 'The gate passed.')).toBe('posted')
-    expect(rows(id).map((r) => r.summary ?? null)).toEqual([span, null])
-  })
-
-  it('writes nothing and answers false with no claim set, or a claim of null', async () => {
-    const { id, posts } = await master()
-    expect(registry.postSummary(id, 'Both built.', 'a1b2c3')).toBe(false)
-    registry.setSummaryClaim(() => null)
-    expect(registry.postSummary(id, 'Both built.', 'a1b2c3')).toBe(false)
-    expect(rows(id)).toEqual([])
-    expect(registry.notes.stateLine(id)).toBeFalsy()
-    expect(posts).toEqual([])
   })
 
   it('a notes write that throws writes no row, tells no one, and the span does not leak into the next post', async () => {

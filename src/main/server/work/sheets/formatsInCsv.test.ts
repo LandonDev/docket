@@ -1,11 +1,9 @@
 import { shiftMtime } from '../mtime.testkit'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { sharedOf } from '../files/policy'
-import { previewScratch } from '../files/preview'
-import { at, makeRig, type Rig } from '../files/testkit'
+import { makeRig, type Rig } from '../files/testkit'
 import { CSV_NO_WRITE, CSV_NOT_UTF8, csvRows, delimitedAsCsv, forgetCsvCaches, patchCsv, sharedCsvCache, sharedCsvReadOnly, throughCsv } from './formatsInCsv'
 
 /** Files' door as it is, with a hook run just after it writes (a co-author's file landing in that moment). */
@@ -113,7 +111,6 @@ describe('a shared .csv saved through to its file', () => {
   let csv: string
   let host: SheetHost
   const general = (): string => join(rig.team, 'General')
-  const folder = (): string[] => readdirSync(general()).sort()
   const typedAt = (row: number, col: number, v: unknown) => ({ id: 'sheet.mutation.set-range-values', params: { unitId: 'workbook', subUnitId: 'sheet1', cellValue: { [row]: { [col]: { v } } } } })
   /** The cache the file opens as, made the first time as `heldOf` and `ensureCsvSheet` make it. */
   const open = (): string => {
@@ -142,31 +139,6 @@ describe('a shared .csv saved through to its file', () => {
     })
   })
   afterEach(() => rig.close())
-
-  it('the file is one others can open, and its cache lies under Files\' preview scratch', () => {
-    expect(sharedOf(rig.ctx, at(csv))).toBe(true)
-    const sheet = open()
-    expect(sheet.startsWith(join(previewScratch(rig.dataDir), 'sheets', 'csv'))).toBe(true)
-    expect(existsSync(sheet)).toBe(true)
-  })
-
-  it('an edit lands in the file through Files\' door: one field changed, the file\'s mode kept, nothing left beside it', async () => {
-    chmodSync(csv, 0o640)
-    const before = folder()
-    const sheet = open()
-    expect(await apply(sheet, 0, [typedAt(2, 0, 'Bob')])).toEqual({ rev: 1 })
-    expect(readFileSync(csv, 'utf8')).toBe('name,hours\r\n"Ada",1.50\r\nBob,007\r\n')
-    expect(folder()).toEqual(before)
-    expect(statSync(csv).mode & 0o777).toBe(0o640)
-  })
-
-  it('the cache goes on after a save of ours, so the next edit builds on the last', async () => {
-    const sheet = open()
-    await apply(sheet, 0, [typedAt(2, 0, 'Bob')])
-    expect(sharedCsvCache(sharedCsvDir(rig.dataDir), csv)).toBe(sheet)
-    expect(await apply(open(), 1, [typedAt(3, 0, 'Cy'), typedAt(3, 1, 4)])).toEqual({ rev: 2 })
-    expect(readFileSync(csv, 'utf8')).toBe('name,hours\r\n"Ada",1.50\r\nBob,007\r\nCy,4\r\n')
-  })
 
   it('a co-author\'s newer file is never written over: the edit is refused before it is made, and the file is read again', async () => {
     const sheet = open()

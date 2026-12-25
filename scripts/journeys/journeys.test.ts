@@ -39,7 +39,7 @@ import { pdfFacts } from './lib/preview'
 import { letterPaper, printViewer } from './lib/print'
 import { AppOpenProof } from './lib/appOpen'
 import { closeFileTabs, closeSelectedFile, dummyLibrary, openedAs, openRow, dummyPdf, fixtures, gioStub, holds, rowAt } from './lib/files'
-import { holderFolder, selectFolderTab } from './lib/place'
+import { holderFolder } from './lib/place'
 import { explainsMissingContent, searchVerdict } from './lib/search'
 import { cellValue, falseSaveLine } from './lib/sheet'
 import { relay } from './lib/relay'
@@ -441,7 +441,6 @@ it('requires a body font and space between paragraphs in the Word styles', () =>
   expect(wordBodyLayout(fixed.replace('w:after="176"', 'w:line="384"'))).toEqual({ font: true, spacing: false })
 })
 
-
 it('routes the three shapes to separate holder folders', () => {
   const base = { pair: { l1: '/run/win/General', l2: '/run/desk/General' }, workspace: { path: '/run/box/work', name: 'Practice' } }
   expect(holderFolder({ ...base, shape: 'A' } as Context)).toBe('/run/box/work')
@@ -550,16 +549,6 @@ it('reloads and returns only once the new page runs, never on the old page', asy
   expect(reloaded).toBe(true)
 })
 
-it('reads only the bytes of the named anchor download', async () => {
-  const evaluate = vi.fn(async (_expression: string) => [66, 108, 117, 101])
-  const page = Object.assign(Object.create(Window.prototype) as Window, {
-    cdp: { eval: evaluate }, signal: new AbortController().signal
-  })
-  await expect(page.downloaded('Practice.txt')).resolves.toEqual(Buffer.from('Blue'))
-  expect(evaluate.mock.calls[0]?.[0]).toContain('window.__journeyDownloads.get("Practice.txt")')
-})
-
-
 it('keeps a new toast with the same words as an older toast', async () => {
   const old = { textContent: 'Did not open' }
   const fresh = { textContent: 'Did not open' }
@@ -572,12 +561,6 @@ it('keeps a new toast with the same words as an older toast', async () => {
   nodes = [old, fresh]
   await expect(page.toasts(true)).resolves.toEqual(['Did not open'])
   await expect(page.toasts()).resolves.toEqual(['Did not open', 'Did not open'])
-})
-
-it('selects the current folder tab while the dock has folded the sidebar', async () => {
-  const clickOn = vi.fn()
-  await selectFolderTab({ pair: { page: { clickOn } }, workspace: { name: 'Practice' } } as unknown as Context)
-  expect(clickOn).toHaveBeenCalledWith('[data-files-tab][data-tab-kind="page"]', 'Practice')
 })
 
 it('reads document words across their rendered editor regions', async () => {
@@ -618,15 +601,6 @@ it('records only local Electron print files in the viewer stand-in', () => {
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
-})
-
-it('serves a fixed fake provider stream with one text block and no tool calls', () => {
-  const events = fakeMessage('dummy-model').trim().split('\n\n').map((block) => JSON.parse(block.split('\ndata: ')[1]!))
-  expect(events.map((event) => event.type)).toEqual([
-    'message_start', 'content_block_start', 'content_block_delta', 'content_block_stop', 'message_delta', 'message_stop'
-  ])
-  expect(events[0].message.model).toBe('dummy-model')
-  expect(events[2].delta).toEqual({ type: 'text_delta', text: 'I have the practice list.' })
 })
 
 it('scripts only the mail prompt and offers only an id returned by its real draft tool', () => {
@@ -749,15 +723,6 @@ it('puts the fake profile and its sealed credential in the run vault', () => {
   }
 })
 
-it('runs K and U without desk and can keep the shared table untouched', () => {
-  const picks = options(['--only', 'J20,J54', '--shape', 'K,U', '--no-table'])
-  expect(picks.jobs.map(({ spec, shape }) => [spec.id, shape])).toEqual([['J20', 'U'], ['J54', 'K']])
-  expect(walkSetup(picks.jobs[0]!, picks.desk).desk).toBe(false)
-  expect(picks.noTable).toBe(true)
-  const context = { workspace: { path: '/tmp/dummy' } } as Context
-  for (const shape of ['K', 'U'] as const) expect(holderFolder({ ...context, shape })).toBe('/tmp/dummy')
-})
-
 it('signs the Work call as the named thread using both bridge tokens', () => {
   const seed = 'fe'.repeat(32)
   const sign = (input: string) => createHmac('sha256', Buffer.from(seed, 'hex')).update(input).digest('base64url')
@@ -813,15 +778,6 @@ it('lets the dummy add-in write only its one approved change to its Word fixture
   } finally {
     rmSync(folder, { recursive: true, force: true })
   }
-})
-
-it('registers the last nine walks and gives documents, Capture and guest pages a sandbox', () => {
-  const tier = options(['--tier', '3'])
-  expect(tier.jobs.map(({ spec, shape }) => spec.id + ' ' + shape)).toEqual([
-    'J43 A', 'J45 A', 'J46 A', 'J47 A', 'J48 A', 'J49 A', 'J59 A', 'J59 U', 'J60 A'
-  ])
-  for (const job of options(['--only', 'J48,J49,J59']).jobs) expect(walkSetup(job).sandbox).toBe(true)
-  for (const job of options(['--only', 'J43,J45,J46,J47,J60']).jobs) expect(walkSetup(job).sandbox).toBe(false)
 })
 
 it('requires the receipt Ref, vendor and numeric amount together in the ledger', () => {

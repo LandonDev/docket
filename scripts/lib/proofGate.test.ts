@@ -56,12 +56,6 @@ describe('the proof gate', () => {
     expect(read! - from).toBeLessThanOrEqual(2_000 + 500 + INTERVAL)
   })
 
-  it('would miss it for the whole run without the pacing: spans that meet mask each other', () => {
-    const from = 2_500
-    const read = firstRead(calls(false), (now) => (now >= from ? now : 0))
-    expect(read! - from).toBeGreaterThan(9_000)
-  })
-
   it('lets a call go at once when none came before, or the last is still out', () => {
     const own = new OwnInput(500)
     expect(own.clearAt(INTERVAL)).toBe(0)

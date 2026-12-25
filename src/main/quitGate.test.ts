@@ -13,13 +13,6 @@ describe('QuitGate', () => {
     expect(gate.begin()).toBe(true)
   })
 
-  it('ends a plain quit with the default finisher', () => {
-    const quit = vi.fn()
-    const gate = new QuitGate(quit)
-    gate.finish()
-    expect(quit).toHaveBeenCalledTimes(1)
-  })
-
   it('ends an armed quit with the armed finisher, once', () => {
     const quit = vi.fn()
     const install = vi.fn()

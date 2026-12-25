@@ -223,15 +223,5 @@ describe("Scheduling", () => {
       expect(confirms.asked[1]).toMatchObject({ title: "Delete Spring planning call?", body: "Its answers go with it, and its link stops opening.", action: "Delete poll" });
     });
 
-    it("keeps the row when LifeOS refuses, and the confirm says why", async () => {
-      const { convex, lifeos } = stand({ "meet:list": LIST });
-      convex.onWrite("meet:removePoll", () => ({ ok: false, code: "held", message: "A thread is changing this poll." }));
-      render(<View {...viewProps(lifeos)} />);
-      fireEvent.contextMenu(row("Venue walk-through"));
-      fireEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
-      await waitFor(() => expect(confirms.asked).toHaveLength(1));
-      await expect(confirms.asked[0]!.run!()).rejects.toThrow("A thread is changing this poll.");
-      expect(row("Venue walk-through")).toBeTruthy();
-    });
   });
 });

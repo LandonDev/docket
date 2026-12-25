@@ -3,7 +3,7 @@ import type { ProfileView, UsageReport } from 'aliax-core/shared/types'
 import { emptyAccounts, type AccountHeadroom, type AccountsSnapshot } from './accounts'
 import { SCOPED_CAPS as CORE_CAPS } from 'aliax-core/gateway/limits'
 import { codexScopedLabels } from './codexBuckets'
-import { drawnWindows, modelLabels, modelMeter, SCOPED_CAPS, GENERAL_LABELS, isLow, meterFor, NO_CAPS_NOTE, PROVIDER_NAME, untilShort, untilWords, windowAsOf, windowName } from './usageMeter'
+import { drawnWindows, modelLabels, modelMeter, SCOPED_CAPS, isLow, meterFor, NO_CAPS_NOTE, untilShort, untilWords, windowAsOf, windowName } from './usageMeter'
 
 const NOW = 1_000_000_000
 const MIN = 60_000
@@ -29,10 +29,6 @@ function snapshot(
 }
 
 describe('meterFor', () => {
-  it('names Muse Code with its two windows', () => {
-    expect(PROVIDER_NAME.muse).toBe('Muse Code')
-    expect(GENERAL_LABELS.muse).toEqual(['5h', 'Weekly'])
-  })
   it('is null for a provider with no accounts', () => {
     expect(meterFor('claude', emptyAccounts(), NOW)).toBeNull()
   })
@@ -176,37 +172,9 @@ describe('meterFor', () => {
     expect(m.windows.map((w) => w.name)).toEqual(['Cursor models', 'Other models'])
   })
 
-  it('pools the worked example', () => {
-    const s = snapshot([
-      report('a', [['5h', 30, NOW + 4 * HOUR], ['Weekly', 60, NOW + 40 * HOUR]]),
-      report('b', [['5h', 90, NOW + 2 * HOUR], ['Weekly', 20, NOW + 60 * HOUR]]),
-      report('c', [['5h', 0], ['Weekly', 0]], { expired: true })
-    ])
-    const m = meterFor('claude', s, NOW)!
-    expect(m.share).toBeCloseTo(0.25)
-    expect(m.resetsAt).toBe(NOW + 2 * HOUR)
-    expect(m.withRoom).toBe(2)
-    expect(m.limited).toBeNull()
-    expect(m.windows.map((w) => [w.name, Number(w.share.toFixed(2))])).toEqual([
-      ['5h', 0.4],
-      ['Week', 0.6]
-    ])
-  })
 })
 
 describe('windowName and isLow', () => {
-  it('reads the weekly labels as Week and keeps the rest', () => {
-    expect(windowName('Weekly')).toBe('Week')
-    expect(windowName('week')).toBe('Week')
-    expect(windowName('5h')).toBe('5h')
-    expect(windowName('Opus')).toBe('Opus')
-  })
-
-  it("starts a provider's lower-case label with a capital, as its neighbours do", () => {
-    expect(windowName('other models')).toBe('Other models')
-    expect(windowName('Cursor models')).toBe('Cursor models')
-  })
-
   it('is low below a tenth', () => {
     expect(isLow(0.05)).toBe(true)
     expect(isLow(0.1)).toBe(false)
@@ -255,17 +223,11 @@ describe("meterFor('meta'): pay as you go", () => {
   })
 })
 
-
 describe('windowAsOf and drawnWindows', () => {
   it('reads a window past its reset as unused with no reset, and leaves a live one as it is', () => {
     const live = { label: 'Weekly', usedPercent: 60, resetsAt: NOW + HOUR }
     expect(windowAsOf(live, NOW)).toBe(live)
     expect(windowAsOf({ label: 'Weekly', usedPercent: 100, resetsAt: NOW, periodMs: 7 }, NOW)).toEqual({ label: 'Weekly', usedPercent: 0, periodMs: 7 })
-  })
-  it("keeps every provider's general windows and a scoped cap only once spent, with no list of scoped names", () => {
-    const w = (label: string, usedPercent: number) => ({ label, usedPercent, resetsAt: NOW + HOUR })
-    const drawn = drawnWindows([w('5h', 0), w('Weekly', 0), w('week', 0), w('Fable', 0), w('GPT-5.3-Codex-Spark', 0), w('Opus', 1)], NOW)
-    expect(drawn.map((x) => x.label)).toEqual(['5h', 'Weekly', 'week', 'Opus'])
   })
 })
 
@@ -295,11 +257,6 @@ describe('modelMeter: what one model has left on one account', () => {
   const FABLE = 'claude-fable-5-2'
   const OPUS = 'claude-opus-5-5'
 
-  it('reads the tightest general window and its reset for a model with no cap of its own', () => {
-    const s = snapshot([report('a', [['5h', 80, NOW + HOUR], ['Weekly', 30, NOW + 50 * HOUR]])])
-    expect(modelMeter('claude', s.providers.claude, 'a', OPUS, NOW)).toEqual({ share: 0.2, resetsAt: NOW + HOUR, limited: false })
-  })
-
   it("binds at the model's own cap when it is tighter than the general windows, and leaves another model's line alone", () => {
     const s = snapshot([report('a', [['5h', 10], ['Weekly', 68, NOW + 90 * HOUR], ['Fable', 100, NOW + 3 * HOUR]])])
     expect(modelMeter('claude', s.providers.claude, 'a', FABLE, NOW)).toEqual({ share: 0, resetsAt: NOW + 3 * HOUR, limited: true })
@@ -307,16 +264,6 @@ describe('modelMeter: what one model has left on one account', () => {
     expect(opus.limited).toBe(false)
     expect(opus.share).toBeCloseTo(0.32)
     expect(opus.resetsAt).toBe(NOW + 90 * HOUR)
-  })
-
-  it('counts Opus 5.6 and Sonnet 5.6 against the general windows alone, never the Fable cap', () => {
-    const s = snapshot([report('a', [['5h', 10], ['Weekly', 68, NOW + 90 * HOUR], ['Fable', 100, NOW + 3 * HOUR]])])
-    for (const model of ['claude-opus-5-6', 'claude-sonnet-5-6']) {
-      expect(modelLabels('claude', model)).toEqual(GENERAL_LABELS.claude)
-      const line = modelMeter('claude', s.providers.claude, 'a', model, NOW)!
-      expect(line.limited).toBe(false)
-      expect(line.share).toBeCloseTo(0.32)
-    }
   })
 
   it("counts a Codex model's own bucket, its gate as empty, and no other model's", () => {

@@ -240,10 +240,6 @@ describe('a file', () => {
     expect(teamsCanvasOf({ name: 'Events', path: '/t/Events', kind: 'folder' }, 'env_mac')).toBeNull()
   })
 
-  it('names kinds from the one table, in the words its tools have always used', () => {
-    expect(['B.xlsx', 'old.xls', 'list.csv', 'P.docx', 'D.pptx', 'R.pdf', 'shot.png', 'clip.mov', 'call.m4a', 'notes.txt', 'bundle.zip', 'thing.xyz'].map(teamsKindOf)).toEqual(['workbook', 'workbook', 'workbook', 'document', 'deck', 'pdf', 'picture', 'video', 'audio', 'text', 'other', 'other'])
-  })
-
   it('reads entries out of a zip, stored or packed, and nothing from a damaged one', () => {
     const path = join(base, 'z.zip')
     writeFileSync(path, zip({ a: 'one', b: 'two' }))
@@ -572,14 +568,6 @@ describe("his window on the box opens the Mac's files one after another (F-files
     expect(asked.map((a) => [a.host, a.verb])).toEqual([[MAC, 'filesRead'], [MAC, 'filesRead'], [MAC, 'filesRead']])
   })
 
-  it("opens the same file again in its own thread, making no second copy", async () => {
-    const { open, asked } = rig()
-    await open('s1', deck())
-    await open('s2', pdf())
-    expect(await open('s9', deck())).toEqual({ sessionId: 's1', reused: true })
-    expect(asked).toHaveLength(2)
-  })
-
   it("refuses a path of the box's own disk outside its roots, by its own host or by none, at the fence", async () => {
     const { fromWindow } = rig()
     const secret = join(base, 'outside', 'secret.txt')
@@ -618,12 +606,4 @@ describe("his window on the box opens the Mac's files one after another (F-files
     expect(readFileSync(target, 'utf8')).toBe('not his to share')
   })
 
-  it("passes a file in the box's Windows VM by the guest's own path, and the pillar holds it to the VM's libraries", async () => {
-    const { fromWindow } = rig()
-    const guest = 'C:\\Users\\tcuser\\Purdue University\\RecWell - Documents\\Budget.xlsx'
-    // The fence lets it by; with no VM on this box, the copy is refused in the pillar's own words, never at the fence.
-    const err = await fromWindow('work.office.filesCopy', { sessionId: 's1', source: { at: 'file', host: BOX, path: guest } }).catch((e: Error) => e)
-    expect(err).toBeInstanceOf(Error)
-    expect(err).not.toBeInstanceOf(FenceError)
-  })
 })

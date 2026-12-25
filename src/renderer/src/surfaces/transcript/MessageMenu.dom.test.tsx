@@ -61,16 +61,6 @@ describe("a message's menu", () => {
     expect(screen.queryAllByRole("menuitem")).toEqual([]);
   });
 
-  it("with no thread around it, only copies", async () => {
-    render(
-      <MessageMenu source={() => null} onCopy={() => {}}>
-        <div data-testid="message">words</div>
-      </MessageMenu>,
-    );
-    await rightClick(screen.getByTestId("message"));
-    expect(rows()).toEqual(["Copy message"]);
-  });
-
   it("the Send icon opens the same two rows, the source read at the press", async () => {
     let seq = 1;
     render(<SendMessageButton source={() => ({ ...SOURCE, seq })} />);

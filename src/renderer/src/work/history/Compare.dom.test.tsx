@@ -39,11 +39,6 @@ describe("a formatting change in a compare", () => {
     expect(two.queryAllByText("Budget")).toHaveLength(0);
   });
 
-  it("says nothing under a block whose words alone changed", () => {
-    const view = render(<CompareDoc diff={diffBlocks([before[2]!], [after[2]!])} layout="one" current={0} title="Budget" />);
-    expect(view.container.querySelector("[data-format-words]")).toBeNull();
-  });
-
   it("draws the newer side in its style: a Title on the title step, a centred line centred, the older side as it was", () => {
     const aligned = diffBlocks([...before, block("c", "paragraph", {}, text("Matches start on the hour"))], [...after, block("c", "paragraph", { textAlignment: "center" }, text("Matches start on the hour"))]);
     const shape = (root: HTMLElement, words: string) => [...root.querySelectorAll("div.relative")].find((el) => el.textContent === words)!.className;

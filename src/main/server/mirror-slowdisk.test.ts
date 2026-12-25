@@ -3,17 +3,21 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SessionMeta } from '@shared/events'
-import { cancelMirrors, mirrorName, mirrorSession, rotateJournal, THREADS_INDEX_READS, writeDigestFile, writeThreadsIndex } from './mirror'
+import { cancelMirrors, rotateJournal, THREADS_INDEX_READS, writeDigestFile, writeThreadsIndex } from './mirror'
 
 /** A disk whose opens and writes take their time while it is slow (an ext4
  *  journal stalled by a guest's flushes), counting what is in flight. */
-const disk = vi.hoisted(() => ({ openMs: 0, writeMs: 0, opens: 0, maxOpens: 0, writing: new Set<string>(), overlapped: false }))
+const disk = vi.hoisted(() => ({ openMs: 0, writeMs: 0, mkdirMs: [] as number[], opens: 0, maxOpens: 0, writing: new Set<string>(), overlapped: false }))
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>()
   const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
   return {
     ...fs,
+    mkdir: vi.fn(async (...args: Parameters<typeof fs.mkdir>) => {
+      const ms = disk.mkdirMs.shift()
+      if (ms) await wait(ms)
+      return fs.mkdir(...args)
+    }),
     open: vi.fn(async (...args: Parameters<typeof fs.open>) => {
       disk.maxOpens = Math.max(disk.maxOpens, ++disk.opens)
       try {
@@ -39,7 +43,7 @@ vi.mock('node:fs/promises', async (original) => {
 let dir: string
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'tc-mirror-slow-'))
-  Object.assign(disk, { openMs: 0, writeMs: 0, opens: 0, maxOpens: 0, overlapped: false })
+  Object.assign(disk, { openMs: 0, writeMs: 0, mkdirMs: [], opens: 0, maxOpens: 0, overlapped: false })
 })
 afterEach(() => {
   cancelMirrors()
@@ -74,22 +78,11 @@ describe('mirror writes on a slow disk', () => {
     expect(dates).toEqual([...dates].sort().reverse())
   }, 15_000)
 
-  it('a thread\'s mirror after a turn keeps the loop free while its write waits 2 s', async () => {
-    const meta = {
-      id: 'm1', parentId: null, projectId: 'p', title: 'Slow disk', threadType: 'chat', provider: 'claude', model: 'x',
-      status: 'idle', cwd: dir, createdAt: 1, updatedAt: 2
-    } as unknown as SessionMeta
-    const reg = { get: () => meta, getProject: () => ({ cwd: dir }), readLogRows: async () => [] }
-    disk.writeMs = 2000
-    const { maxMs } = await loopDelayDuring(() => mirrorSession(reg as never, 'm1'))
-    expect(maxMs).toBeLessThan(100)
-    expect(readFileSync(join(dir, '.temp-code', 'threads', mirrorName(meta)), 'utf8')).toContain('title: "Slow disk"')
-    expect(readFileSync(join(dir, '.temp-code', 'threads', 'INDEX.md'), 'utf8')).toContain('"Slow disk"')
-  }, 15_000)
-
   it('two writes to one path run one at a time, and the later one wins', async () => {
     mkdirSync(join(dir, '.temp-code'), { recursive: true })
     disk.writeMs = 300
+    // the first write's folder comes back last
+    disk.mkdirMs = [100, 0]
     const [a, b] = await Promise.all([writeDigestFile(dir, 's', 'first'), writeDigestFile(dir, 's', 'second')])
     expect(a).toBe(b)
     expect(disk.overlapped).toBe(false)

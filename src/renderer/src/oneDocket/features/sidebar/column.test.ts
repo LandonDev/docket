@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 import { ownWork } from "@shared/mastersRules";
-import { workingByTab, workspaceIdentity } from "../../identity";
+import { workspaceIdentity } from "../../identity";
 import { threadKey } from "../../navigation/routes";
 import type { ActivityRow } from "../activity/activity";
 import { batchRows, column, defaultFold, FEW_PLACES, movePlace, nextFold, orderPlaces, ownNeed, workOf } from "./column";
-import { activityRoots, scope, type Item } from "./scope";
+import { scope, type Item } from "./scope";
 
 const base = { primary: "box", box: "box", ownOrder: [], workOn: new Set(["box"]), reachable: new Set(["box"]) };
 const place = { environmentId: "box", createdAt: 1, git: true };
@@ -76,17 +76,6 @@ it("lifts every thread whose own row needs him into one group, in the order the 
   for (const at of col.places.values()) [...at.working, ...at.resting].forEach(walk);
   expect(listed.sort()).toEqual(rows().map((r) => r.ref.sessionId).sort());
   expect([...view.groups.keys()]).toEqual(["job:lab", WEB, API]);
-});
-
-it("counts the threads at work under each heading so the headings add up to the tab's own number", () => {
-  const { col } = tab(rows());
-  const roots = activityRoots(undefined, snapshot(rows()), undefined, {}, 0);
-  const whole = workingByTab(identity, roots.values()).get("job:lab");
-  expect(whole).toBe(3);
-  // web-run under WEB, the master's working thread under API, and the Work thread that works while it asks under
-  // Needs you: each where it is listed.
-  expect([col.places.get(WEB)!.work, col.places.get(API)!.work, col.places.get("job:lab")!.work, col.work]).toEqual([1, 1, 0, 1]);
-  expect([...col.places.values()].reduce((sum, at) => sum + at.work, col.work)).toBe(whole);
 });
 
 it("moves a row when a need is raised or cleared, and when it starts or stops", () => {

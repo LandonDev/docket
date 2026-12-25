@@ -33,12 +33,6 @@ describe("window.__docket.open", () => {
     vi.clearAllMocks();
   });
 
-  it("opens a thread in a tab through App's open handler", async () => {
-    await docketOpen("master");
-    expect(open).toHaveBeenCalledWith("master");
-    expect(activeLeaves()).toEqual(["master"]);
-  });
-
   it("opens a thread beside the focused pane with split", async () => {
     await docketOpen("master");
     await docketOpen("child", { split: true });

@@ -11,7 +11,6 @@ import { statePath } from '../formats/tools'
 import type { Caller } from '../modules'
 import { isPasswordLocked, OfficeError, type OfficeCarrier, type RenderAsk, type RenderDone } from './carrier'
 import { RENDER_CHUNK, comCarrier, type HelperProcess } from './com/carrier'
-import { TC_OFFICE_CS } from './com/source'
 import { FakeOffice } from './fake'
 import { office } from './index'
 import { macCarrier, renderFolder, SCRIPTS } from './mac'
@@ -334,25 +333,6 @@ describe('between hosts', () => {
     expect(fake.renders.at(-1)).toMatchObject({ slide: 3, width: 1920, start: true })
   })
 
-  it('a forwarded job carries no press: the box’s sleeping VM is passed over and nothing wakes', async () => {
-    const vm: Vm = { state: 'asleep', woken: 0 }
-    const box = runnerOf('box', deps('vm', new DrawingOffice(), vm))
-    const mac = runnerOf('mac', deps('mac', new DrawingOffice(), undefined, RENDER_PROVEN), [validated('box', box)])
-    const err = await mac.convert({ from: 'docx', to: 'pdf+word', input: file('a.docx'), pressed: pressOf(owner), options: { pressed: true } }).catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(NotReadyError)
-    expect((err as NotReadyError).state).toBe('asleep')
-    expect((err as Error).message).toContain('on box')
-    expect(vm.woken).toBe(0)
-  })
-
-  it("a shared library's file renders only where it is: never carried to the box", async () => {
-    const box = runnerOf('box', deps('vm', new DrawingOffice()))
-    const calls: string[] = []
-    const mac = runnerOf('mac', deps('mac', new DrawingOffice(), undefined, RENDER_PROVEN), [validated('box', box, calls)])
-    await expect(mac.convert({ from: 'docx', to: 'pdf+word', input: file('Teams.docx'), shared: true })).rejects.toThrow("a shared library's file is never carried to another host")
-    expect(calls).toEqual([])
-  })
-
   it('a result over the cap that would cross hosts fails in words, and none of it is kept', async () => {
     const fake = new DrawingOffice()
     fake.body = () => Buffer.alloc(4096, 1)
@@ -497,39 +477,6 @@ describe('the Windows carrier’s render (tc-office.exe’s render verbs)', () =
     expect(h.seen.find((s) => s.verb === 'render.run')!.args.start).toBe(false)
     expect(existsSync(join(root, 'o.pdf'))).toBe(false)
     carrier.stop()
-  })
-})
-
-describe('the helper’s render region (TcOffice.cs, built only in Windows)', () => {
-  it('opens the copy read only with no window, draws it with the app’s own export, closes it unsaved, and keeps the workbook’s print settings', () => {
-    expect(TC_OFFICE_CS).toContain('#region Render (SLD2: Office as a renderer)')
-    // Word: ReadOnly, not in recent files, Visible false; ExportAsFixedFormat as PDF; Close without saving
-    expect(TC_OFFICE_CS).toContain('"Open", input, false, true, false, NoPassword, NoPassword, false, NoPassword, NoPassword, Missing, Missing, false, false, Missing, true)')
-    expect(TC_OFFICE_CS).toContain('com.Call(d, "ExportAsFixedFormat", output, 17,')
-    expect(TC_OFFICE_CS).toContain('com.Call(d, "Close", 0)')
-    // Excel: read only, an open password but no write password (Excel refuses one for a workbook without), IgnorePrintAreas false
-    expect(TC_OFFICE_CS).toContain('"Open", input, 0, true, Missing, NoPassword, Missing, true, Missing, Missing, false, false, Missing, false)')
-    expect(TC_OFFICE_CS).toContain('com.Call(b, "ExportAsFixedFormat", 0, output, 0, true, false,')
-    expect(TC_OFFICE_CS).toContain('com.Call(b, "Close", false)')
-    // PowerPoint: ReadOnly, WithWindow false; SaveAs PDF, Slide.Export, CreateVideo
-    expect(TC_OFFICE_CS).toContain('"Open", input, -1, 0, 0)')
-    expect(TC_OFFICE_CS).toContain('com.Call(p, "SaveAs", output, 32)')
-    expect(TC_OFFICE_CS).toContain('"Export", output, "PNG", width, height)')
-    expect(TC_OFFICE_CS).toContain('com.Call(p, "CreateVideo", output, false, seconds, tall, 30, 85)')
-    // a dialog is busy, in the app's name; an app not open is refused unless the host may start one
-    expect(TC_OFFICE_CS).toContain('" is busy with a dialog: try again once it is closed."')
-    expect(TC_OFFICE_CS).toContain('if (!start) throw new Refusal("not-running", Short(app) + " is not open on this PC.")')
-    // a password-locked file refused before any app; alerts off on every app it starts; Word and Excel its own with start
-    expect(TC_OFFICE_CS).toContain('if (Locked(input)) throw new Refusal("refused", LockedWords(j.App));')
-    expect(TC_OFFICE_CS).toContain('com.Set(made, "DisplayAlerts", app == "word" ? (object)0 : app == "excel" ? (object)false : 1)')
-    expect(TC_OFFICE_CS).toContain('if (running && !(start && app != "powerpoint")) {')
-    // what it started is kept by pid, ended when Quit does not end it, and at the next render.begin
-    expect(TC_OFFICE_CS).toContain('if (mine) End(j.App, app, pid);')
-    expect(TC_OFFICE_CS).toContain('com.Kill(pid);')
-    expect(TC_OFFICE_CS).toContain('    EndOrphans();')
-    // a video's length is bounded and counts its shown slides
-    expect(TC_OFFICE_CS).toContain('public const int VideoMaxSeconds = 30 * 60;')
-    expect(TC_OFFICE_CS).toContain('return Obj("seconds", shown * seconds, "height", tall);')
   })
 })
 

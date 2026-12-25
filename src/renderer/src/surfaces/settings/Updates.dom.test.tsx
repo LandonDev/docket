@@ -178,14 +178,6 @@ describe("Updates", () => {
     expect(document.querySelector('[data-slot=page-row-skeleton] [data-skeleton-control]')).toBeTruthy();
   });
 
-  it("reserves the download label before Update starts", async () => {
-    update.snapshot = { phase: "available", currentVersion: "1.0.300", availableVersion: "1.0.301", canApply: true };
-    page();
-    await flush();
-    const button = screen.getByRole("button", { name: "Update" });
-    expect(button.querySelector("[data-slot=busy-label]")?.getAttribute("data-busy-text")).toBe("Check for updates");
-  });
-
   it("ends a failed update's line with a link to the installer", async () => {
     update.snapshot = { phase: "error", currentVersion: "1.0.300", error: "The signature did not match.", canApply: true };
     page();

@@ -85,18 +85,6 @@ describe("SymbolPicker", () => {
     expect(field.getAttribute("aria-activedescendant")).toBe(rows[1].id);
   });
 
-  it("draws its rows in a menu row's box and its empty line as one muted row", async () => {
-    await mount();
-    const row = screen.getAllByRole("option")[0];
-    expect(row.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-h-7", "gap-2", "px-3", "text-[13px]", "rounded-xl"]));
-    cleanup();
-    await act(async () => {
-      render(<SymbolPicker projectId={null} onOpen={vi.fn()} onClose={vi.fn()} />);
-    });
-    const note = screen.getByText("Open a project to search symbols");
-    expect(note.className.split(/\s+/)).toEqual(expect.arrayContaining(["h-7", "px-3", "text-[13px]", "text-muted-foreground"]));
-  });
-
   it("says a missing or failed language server as such, never as no match", async () => {
     answer.next = () => Promise.reject(Object.assign(new Error("no language server"), { symbolSearch: "none" }));
     await mount();

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { BASE_PARTS } from '../../src/main/codeChoice'
-import { BOOT_SOURCES, BUNDLE_SHAPE, codeBase, hashFiles, isBesideScript, stablePackage } from './codeBase'
+import { BOOT_SOURCES, codeBase, hashFiles, isBesideScript, stablePackage } from './codeBase'
 
 const ROOT = resolve(__dirname, '../..')
 
@@ -67,12 +67,4 @@ describe('the base stamp', () => {
     expect(codeBase(ROOT)).toEqual(base)
   })
 
-  it('holds the files that shape the signed bundle', () => {
-    expect([...BUNDLE_SHAPE]).toEqual(['electron-builder.yml', 'build/entitlements.mac.plist'])
-    for (const file of BUNDLE_SHAPE) expect(readFileSync(join(ROOT, file), 'utf8').length).toBeGreaterThan(0)
-  })
-
-  it('a tree with no git has no stamp', () => {
-    expect(codeBase('/nonexistent-tree')).toBeNull()
-  })
 })

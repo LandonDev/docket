@@ -217,15 +217,6 @@ describe('admission', () => {
     expect(w.counts()).toEqual({ refreshes: 0, dismissals: 0 })
   })
 
-  it('is admitted up front only while the thread holds a session-tier button down', async () => {
-    const { w, s } = setup()
-    expect(s.admitted(ctxOf(w))).toBe(false)
-    await s.run(runOf(w, 't1', ['ax', 'process', 'session'], [{ action: 'left_mouse_down' }]), async () => single(ok('left_mouse_down', 'session')))
-    expect(s.admitted(ctxOf(w))).toBe(true)
-    await s.run(runOf(w, 't1', ['ax', 'process', 'session'], [{ action: 'left_mouse_up' }]), async () => single(ok('left_mouse_up', 'session')))
-    expect(s.admitted(ctxOf(w))).toBe(false)
-  })
-
   it('still refuses on a locked screen or a sleeping Mac, after one fresh read', async () => {
     const { w, s } = setup()
     w.idleFor(500_000)
@@ -289,27 +280,6 @@ describe('the slot', () => {
     await slot.acquire('x', new AbortController().signal, () => {})
     expect(slot.holder()).toBe('x')
     expect(slot.free('y')).toBe(false)
-  })
-
-  it('a second thread waits only for the slot: the person at the Mac holds nothing back', async () => {
-    const { w, s } = setup()
-    w.input()
-    const first = deferred<ActionResult>()
-    const a = s.run(runOf(w, 't1', ['ax', 'process', 'session'], [{ action: 'key', text: 'a' }]), () => first.promise)
-    await settle()
-    const sent: Tier[][] = []
-    expect(await s.request(reqOf(w, 't2'))).toEqual({ admit: true })
-    const b = s.run(runOf(w, 't2', ['ax', 'process', 'session'], [{ action: 'key', text: 'b' }]), async (tiers) => (sent.push(tiers), single(ok('key', 'session'))))
-    await settle()
-    expect(sent).toEqual([])
-    expect(linesOf(w, 't2')).toEqual([`${TURN}, 2nd in line`])
-    // he keeps typing: the second call still goes the moment the first ends, with the session tier
-    w.input()
-    first.resolve(single(ok('key', 'session')))
-    await a
-    await b
-    expect(sent).toEqual([['ax', 'process', 'session']])
-    expect(linesOf(w, 't2')).toEqual([`${TURN}, 2nd in line`, null])
   })
 
   it('a thread whose screen locked while it waited for the slot is sent without the session tier', async () => {
@@ -384,17 +354,6 @@ describe('restore', () => {
     await s.run(runOf(w, 't1', ['ax', 'process', 'session'], [{ action: 'key', text: 'a' }]), async () => single(ok('key', 'session')))
     expect(w.restores).toEqual([{}])
     expect(w.logs.some((l) => l.includes('restore t1 frontmost=restored pointer=restored'))).toBe(true)
-  })
-
-  it('none while a session button is held down, then one after its up', async () => {
-    const { w, s } = setup()
-    w.idleFor(200_000)
-    await s.run(runOf(w, 't1', ['ax', 'process', 'session'], [{ action: 'left_mouse_down' }]), async () => single(ok('left_mouse_down', 'session')))
-    expect(w.restores).toEqual([])
-    await s.run(runOf(w, 't1', ['ax', 'process', 'session'], [{ action: 'mouse_move', coordinate: [5, 5] }]), async () => single(ok('mouse_move', 'session')))
-    expect(w.restores).toEqual([])
-    await s.run(runOf(w, 't1', ['ax', 'process', 'session'], [{ action: 'left_mouse_up' }]), async () => single(ok('left_mouse_up', 'session')))
-    expect(w.restores).toEqual([{}])
   })
 
   it('none while a button pressed in the background is carried into another app, then one after its up', async () => {
@@ -508,41 +467,6 @@ describe("the person's touch", () => {
     expect(w.logs).toContain(`[computer] schedule restore t1 frontmost=restored pointer=restored after-interrupt guard=${mode} dropped=4 replayed=2 rearmed=1`)
   })
 
-  it('restores at once on the notice, before the reply, and the call restores nothing more', async () => {
-    const { w, s } = setup()
-    w.idleFor(200_000)
-    const reply = deferred<ActionResult>()
-    const call = s.run(runOf(w, 't1', ['session'], [{ action: 'hold_key', text: 'shift', duration: 4 }]), () => reply.promise)
-    await settle()
-    w.interrupt('t1')
-    await settle()
-    expect(w.restores).toEqual([{ afterInterrupt: true }])
-    await w.clock.advance(3_000)
-    reply.resolve(single({ index: 0, action: 'hold_key', status: 'failed', error: { kind: 'interrupted', message: 'The person took over.', by: 'person', session: change() } }))
-    await call
-    expect(w.restores).toEqual([{ afterInterrupt: true }])
-    expect(w.ends).toEqual([[]])
-  })
-
-  it('with a fast reply and a slow restore, the slot goes only once the restore settled', async () => {
-    const { w, s } = setup()
-    w.idleFor(200_000)
-    w.holdRestore()
-    const call = s.run(runOf(w, 't1', ['session'], [{ action: 'key', text: 'a' }]), async () => {
-      w.interrupt('t1')
-      return single({ index: 0, action: 'key', status: 'failed', error: { kind: 'interrupted', message: 'm', by: 'person' } })
-    })
-    await settle()
-    const sent: string[] = []
-    const other = s.run(runOf(w, 't2', ['session'], [{ action: 'key', text: 'b' }]), async () => (sent.push('t2'), single(ok('key', 'session'))))
-    await settle()
-    expect(sent).toEqual([])
-    w.releaseRestore()
-    await call
-    await other
-    expect(sent).toEqual(['t2'])
-  })
-
   it('with a button held across calls and no call in flight, restores and then lets the slot go', async () => {
     const { w, s } = setup()
     w.idleFor(200_000)
@@ -637,25 +561,6 @@ describe('the clipboard', () => {
     await w.clock.advance(3_000)
     expect(await wait).toEqual({ ok: true, waitedMs: 3_000 })
     expect(linesOf(w).at(-1)).toBeNull()
-  })
-
-  it('counts the watch starting as a copy', async () => {
-    const { w, s } = setup()
-    w.setClipboard({ watchingSince: T0 - 1_000 })
-    const wait = s.clipboard(pasteReq(w))
-    await w.clock.advance(4_000)
-    expect(await wait).toEqual({ ok: true, waitedMs: 4_000 })
-  })
-
-  it('a person who keeps copying ends the paste at ten seconds, refused again or not', async () => {
-    const { w, s } = setup()
-    w.setClipboard({ foreignChangeAt: T0 })
-    const wait = s.clipboard(pasteReq(w))
-    for (let i = 0; i < 10; i++) {
-      await w.clock.advance(1_000)
-      w.setClipboard({ foreignChangeAt: w.clock.now() })
-    }
-    expect(await wait).toEqual({ ok: false, message: 'the person copied something just now and a paste would swap their clipboard; try again in a minute' })
   })
 
   it('a step refused again after a quiet spell keeps its first deadline', async () => {

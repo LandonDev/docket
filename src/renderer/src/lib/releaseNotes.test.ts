@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatReleaseDate, releaseNotesTitle } from "./releaseNotes";
+import { formatReleaseDate } from "./releaseNotes";
 import { presentReleaseNotes, releaseNotesForVersion, releaseNotesMarkdown } from "./releaseNotesParse";
 import { BUNDLED_RELEASE } from "./bundledRelease";
 
@@ -41,18 +41,6 @@ describe("releaseNotesForVersion", () => {
     });
   });
 
-  it("extracts only the requested release", () => {
-    const release = releaseNotesForVersion("0.1.2", fixture);
-
-    expect(release?.source).toEqual({ version: "0.1.2" });
-    expect(releaseNotesTitle(release!.source.version)).toBe(
-      "What's new in release 0.1.2",
-    );
-    expect(release?.markdown).toContain("## [0.1.2]");
-    expect(release?.markdown).not.toContain("## [0.1.3]");
-    expect(release?.markdown).not.toContain("## [0.1.1]");
-  });
-
   it.each(["", "   ", "Unreleased", "9.9.9"])(
     "returns null for unavailable version %j",
     (version) => {
@@ -84,11 +72,6 @@ describe("releaseNotesForVersion", () => {
     expect(releaseNotesForVersion("9.1.0", "## 9.1.01\n\nNo.")).toBeNull();
   });
 
-  it("extracts the final release through the end of the changelog", () => {
-    const release = releaseNotesForVersion("0.1.1", fixture);
-    expect(release?.markdown).toContain("Older fix.");
-  });
-
   it("escapes the requested version before matching", () => {
     expect(
       releaseNotesForVersion("0.1.2+test", "## [0.1.2+test]\n\nExact."),
@@ -96,15 +79,6 @@ describe("releaseNotesForVersion", () => {
       source: { version: "0.1.2+test" },
       markdown: "## [0.1.2+test]\n\nExact.",
     });
-  });
-});
-
-describe("releaseNotesMarkdown", () => {
-  it("resolves a stored source against a supplied changelog", () => {
-    const release = releaseNotesForVersion("0.1.2", fixture);
-    expect(releaseNotesMarkdown(release!.source, fixture)).toBe(
-      release?.markdown,
-    );
   });
 });
 
@@ -125,9 +99,6 @@ describe("presentReleaseNotes", () => {
     });
   });
 
-  it("returns null when the version is missing", () => {
-    expect(presentReleaseNotes("9.9.9", fixture)).toBeNull();
-  });
 });
 
 describe("formatReleaseDate", () => {

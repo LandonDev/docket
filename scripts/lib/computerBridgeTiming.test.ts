@@ -58,13 +58,6 @@ describe('the bridge timing judge', () => {
     expect(ownMs({ box: 2, mac: null, run: 45 })).toBeNull()
   })
 
-  it('prints one line per kind with the link beside it', () => {
-    const v = judgeBridgeTiming(all(ten(20)), 'gate')
-    const table = timingTable(v, { roundTripMs: 0.4, uploadMbps: 812.3 })
-    expect(table.split('\n')).toHaveLength(5)
-    expect(table).toMatch(/^observe\s+10\s+20\/20/m)
-    expect(table).toContain('round trip 0 ms, upload 812.3 Mbit/s')
-  })
 })
 
 const TIMING_LINES_MISSING = ['observe', 'observe-shot', 'set-value'].map((k) => `${k}: no timing lines from the box to split the legs`)

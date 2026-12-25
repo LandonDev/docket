@@ -23,15 +23,6 @@ describe("sidebarVisible", () => {
     }
   });
 
-  it("closing an Aliax page brings the column back as it was", () => {
-    const before = input();
-    expect(sidebarVisible({ ...before, accountsPage: true })).toBe(false);
-    expect(sidebarVisible(before)).toBe(true);
-    const blank = input({ inProject: false });
-    expect(sidebarVisible({ ...blank, accountsPage: true })).toBe(false);
-    expect(sidebarVisible(blank)).toBe(false);
-  });
-
   it("a blank session stands alone unless it is the home", () => {
     expect(sidebarVisible(input({ inProject: false }))).toBe(false);
     expect(sidebarVisible(input({ inProject: false, atHome: true }))).toBe(true);

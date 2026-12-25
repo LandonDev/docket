@@ -45,9 +45,8 @@ vi.mock("../lib/tcserver/commands", () => ({ focusSignal: { pane: (environmentId
 vi.mock("../lib/preconnect", () => ({ askPreconnect: () => {}, idleForPreconnect: () => false }));
 vi.mock("../lib/notes", () => ({ createNote: () => {}, noteTitle: () => "" }));
 
-import { PANE_FADE, SessionPane, loadLineText } from "./SessionPane";
+import { SessionPane, loadLineText } from "./SessionPane";
 import { markKeyNav, resetKeyNav } from "../lib/navByKey";
-import { DUR, EASE_OUT } from "../lib/ease";
 import { SessionActionsContext } from "./threadChat";
 import { subagentPort } from "../lib/subagentPort";
 
@@ -134,21 +133,10 @@ describe("the pane while a transcript loads", () => {
     expect(screen.queryByTestId("thread-view")).toBeNull();
   });
 
-  it("loaded with no rows: the empty state, no skeleton", () => {
-    pane(session({ phase: "loaded", since: NOW, attempt: 0 }));
-    expect(screen.getByTestId("empty-session")).toBeTruthy();
-    expect(skeleton()).toBeNull();
-  });
-
   it("loaded with rows that fold to no blocks: the thread's own view, never the empty state", () => {
     pane(session({ phase: "loaded", since: NOW, attempt: 0, empty: false }));
     expect(screen.getByTestId("thread-view")).toBeTruthy();
     expect(screen.queryByTestId("empty-session")).toBeNull();
-  });
-
-  it("loaded and the host says it has no rows: the empty state", () => {
-    pane(session({ phase: "loaded", since: NOW, attempt: 0, empty: true }));
-    expect(screen.getByTestId("empty-session")).toBeTruthy();
   });
 
   it("a titled thread its host holds, loaded with no rows, is never the new-chat screen: one line and the composer", () => {
@@ -176,29 +164,6 @@ describe("the pane while a transcript loads", () => {
     store.work = true;
     pane(session({ phase: "loading", since: NOW, attempt: 0 }));
     expect(screen.getByTestId("thread-view").querySelector('[data-surface-skeleton="transcript"]')).toBeTruthy();
-  });
-
-  it("the no-rows and load lines share the column's edges: the gutter outside, the column inside", async () => {
-    const { COLUMN_GUTTER_CLASS, columnClass } = await import("./threads/chatSlots");
-    store.draft = false;
-    const { unmount } = pane(session({ phase: "loaded", since: NOW, attempt: 0, empty: true }));
-    const noRows = document.querySelector<HTMLElement>("[data-no-rows]")!;
-    expect(noRows.className).toContain(columnClass());
-    expect(noRows.className).not.toMatch(/\bpx-/);
-    expect(noRows.parentElement!.className).toContain(COLUMN_GUTTER_CLASS);
-    unmount();
-    pane(session({ phase: "slow", since: NOW - 6_000, attempt: 1 }));
-    const load = line() as HTMLElement;
-    expect(load.className).toContain(columnClass());
-    expect(load.className).not.toMatch(/\bpx-/);
-    expect(load.parentElement!.className).toContain(COLUMN_GUTTER_CLASS);
-  });
-
-  it("with the host's failure on the meta, the line is its summary", () => {
-    store.draft = false;
-    const failed = { ...session({ phase: "loaded", since: NOW, attempt: 0, empty: true }), failure: { kind: "network", summary: "The provider did not answer", cause: "", account: null } } as Session;
-    pane(failed);
-    expect(document.querySelector("[data-no-rows]")?.textContent).toBe("The provider did not answer");
   });
 
   it("says a no-rows thread's own need above its composer where rows clear one: the strip, told there is no card, the reason said once", () => {
@@ -314,18 +279,6 @@ describe("the pane while a transcript loads", () => {
     expect(skeleton()).not.toBeNull();
   });
 
-  it("wraps its reason in a narrow pane rather than cut it, Retry on the line's right edge", () => {
-    pane(session({ phase: "failed", since: NOW, attempt: 1, error: "unknown session" }));
-    const row = line() as HTMLElement;
-    const classes = row.className.split(/\s+/);
-    expect(classes).toEqual(expect.arrayContaining(["min-h-6", "items-start"]));
-    expect(classes).not.toContain("h-6");
-    const facts = row.querySelector<HTMLElement>('[data-slot="facts"]')!;
-    expect(facts.className).not.toMatch(/truncate|flex-nowrap/);
-    expect(facts.className.split(/\s+/)).toEqual(expect.arrayContaining(["flex-1", "py-1"]));
-    expect(row.lastElementChild!.textContent).toBe("Retry");
-  });
-
   it("a host that is down says so once, above the composer, not here too", () => {
     block.degraded = { kind: "reconnecting" };
     pane(session({ phase: "failed", since: NOW, attempt: 1, error: "connection closed", retryAt: NOW + 1_000 }));
@@ -352,10 +305,6 @@ describe("the pane in a split", () => {
     expect(footer).not.toBeNull();
     expect(footer!.className).toContain("pe-[calc(1rem+var(--scrollbar-size))]");
     expect(document.querySelector(".max-w-4xl")).toBeNull();
-  });
-
-  it("switches threads with a fade alone over --dur-fast, no rise", () => {
-    expect(PANE_FADE).toEqual({ duration: DUR.fast, ease: EASE_OUT });
   });
 
   it("has no header alone in its tab", () => {

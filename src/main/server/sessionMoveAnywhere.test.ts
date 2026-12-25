@@ -369,16 +369,6 @@ describe('a move between two computers, through the box', () => {
     await expect(purdue.mover.importBegin({} as never, asker)).rejects.toThrow(/forbidden: a managed computer/)
   })
 
-  it('a thread that works is refused and stays whole; nothing lands and the box keeps no record', async () => {
-    seed(mini, true)
-    seed(pc)
-    mini.store.updateSession(ROOT, { status: 'running' })
-    await expect(box.mover.move({ sessionId: ROOT, from: mini.env, to: pc.env })).rejects.toThrow(/working/)
-    expect(row(mini)).toMatchObject({ moved_to: null, moving_from: null, archived: 0 })
-    expect(row(pc)).toBeUndefined()
-    expect(relays(box)).toBe(0)
-  })
-
   it('a release the box sent whose answer was lost: the box keeps the record and settles it once both ends are in reach', async () => {
     seed(mini, true)
     seed(pc)

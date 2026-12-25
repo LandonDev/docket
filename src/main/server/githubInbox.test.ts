@@ -6,7 +6,6 @@ import { openDb, Store } from './db'
 import { GhAuthError } from './github'
 import {
   buildInboxQuery,
-  chunkRepos,
   GithubInbox,
   handleGithubInbox,
   INBOX_MIN_INTERVAL_MS,
@@ -170,14 +169,6 @@ describe('buildInboxQuery', () => {
     expect(q.match(/fragment /g)).toHaveLength(3)
   })
 
-  it('chunks four repos at a time', () => {
-    expect(chunkRepos(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'])).toEqual([
-      ['a', 'b', 'c', 'd'],
-      ['e', 'f', 'g', 'h'],
-      ['i']
-    ])
-    expect(chunkRepos([])).toEqual([])
-  })
 })
 
 describe('parseInboxRepo', () => {

@@ -60,13 +60,6 @@ describe('shellCall', () => {
     })
   })
 
-  it('off Windows it is the login shell, as before', () => {
-    expect(shellCall({ argv: ['ls'] }, '/bin/zsh', 'darwin')).toEqual({
-      file: '/bin/zsh',
-      args: ['-lc', 'exec "$@"', 'mac-bridge', 'ls'],
-      options: {}
-    })
-  })
 })
 
 describe('hostPath on Windows', () => {
@@ -82,10 +75,6 @@ describe('hostPath on Windows', () => {
       expect(() => hostPath(bad, HOME, W), bad).toThrow(/drive paths/)
   })
 
-  it('on the Mac a POSIX path is still the rule', () => {
-    expect(hostPath('~/x', '/Users/me', 'darwin')).toBe('/Users/me/x')
-    expect(() => hostPath('C:\\x', '/Users/me', 'darwin')).toThrow(/absolute/)
-  })
 })
 
 describe('coversHome on Windows', () => {

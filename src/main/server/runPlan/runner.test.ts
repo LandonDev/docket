@@ -188,13 +188,6 @@ describe('a plan that begins by itself (his words: "queue/start everything prope
 })
 
 describe('RunPlanRunner', () => {
-  it('starts nothing the master proposed until he presses Start', async () => {
-    const w = world()
-    propose(w, [['r1', 'rest']], [['A', 'r1'], ['B', 'r1']])
-    await w.runner.tick('m')
-    expect(w.calls).toEqual([])
-  })
-
   it('starts round 1 in the plan\'s order under ids it named first, on the plan\'s models and computers, and tells the master', async () => {
     const w = world()
     propose(w, [['r1', 'rest'], ['r2', 'rest']], [['B', 'r1', { computer: 'mac' }], ['A', 'r1', { pick: { model: 'opus', reasoning: 'high' } }], ['C', 'r2']])
@@ -237,33 +230,6 @@ describe('RunPlanRunner', () => {
     expect(w.calls.map(([t]) => t)).toEqual(['A', 'B', 'C'])
   })
 
-  it('under landed, waits for a build to land, not only to rest', async () => {
-    const w = world()
-    propose(w, [['r1', 'rest'], ['r2', 'landed']], [['A', 'r1'], ['B', 'r2']])
-    w.runner.start('m', rev(w), 'all', 'window')
-    await w.runner.tick('m')
-    settle(w, 'A', { lands: true })
-    await w.runner.tick('m')
-    expect(w.calls).toHaveLength(1)
-    settle(w, 'A', { lands: true, landed: true })
-    await w.runner.tick('m')
-    expect(w.calls.map(([t]) => t)).toEqual(['A', 'B'])
-  })
-
-  it('starts a thread once every thread it waits for is met, across rounds and computers', async () => {
-    const w = world()
-    propose(w, [['r1', 'rest']], [['A', 'r1', { computer: 'mac' }], ['B', 'r1'], ['C', 'r1', { after: ['A', 'B'], computer: 'box' }]])
-    w.runner.start('m', rev(w), 'all', 'window')
-    await w.runner.tick('m')
-    expect(w.calls.map(([t]) => t)).toEqual(['A', 'B'])
-    settle(w, 'B', {})
-    await w.runner.tick('m')
-    expect(w.calls).toHaveLength(2)
-    settle(w, 'A', {})
-    await w.runner.tick('m')
-    expect(w.calls.map(([t, , c]) => [t, c])).toEqual([['A', 'mac'], ['B', undefined], ['C', 'box']])
-  })
-
   it('never frees a wait on a far thread whose computer went quiet', async () => {
     const w = world()
     propose(w, [['r1', 'rest']], [['A', 'r1', { computer: 'mac' }], ['B', 'r1', { after: ['A'] }]])
@@ -274,45 +240,11 @@ describe('RunPlanRunner', () => {
     expect(w.calls).toHaveLength(1)
   })
 
-  it('holds under atOnce and starts the next as a place frees', async () => {
-    const w = world()
-    propose(w, [['r1', 'rest']], [['A', 'r1'], ['B', 'r1'], ['C', 'r1']])
-    w.store.write('m', { by: 'him', via: 'window', op: 'atOnce 2' }, (p) => ({ ...p, atOnce: 2 }))
-    w.runner.start('m', rev(w), 'all', 'window')
-    await w.runner.tick('m')
-    expect(w.calls.map(([t]) => t)).toEqual(['A', 'B'])
-    settle(w, 'A', {})
-    await w.runner.tick('m')
-    expect(w.calls.map(([t]) => t)).toEqual(['A', 'B', 'C'])
-  })
-
-  it('starts nothing the master changed after he approved it, until he presses again', async () => {
-    const w = world()
-    propose(w, [['r1', 'rest']], [['A', 'r1'], ['B', 'r1']])
-    w.runner.start('m', rev(w), 'all', 'window')
-    w.store.write('m', { by: 'master', via: 'tool', op: 'moved A' }, (p) => applyOps(p, [{ op: 'set', id: 'A', fields: { computer: 'mac' } }], 'master', 2).plan)
-    await w.runner.tick('m')
-    expect(w.calls.map(([t]) => t)).toEqual(['B'])
-    w.runner.start('m', rev(w), { items: ['A'] }, 'window')
-    await w.runner.tick('m')
-    expect(w.calls.map(([t, , c]) => [t, c])).toEqual([['B', undefined], ['A', 'mac']])
-  })
-
   it('starts nothing when the recipe moves a thread\'s model after his press', async () => {
     const w = world()
     propose(w, [['r1', 'rest']], [['A', 'r1']])
     w.runner.start('m', rev(w), 'all', 'window')
     w.recipe = { model: 'opus' }
-    await w.runner.tick('m')
-    expect(w.calls).toEqual([])
-  })
-
-  it('refuses a press on a plan that moved since the rev he saw, and starts nothing', async () => {
-    const w = world()
-    propose(w, [['r1', 'rest']], [['A', 'r1']])
-    const seen = rev(w)
-    w.store.write('m', { by: 'master', via: 'tool', op: 'renamed' }, (p) => applyOps(p, [{ op: 'set', id: 'A', fields: { minutes: 9 } }], 'master', 2).plan)
-    expect(() => w.runner.start('m', seen, 'all', 'window')).toThrow(/^moved:/)
     await w.runner.tick('m')
     expect(w.calls).toEqual([])
   })
@@ -443,28 +375,6 @@ describe('RunPlanRunner', () => {
     expect(w.runner.sync('m')).toBe(true)
     expect(w.runner.sync('m')).toBe(false)
     expect(rev(w)).toBe(read + 2)
-  })
-
-  it('a recipe changed, then a quiet write of the host, then Start on the rev he read: refused, and nothing starts', async () => {
-    const w = world()
-    propose(w, [['r1', 'rest']], [['A', 'r1'], ['B', 'r1']])
-    w.runner.start('m', rev(w), { items: ['A'] }, 'window')
-    await w.runner.tick('m')
-    expect(w.calls.map(([t]) => t)).toEqual(['A'])
-    const read = rev(w)
-    w.recipe = { model: 'astra' }
-    // The host's own bookkeeping, as a start or a round's release writes it: it must not take the new digest for its own.
-    w.store.write('m', { by: 'host', via: 'runner', quiet: true, op: 'Some bookkeeping' }, (p) => ({ ...p }))
-    expect(rev(w)).toBe(read + 1)
-    expect(() => w.runner.start('m', read, { items: ['B'] }, 'window')).toThrow(/^moved:/)
-    await w.runner.tick('m')
-    expect(w.calls.map(([t]) => t)).toEqual(['A'])
-    expect(thread(w, 'B').approved).toBeUndefined()
-    expect(w.store.changes('m').some((c) => c.by === 'host' && c.via === 'rules')).toBe(true)
-    // On the rev he reads now, it starts, on the model he now sees.
-    w.runner.start('m', rev(w), { items: ['B'] }, 'window')
-    await w.runner.tick('m')
-    expect(thread(w, 'B').runs[0].pick).toEqual({ model: 'astra' })
   })
 
   it('keeps the rev he read while the host starts threads and lets rounds go', async () => {

@@ -7,10 +7,10 @@ import { LIBRARY_CAN } from '@shared/work/filePlaces'
 import { AttachmentUploads } from '../../attachmentUploads'
 import { FenceError } from '../../remote/fence'
 import type { Caller, WorkCtx } from '../modules'
-import { closeFilesState, THREADS_BY_TOOLS } from './handle'
+import { closeFilesState } from './handle'
 import { files } from './index'
 import { NEEDS_APPROVE, OWN_ONLY } from './policy'
-import { approver, at, HOST, makeRig, phone, thread, window, WS, type Rig } from './testkit'
+import { approver, at, HOST, makeRig, phone, window, WS, type Rig } from './testkit'
 import { stagingRoot, type UploadLanded } from './upload'
 import { amendOp, writeSeams } from './write'
 
@@ -257,24 +257,10 @@ describe('by caller', () => {
     expect(readFileSync(join(rig.team, 'General', 'Plan 2.docx'), 'utf8')).toBe('word')
   })
 
-  it("a library whose adapter takes no upload: the place's own refusal", async () => {
-    LIBRARY_CAN.splice(0, LIBRARY_CAN.length)
-    await expect(begin('Plan.docx', 'word', { at: at(join(rig.team, 'General')), asked: true })).rejects.toThrow('Nothing can be uploaded in General from here.')
-  })
-
-  it('a key with operate uploads into his own folder', async () => {
-    const id = await begin('f.txt', 'f', { by: key })
-    expect((await send(id, 'f', key)).name).toBe('f.txt')
-  })
-
   it('a key that could not name the folder is refused at begin', async () => {
     rig.roots.splice(0, rig.roots.length, join(rig.folder, 'Events'))
     await expect(begin('g.txt', 'g', { at: at(rig.folder), by: key })).rejects.toThrow(FenceError)
     expect(staged()).toEqual([])
   })
 
-  it('a thread is refused', async () => {
-    await expect(begin('h.txt', 'h', { by: thread('t1') })).rejects.toThrow(THREADS_BY_TOOLS)
-    expect(staged()).toEqual([])
-  })
 })

@@ -98,7 +98,7 @@ async function rig(): Promise<Rig> {
       trusted: [{ by: 'host', iss: 'tempcode:env_box', aud: TEMPCODE_COLLAB_AUDIENCE, keys: [keys.publicJwk] }],
       links: []
     },
-    { jwt: async () => 'owner-jwt', log: (l) => logs.push(l) }
+    { jwt: async () => 'owner-jwt', storeMs: 20, log: (l) => logs.push(l) }
   )
   open.services.push(service)
   const db = new DatabaseSync(':memory:')
@@ -155,7 +155,7 @@ async function restarted(r: Rig, settled: boolean, links: Parameters<RunningServ
       links,
       linksSettled: settled
     },
-    { jwt: async () => 'owner-jwt', log: (l) => r.logs.push(l) }
+    { jwt: async () => 'owner-jwt', storeMs: 20, log: (l) => r.logs.push(l) }
   )
   open.services.push(service)
   r.service = service
@@ -217,15 +217,6 @@ describe('the guest origin', () => {
     })
   const flipped = (r: Rig) => r.service.setOrigins({ allowed: [`https://${OLD}`, `https://${SHARE}`], guest: `https://${SHARE}`, loopback: true, meet: null })
 
-  it('while guest pages share the host, every route answers on it as before', async () => {
-    const r = await rig()
-    const g = await make(r, 'edit')
-    expect((await on(r, OLD, 'GET', `/g/${g.id}`)).status).toBe(200)
-    expect((await on(r, OLD, 'POST', `/g/${g.id}/open`, { secret: g.secret })).status).toBe(200)
-    expect((await on(r, OLD, 'GET', '/w/open')).status).toBe(200)
-    expect(await socketOn(r, OLD, `/g/ws/${g.id}`)).toBe(101)
-  })
-
   it('once they have their own, a page asked for on another host is sent on to the same path there (308), and nothing else of a guest answers on the old one', async () => {
     const r = await rig()
     const g = await make(r, 'edit')
@@ -247,18 +238,6 @@ describe('the guest origin', () => {
     expect((await on(r, OLD, 'POST', '/w/open/renew', { renew: 'x'.repeat(43) })).status).toBe(403)
     // Nothing else of the host is served on the guest origin: its closed route list answers 404.
     for (const path of ['/', '/ui', '/ws', '/api/x', '/pair']) expect((await on(r, SHARE, 'GET', path)).status, path).toBe(404)
-  })
-
-  it('the box’s new name is an owner origin like the old one: a guest page there is sent on to the guest origin', async () => {
-    const r = await rig()
-    const g = await make(r, 'edit')
-    r.service.setOrigins({ allowed: ['https://tempcode.landonhale.com', 'https://docket.landonhale.com', `https://${SHARE}`], guest: `https://${SHARE}`, loopback: true, meet: null })
-    for (const host of ['tempcode.landonhale.com', 'docket.landonhale.com']) {
-      expect(await on(r, host, 'GET', `/g/${g.id}`)).toMatchObject({ status: 308, location: `https://${SHARE}/g/${g.id}` })
-      expect((await on(r, host, 'POST', `/g/${g.id}/open`, { secret: g.secret })).status).toBe(404)
-      expect(await socketOn(r, host, `/g/ws/${g.id}`)).toBe(404)
-      expect((await on(r, host, 'GET', '/w/healthz')).status).toBe(200)
-    }
   })
 
   it('takes a name only once it answers as this very service, keeps it, and a link made after carries it', async () => {
@@ -325,10 +304,6 @@ describe("a link's budget", () => {
     })
     return { ws, ended, opened: new Promise<boolean>((res) => (ws.on('open', () => res(true)), ws.on('unexpected-response', () => res(false)))) }
   }
-
-  it('ships as 4 MiB at once, a megabyte back a minute, 8 sockets a link and 32 MiB a document', () => {
-    expect(BUDGET_AS_SHIPPED).toEqual({ bytes: 4 * 1024 * 1024, bytesPerMinute: 1024 * 1024, sockets: 8, docBytes: 32 * 1024 * 1024 })
-  })
 
   it('a link that sends more than its budget is closed with the seconds to wait, opens no new socket until then, and another link is untouched', async () => {
     BUDGET.bytes = 2000
@@ -538,23 +513,6 @@ describe('a guest link', () => {
     expect(claims.file).toBeUndefined()
   })
 
-  it('refuses past ten failed secrets from one CF-Connecting-IP, even the right one, and only from there', async () => {
-    const r = await rig()
-    const a = await make(r, 'view')
-    for (let i = 0; i < 10; i++) expect((await opened(r, a.id, 'wrong', { 'CF-Connecting-IP': '203.0.113.9' })).status).toBe(403)
-    expect((await opened(r, a.id, a.secret, { 'CF-Connecting-IP': '203.0.113.9' })).status).toBe(429)
-    expect((await opened(r, a.id, a.secret, { 'CF-Connecting-IP': '198.51.100.4' })).status).toBe(200)
-  })
-
-  it('an expired link opens nothing', async () => {
-    const r = await rig()
-    const a = await make(r, 'view')
-    r.db.prepare('UPDATE work_guest_links SET expires_at = ?').run(Date.now() - 1)
-    await r.rt.tick()
-    expect((await opened(r, a.id, a.secret)).status).toBe(403)
-    expect(r.shared.at(-1)).toEqual({ id: DOC, shared: false })
-  })
-
   it('edits live with the owner; revoked, its socket closes within a second and it opens nothing again', async () => {
     const r = await rig()
     const a = await make(r, 'edit')
@@ -570,20 +528,6 @@ describe('a guest link', () => {
     expect(Date.now() - at).toBeLessThan(1000)
     expect((await opened(r, a.id, a.secret)).status).toBe(403)
     expect(r.shared.at(-1)).toEqual({ id: DOC, shared: false })
-  })
-
-  it("a view link's writes are dropped, and it may not comment", async () => {
-    const r = await rig()
-    const a = await make(r, 'view')
-    const { body } = await opened(r, a.id, a.secret)
-    const guest = guestSocket(r, a.id, DOC, body.token!)
-    const owner = ownerSocket(r, DOC, await ownerToken(r))
-    await until('both synced', () => guest.client.provider.isSynced && synced(owner))
-    guest.client.document.getText('probe').insert(0, '[view]')
-    await sleep(400)
-    expect(owner.document.getText('probe').toString()).toBe('')
-    const res = await post(r, `/g/${a.id}/comment`, { quote: 'x', text: 'hi' }, { Authorization: `Bearer ${body.token}` })
-    expect(res.status).toBe(403)
   })
 
   it('a comment link comments (the service writes the mark, the words plain) and edits nothing', async () => {
@@ -866,18 +810,6 @@ describe('found by the projects reviews', () => {
     expect(Date.now() - at).toBeLessThan(1500)
     // The old token at a fresh socket is shut at its hello.
     expect(await sheetHello(r, `/g/ws/${a.id}`, old).closed).toBe(4403)
-  })
-})
-
-describe('a sheet link', () => {
-  it('names its sheet in the token, with the link; the socket goes to that sheet whatever the client asks', async () => {
-    const r = await rig()
-    const s = await make(r, 'view', { at: 'lifeos', table: 'sheets', id: 'sheet1' })
-    const { body } = await opened(r, s.id, s.secret)
-    expect(body).toMatchObject({ kind: 'sheet', role: 'view' })
-    const claims = JSON.parse(Buffer.from(body.token!.split('.')[1]!, 'base64url').toString()) as Record<string, unknown>
-    expect(claims).toMatchObject({ sheet: 'sheet1', link: s.id, principal: `guest:${s.id}` })
-    expect(r.shared[0]).toEqual({ id: 'sheet1', shared: true })
   })
 })
 

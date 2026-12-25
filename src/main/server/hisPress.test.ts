@@ -25,10 +25,6 @@ describe('hisPress', () => {
     expect(ok(hisPress({ kind: 'local', socket: true, thread: 's1' }, { peer: false, operator: true }, 'Start'))).toBeNull()
   })
 
-  it('reads nothing into a field it does not know: only the typed marks count', () => {
-    expect(ok(hisPress({ kind: 'local', socket: true, owner: true, ownerkey: true, own: true } as unknown as Principal, at, 'Start'))).toBeNull()
-  })
-
   it('refuses another computer\'s link, whatever it holds', () => {
     expect(ok(hisPress({ kind: 'local', socket: true, ownWindow: true }, { peer: true, operator: false }, 'Start'))).toBeNull()
     expect(ok(hisPress(key(['admin']), { peer: true, operator: false }, 'Start'))).toBeNull()

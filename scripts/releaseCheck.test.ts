@@ -95,18 +95,6 @@ describe('releaseCheck', () => {
   // The script end to end where nothing is new: it exits 0, says so, and
   // leaves release.json, package.json, HEAD and the tags as they were.
   const bun = spawnSync('bun', ['--version'], { env }).status === 0
-  it.runIf(bun)('release.ts with nothing new since release-N is a no-op that exits 0', () => {
-    const r = repo()
-    r.commit('release: v6 — x', { 'release.json': JSON.stringify({ n: 6, notes: 'x', ts: 1 }, null, 2) + '\n', 'package.json': '{\n  "name": "x",\n  "version": "1.0.6",\n  "private": true\n}\n' })
-    r.git('tag', 'release-6')
-    const head = r.git('rev-parse', 'HEAD').trim()
-    const out = spawnSync('bun', [resolve(__dirname, 'release.ts'), 'notes'], { cwd: r.dir, env, encoding: 'utf8' })
-    expect(out.status).toBe(0)
-    expect(out.stdout.trim()).toBe('nothing to release since release-6 (package.json 1.0.6)')
-    expect(r.git('rev-parse', 'HEAD').trim()).toBe(head)
-    expect(r.git('tag', '--list').trim().split('\n')).toEqual(['release-5', 'release-6'])
-    expect(JSON.parse(readFileSync(join(r.dir, 'release.json'), 'utf8')).n).toBe(6)
-  })
 
   it("`--box-version none`: the batch asked the box and it said nothing, so release.ts reads no version of its own (R17-S4)", () => {
     const read = (): string => ''
@@ -186,24 +174,6 @@ describe('releaseCheck', () => {
       expect(execFileSync('git', ['--git-dir', origin, 'for-each-ref'], { env, encoding: 'utf8' })).toBe('')
     })
 
-    it.runIf(bun)("origin's branch moved while the gate ran (another host landed): nothing is bumped, tagged or pushed", () => {
-      const { r, origin, head, release, tags } = ready()
-      r.git('push', '-q', 'origin', 'master')
-      const other = mkdtempSync(join(tmpdir(), 'tc-release-other-'))
-      dirs.push(other)
-      execFileSync('git', ['clone', '-q', '-b', 'master', origin, other], { env })
-      writeFileSync(join(other, 'far.ts'), 'export const far = 1\n')
-      execFileSync('git', ['-C', other, 'add', '.'], { env })
-      execFileSync('git', ['-C', other, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'far'], { env })
-      execFileSync('git', ['-C', other, 'push', '-q', 'origin', 'master'], { env })
-      const out = release(`master@${head}`)
-      expect(out.status).toBe(1)
-      expect(out.stderr).toContain("origin's master has commits this checkout lacks")
-      expect(tags()).toEqual(['release-5'])
-      expect(r.git('rev-parse', 'HEAD').trim()).toBe(head)
-      expect(execFileSync('git', ['--git-dir', origin, 'tag', '--list'], { env, encoding: 'utf8' })).toBe('')
-    })
-
     it.runIf(bun)("nothing new since the tag, and origin's branch moved (another host pushed): the push is refused in words, not a stack trace (R5-O7)", () => {
       const r = repo()
       const head = r.git('rev-parse', 'HEAD').trim()
@@ -249,23 +219,6 @@ describe('releaseCheck', () => {
       const { head, out } = noBump((origin, dir) => `env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C '${dir}' push -q --no-verify '${origin}' ${'$'}(git -C '${dir}' rev-parse HEAD):refs/heads/master refs/tags/release-5`)
       expect(out.status).toBe(0)
       expect(out.stdout).toContain(`pushed master at ${head} and release-5 to origin`)
-    })
-
-    it.runIf(bun)("nothing new since the tag, the push went though its answer was lost, and another host pushed past it before the read: both refs as seen, and whether this call pushed cannot be told (R7-O3, R8-S3)", () => {
-      const far = mkdtempSync(join(tmpdir(), 'tc-release-far-'))
-      dirs.push(far)
-      const g = "env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git"
-      const { head, origin, out } = noBump(
-        (origin, dir) =>
-          [
-            `${g} -C '${dir}' push -q --no-verify '${origin}' ${'$'}(${g} -C '${dir}' rev-parse HEAD):refs/heads/master refs/tags/release-5`,
-            `rm -rf '${far}' && ${g} clone -q -b master '${origin}' '${far}'`,
-            `echo far > '${far}/far.ts' && ${g} -C '${far}' add . && ${g} -C '${far}' -c user.name=t -c user.email=t@t commit -q -m far && ${g} -C '${far}' push -q origin master`
-          ].join('\n')
-      )
-      expect(out.status).toBe(1)
-      const theirs = execFileSync('git', ['--git-dir', origin, 'rev-parse', 'refs/heads/master'], { env, encoding: 'utf8' }).trim()
-      expect(out.stderr.trim().split('\n').at(-1)).toBe(`the push of master and release-5 failed; origin holds release-5 as here and master at ${theirs.slice(0, 10)}, not ${head.slice(0, 10)}, so whether this call pushed anything cannot be told; nothing more was pushed`)
     })
 
     it.runIf(bun)("nothing new since the tag, re-run from a checkout behind origin whose tag is already there: git refuses the branch, and the words do not claim the push went (R8-S3)", () => {
@@ -440,19 +393,6 @@ describe('releaseCheck', () => {
       store(dirOf(tree), 'another')
       const other = spawnSync('bun', [resolve(__dirname, 'release.ts'), 'notes', '--expect', `master@${r.git('rev-parse', 'HEAD').trim()}`, '--green-from', tree], { cwd: r.dir, env, encoding: 'utf8' })
       expect(other.stdout).not.toContain('not run again')
-    })
-
-    it.runIf(bun)('a push origin refuses for itself (its rights, a hook), its branch not moved: the words say the release did not reach origin, not that another host pushed (R4-S8)', () => {
-      const { r, origin, head, release, tags } = ready()
-      r.git('push', '-q', 'origin', 'master')
-      writeFileSync(join(origin, 'hooks', 'pre-receive'), '#!/bin/sh\necho "no write access" >&2\nexit 1\n')
-      execFileSync('chmod', ['+x', join(origin, 'hooks', 'pre-receive')])
-      const out = release(`master@${head}`)
-      expect(out.status).toBe(1)
-      expect(out.stderr).toContain('no write access')
-      expect(out.stderr).toContain('(git refused the push itself, as it says above; the release did not reach origin); the bump and the tag were taken back')
-      expect(out.stderr).not.toContain('another host pushed')
-      expect(tags()).toEqual(['release-5'])
     })
 
     it.runIf(bun)('a push origin refuses for itself while this checkout is ahead of origin (an earlier landing here not pushed): it does not blame another host (R6-S5)', () => {

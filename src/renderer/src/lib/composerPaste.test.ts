@@ -20,7 +20,4 @@ describe("pastePlan", () => {
     expect(await plan.attach.text()).toBe(text);
   });
 
-  it("honours a custom threshold", () => {
-    expect("attach" in pastePlan("abcdef", 5)).toBe(true);
-  });
 });

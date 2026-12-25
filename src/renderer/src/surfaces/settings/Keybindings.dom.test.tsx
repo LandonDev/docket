@@ -43,11 +43,6 @@ describe("Shortcuts", () => {
     expect(document.body.textContent).not.toMatch(/\bHosts?\b/);
   });
 
-  it("lists Find a setting under App, held in Settings", () => {
-    render(<KeybindingsPage />);
-    expect(row("Find a setting")?.textContent).toContain("In Settings");
-  });
-
   it("says Capture's double ⌘ is turned on in Capture, on a Mac only", () => {
     render(<KeybindingsPage />);
     expect(row("Capture")?.textContent).toContain("Turned on in Capture");

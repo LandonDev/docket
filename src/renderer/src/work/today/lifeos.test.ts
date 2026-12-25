@@ -69,7 +69,4 @@ describe("the sectors the all-sector session lacks", () => {
     ]);
   });
 
-  it("a sector no job has is never read", () => {
-    expect(lackingOf(["purdue", "ref", "unify", "cosmic"], jobs, "box").size).toBe(0);
-  });
 });

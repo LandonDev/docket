@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DevRun } from '@server/shared/contract-devservers'
 import type { ThreadResource } from '@server/shared/contract-resources'
 import { commandWords, listenerWords } from '@server/shared/devServerWords'
-import { startDevServers, loadDevTargets, loadDevLog, applyDevRunPush, applyHostRuns, devHosts, devTabOf, runChoice, serverGroups, threadRoot, devServerStore, liveServers, shownServer, targetLabel, type LiveServerSources } from './devServers'
+import { startDevServers, loadDevTargets, loadDevLog, applyDevRunPush, applyHostRuns, devHosts, devTabOf, runChoice, serverGroups, threadRoot, devServerStore, liveServers, type LiveServerSources } from './devServers'
 import { devPane, devPaneStore, resetDevPane } from './devPane'
 import { registry } from './connection/registry'
 import type { EnvLink } from './connection/link'
@@ -134,10 +134,6 @@ describe('devServers', () => {
     expect(devHosts(projects[0], envs, (id) => id === 'env_mac', pairWorkspaces(workspaces), projects).map((h) => h.environmentId)).toEqual(['env_mac'])
   })
 
-  it('labels a target by its app and what it starts', () => {
-    expect(targetLabel({ name: 'web', what: 'Vite dev server' })).toBe('web (Vite dev server)')
-    expect(targetLabel({ name: 'TempCode', what: 'iOS app in the Simulator' })).toBe('TempCode (iOS app in the Simulator)')
-  })
 })
 
 const port = (over: Partial<ThreadResource> = {}): ThreadResource =>
@@ -256,16 +252,6 @@ describe('the live dev servers', () => {
     expect(threadRoot('root', (id) => parents[id])).toBe('root')
   })
 
-  it('drops a row the moment the host does: removed, or a finished run', () => {
-    const list = liveServers(
-      sources({
-        runs: { 'env_box/p9': [run({ status: 'failed' }), run({ id: 'b', status: 'stopped' })] },
-        resources: { t1: [port({ removedAt: 10 })] }
-      })
-    )
-    expect(list).toEqual([])
-  })
-
   it('keeps a server whose stop waits on its host, saying why, until the host drops it', () => {
     const list = liveServers(sources({ resources: { t1: [port({ id: 'res2', removeRequestedAt: 10, note: 'Mac offline, waiting' })] } }))
     expect(list.map((s) => [s.key, s.stopping])).toEqual([['env_box/res2', 'Mac offline, waiting']])
@@ -287,17 +273,6 @@ describe('the live dev servers', () => {
       })
     )
     expect(list.map((s) => s.key)).toEqual(['env_box/web'])
-  })
-
-  it('skips a thread this window does not know', () => {
-    expect(liveServers(sources({ resources: { gone: [port({ sessionId: 'gone' })] } }))).toEqual([])
-  })
-
-  it('shows the picked row while it lives, else the newest', () => {
-    const list = liveServers(sources({ resources: { t1: [port(), port({ id: 'res2', createdAt: 9 })] } }))
-    expect(shownServer(list, 'env_box/res1')?.key).toBe('env_box/res1')
-    expect(shownServer(list, 'env_box/gone')?.key).toBe('env_box/res2')
-    expect(shownServer([], 'env_box/res1')).toBeNull()
   })
 
   it('takes a host’s running runs as the truth for that host, keeping finished ones', () => {

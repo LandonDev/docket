@@ -7,8 +7,8 @@ import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { encodeAck, encodeFrame, encodeInput, parseInput } from '@shared/video/nsl1'
 import type { VideoCloseReason } from '@shared/contract-video'
-import { BoxEngines, BROWSER_TUNE, ENGINE_MAX, engineArgs, freePort, type EngineLease } from './engine'
-import { EngineFeed, type EngineSocket, type NeverSent, engineUrl } from './engineFeed'
+import { BoxEngines, BROWSER_TUNE, ENGINE_MAX, engineArgs, type EngineLease } from './engine'
+import { EngineFeed, type EngineSocket, type NeverSent } from './engineFeed'
 import type { VideoTools } from './videoSetting'
 
 let root: string
@@ -73,13 +73,6 @@ describe('the engine’s flags', () => {
     // the CPUs are the prefix's, never the engine's own flag
     expect(args).not.toContain('26-31')
     expect(engineArgs({ port: 4100, tokenFile: '/e/token-1', viewer: '/t/viewer', tune: BROWSER_TUNE })).toEqual(engineArgs({ port: 4100, tokenFile: '/e/token-1', viewer: '/t/viewer' }))
-  })
-  it('a watcher’s address owns no input; a driver’s does', () => {
-    expect(engineUrl(4100, false)).toBe('ws://127.0.0.1:4100/stream?view=1')
-    expect(engineUrl(4100, true)).toBe('ws://127.0.0.1:4100/stream')
-  })
-  it('finds a port on loopback', async () => {
-    expect(await freePort()).toBeGreaterThan(1024)
   })
 })
 

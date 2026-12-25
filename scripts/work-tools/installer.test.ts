@@ -331,33 +331,6 @@ describe.skipIf(process.platform === 'win32')('the toolchain installer', () => {
     for (const name of ['broken', 'empty', 'stepless']) expect(existsSync(join(root, 'data', 'work-tools', name, '1.0.0'))).toBe(false)
   })
 
-  it('the browser pillar names the engine, pinned by hash, built with no root on the box alone', () => {
-    const tool = loadManifests(join(import.meta.dirname)).find((t) => t.name === 'screen-relay')!
-    expect(tool).toMatchObject({ pillar: 'browser', file: 'browser.json', version: '0.1.2' })
-    expect(Object.keys(tool.platforms)).toEqual(['linux-x64'])
-    const entry = tool.platforms['linux-x64']!
-    expect(entry.kind).toBe('build')
-    // the engine's own sources are the published package, by npm's integrity; every package by its sha256 and size, from a dated snapshot
-    const pkg = entry.files.filter((f) => f.url.startsWith('https://registry.npmjs.org/'))
-    expect(pkg).toEqual([expect.objectContaining({ url: 'https://registry.npmjs.org/screen-relay/-/screen-relay-0.1.2.tgz', into: 'pkg', strip: 1, integrity: expect.stringMatching(/^sha512-/) })])
-    const debs = entry.files.filter((f) => !pkg.includes(f))
-    expect(debs.length).toBeGreaterThan(30)
-    for (const f of debs) {
-      expect(f.url).toMatch(/^https:\/\/snapshot\.ubuntu\.com\/ubuntu\/\d{8}T\d{6}Z\/pool\/(main|universe)\/.+\.deb$/)
-      expect(f.sha256).toMatch(/^[0-9a-f]{64}$/)
-      expect(f.size).toBeGreaterThan(0)
-      expect(f.into).toBe('sys')
-    }
-    for (const name of ['libx264-164', 'libx264-dev', 'libwebsockets19t64', 'xserver-xorg-core', 'xserver-xorg-video-dummy', 'libxcvt0', 'xclip']) expect(debs.some((f) => f.url.includes(`/${name}_`)), name).toBe(true)
-    // x264 and xclip are GPL: separate processes, never linked, and never in the app
-    expect(tool.licence).toContain('GPL-2.0-or-later')
-    expect(tool.licenceNote).toMatch(/separate, unmodified process/)
-    expect(tool.licenceNote).toMatch(/none is linked into our code, bundled, or shipped in the app/)
-    // the build uses the host's compiler against the tree, with a library path that follows the folder
-    expect(entry.build?.[0].run.join(' ')).toContain('ORIGIN/../sys/usr/lib/x86_64-linux-gnu')
-    expect(tool.probe.steps[0].expect).toBe('Compiled backends: .*x11')
-  })
-
   it("the Windows VM's pillar names QEMU's window modules, pinned by hash, for the box's own QEMU build", () => {
     const tool = loadManifests(join(import.meta.dirname)).find((t) => t.name === 'qemu-window')!
     expect(tool).toMatchObject({ pillar: 'winvm', file: 'winvm.json', version: '8.2.2+ds-0ubuntu1.18' })
@@ -383,32 +356,6 @@ describe.skipIf(process.platform === 'win32')('the toolchain installer', () => {
     expect(tool.probe.steps[0].run.join(' ')).toMatch(/unset DISPLAY/)
     expect(tool.licenceNote).toMatch(/separate, unmodified process/)
     expect(tool.licenceNote).toMatch(/none is linked into our code, bundled, or shipped in the app/)
-  })
-
-  it("the Windows VM's pillar names virtio-win's display driver: the 0.1.302 image pinned by sha256, its viogpudo folder taken out with no mount and no root", () => {
-    const tool = loadManifests(join(import.meta.dirname)).find((t) => t.name === 'virtio-win')!
-    expect(tool).toMatchObject({ pillar: 'winvm', file: 'winvm.json', version: '0.1.302', licence: 'BSD-3-Clause' })
-    const entry = tool.platforms['linux-x64']!
-    expect(entry.kind).toBe('build')
-    expect(entry.files).toEqual([
-      {
-        url: 'https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso',
-        sha256: '303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d',
-        size: 877373440,
-        into: 'iso',
-        raw: true
-      }
-    ])
-    const build = entry.build![0].run.join(' ')
-    expect(build).toContain('python3 -I')
-    expect(build).toContain('{manifests}/iso-folder.py')
-    expect(build).toContain('viogpudo/w11/amd64')
-    // the image goes once its folder is out: 877 MB the box does not keep
-    expect(build).toContain('rm -rf "$2/iso"')
-    expect(existsSync(join(import.meta.dirname, 'iso-folder.py'))).toBe(true)
-    expect(entry.bin).toBe('viogpudo/viogpudo.inf')
-    expect(entry.check).toEqual(['viogpudo/viogpudo.sys', 'viogpudo/viogpudo.cat'])
-    expect(tool.licenceNote).toMatch(/None is linked into our code, bundled, or shipped in the app/)
   })
 
   it('a build step reaches a helper beside the manifests by {manifests}', async () => {

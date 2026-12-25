@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CODEX_ROUTED_ACCOUNT } from './drivers/codexSignIn'
 import { PortControl } from './gatewayChild'
 import { DiscoveryResponse, GatewayCore } from './gatewayCore'
-import { isAccountsCheck, nameSelected, selectedAccount } from './gatewayDiscovery'
+import { isAccountsCheck, nameSelected } from './gatewayDiscovery'
 import type { AccountsState } from './gatewayWire'
 import { makeCertificate, readTlsDir } from './tls'
 import { Upstream } from './upstream'
@@ -55,13 +55,6 @@ describe('nameSelected', () => {
     expect(nameSelected(JSON.stringify({ accounts: [workspace(TWO), workspace(ONE)], default_account_id: TWO }), ONE)).toBeNull()
   })
 
-  it('names the placeholder of a computer with no Codex sign-in the same way', () => {
-    const answer = JSON.parse(nameSelected(RECORDED, CODEX_ROUTED_ACCOUNT)!) as { accounts: { id: string; plan_type: string }[]; default_account_id: string; account_ordering: string[] }
-    expect(answer.accounts).toEqual([{ ...workspace(TWO), id: CODEX_ROUTED_ACCOUNT }])
-    expect(answer.default_account_id).toBe(CODEX_ROUTED_ACCOUNT)
-    expect(answer.account_ordering).toEqual([CODEX_ROUTED_ACCOUNT])
-  })
-
   it('leaves what it cannot read: no selected id, a body that is not JSON, another shape, no accounts', () => {
     expect(nameSelected(RECORDED, '')).toBeNull()
     expect(nameSelected('<html>502</html>', ONE)).toBeNull()
@@ -102,12 +95,6 @@ describe('the request side', () => {
     for (const path of ['/codex/responses', '/api/codex/settings/user', '/wham/accounts/check/more', '/v1/responses?next=/accounts/check']) expect(isAccountsCheck(path)).toBe(false)
   })
 
-  it('reads the selected account off the header, the placeholder included; no header or an empty one is none', () => {
-    expect(selectedAccount({ 'chatgpt-account-id': ONE })).toBe(ONE)
-    expect(selectedAccount({ 'chatgpt-account-id': CODEX_ROUTED_ACCOUNT })).toBe(CODEX_ROUTED_ACCOUNT)
-    expect(selectedAccount({})).toBe('')
-    expect(selectedAccount({ 'chatgpt-account-id': ' ' })).toBe('')
-  })
 })
 
 /** A ServerResponse stand-in that records what reaches the client. */

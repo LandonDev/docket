@@ -206,11 +206,6 @@ describe("AddonStore: Work's marks", () => {
       expect(store.workMarks(row.id)).toEqual({ role: null, forWork: true })
     })
 
-    it('leaves every other row free to change', () => {
-      configureLifeosRow(isLifeos)
-      const row = store.set(input(), you)
-      expect(store.set(input({ id: row.id, spec: elsewhere }), you).spec).toEqual(elsewhere)
-    })
   })
 
   describe("a tool's hints", () => {

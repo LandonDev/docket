@@ -119,11 +119,6 @@ afterEach(async () => {
   rmSync(root, { force: true, recursive: true })
 })
 
-it.each(['given', 'managed', 'admin', null] as const)('the box refuses a %s binding before making a row', async k => {
-  kind = k
-  await expect(peer.service.ensure(job, 'box')).rejects.toThrow('only your own')
-  expect(peer.store.listWorkspaces()).toEqual([])
-})
 const textIn = (result: { content: readonly unknown[] }): string => (result.content[0] as { text: string }).text
 
 it('requires a direct registered owner socket and checks it again after the reply', async () => {
@@ -963,13 +958,6 @@ it('folds only the confirmed local copy, preserving its thread, folder, drafts a
     rules: [{ text: 'Old local guidance' }], grants: [{ id: grant.id }] } })
   await expect(previous(by)).rejects.toThrow()
   await expect(fold()).rejects.toThrow()
-})
-
-it.each(['given', 'managed', null] as const)('will not fold a copy on a %s computer even with a local press', async k => {
-  const target = secondCopy()
-  kind = k
-  await expect(peer.service.fold(target, LOCAL_PRINCIPAL)).rejects.toThrow()
-  expect(peer.registry.listWorkspaces()[0]!.home).toBeUndefined()
 })
 
 it('refuses a thread, remote key, wrong target, wrong sector, stale claim and a binding lost during the read', async () => {

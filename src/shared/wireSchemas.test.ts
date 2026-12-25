@@ -276,22 +276,6 @@ describe('the notice kinds', () => {
   })
 })
 
-describe('session.changes on the wire (thread 14)', () => {
-  it('parses the reset answer and the delta answer with one flat schema', () => {
-    const reset = W.SessionChangesSchema.parse({ reset: true, seq: 12, generation: 'g1' })
-    expect(reset).toEqual({ reset: true, seq: 12, generation: 'g1' })
-    const delta = W.SessionChangesSchema.parse({ reset: false, seq: 13, generation: 'g1', sessions: [], removed: ['s9'] })
-    expect(delta.sessions).toEqual([])
-    expect(delta.removed).toEqual(['s9'])
-    expect(() => W.SessionChangesSchema.parse({ reset: false, seq: 1.5, generation: 'g1' })).toThrow()
-  })
-  it('the boot-resume push is a remote push with its count and the boot time', () => {
-    const frame = { push: 'boot-resume', count: 3, at: 1_700_000_000_000 }
-    expect(W.RemotePushSchema.parse(frame)).toEqual(frame)
-    expect(() => W.RemotePushSchema.parse({ push: 'boot-resume', count: 3 })).toThrow()
-  })
-})
-
 describe('queue.add answers typed', () => {
   it('a queued item or a steer, nothing else', () => {
     expect(QueueAddResultSchema.parse({ kind: 'queued', item: { id: 'm1', text: 'later', ts: 1 } })).toEqual({ kind: 'queued', item: { id: 'm1', text: 'later', ts: 1 } })

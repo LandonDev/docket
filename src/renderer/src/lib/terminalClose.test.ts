@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { newTerminalFile } from "./layout";
-import { closeTerminalsRequest, confirmCloseTerminal, confirmCloseTerminals } from "./terminalClose";
+import { confirmCloseTerminal, confirmCloseTerminals } from "./terminalClose";
 
 const getPtyStatus = vi.fn();
 const confirmAction = vi.fn();
@@ -65,16 +65,5 @@ describe("confirmCloseTerminals", () => {
     getPtyStatus.mockResolvedValueOnce({ foreground: " " }).mockRejectedValueOnce(new Error("gone"));
     await expect(confirmCloseTerminals([newTerminalFile("/repo"), newTerminalFile("/repo")])).resolves.toBe(true);
     expect(confirmAction).not.toHaveBeenCalled();
-  });
-});
-
-describe("closeTerminalsRequest", () => {
-  it("is a title and one line, no list: the first process and how many more", () => {
-    const file = newTerminalFile("/repo", "dev");
-    const running = ["bun dev", "vite", "jest"].map((process) => ({ file, process }));
-    expect(closeTerminalsRequest(running)).toMatchObject({
-      title: "Close 3 terminals?",
-      body: "bun dev and 2 more are still running.",
-    });
   });
 });

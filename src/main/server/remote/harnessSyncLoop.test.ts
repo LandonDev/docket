@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { HarnessEntry } from '@shared/contract-harness'
+import { watchLoop } from '../loopBlock.testkit'
 import { HARNESS_LATER, HARNESS_MAX_ENTRIES, HarnessSync, type HarnessSyncDeps } from './harnessSync'
 import { sha256 } from './harnessSet'
 
@@ -84,13 +85,8 @@ const manifest = (sync: HarnessSync, list = entries, generation = 'g1') => sync.
 describe('a harness sync', () => {
   it('leaves the loop no block of 100 ms over 20,000 files on a slow disk', async () => {
     const sync = receiver()
-    let longest = 0
-    let last = performance.now()
-    const beat = setInterval(() => {
-      const now = performance.now()
-      longest = Math.max(longest, now - last)
-      last = now
-    }, 5)
+    const longest = watchLoop()
+    let block = 0
     slow.on = true
     slow.calls = 0
     try {
@@ -99,12 +95,10 @@ describe('a harness sync', () => {
       expect(answer.remove).toEqual([])
     } finally {
       slow.on = false
-      clearInterval(beat)
-      // The block still under way when the work ends has had no beat after it: counted here.
-      longest = Math.max(longest, performance.now() - last)
+      block = longest()
     }
     expect(slow.calls).toBe(0)
-    expect(longest).toBeLessThan(100)
+    expect(block).toBeLessThan(100)
   }, 300_000)
 
   it('asks a second sender to come back later while one is under way', async () => {

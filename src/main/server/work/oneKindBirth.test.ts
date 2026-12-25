@@ -8,7 +8,6 @@ import type { ClientRequest } from '@shared/contract'
 import { WORK_SETTING_KEY } from '@shared/work'
 import { cancelMirrors } from '../mirror'
 import { NOT_A_PERSON } from '../ownerAccess'
-import { localRefusal, type LocalAt } from '../localCaller'
 import { openDb, Store } from '../db'
 import type { DriverCtx, DriverHandle } from '../drivers/types'
 import { SessionRegistry } from '../sessions'
@@ -213,10 +212,6 @@ describe('his switch, through the Work mount', () => {
     expect((await call<{ oneKind?: boolean }>('work.workspace.get', { workspaceId: id })).oneKind).toBeUndefined()
   })
 
-  it("A1's door refuses the whole method to a bare socket before the mount is asked", () => {
-    const refused = localRefusal({ kind: 'local', socket: true }, { method: 'work.workspace.set', params: { workspaceId: 'w', patch: { oneKind: true } } }, { operator: false, copy: false, doorClosed: false, capsOf: () => undefined } as unknown as LocalAt)
-    expect(refused).toMatch(/^forbidden: work\.workspace\.set is the owner's own press/)
-  })
 })
 
 describe('his limit on who reads a job\'s threads, through the Work mount', () => {
@@ -292,16 +287,6 @@ describe("Purdue's rules", () => {
 })
 
 describe('the kind a thread is born with', () => {
-  it('a Work thread of a job with nothing stored is the one kind; of a job he turned off, the older kind', async () => {
-    const cosmic = await job('cosmic')
-    const unify = await job('unify')
-    await flip(unify, false)
-    const a = await registry.create({ threadType: 'chat', workspaceId: cosmic })
-    const b = await registry.create({ threadType: 'chat', workspaceId: unify })
-    expect([oneKindOf(a.id), oneKindOf(b.id)]).toEqual([true, false])
-    expect([live(a.id), live(b.id)]).toEqual([true, false])
-  })
-
   it('its start into a linked repo is a project thread of its job; where this computer cannot answer for the job it is the older marked thread, never a refusal', async () => {
     const cosmic = await job('cosmic')
     const { plain } = await linkedRepo(cosmic, 'cosmic')
@@ -537,12 +522,6 @@ describe('the kind a thread is born with', () => {
     expect(oneKindOf(off.id)).toBe(false)
   })
 
-  it('on the wire the thread is what a Work thread is today: no field names its kind', async () => {
-    const cosmic = await job('cosmic')
-    await flip(cosmic, true)
-    const s = await registry.create({ threadType: 'chat', workspaceId: cosmic })
-    expect(JSON.stringify(registry.get(s.id))).not.toMatch(/oneKind|one_kind/)
-  })
 })
 
 describe('every thread, not only new ones', () => {

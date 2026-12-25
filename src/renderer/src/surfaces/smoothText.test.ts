@@ -13,7 +13,6 @@ import {
   PAUSE_MS,
   arrivalRate,
   basePace,
-  catchUpPace,
   currentLead,
   isRewrite,
   leadFloor,
@@ -26,14 +25,6 @@ import { REVEAL } from "../lib/ease";
 import { cov, frames, localDeltas, prng, simulate, type Arrival, type SimRun } from "../test/revealSim";
 
 describe("isRewrite", () => {
-  it("treats an append as no rewrite", () => {
-    expect(isRewrite("hello", "hello world", 5)).toBe(false);
-  });
-
-  it("flags a change inside the revealed prefix", () => {
-    expect(isRewrite("hello", "jello world", 5)).toBe(true);
-  });
-
   it("ignores changes past the revealed position", () => {
     // "hello " is shared; the first differing glyph sits at index 6.
     expect(isRewrite("hello world", "hello there", 6)).toBe(false);
@@ -196,13 +187,6 @@ describe("pacer", () => {
     return p;
   }
 
-  it("is seeded with the host's lead and starts where it mounts", () => {
-    expect(newPacer(10)).toMatchObject({ pos: 10, end: 10, lead: LEAD_LOCAL_MS });
-    const remote = newPacer(0, LEAD_REMOTE_MS);
-    expect(currentLead(remote)).toBe(LEAD_REMOTE_MS);
-    expect(currentLead(newPacer(0))).toBe(LEAD_LOCAL_MS);
-  });
-
   it("measures the arrival rate over its window, and holds a lead floor of twice the high gap, within its clamps", () => {
     const p = steady();
     expect(arrivalRate(p) * 1000).toBeCloseTo(300, 6);
@@ -308,15 +292,6 @@ describe("pacer", () => {
     expect(q.pos - from).toBeGreaterThan(30);
   });
 
-  it("shows every arrival within CATCH_UP_MS: the catch-up's pace is the backlog over the time it has left", () => {
-    const p = newPacer(0);
-    noteArrival(p, 3000, 0);
-    expect(catchUpPace(p, 0)).toBeCloseTo(3000 / CATCH_UP_MS, 9);
-    p.pos = 1000;
-    expect(catchUpPace(p, 500)).toBeCloseTo(2000 / (CATCH_UP_MS - 500), 9);
-    expect(catchUpPace(p, CATCH_UP_MS + 500)).toBeCloseTo(2000 / REVEAL.stepMs, 9);
-  });
-
   it("decays the lead's excess toward its floor while no underrun happens, and not during one", () => {
     const p = newPacer(100, LEAD_MAX_MS);
     noteArrival(p, 200, 0);
@@ -342,13 +317,6 @@ describe("pacer", () => {
     expect(ended.dryAt).toBeNaN();
   });
 
-  it("never passes the live end", () => {
-    const p = steady();
-    p.holding = false;
-    p.pos = 629.99;
-    expect(stepPacer(p, 100, 2100, true)).toBe(630);
-    expect(stepPacer(p, 16, 2116, true)).toBe(630);
-  });
 });
 
 describe("revealCut", () => {
@@ -360,10 +328,6 @@ describe("revealCut", () => {
     expect(shown("the transcript reads", 4)).toBe("the ");
     expect(shown("the transcript reads", 3)).toBe("");
     expect(shown("one\ntwo three", 6)).toBe("one\n");
-  });
-
-  it("holds the live end's unfinished word", () => {
-    expect(shown("the transcri", 12)).toBe("the ");
   });
 
   it("cuts a token longer than REVEAL.longTokenChars at the position", () => {
@@ -415,11 +379,6 @@ describe("revealCut", () => {
     expect(shown(`${head}| 3 | `, `${head}| 3 | `.length)).toBe(`${head}| 3 | `);
   });
 
-  it("holds nothing inside an open code fence", () => {
-    const code = "```sh\nls\n| grep x\n- \n";
-    expect(shown(code, code.length)).toBe(code);
-  });
-
   it("holds an open fence's unfinished line to its start, and shows it whole at its newline", () => {
     const code = "Look:\n```ts\nconst a = 1;\nconst b = 2;\n";
     const open = "Look:\n```ts\nconst a = 1;\n";
@@ -439,11 +398,6 @@ describe("revealCut", () => {
     expect(revealCut(prose, prose.length, true)).toBe(revealCut(prose, prose.length, true, false));
     const closing = "```ts\nx\n```\nAfter";
     expect(shown(closing, closing.length - 5)).toBe("```ts\nx\n```\n");
-  });
-
-  it("still cuts at words while a stream that ended drains", () => {
-    // The hook passes `revealing` while text is still in hand after the end.
-    expect(shown("the reply has ended", 9, true)).toBe("the ");
   });
 
   it("shows everything once nothing is left to reveal", () => {

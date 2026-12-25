@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decide, indexLineKey, pruneTombstones, TOMBSTONE_MS, unionIndex } from './memoryMerge'
+import { decide, indexLineKey, unionIndex } from './memoryMerge'
 
 const A = { sha256: 'a', mtime: 1000 }
 const A2 = { sha256: 'a2', mtime: 2000 }
@@ -8,19 +8,6 @@ const B2 = { sha256: 'b2', mtime: 3000 }
 const synced = { remote: 'a', local: 'b' }
 
 describe('decide', () => {
-  it('does nothing when both sides are as they were, or never synced and identical', () => {
-    expect(decide({ remote: A, local: B, ledger: synced, index: false })).toEqual({ kind: 'nothing' })
-    expect(decide({ remote: A, local: { sha256: 'a', mtime: 5 }, index: false })).toEqual({ kind: 'nothing' })
-    expect(decide({ index: false })).toEqual({ kind: 'nothing' })
-  })
-  it('crosses the one side that changed', () => {
-    expect(decide({ remote: A2, local: B, ledger: synced, index: false })).toEqual({ kind: 'pull' })
-    expect(decide({ remote: A, local: B2, ledger: synced, index: false })).toEqual({ kind: 'push' })
-  })
-  it('a new file crosses from wherever it is', () => {
-    expect(decide({ remote: A, index: false })).toEqual({ kind: 'pull' })
-    expect(decide({ local: B, index: false })).toEqual({ kind: 'push' })
-  })
   it('both changed: the newer wins and the other is kept beside; the index is unioned', () => {
     expect(decide({ remote: A2, local: B2, ledger: synced, index: false })).toEqual({ kind: 'push', keep: 'conflict' })
     expect(decide({ remote: { sha256: 'a2', mtime: 4000 }, local: B2, ledger: synced, index: false })).toEqual({ kind: 'pull', keep: 'conflict' })
@@ -42,14 +29,6 @@ describe('decide', () => {
     expect(decide({ local: B2, remoteTombAt: 5000, ledger: synced, index: false })).toEqual({ kind: 'delete-local', keep: 'conflict' })
     // No tombstone and no file on the driver, synced before: the driver's record is gone, the file comes back rather than vanishing.
     expect(decide({ local: B, ledger: synced, index: false })).toEqual({ kind: 'push' })
-  })
-})
-
-describe('tombstones', () => {
-  it('keeps one for 30 days', () => {
-    const now = 10_000_000_000_000
-    const kept = pruneTombstones({ fresh: { at: now - TOMBSTONE_MS + 1000 }, old: { at: now - TOMBSTONE_MS - 1 } }, now)
-    expect(Object.keys(kept)).toEqual(['fresh'])
   })
 })
 

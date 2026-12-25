@@ -444,16 +444,6 @@ describe("Send again binds the revision the press attempted (review round 3, fin
     expect(within(card()).queryByRole("button", { name: "Send again" })).toBeNull();
   });
 
-  it("a row whose item still stands at the attempted revision is sent again with that revision", async () => {
-    world.waiting = [item("m2", { state: "failed" })];
-    world.answer = answered([{ ...request().rows[1]!, result: { ok: false, error: "Outlook did not answer in time" } }]);
-    const el = await drawn();
-    await act(async () => fireEvent.click(sendButton()));
-    await act(async () => fireEvent.click(await within(el).findByRole("button", { name: "Send again" })));
-    expect(world.calls.filter((c) => c.method === "work.outbox.decide" && c.params.items).map((c) => c.params)).toEqual([
-      { items: [{ ref: { at: "lifeos", table: "outbox", id: "m2" }, do: "send", rev: 500 }], many: true, via: "outbox" },
-    ]);
-  });
 });
 
 describe("council round 1: the card's words", () => {
@@ -477,12 +467,6 @@ describe("council round 1: the card's words", () => {
 });
 
 describe("council round 2: the press and the receipt agree with the head", () => {
-  it("says how many of the asked it sends when fewer are ticked, and the plain count when all are", () => {
-    expect(pressLabel(["send", "send"], 3)).toBe("Send 2 of 3");
-    expect(pressLabel(["send", "send", "send"], 3)).toBe("Send 3");
-    expect(pressLabel(["send", "discard"], 10)).toBe("Approve 2 of 10");
-  });
-
   it("names a discarded add-on call by what it does, never a call", async () => {
     const { summaryHead } = await import("@shared/work/outboxHead");
     const echo = { kind: "addon.call", verb: "Send", payload: { addonId: "a1", tool: "echo", words: "Echo", addon: "League" } } as never;

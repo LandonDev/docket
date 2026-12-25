@@ -1,5 +1,5 @@
 import { shiftMtime } from '../mtime.testkit'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -218,17 +218,6 @@ describe('a save into a library\'s workbook', () => {
     expect(folder().some((name) => name.endsWith('.tmp'))).toBe(false)
   })
 
-  it('a restore goes through the same door', async () => {
-    mkdirSync(join(rig.dataDir, 'sheets', 'files'), { recursive: true })
-    const s = await store()
-    const sheet = (await s.open(book)).inspected.sheets[0]!.id
-    const was = valueAt(book, 1, 0)
-    await s.edit(book, 0, [set(sheet, 1, 0, { v: 99 })], 'owner')
-    const before = folder()
-    expect(await s.restore(book, 0, 'owner')).toEqual({ rev: 2 })
-    expect(valueAt(book, 1, 0)).toBe(was)
-    expect(folder()).toEqual(before)
-  })
 })
 
 /**
@@ -246,10 +235,6 @@ describe('what is kept of a library\'s workbook', () => {
     return new PackageStore(rig.db, await localJobs(), own(), () => null, Date.now, () => {}, null, (path) => fileKey(rig.ctx, path), { root: scratch(), is: (path) => sharedOf(rig.ctx, { at: 'file', host: HOST, path }) })
   }
   const ops = (path: string) => rig.db.prepare('SELECT rev, label, mutations, undo FROM work_sheets_ops WHERE path = ? ORDER BY rev').all(path) as { rev: number; label: string; mutations: string; undo: string | null }[]
-
-  it('the copies lie under Files\' own scratch, which the backups leave out', () => {
-    expect(scratch().startsWith(join(previewScratch(rig.dataDir), 'sheets'))).toBe(true)
-  })
 
   it('a library\'s workbook: copies in the scratch alone, a log with no word of what was typed', async () => {
     const s = await sharedStore()

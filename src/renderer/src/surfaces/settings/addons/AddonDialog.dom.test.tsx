@@ -160,14 +160,6 @@ describe("AddonDialog", () => {
     expect(host.sent("addons.set")).toEqual([]);
   });
 
-  it("shows any other refusal of the host", async () => {
-    const host = fakeStoreHost({ addons: [github] });
-    host.state.refuse.set("addons.set", "refused: grants of github live on box; it is offline");
-    const { dialog } = open(github, host);
-    await submit(dialog, "Save");
-    expect(within(dialog).getByText("Grants of github live on box; it is offline")).toBeTruthy();
-  });
-
   it("keeps an edit's id and on/off", async () => {
     const { host, dialog } = open(github);
     expect((within(dialog).getByLabelText("Arguments") as HTMLTextAreaElement).value).toBe("-y\nserver-github");

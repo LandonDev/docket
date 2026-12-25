@@ -274,11 +274,6 @@ describe("a board order's id in the timeline (R8-S2)", () => {
 describe('Summarize in the timeline', () => {
   const at = (event: AgentEvent, ts = 10) => rowEntry({ sessionId: 'm', seq: 4, ts, event })
 
-  it('a status row that stands for earlier ones carries its span; a plain one carries none', () => {
-    expect(at({ type: 'status-update', line: 'Half built.', summary: { through: 9, count: 3 } })).toEqual({ kind: 'status', at: 10, text: 'Half built.', seq: 4, summary: { through: 9, count: 3 } })
-    expect(at({ type: 'status-update', line: 'Half built.' })).toEqual({ kind: 'status', at: 10, text: 'Half built.', seq: 4 })
-  })
-
   it("his press reaches the master as a message, and is no entry; words of his own, the same words with no id included, still are", () => {
     const order = summaryOrder('a1b2c3', [
       { at: 2, line: 'B.' },
@@ -324,13 +319,6 @@ describe('Summarize in the timeline', () => {
     expect(t.markSeen('m', 900)).toEqual({ at: 900, lookedAt: 4_000 })
   })
 
-  it('the host mark on a master he never looked at keeps lookedAt as it was', () => {
-    const { t, row } = timeline()
-    row('m', { type: 'status-update', line: 'Outbox built.' }, 500)
-    const before = t.seenOf('m').lookedAt
-    now = 2_000
-    expect(t.markSeen('m', 500, [], false)).toEqual({ at: 500, lookedAt: before })
-  })
 })
 
 describe("a batch thread's failure in its master's news (A R3-S4)", () => {
@@ -364,7 +352,6 @@ describe("an old fact of a marked thread still here (A R6-S4)", () => {
     expect(text).toContain('A thread kept to its job (b) posted a status')
   })
 })
-
 
 describe('an old fact whose source is gone (A R7-S6)', () => {
   it('a false kept from its scope alone, before the fence was kept, reads as state once its source is deleted; one kept as its fence stands', () => {

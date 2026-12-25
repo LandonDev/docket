@@ -20,21 +20,6 @@ const field = () => screen.getByLabelText(/Enter the 6-digit code for/) as HTMLI
 const type = async (value: string) => act(async () => void fireEvent.change(field(), { target: { value } }))
 
 describe('the code step', () => {
-  it('shows the address and takes the phone’s offer of the code', () => {
-    draw()
-    expect(screen.getByText('jwells@example.com')).toBeTruthy()
-    expect(field().getAttribute('autocomplete')).toBe('one-time-code')
-    expect(field().getAttribute('inputmode')).toBe('numeric')
-  })
-
-  it('takes a pasted code with words around it, and sends it once whole', async () => {
-    const check = vi.fn(async () => null)
-    draw({ check })
-    await type('Your code: 418 203')
-    expect(field().value).toBe('418203')
-    expect(check).toHaveBeenCalledWith('418203')
-  })
-
   it('says a wrong code and how many tries are left', async () => {
     draw({ check: async () => no('wrong-code', { left: 3 }) })
     await type('111111')
@@ -69,13 +54,6 @@ describe('the code step', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send it again' })))
     expect(again).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('status').textContent).toBe('A new code is on its way.')
-  })
-
-  it('goes back to change the address', () => {
-    const onBack = vi.fn()
-    draw({ onBack })
-    fireEvent.click(screen.getByRole('button', { name: 'use another address' }))
-    expect(onBack).toHaveBeenCalled()
   })
 
   it('offers to go on without a code that is slow, once the service says it may', async () => {

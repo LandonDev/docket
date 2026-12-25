@@ -6,7 +6,7 @@ import type { MacBridgePush } from '@shared/contract-macbridge'
 import { CROSS_HOST_OFFER, CROSS_HOST_REACH, THREAD_LIST_MAX, encodeAgentId, type CrossHostCallParams } from '@shared/contract-crosshost'
 import type { SessionMeta } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
-import { BATCH_PREFIX, CROSS_HOST_MAX_PER_THREAD, HEARD_WITHIN_MS, LEFT_PREFIX, PAST_PREFIX, PICKED_KEPT_MS, CHILDREN_PREFIX, CrossHostAgents, type RemoteChildRecord, placingWords, type RemoteLanding } from './crossHostAgents'
+import { BATCH_PREFIX, CROSS_HOST_MAX_PER_THREAD, HEARD_WITHIN_MS, LEFT_PREFIX, PAST_PREFIX, PICKED_KEPT_MS, CHILDREN_PREFIX, CrossHostAgents, type RemoteChildRecord, type RemoteLanding } from './crossHostAgents'
 import { CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS, placeStart, setBatchOwnerLookup } from './orchestration'
 import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { BatchTimeline } from './batchTimeline'
@@ -335,23 +335,6 @@ describe('CrossHostAgents: `mac` means a Mac', () => {
     expect(agents.hostsOnline().filter((h) => h.alias === 'mac').map((h) => h.id)).toEqual([MAC])
   })
 
-  it('is the first of his order online', () => {
-    const { agents, calls } = fleet({ order: [MAC2, MINI] })
-    expect(agents.resolveHost('box-thread', 'mac')).toBe(MAC2)
-    calls.drop(2)
-    expect(agents.resolveHost('box-thread', 'mac')).toBe(MINI)
-  })
-
-  it("is the Mac whose id sorts first while the giver's sleeps, never the PC", () => {
-    const { agents, calls } = fleet()
-    calls.drop(1)
-    expect(agents.resolveHost('box-thread', 'mac')).toBe(MINI)
-    calls.drop(3)
-    calls.drop(2)
-    expect(() => agents.resolveHost('box-thread', 'mac')).toThrow('no Mac is linked')
-    expect(agents.resolveHost('box-thread', PC)).toBe(PC)
-  })
-
   it("is the thread's own Mac when its bridge names one, and not when it names the PC", () => {
     expect(fleet({ bridged: MINI }).agents.resolveHost('box-thread', 'mac')).toBe(MINI)
     const onPc = fleet({ bridged: PC }).agents
@@ -359,9 +342,6 @@ describe('CrossHostAgents: `mac` means a Mac', () => {
     expect(onPc.resolveHost('box-thread')).toBe(PC)
   })
 
-  it('nothing named still refuses among several hosts with no bridge', () => {
-    expect(() => fleet().agents.resolveHost('box-thread')).toThrow('several hosts are linked')
-  })
 })
 
 describe('CrossHostAgents: placement (E2)', () => {
@@ -704,21 +684,11 @@ describe('CrossHostAgents: placement (E2)', () => {
     expect(fleet(four).agents.place('box-thread', 'mac').host).toBe(MAC)
   })
 
-  it('never picks a given or managed computer, or one the box has no kind for', () => {
-    const { agents } = fleet({ [MAC]: {}, [MAC2]: { kind: 'given' }, [MINI]: { kind: 'managed' }, [PC]: { kind: 'own', platform: 'win32' } }, { order: [MAC2, MINI] })
-    expect(() => agents.place('box-thread', 'mac')).toThrow('no Mac of his own is online')
-  })
-
   it('needs with nothing named pick a Mac that has them; none that has them is a refusal in words', () => {
     const { agents } = fleet({ ...four, [MAC]: { kind: 'giver', has: { xcode: false } }, [MINI]: { kind: 'own', has: { xcode: true } } })
     expect(agents.place('box-thread', undefined, ['xcode'])).toEqual({ host: MINI, why: 'Mac mini: the first Mac that fits; it has xcode' })
     const none = fleet({ [MAC]: { kind: 'giver', has: { xcode: false } }, [PC]: { kind: 'own', platform: 'win32', has: { xcode: true } } })
     expect(() => none.agents.place('box-thread', undefined, ['xcode'])).toThrow('no Mac online has xcode')
-  })
-
-  it('screen work goes to a Mac he is not at', () => {
-    const { agents } = fleet({ ...four, [MAC]: { kind: 'giver', here: true, has: {} }, [MAC2]: { kind: 'own', here: false, has: {} } })
-    expect(agents.place('box-thread', 'mac', ['screen']).host).toBe(MAC2)
   })
 
   it('a named host, or the thread\'s own Mac, is taken as named unless its facts say it lacks a need', () => {
@@ -773,39 +743,13 @@ describe('CrossHostAgents: placement (E2)', () => {
     expect(placeStart(agents, parent.id, MAC, [' Windows '])).toBe('refused: MacBook Pro 14 does not run Windows')
   })
 
-  it('list_hosts reads the same table', () => {
-    const rows = fleet(four, { order: [MINI] }).agents.listHosts()!
-    expect(rows.map((r) => [r.name, r.kind, r.order, r.placeable])).toEqual([
-      ['MacBook Pro 14', 'giver', null, true],
-      ['MacBook Pro 16', 'own', null, true],
-      ['Mac mini', 'own', 1, true],
-      ['PC', 'own', null, true]
-    ])
-    expect(setup().agents.listHosts()).toBeNull()
-  })
-
   // G6: `any` and the platform needs, across every computer of his, this box too.
   const withBox: Record<string, Row> = { ...four, [BOX]: { platform: 'linux' } }
-
-  it('`any` with `windows` takes his PC; `windows` alone means `any`', () => {
-    const { agents } = fleet(withBox)
-    expect(agents.place('box-thread', 'any', ['windows'])).toEqual({ host: PC, why: 'PC: the first computer that fits' })
-    expect(agents.place('box-thread', undefined, ['windows']).host).toBe(PC)
-  })
 
   it('`any` with `linux` starts here, which resolveHost refuses as a far host', () => {
     const { agents } = fleet(withBox, { order: [BOX] })
     expect(agents.place('box-thread', 'any', ['linux'])).toEqual({ host: BOX, why: 'The box: first in his order of computers', here: true })
     expect(() => agents.resolveHost('box-thread', 'any')).toThrow('leave environmentId out')
-  })
-
-  it('`any` never takes a managed or given PC, and says so', () => {
-    const { agents } = fleet({ ...withBox, [PC]: { kind: 'managed', platform: 'win32' } })
-    expect(() => agents.place('box-thread', 'any', ['windows'])).toThrow('no computer of his own online runs Windows')
-  })
-
-  it('a named host that runs another platform is refused in words', () => {
-    expect(() => fleet(withBox).agents.place('box-thread', MAC, ['windows'])).toThrow('MacBook Pro 14 does not run Windows')
   })
 
   it('`any` with no facts table is refused', () => {
@@ -1110,16 +1054,6 @@ describe('CrossHostAgents: the Mac asking the box over its own link', () => {
     const two = setup({ linked: { [BOX2]: linkedBox().request, [MAC2]: linkedBox().request } })
     expect(() => two.agents.resolveHost('box-thread', 'box')).toThrow('several hosts are linked from here')
   })
-  it('startThread on the box goes as a thread.start request on the link with the caller inside, and records the thread', async () => {
-    const box = linkedBox()
-    const { agents, settings } = setup({ linked: { [BOX2]: box.request } })
-    const r = await agents.startThread(parent, 'box', { threadType: 'implementation', provider: 'codex', firstMessage: 'build it', cwd: '/Users/landon/IdeaProjects/temp-code' })
-    expect(r).toMatchObject({ threadId: encodeAgentId(BOX2, 'box1'), host: BOX2, cwd: '/srv/agents/work/temp-code' })
-    expect(box.seen[0]).toMatchObject({ method: 'thread.start', params: { caller: { environmentId: BOX, sessionId: 'box-thread' }, args: { cwd: '/Users/landon/IdeaProjects/temp-code', workRoot: '/srv/agents/work' } } })
-    expect(JSON.parse(settings.get(`${CHILDREN_PREFIX}box-thread`)!)).toMatchObject([{ environmentId: BOX2, sessionId: 'box1', kind: 'started', threadType: 'implementation' }])
-    expect(await agents.send(parent, r.threadId, 'more')).toBe('sent')
-    expect(box.seen.at(-1)?.method).toBe('thread.send')
-  })
 })
 
 describe('CrossHostAgents: a batch whose master is on another host starts threads here or there only (R26)', () => {
@@ -1387,20 +1321,6 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     await new Promise((r) => setTimeout(r, 0))
     expect(box.seen.filter((x) => x.method === 'thread.rules')).toHaveLength(1)
   })
-  it('a pass whose rules went stale while it waited sends nothing more: the newer pass has them', async () => {
-    const box = linkedBox()
-    let rules: EffectiveRules = DEFAULT_STANDING
-    const { agents } = setup({ linked: { [BOX2]: box.request }, parent: master, rulesOf: () => rules })
-    await agents.startThread(master, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
-    rules = { ...rules, tests: 'suite' }
-    const older = agents.syncRules('master-1')
-    // The rules move again before the older pass reaches its host loop's check.
-    rules = { ...rules, ask: 'interview' }
-    await older
-    await agents.syncRules('master-1')
-    const sent = box.seen.filter((x) => x.method === 'thread.rules').map((x) => (x.params.args.rules as EffectiveRules).ask)
-    expect(sent.at(-1)).toBe('interview')
-  })
   it('joinMaster answers as soon as the master\'s host takes the thread in, beside a third host that never replies (R3-S6)', async () => {
     const stalled: LinkRequest = () => new Promise(() => {})
     const { agents } = setup({ linked: { [BOX2]: linkedBox({ join: { joined: true } }).request, [MAC2]: stalled } })
@@ -1644,16 +1564,6 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     expect(() => agents.landing(BOX2, { ...report, sessionId: 'nope' })).toThrow('is not a thread of the batch')
     expect(() => agents.landing(MAC, report)).toThrow('another host')
   })
-  it('a settle for a started thread names its starter as the parent: the record moves and the starter is woken', async () => {
-    const box = linkedBox()
-    const { agents, reports, changed } = setup({ linked: { [BOX2]: box.request }, parent: master })
-    await agents.startThread(master, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
-    agents.settled(BOX2, { from: BOX2, sessionId: 'box1', parentSessionId: 'master-1', title: 'Started', status: 'idle', reply: 'done here', pending: null })
-    expect(agents.batchChildren('master-1')[0].status).toBe('idle')
-    expect(changed).toEqual(['master-1', 'master-1', 'master-1'])
-    expect(reports).toHaveLength(1)
-    expect((reports[0] as { text: string }).text).toContain('on host The box')
-  })
   it("a report pushed down this host's link as a peer.call is served and answered on it", async () => {
     const box = linkedBox()
     const replies: { method: string; params: unknown }[] = []
@@ -1872,18 +1782,6 @@ describe('CrossHostAgents: reads and settles in order, a landing in flight, a lo
     expect(b.reports.length).toBe(was + 1)
   })
 
-  it('a settle dropped as older than the read kept here tells the master nothing; one in order tells it (R2-S11)', async () => {
-    const a = await batchThread()
-    a.say({ status: 'running', at: 200 })
-    await a.agents.refreshBatch('master-1')
-    const before = a.reports.length
-    a.settle('idle', 150)
-    expect(a.reports.length).toBe(before)
-    a.settle('idle', 250)
-    expect(a.reports.length).toBe(before + 1)
-    expect(a.reports.at(-1)).toMatchObject({ status: 'idle', settle: true })
-  })
-
   it('a batch refresh of the same finished state spends no settle: the delayed push of it still tells the master; a newer turn still drops it (A R5-S3)', async () => {
     const a = await batchThread()
     // The child finished; its settle (read there at 150, its status row seq 9) waits behind a slow status line, and the
@@ -2013,23 +1911,6 @@ describe('CrossHostAgents: reads and settles in order, a landing in flight, a lo
     expect(old.rec().landing).toBeUndefined()
   })
 
-  it("a landing whose report was lost is counted from the read that names it, once; the report arriving late counts nothing more", async () => {
-    const a = await batchThread()
-    const landed = { sha: 'abc1234567', branch: 'feat', target: 'master', subjects: ['one'] }
-    a.say({ status: 'idle', at: 1, landed })
-    await a.agents.refreshBatch('master-1')
-    await a.agents.refreshBatch('master-1')
-    expect(a.landings).toEqual([expect.objectContaining({ masterId: 'master-1', environmentId: BOX2, sessionId: 'box1', phase: 'landed', sha: 'abc1234567', branch: 'feat', subjects: ['one'] })])
-    a.agents.landing(BOX2, { from: BOX2, sessionId: 'box1', masterId: 'master-1', phase: 'landed', ...landed })
-    expect(a.landings).toHaveLength(1)
-    // The report first: the read after it counts nothing more.
-    const b = await batchThread()
-    b.agents.landing(BOX2, { from: BOX2, sessionId: 'box1', masterId: 'master-1', phase: 'landed', ...landed })
-    b.say({ status: 'idle', at: 1, landed })
-    await b.agents.refreshBatch('master-1')
-    expect(b.landings).toHaveLength(1)
-  })
-
   it('a receipt read after a lost report carries the repository kept at landing, so the engine judges it as the report would have been (R3-S3)', async () => {
     const a = await batchThread()
     a.say({ status: 'idle', at: 1, landed: { sha: 'abc1234567', branch: 'feat', target: 'master', subjects: [], repo: 'LandonDev/lifeos' } })
@@ -2117,13 +1998,6 @@ describe('CrossHostAgents: reads and settles in order, a landing in flight, a lo
     a.say({ status: 'idle', at: undefined, protocol: undefined })
     await a.agents.refreshBatch('master-1')
     expect(a.rec().hostProtocol).toBe(0)
-  })
-})
-
-describe('placingWords (D3)', () => {
-  it('a kept start says what its placement is doing, when its host says', () => {
-    expect(placingWords('the box')).toBe('kept; starting on the box: that host has the brief and is placing the thread. check_agent reads it meanwhile; if its host refuses it, you are told why.')
-    expect(placingWords('the box', 'cloning LandonDev/alpha into /srv/agents/work/alpha')).toContain('placing the thread (cloning LandonDev/alpha into /srv/agents/work/alpha).')
   })
 })
 

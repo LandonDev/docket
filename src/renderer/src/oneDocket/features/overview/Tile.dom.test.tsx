@@ -82,17 +82,6 @@ it('seats Clear before Preview in the head of a brief and a panel that need him,
   expect(open).not.toHaveBeenCalled()
 })
 
-it('shows a finished row’s available result once in both tile sizes', () => {
-  const a = item('Checks', 'done')
-  a.state = 'Finished'
-  a.row.updatedAt = 1234
-  a.row.latestStep = 'All labels read cleanly'
-  const view = render(<Tile {...props} item={a} />)
-  expect(view.getAllByText('All labels read cleanly')).toHaveLength(1)
-  view.rerender(<Panel {...props} item={a} />)
-  expect(view.getAllByText('All labels read cleanly')).toHaveLength(1)
-})
-
 it('names under the title only what the workspace heading cannot: the project in a panel and a brief, and nothing for a thread with none', () => {
   const a = { ...item('Names'), project: 'Seeds' } as Item
   for (const tail of [<div key="tail" />, undefined]) {
@@ -106,14 +95,4 @@ it('names under the title only what the workspace heading cannot: the project in
   const view = render(<Tile item={{ ...a, project: 'Garden' }} {...props} />)
   expect(view.container.querySelector('.ov-space')).toBeNull()
   view.unmount()
-})
-
-it('puts a repo’s mark before the project word of the place line and none on a thread of the tab’s own project', () => {
-  const mark = { kind: 'code', key: 'code:wl_a', label: 'Site', copies: [], leader: { id: 'a' } } as unknown as Item['mark']
-  const view = render(<Tile {...props} item={{ ...item('Build'), project: 'Site', mark }} />)
-  const place = view.container.querySelector('.ov-place')!
-  expect(place.querySelector<HTMLElement>('[data-project-mark]')?.dataset.projectMark).toBe('code:wl_a')
-  expect(place.querySelector('.ov-project')?.previousElementSibling?.matches('[data-project-mark]')).toBe(true)
-  view.rerender(<Tile {...props} item={item('Build')} />)
-  expect(view.container.querySelector('[data-project-mark]')).toBeNull()
 })

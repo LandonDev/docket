@@ -87,7 +87,7 @@ async function rig() {
       trusted: [{ by: 'host', iss: 'tempcode:env_box', aud: TEMPCODE_COLLAB_AUDIENCE, keys: [keys.publicJwk] }],
       links: []
     },
-    { jwt: async () => 'owner-jwt', log: () => {} }
+    { jwt: async () => 'owner-jwt', storeMs: 20, log: () => {} }
   )
   open.services.push(service)
   const exp = Date.now() + 60 * 60_000

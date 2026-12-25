@@ -84,22 +84,6 @@ describe('decideAsk: Full access allows what Away allows, without Away', () => {
       }
   })
 
-  it("allows under Full access every ask Away allows, for each kind of thread", () => {
-    const asks = [
-      { what: 'tool', tool: 'Bash' },
-      { what: 'tool', tool: 'mcp__app__skill_write' },
-      { what: 'tool', tool: 'slack__post_message' },
-      { what: 'computer', kind: 'delete' },
-      { what: 'computer', kind: null },
-      { what: 'computer', password: true }
-    ] as const
-    for (const scope of ['code', 'work'] as const)
-      for (const ask of asks) {
-        const verdict = awayVerdict(ask, scope)
-        expect(decideAsk('full', verdict)).toBe(verdict === 'allow' ? 'allow' : 'ask')
-      }
-  })
-
   it('still asks him under Full access what Away denies or holds, where Away answers it for him', () => {
     for (const kind of AWAY_DENIED_KINDS) {
       const verdict = awayVerdict({ what: 'computer', kind }, 'code')

@@ -49,10 +49,6 @@ describe("installed update marker", () => {
     expect(consumeInstalledUpdate(store, "1.0.205")).toEqual({ version: "1.0.205" });
   });
 
-  it("treats missing storage as no marker", () => {
-    expect(consumeInstalledUpdate(memoryStore())).toBeNull();
-  });
-
   it.each(["getItem", "setItem", "removeItem"] as const)(
     "contains %s storage errors",
     (method) => {

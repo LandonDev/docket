@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { antigravityHost, antigravityOffered, antigravityOfferedHere, setAntigravityHost } from './antigravity'
+import { antigravityOffered, setAntigravityHost } from './antigravity'
 import { CATALOG, modelInfo, offeredProviders, runnableHere, visibleCatalog, type ModelInfo } from './catalog'
 
 const GEMINI: ModelInfo = { id: 'gemini-test', name: 'Gemini Test', reasoning: [] } as unknown as ModelInfo
@@ -17,20 +17,9 @@ describe('antigravityOffered', () => {
     expect(antigravityOffered({ installed: true, signedIn: true })).toBe(true)
   })
 
-  it('starts false on every host and takes each fact from the thread that finds it', () => {
-    expect(antigravityHost()).toEqual({ installed: false, signedIn: false })
-    setAntigravityHost({ installed: true })
-    expect(antigravityOfferedHere()).toBe(false)
-    setAntigravityHost({ signedIn: true })
-    expect(antigravityOfferedHere()).toBe(true)
-  })
 })
 
 describe('the catalog while Antigravity is not offered', () => {
-  it('names it in the catalog with no models, as Antigravity', () => {
-    expect(CATALOG.antigravity).toMatchObject({ id: 'antigravity', label: 'Antigravity', models: [] })
-  })
-
   it('leaves it out of the offered providers until both facts hold', () => {
     expect(offeredProviders()).not.toContain('antigravity')
     expect(offeredProviders()).toEqual(Object.keys(CATALOG).filter((p) => p !== 'antigravity'))

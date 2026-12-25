@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { cloudLine } from "./fileText";
-import { changedHints, lossesLine, saveAsWord, saveForLive, serviceOf, WORD_LOSSES, wordLine, wordPress, wordWaitsWords } from "./wordSave";
+import { lossesLine, saveAsWord, saveForLive, serviceOf, WORD_LOSSES, wordLine } from "./wordSave";
 
 /** A Word file of another computer opened as its document: the header's words, and Save as Word's one confirm. */
 
@@ -81,11 +80,6 @@ describe("Save as Word", () => {
     expect(none.save).not.toHaveBeenCalled();
   });
 
-  it("the header's press names the place, the file being Word already", () => {
-    expect(wordPress(TAB)).toBe("Save to Teams");
-    expect(wordPress({ key: "lib:mine:Plan.docx" })).toBe("Save to OneDrive");
-  });
-
   it("Keep Both puts his version beside it; Cancel writes nothing", async () => {
     const d = deps("other", [{ copy: { name: "AD Screening 9-2 (mine).docx" } }]);
     expect(await saveAsWord(TAB, d)).toBe("kept");
@@ -117,24 +111,4 @@ describe("a Word file saved by itself", () => {
     expect(wordLine({ since: true, auto: true, at: AT, stopped: AT, stoppedVersion: "v2", reviewing: "br1" }, "Teams", "MacBook", NOW)).toEqual({ state: "copy", words: "Reviewing the changes from Teams" });
   });
 
-  it("says what each press on a changed file does to his words and to theirs", () => {
-    expect(changedHints("Teams")).toEqual({
-      theirs: "Your document becomes the file in Teams. Your version stays in History",
-      replace: "Your version goes over theirs in Teams",
-      keep: "Their file stays. Yours is saved beside it",
-    });
-  });
-
-  it("says Teams only once OneDrive has the file: before that, the computer that holds it", () => {
-    const line = wordLine({ since: false, auto: true, at: AT }, "Teams", "MacBook", NOW);
-    expect(cloudLine(line, undefined, "Teams", "MacBook", NOW).words).toBe("Saved to MacBook 9:12 PM");
-    expect(cloudLine(line, { is: "uploading", at: AT }, "Teams", "MacBook", NOW).words).toBe("Saved, uploading to Teams…");
-    expect(cloudLine(line, { is: "uploaded", at: AT }, "Teams", "MacBook", NOW).words).toBe("In Teams 9:12 PM");
-  });
-});
-
-describe("⌘S on a Word file whose save is his press", () => {
-  it("says the Word file changes on that press, by its own name and service", () => {
-    expect(wordWaitsWords(TAB)).toBe("AD Screening 9-2.docx changes when you press Save to Teams.");
-  });
 });

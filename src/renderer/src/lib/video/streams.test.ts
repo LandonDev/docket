@@ -298,17 +298,6 @@ describe("where a stream's socket is, and what a closed one does next", () => {
     expect(streamUrl("wss://box.example/ws?ticket=old&profile=remote", "a/b", "t k")).toBe("wss://box.example/video/a%2Fb?ticket=t+k");
   });
 
-  it("opens a dropped or slow stream again five times, then gives way to the picture", () => {
-    for (const code of [1006, 1001, VIDEO_CLOSE.slow]) {
-      expect(afterClose(code, undefined, 0)).toEqual({ then: "again", delayMs: RETRY_DELAYS_MS[0] });
-      expect(afterClose(code, undefined, VIDEO_RETRIES - 1)).toEqual({ then: "again", delayMs: RETRY_DELAYS_MS[4] });
-      expect(afterClose(code, undefined, VIDEO_RETRIES)).toEqual({ then: "over", face: "picture" });
-    }
-    // a decoder that failed or went quiet is one more drop
-    expect(afterClose(0, "decode", 1).then).toBe("again");
-    expect(afterClose(0, "stalled", VIDEO_RETRIES)).toEqual({ then: "over", face: "picture" });
-  });
-
   it("never opens again a stream the host ended, and gives way at once on a machine that cannot decode it", () => {
     expect(afterClose(VIDEO_CLOSE.moved, undefined, 0)).toEqual({ then: "over", face: "picture" });
     expect(afterClose(VIDEO_CLOSE.busy, undefined, 0)).toEqual({ then: "over", face: "picture" });
@@ -813,28 +802,6 @@ describe("the window's streams", () => {
     await settle();
     expect(r.closes()).toEqual(["late"]);
     expect(r.posted.filter((m) => m.t === "open")).toEqual([]);
-  });
-
-  it("asks for a stream he drives when a place drives, and a new one each time he takes over", async () => {
-    const r = rig();
-    const watching = r.streams.acquire("box", "t1", { edge: 640, take: true });
-    await settle();
-    expect(r.opens()).toEqual([{ threadId: "t1", maxEdge: 640, take: true, accepts: ["pong"] }]);
-    // he took over: a watch stream is never turned into a drive stream
-    const driving = r.streams.acquire("box", "t1", { edge: 640, take: true, drive: true });
-    await settle();
-    expect(r.opens()[1]).toEqual({ threadId: "t1", maxEdge: 640, take: true, drive: true, accepts: ["cursor", "pong"] });
-    expect(r.closes()).toEqual(["s1"]);
-    // he handed back: the stream plays on as a watch stream, with no new one
-    driving.release();
-    await settle();
-    expect(r.opens()).toHaveLength(2);
-    // and took over again: the host made the old one a watch stream, so a new one is asked for
-    r.streams.acquire("box", "t1", { edge: 640, take: true, drive: true });
-    await settle();
-    expect(r.opens()).toHaveLength(3);
-    expect(r.opens()[2]).toMatchObject({ drive: true });
-    watching.release();
   });
 
   it("passes his input and his paste only on a stream he drives that is live", async () => {

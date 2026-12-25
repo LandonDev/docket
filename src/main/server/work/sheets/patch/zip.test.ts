@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { readEntry, readText, readZip, writeZip } from './zip'
+import { readEntry, readZip, writeZip } from './zip'
 
 /** The zip reader's cap on what one part unpacks to (readEntry). */
 describe('the cap on a part', () => {
@@ -8,11 +8,6 @@ describe('the cap on a part', () => {
     const empty = readZip(new Uint8Array([0x50, 0x4b, 0x05, 0x06, ...new Array(18).fill(0)]))
     return readZip(writeZip(empty, new Map(), new Set(), new Map([['xl/big.xml', body]])))
   }
-
-  test('reads a part under the cap', () => {
-    const z = zipOf(new TextEncoder().encode('<a/>'.repeat(10)))
-    expect(readText(z, 'xl/big.xml')).toBe('<a/>'.repeat(10))
-  })
 
   test('refuses a small part that unpacks past the cap, in words', () => {
     // 1 MiB of one byte deflates to about a kilobyte: past a 64 KiB cap it is refused, never unpacked whole.

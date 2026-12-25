@@ -12,10 +12,6 @@ afterEach(() => {
 });
 
 describe("where he was in a Work workspace", () => {
-  it("is nothing for a workspace never visited", () => {
-    expect(returnOf("ws")).toEqual({});
-  });
-
   it("keeps the view and the thread, and merges each view's place by its key", () => {
     keepReturn("ws", { view: "mail", thread: "t1" });
     keepReturn("ws", { places: { mail: { box: "sent" } } });

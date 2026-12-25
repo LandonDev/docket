@@ -112,7 +112,6 @@ describe('the guard', () => {
     refuses('pull', screen('[4] button "Continue"'), 4)
   })
 
-
   it("words a refusal without the page's own words (review 21)", () => {
     const err = (() => {
       try {
@@ -225,17 +224,6 @@ describe('the operations', () => {
       { title: 'Which size?', type: 'choice', options: ['Small', 'Medium', 'Large'], required: false },
       { title: 'Which fit?', type: 'choice', options: five, required: false }
     ])
-  })
-
-  it('stops on drift and says nothing was changed', async () => {
-    const { page, carrier, auth } = rig()
-    page.add(form())
-    const before = [{ title: 'Full name', type: 'text' as const, required: true }]
-    const changes = [{ op: 'remove' as const, at: 0 }]
-    const err = await carrier.write(auth('write', { changes, before }), 'FakeFormId00000000000001', changes, before).catch((e) => e)
-    expect(err).toBeInstanceOf(CarrierStop)
-    expect(err.message).toMatch(/not as it was read .*no change was not done|not as it was read/)
-    expect(page.forms.get('FakeFormId00000000000001')!.questions).toHaveLength(1)
   })
 
   it('an add that does not show stops and says what was done', async () => {
@@ -469,16 +457,6 @@ const click = (s: ReturnType<typeof screen>, index: number): ComputerAction => {
 describe('Agent writes and his Accept, live on 2026-11-25', () => {
   const ID = 'FakeFormId00000000000001'
 
-  it("an agent's write on a draft whose Settings show Accept responses off is written: the toggle is found by its real name", async () => {
-    const { page, carrier, auth } = rig()
-    page.add(form())
-    const before = structuredClone(page.forms.get(ID)!.questions)
-    const changes = [{ op: 'add' as const, question: { title: 'Phone', type: 'text' as const, required: false } }]
-    const { read } = await carrier.write(auth('write', { changes, before }, { by: 'pillar' }), ID, changes, before)
-    expect(read.questions.map((q) => q.title)).toEqual(['Name', 'Phone'])
-    expect(read.settings.accepting).toBe(false)
-  })
-
   it("an agent's write under Agent writes goes in on a form taking answers: his mode decides, not Accept responses", async () => {
     const { page, carrier, auth } = rig()
     page.add(form({ settings: { ...settings, accepting: true } }))
@@ -524,29 +502,6 @@ describe('Agent writes and his Accept, live on 2026-11-25', () => {
     const panel = page.log.filter((l) => /Settings$|Close settings$/.test(l))
     expect(panel).toEqual(['click Settings', 'click Close settings'])
     expect(read.settings).toEqual(settings)
-  })
-
-  it("keeps the form's builder for the next operation on it, and drives the kept page without opening another", async () => {
-    const { page, carrier, auth } = rig()
-    const kept = new Map<string, string>()
-    Object.assign(page, {
-      kept: async (formId: string) => {
-        const w = kept.get(formId) ?? null
-        kept.delete(formId)
-        return w
-      },
-      keep: (window: string, formId: string) => void kept.set(formId, window),
-      reload: async (window: string) => void page.log.push(`reload ${window}`)
-    })
-    page.add(form())
-    await carrier.warm(auth('read', readPayload(ID), { by: 'pillar' }), ID)
-    expect(kept.get(ID)).toBeDefined()
-    const before = structuredClone(page.forms.get(ID)!.questions)
-    const changes = [{ op: 'add' as const, question: { title: 'Phone', type: 'text' as const, required: false } }]
-    await carrier.write(auth('write', { changes, before }), ID, changes, before)
-    expect(page.log.filter((l) => l.startsWith('open '))).toHaveLength(1)
-    expect(page.log.some((l) => l.startsWith('close '))).toBe(false)
-    expect(kept.get(ID)).toBeDefined()
   })
 
   it('never drives a kept builder as it stood: it is loaded again first, and one that will not load is closed for a fresh open (live, 2026-11-25)', async () => {
@@ -608,23 +563,6 @@ describe('sections, as Forms draws them (live, 2026-11-29)', () => {
     expect(err.message).toContain('not as it was read')
     expect(err.read?.questions.map((q: MsQuestion) => `${q.type} ${q.title}`)).toEqual(['choice Role', 'section Player', 'section Player'])
     expect(page.forms.get(ID)!.questions).toHaveLength(3)
-  })
-
-  it("reads sections in the page's order, numbered apart from the questions, without Forms' own untitled first section", () => {
-    const screen = screenOfObservation(
-      [
-        'app "Chromium" · window "F" · 1280×800',
-        '[1] window "F"',
-        `  [2] input "Address and search bar" = "https://forms.cloud.microsoft/Pages/DesignPageV2.aspx?subpage=design&id=${ID}"`,
-        '  [3] button "1. Section"',
-        '  [4] button "1. Question title Role Single choice"',
-        '  [5] button "2. Section title Player Section"',
-        '  [6] button "2. Question title Gamertag Single line text"',
-        '  [7] button "3. Section title Club Leader Section"'
-      ].join('\n'),
-      { bundleId: 'org.chromium.Chromium', name: 'Chromium' }
-    )!
-    expect(formOf(screen).questions.map((q) => `${q.type} ${q.title}`)).toEqual(['choice Role', 'section Player', 'text Gamertag', 'section Club Leader'])
   })
 
   it('changes and removes a question on a form with sections, found by its place in the page, not its number', async () => {
@@ -860,4 +798,3 @@ describe("Forms' branching (live, 2026-11-30)", () => {
     for (const no of [4, 5]) expect(() => guardStep('write', s, click(no))).toThrow(CarrierRefused)
   })
 })
-

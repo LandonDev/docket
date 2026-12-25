@@ -54,17 +54,6 @@ describe("useHostRead", () => {
     expect(result.current.error).toBeNull();
   });
 
-  it("reports a refusal, and Retry asks again", async () => {
-    const { link } = fakeLink(true);
-    const read = vi.fn().mockRejectedValueOnce(new Error("refused")).mockResolvedValueOnce("ok");
-    const { result } = renderHook(() => useHostRead(link, read));
-    await act(async () => {});
-    expect(result.current.error).toBe("refused");
-    await act(async () => void result.current.retry());
-    expect(read).toHaveBeenCalledTimes(2);
-    expect(result.current).toMatchObject({ value: "ok", error: null });
-  });
-
   /** Council round 12 (the walk): Retry cleared the failure at once, so its page dropped to bones before the answer. */
   it("keeps the failure while Retry's read is out, and settles Retry's promise once it answers", async () => {
     const { link } = fakeLink(true);

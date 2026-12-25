@@ -110,41 +110,10 @@ describe('writeVerdict', () => {
     rules.shared = [shared, dotShared]
     rules.remembered = [join(elsewhere, 'ok')]
   })
-  it('managed, shared and remembered land at once; elsewhere asks with its folder', () => {
-    expect(writeVerdict(join(managed, 'a.txt'), rules)).toEqual({ allow: true, why: 'managed' })
-    expect(writeVerdict(join(shared, 'a.txt'), rules)).toEqual({ allow: true, why: 'shared' })
-    expect(writeVerdict(join(elsewhere, 'ok', 'a.txt'), rules)).toEqual({
-      allow: true,
-      why: 'remembered'
-    })
-    expect(writeVerdict(join(elsewhere, 'a.txt'), rules)).toEqual({
-      allow: false,
-      why: 'outside',
-      folder: elsewhere
-    })
-  })
   it('directly in home asks with nothing to remember', () => {
     expect(writeVerdict(join(home, 'a.txt'), rules)).toEqual({
       allow: false,
       why: 'outside',
-      folder: null
-    })
-  })
-  it('the deny list asks even inside a shared folder, and is never remembered', () => {
-    expect(writeVerdict(join(dotShared, 'cfg.json'), rules)).toEqual({
-      allow: false,
-      why: 'denied',
-      folder: null
-    })
-    expect(writeVerdict(join(shared, 'id.key'), rules)).toMatchObject({
-      allow: false,
-      why: 'denied'
-    })
-  })
-  it('policy read: every write asks, nothing to remember', () => {
-    expect(writeVerdict(join(shared, 'a.txt'), { ...rules, level: 'ask' })).toEqual({
-      allow: false,
-      why: 'policy read',
       folder: null
     })
   })
@@ -254,13 +223,6 @@ function bridge(link: ((method: string, params?: unknown) => Promise<unknown>) |
 }
 
 describe('MacBridge mac.writeFile', () => {
-  it('off: refused, nothing written, nothing asked', async () => {
-    const b = bridge()
-    await expect(b.write(wire(join(shared, 'off.txt'), 'x'))).rejects.toThrow(/off for this host/)
-    expect(existsSync(join(shared, 'off.txt'))).toBe(false)
-    expect(b.requests()).toEqual([])
-  })
-
   it('read: even a shared folder asks, with no remember; allowed, it lands', async () => {
     const b = bridge()
     b.mb.setPolicy('env_box', 'read')

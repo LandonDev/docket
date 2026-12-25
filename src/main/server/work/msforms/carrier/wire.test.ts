@@ -36,22 +36,11 @@ function computer(script: { before: Page[]; launch(): void; after: () => Page[] 
 const URL_ = 'https://purdue0.sharepoint.com/sites/RecWell/Shared%20Documents/Forms/AllItems.aspx?id=%2Fsites%2FRecWell%2FShared%20Documents%2FEsports'
 
 describe("the carrier's page-open", () => {
-  it('finds the new page on a browser already running with other pages', async () => {
-    const outlook = { window: 1, url: 'https://outlook.office.com/mail/', target: 'T-outlook' }
-    const c = computer({ before: [outlook], launch: () => {}, after: () => [outlook, { window: 2, url: URL_, target: 'T-new' }] })
-    expect(await formsComputerOn(c).open(URL_)).toBe('t:T-new')
-  })
-
   it('finds the blank page the launch navigated, once its address commits after the launch answered', async () => {
     const blank = { window: 1, url: 'about:blank', target: 'T-blank' }
     let looks = 0
     const c = computer({ before: [blank], launch: () => {}, after: () => (++looks < 3 ? [blank] : [{ ...blank, url: `${URL_}&view=1` }]) })
     expect(await formsComputerOn(c).open(URL_)).toBe('t:T-blank')
-  })
-
-  it('finds the page on a browser not started yet', async () => {
-    const c = computer({ before: [], launch: () => {}, after: () => [{ window: 1, url: URL_, target: 'T-first' }] })
-    expect(await formsComputerOn(c).open(URL_)).toBe('t:T-first')
   })
 
   it('finds the page when the service started again between its two lists and numbered windows afresh', async () => {

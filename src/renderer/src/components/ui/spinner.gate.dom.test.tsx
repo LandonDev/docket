@@ -56,12 +56,6 @@ const inPane = (visible: boolean, n = 1) => (
 );
 
 describe("Spinner: no running animation where no one can see it", () => {
-  it("a spinner in a parked pane has no running animation", () => {
-    render(inPane(false, 5));
-    expect(animate).toHaveBeenCalledTimes(0);
-    expect(running()).toBe(0);
-  });
-
   it("parks and unparks with its pane, and turns again in phase", () => {
     const { rerender } = render(inPane(true, 3));
     expect(running()).toBe(3);

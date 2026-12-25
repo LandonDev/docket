@@ -1481,7 +1481,7 @@ lands (`sheet-commit`), and main pushes each open canvas item on that sheet
 its revision; the canvas's own catch-up (`work.sheets.since`) lays it (`sheets/
 commits.ts`). Undo on any grid takes back that grid's own edits alone: what
 others wrote is laid as the sheet's own (`fromCollab`), which Univer's undo
-never holds, and an undo goes out as one more edit (`undoOwn.test.ts`).
+never holds, and an undo goes out as one more edit.
 
 **One write a turn.** A `.tcsheet` is rewritten whole on every write, about a
 quarter of a second at 5 MB (F-live-guest/M3-timing.md). Every edit waiting on

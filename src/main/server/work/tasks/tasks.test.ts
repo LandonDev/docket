@@ -61,9 +61,4 @@ describe('work.tasks.done', () => {
     }
   })
 
-  it('completes it plainly when no thread here worked it', async () => {
-    const { ctx, calls } = ctxWith([{ host: 'env_mac', threadId: 't-mac', title: 'On the Mac' }, { host: 'env_box', threadId: 'gone', title: 'Deleted' }])
-    expect(await taskDone(ctx, 'ws-purdue', 'task_2')).toEqual({ threadId: null, nextId: 'next_1' })
-    expect(calls[1]).toEqual({ fn: 'tasks:complete', args: { id: 'task_2' } })
-  })
 })

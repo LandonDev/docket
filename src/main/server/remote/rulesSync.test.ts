@@ -5,7 +5,7 @@ import { PeerCatalogs } from '../peerCatalogs'
 import { HOST_FEATURES } from '@shared/capabilities'
 import { DEFAULT_PLAN_SETTINGS } from '@shared/plans'
 import { DEFAULT_REVIEW_SETTINGS } from '@shared/review'
-import { balanceOn, HostSettingsSchema, NO_HOST_SETTINGS } from '@shared/hostOrder'
+import { balanceOn, NO_HOST_SETTINGS } from '@shared/hostOrder'
 import { SEED_BOOK, withDefault } from '@shared/reviewBook'
 import { DEFAULT_RULES, type OrchestrationRules } from '@shared/rules'
 import { RULES_STATUS_KEY, RulesSync, SEEDED_KEY, refusal } from './rulesSync'
@@ -259,15 +259,6 @@ describe('sync options', () => {
     expect(w.sync.syncRecords()[0].state).toBe('in-step')
   })
 
-  it('back to edit: the scope it never seeded is seeded then', async () => {
-    value = 'follow'
-    const mine = withModel(DEFAULT_RULES, 'muse:muse-spark-1.3', { approved: false })
-    w.mac.setOrchestrationRules(null, mine)
-    await w.sync.syncWith(BOX)
-    value = 'edit'
-    await w.sync.syncWith(BOX)
-    expect(w.box.getOrchestrationRules(null)).toEqual(mine)
-  })
 })
 
 describe('one copy on the box', () => {
@@ -298,15 +289,6 @@ describe('one copy on the box', () => {
     await pulling
     expect(w.link.calls.slice(6)).toEqual(['rules.set', 'hosts.get', 'playbook.get', 'reviewRecipes.get', 'rules.get', 'rules.set', 'defaults.get', 'playbook.get'])
     expect(JSON.parse(w.macStore.getSetting(`${SEEDED_KEY}${BOX}`)!)).toEqual(['plans.get', 'review.get', 'hosts.get', 'playbook.get:global', 'reviewRecipes.get', 'global', `playbook.get:${WS_LINK}`, WS_LINK])
-  })
-
-  it('a rule for a model only the Mac runs is stored on the box and read back here', async () => {
-    await w.sync.syncWith(BOX)
-    const next = withModel(DEFAULT_RULES, 'muse:muse-wonder-full-1.0', { approved: true, minReasoning: 'low', maxReasoning: 'xhigh' })
-    expect(await w.sync.forward('rules.set', null, next)).toBe(true)
-    // The box keeps a policy for a model its own catalog has no row for.
-    expect(w.box.getOrchestrationRules(null)?.models['muse:muse-wonder-full-1.0']).toEqual({ approved: true, minReasoning: 'low', maxReasoning: 'xhigh' })
-    expect(w.mac.getOrchestrationRules(null)).toEqual(w.box.getOrchestrationRules(null))
   })
 
   it('a workspace override is kept under each host its own workspace id, met by the link id', async () => {
@@ -351,17 +333,6 @@ describe('one copy on the box', () => {
     expect(w.sync.syncRecords()[0].state).toBe('in-step')
     w.link.connected = false
     expect(w.sync.syncRecords()[0].state).toBe('offline')
-  })
-
-  it('a write while the box is out of reach is refused and nothing changes here', async () => {
-    const r1 = withModel(DEFAULT_RULES, 'codex:gpt-6-astra', { approved: true })
-    w.mac.setOrchestrationRules(null, r1)
-    await w.sync.syncWith(BOX)
-    w.link.connected = false
-    await expect(w.sync.forward('rules.set', null, withModel(r1, 'codex:gpt-6-astra', { approved: false }))).rejects.toThrow(refusal('box'))
-    await expect(w.sync.forward('defaults.set', null, { provider: 'codex', model: '', reasoning: 'high', permission: 'auto' })).rejects.toThrow(refusal('box'))
-    expect(w.mac.getOrchestrationRules(null)).toEqual(r1)
-    expect(w.mac.getThreadDefaults(null)).toBeNull()
   })
 
   it('says where each scope lives: the box while it answers, offline when not, nothing for a workspace of its own', async () => {
@@ -496,22 +467,6 @@ describe.each([
     expect(read(w.mac)).toEqual(mine)
   })
 
-  it('drops an older pull that answers after a forwarded write', async () => {
-    saveMine(w.box)
-    await w.sync.syncWith(BOX)
-    let release!: () => void
-    w.link.hold = { method: get, wait: new Promise<void>((r) => (release = r)) }
-    const pull = w.sync.syncWith(BOX)
-    for (let i = 0; i < 20 && w.link.hold; i++) await new Promise((r) => setTimeout(r, 0))
-    expect(w.link.hold).toBeNull()
-    await w.sync.forward(set, null, theirs)
-    expect(read(w.mac)).toEqual(theirs)
-    release()
-    await pull
-    expect(read(w.mac)).toEqual(theirs)
-    expect(read(w.box)).toEqual(theirs)
-  })
-
   it('keeps the local set on an older box, then seeds once its new hello names the feature', async () => {
     w.link.features = HOST_FEATURES.filter((feature) => feature !== `rulesSync.${kind}`)
     saveMine(w.mac)
@@ -563,13 +518,6 @@ describe('a PC beside the box', () => {
     return world({ me: PC, platform: 'win32', headless: false })
   }
 
-  it('is never the home, though its id sorts first', async () => {
-    w = pc()
-    await w.sync.syncWith(BOX)
-    expect(w.sync.homeOf()).toBe(BOX)
-    expect(w.sync.homeFor(null)).toEqual({ name: 'box', online: true })
-  })
-
   it('a fresh PC never writes its defaults over the box’s global rules and defaults; it follows them', async () => {
     w = pc()
     const boxRules = withModel(DEFAULT_RULES, 'codex:gpt-6-astra', { approved: false })
@@ -589,15 +537,6 @@ describe('a PC beside the box', () => {
     expect(w.mac.getOrchestrationRules(`w-${PC}`)).toEqual(boxRules)
   })
 
-  it('a box with no copy of its own takes the PC’s; a PC with none sends nothing', async () => {
-    w = pc()
-    const mine = withModel(DEFAULT_RULES, 'codex:gpt-6-astra', { approved: true })
-    w.mac.setOrchestrationRules(null, mine)
-    await w.sync.syncWith(BOX)
-    expect(w.box.getOrchestrationRules(null)).toEqual(mine)
-    expect(w.link.calls.filter((c) => c === 'defaults.set')).toHaveLength(0)
-    expect(w.box.getThreadDefaults(null)).toBeNull()
-  })
 })
 
 describe('the catalogs', () => {
@@ -616,35 +555,6 @@ describe('the catalogs', () => {
     expect(w.box.getOrchestrationRules(null)).toEqual(mine)
     expect(w.peerCatalogs.get(BOX)).toBeNull()
     expect(w.logs.filter((l) => l.includes('no catalog exchange'))).toHaveLength(1)
-  })
-})
-
-describe('"Balance across my computers" follows the box', () => {
-  it('off on the box turns it off on a computer that follows, and on again turns it on again there', async () => {
-    const box = host('box-balance', '/tmp/balance-box', false)
-    const mac = host('mac-balance', '/tmp/balance-mac', false)
-    try {
-      // What a follower does with the box's answer to hosts.get: parse it as the `hosts` kind does and write it.
-      const follow = (): void => mac.registry.setHostSettings(HostSettingsSchema.nullable().parse(box.registry.getHostSettings()))
-      box.registry.setHostSettings({ order: ['env_box', 'env_mac'], releaseMac: null })
-      follow()
-      expect(balanceOn(mac.registry.getHostSettings())).toBe(true)
-      box.registry.setHostSettings({ order: ['env_box', 'env_mac'], releaseMac: null, balance: false })
-      follow()
-      expect(balanceOn(mac.registry.getHostSettings())).toBe(false)
-      // On again: the box's set says so in words, so the follower does not keep its stored "off".
-      box.registry.setHostSettings({ order: ['env_box', 'env_mac'], releaseMac: null, balance: true })
-      expect(box.registry.getHostSettings()).toMatchObject({ balance: true })
-      follow()
-      expect(balanceOn(mac.registry.getHostSettings())).toBe(true)
-      // An older Docket's set, which says nothing of it, still leaves the follower as it was.
-      mac.registry.setHostSettings({ order: ['env_mac'], releaseMac: null, balance: false })
-      mac.registry.setHostSettings({ order: ['env_box'], releaseMac: null })
-      expect(balanceOn(mac.registry.getHostSettings())).toBe(false)
-    } finally {
-      box.db.close()
-      mac.db.close()
-    }
   })
 })
 

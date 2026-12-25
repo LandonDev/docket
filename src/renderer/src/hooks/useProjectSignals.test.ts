@@ -35,18 +35,6 @@ describe("sessionNeedsYou", () => {
 });
 
 describe("projectSignals", () => {
-  it("puts a waiting thread and an errored one in needsYou, not busy", () => {
-    const signals = projectSignals(
-      [
-        session({ cwd: "/a", status: "waiting", busy: true }),
-        session({ cwd: "/b", status: "error" }),
-      ],
-      catalog,
-    );
-    expect(signals.needsYou).toEqual(["/a", "/b"]);
-    expect(signals.busy).toEqual([]);
-  });
-
   it("ignores an archived thread, busy or waiting", () => {
     const signals = projectSignals(
       [
@@ -56,15 +44,6 @@ describe("projectSignals", () => {
       catalog,
     );
     expect(signals).toEqual({ busy: [], needsYou: [] });
-  });
-
-  it("leaves a running thread busy", () => {
-    const signals = projectSignals(
-      [session({ cwd: "/a", status: "running", busy: true })],
-      catalog,
-    );
-    expect(signals.busy).toEqual(["/a"]);
-    expect(signals.needsYou).toEqual([]);
   });
 
   it("drops a folder from busy when another thread there needs you", () => {

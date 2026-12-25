@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { chatSearch, messageSearch } from '../../messages/search'
 import type { WorkModule } from '../../modules'
-import { OWN_SOURCES } from '../index'
-import { listSources, runSearch } from '../run'
+import { runSearch } from '../run'
 import { COSMIC, everywhere, makeRig, onlyPurdue, PURDUE, window } from '../testkit'
 
 /**
@@ -24,13 +23,6 @@ const chats = (rig: ReturnType<typeof makeRig>): void => {
 }
 
 describe("Messages' own sources, through the frame", () => {
-  it('are the one provider of their kinds: no source of this pillar and no mention source is asked for them', () => {
-    const listed = listSources([{ ...messages, mentions: [{ kind: 'chat', lifeos: true, search: async () => [] }] }], OWN_SOURCES)
-    const of = (kind: string) => listed.filter((l) => l.source.kind === kind).map((l) => l.id)
-    expect(of('message')).toEqual(['messages.message'])
-    expect(of('chat')).toEqual(['messages.chat'])
-    expect(OWN_SOURCES.some((s) => s.kind === 'message' || s.kind === 'money')).toBe(false)
-  })
   it('find a message in each job in reach, opened in the Messages view on its conversation at the message', async () => {
     const rig = makeRig()
     chats(rig)

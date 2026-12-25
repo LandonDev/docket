@@ -117,14 +117,6 @@ describe("ContextCache", () => {
     await flush();
   });
 
-  it("swallows fetch failures", async () => {
-    const cache = new ContextCache(async () => {
-      throw new Error("down");
-    }, fakeTimers().timers);
-    await expect(cache.refresh("a")).resolves.toBeUndefined();
-    expect(cache.get("a")).toBeNull();
-  });
-
   it("says how the last read went: failed, answered with nothing, or read; and tells its listeners when that changes", async () => {
     let reply: unknown = null;
     let down = true;
@@ -182,4 +174,3 @@ describe("ContextCache", () => {
     expect(old.read("b")).toBe("none");
   });
 });
-

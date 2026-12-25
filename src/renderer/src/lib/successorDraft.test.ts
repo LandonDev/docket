@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planSuccessorDraft, successorDraftKey, successorPickOf, successorPlace } from "./successorDraft";
+import { planSuccessorDraft, successorPickOf, successorPlace } from "./successorDraft";
 import { draftPicks, sessionFromDraft } from "./projectDrafts";
 import type { Session } from "./session";
 
@@ -22,9 +22,6 @@ describe("a successor draft's record", () => {
 });
 
 describe("the successor's own draft", () => {
-  it("lives under the project's key and the master it follows, never the project's own draft", () => {
-    expect(successorDraftKey("local:p1", "m39")).toBe("local:p1#successor:m39");
-  });
   it("is focused where a pane shows it, rebuilt when kept unsent, else seeded", () => {
     const inPane = (id: string) => id === "shown";
     const sent = (id: string) => id === "sent";

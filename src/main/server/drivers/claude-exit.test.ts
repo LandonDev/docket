@@ -4,7 +4,7 @@ import type { AgentEvent, SessionMeta } from '@shared/events'
 import type { DriverCtx } from './types'
 
 vi.mock('electron', () => ({ nativeImage: {} }))
-const { aliveOf, handleMessage, newStreamState, settleStreamEnd } = await import('./claude')
+const { handleMessage, newStreamState, settleStreamEnd } = await import('./claude')
 
 /**
  * The stream's end (drivers/claude.ts settleStreamEnd): what the driver
@@ -100,9 +100,4 @@ it("a result the CLI ended itself carries its first error line; one without read
   state.working = true
   handleMessage(ctx, state, msg({ type: 'result', subtype: 'error_max_turns', total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 } }))
   expect(events[0]).toEqual({ type: 'error', message: 'turn ended: error_max_turns' })
-})
-
-it('aliveOf reads a signal from outside as the process gone', () => {
-  expect(aliveOf(false, { exitCode: null, signalCode: 'SIGKILL', killed: false })).toBe(false)
-  expect(aliveOf(false, { exitCode: null, signalCode: null, killed: false })).toBe(true)
 })

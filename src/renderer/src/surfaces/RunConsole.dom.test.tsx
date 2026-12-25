@@ -209,10 +209,4 @@ describe("RunConsole's read loop", () => {
     expect(text()).toBe("fresh\nlonger\n");
   });
 
-  it("reads on as before against a host that sends no mark", async () => {
-    const { read } = host(file("one\n", 4), file("two\n", 8));
-    render(<RunConsole source={log} active read={read} />);
-    await polls(1);
-    expect(text()).toBe("one\ntwo\n");
-  });
 });

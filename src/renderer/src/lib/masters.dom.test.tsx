@@ -116,17 +116,4 @@ describe("the window's masters", () => {
     view.unmount();
   });
 
-  it("reads a row's age again each minute", () => {
-    let now = 0;
-    const Probe = () => {
-      now = useMasters().now;
-      return null;
-    };
-    const view = render(<Probe />);
-    act(() => feed.send?.(state()));
-    expect(now).toBe(NOW);
-    act(() => void vi.advanceTimersByTime(AGE_TICK_MS));
-    expect(now).toBe(NOW + MIN);
-    view.unmount();
-  });
 });

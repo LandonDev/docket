@@ -140,6 +140,7 @@ export function startMain(shellHooks: ShellHooks): Promise<RunningServer> {
   )
   // A logout or a power-off quits the app as Cmd-Q does; the keeper must open it again at the next login.
   if (process.platform === 'darwin') powerMonitor.on('shutdown', () => keeper?.leaving('shutdown'))
+  if (!headless) powerMonitor.on('resume', () => server?.woke())
   return startServer(hooks.dbPath, {
     prodData,
     // What the app's own window says on the local socket to be known as his (windowSecret.ts); a headless host has no window.

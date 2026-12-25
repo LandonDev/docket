@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseFileHref, parseLinkHref, resolveWorkspacePath } from "./paths";
+import { parseFileHref, parseLinkHref } from "./paths";
 
 describe("parseFileHref", () => {
   it("reads :line, :line:col and #L suffixes before resolving", () => {
@@ -21,11 +21,6 @@ describe("parseFileHref", () => {
     expect(parseFileHref("src/App.tsx:3")).toBeUndefined();
   });
 
-  it("matches resolveWorkspacePath on the path", () => {
-    for (const href of ["src/a.ts:12", "docs/b.md", "/x/y.rs#L4"]) {
-      expect(parseFileHref(href, "/repo")?.path).toBe(resolveWorkspacePath(href, "/repo"));
-    }
-  });
 });
 
 describe("parseLinkHref", () => {

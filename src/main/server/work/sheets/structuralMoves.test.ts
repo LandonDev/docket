@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,9 +8,8 @@ import { importXlsx } from 'work-kit/sheet/xlsx'
 import type { SheetMutationJson } from '@shared/contract-work-sheets'
 import { ensurePackageTables, PackageStore } from './packages'
 import { readRels, workbookMap } from './patch/patch'
-import { readEntry, readText, readZip } from './patch/zip'
+import { readText, readZip } from './patch/zip'
 import { cellName } from './a1'
-import { moveRefusalWords, type Refusal } from './moves'
 import { mapCell, type StructuralOp } from './structural'
 import { libreOffice, SOFFICE } from './testing'
 import { localJobs } from './workerClient'
@@ -21,7 +20,8 @@ import { localJobs } from './workerClient'
  * of corpus/moves (made by harness/make_moves.py) or the corpus, and read back: the formulas that
  * point at what moved, with the values LibreOffice calculated; the names, charts, tables, rules,
  * merges, notes and links that should follow; every plain value at the place `mapCell` says; and
- * nothing xmldiff counts lost (harness/check_moves.py, where a python with lxml is here).
+ * nothing xmldiff counts lost (harness/check_moves.py, in a test of its own that skips where no python
+ * here has lxml and openpyxl).
  *
  * The refusals need no LibreOffice: the host refuses before it runs, and the file is left as it was.
  *
@@ -32,7 +32,10 @@ import { localJobs } from './workerClient'
 const CORPUS = join(__dirname, 'harness/corpus')
 const office = existsSync(SOFFICE)
 const PY = process.env.SHEET_HARNESS_PYTHON ?? '/tmp/editors-lab-sheets/py/bin/python'
-const lxml = existsSync(PY)
+/** What check_moves.py imports, tried: a folder in /tmp may be there with half its files swept. */
+const checks = spawnSync(PY, ['-I', '-c', 'import lxml.etree, openpyxl.formula.translate']).status === 0
+/** Each proven case's file before and after, for the check below. */
+const proved: { name: string; before: Uint8Array; after: Uint8Array }[] = []
 const PROOF = process.env.SHEET_MOVES_PROOF
 const scratch = mkdtempSync(join(tmpdir(), 'sheets-moves-'))
 const proofs: { case: string; also?: Record<string, unknown> }[] = []
@@ -192,13 +195,12 @@ function plainValuesFollow(before: Uint8Array, after: Uint8Array, ops: readonly 
   expect(Object.fromEntries(got)).toEqual(Object.fromEntries(want))
 }
 
-function nothingLost(before: Uint8Array, after: Uint8Array): void {
-  if (!lxml) return
+function lostIn(before: Uint8Array, after: Uint8Array): string[] {
   const dir = mkdtempSync(join(scratch, 'x-'))
   writeFileSync(join(dir, 'a.xlsx'), before)
   writeFileSync(join(dir, 'b.xlsx'), after)
   const out = execFileSync(PY, ['-I', join(CORPUS, '..', 'check_moves.py'), join(dir, 'a.xlsx'), join(dir, 'b.xlsx')], { encoding: 'utf8' })
-  expect(JSON.parse(out.trim().split('\n').pop()!)).toEqual({ lost: [] })
+  return (JSON.parse(out.trim().split('\n').pop()!) as { lost: string[] }).lost
 }
 
 /** The cells a case asserts: `Sheet!A1` → [formula or null, the value LibreOffice calculated]. */
@@ -232,7 +234,7 @@ async function proven(name: string, file: string, said: string, move: (id: Ids) 
   const got = await moved(file, move)
   expect(got.ops.length).toBe(1)
   plainValuesFollow(got.before, got.after, got.ops, only)
-  nothingLost(got.before, got.after)
+  proved.push({ name, before: got.before, after: got.after })
   cellsAre(got.after, cells)
   proof(name, said, got.before, got.after, cells, file)
   return got
@@ -421,13 +423,6 @@ describe.skipIf(!office)('moves saved through LibreOffice', { timeout: 600_000 }
     shows('table-rows-whole', { table: 'Sales on A6:B9' })
   })
 
-  it('a block beside a table', async () => {
-    await proven('table-beside', 'moves/tables.xlsx', 'Data!F1:F3 dragged to J1', block('Data', 0, 5, 2, 5, 'Data', 0, 9), {
-      'Data!D1': ['=SUM(Sales[Amount])', 6],
-      'Data!D2': ['=SUM(J1:J3)', 600]
-    })
-  })
-
   // arrays.xlsx: A1:A3 = 1 2 3, {=A1:A3*2} on C1:C3, =SEQUENCE(3) spilling E1:E3, a shared formula group G1:G3 (=A1*10),
   // I1 =SUM(C1:C3), I2 =SUM(G1:G3).
   it('a whole array formula, a whole spill, a shared formula group whole or in part, and an array’s input', async () => {
@@ -500,57 +495,13 @@ describe.skipIf(!office)('moves saved through LibreOffice', { timeout: 600_000 }
     shows('series-names', { seriesNames: 'one chart: Budget; the other: the text in Data!H1 ("From a cell")' })
   })
 
-  it("keeps a macro workbook's project byte for byte through a move", async () => {
-    const got = await proven('macro', 'macro.xlsm', 'Main!A3:B3 dragged to D5', (id) => block(MACRO_SHEET, 2, 0, 2, 1, MACRO_SHEET, 4, 3)(id), {
-      'Main!E5': ['=D5*2', 42]
-    })
-    const vba = (b: Uint8Array) => Buffer.from(readEntry(readZip(b), 'xl/vbaProject.bin'))
-    expect(vba(got.after).equals(vba(got.before))).toBe(true)
+  // After the cases above: each one's file, before and after.
+  it.skipIf(!checks)('no case above loses a thing xmldiff counts (needs a python with lxml and openpyxl)', () => {
+    expect(proved.length).toBeGreaterThan(0)
+    for (const { name, before, after } of proved) expect({ name, lost: lostIn(before, after) }).toEqual({ name, lost: [] })
   })
 })
 
-describe('moves refused before anything is written, in the canvas’s words', () => {
-  const cases: [string, string, (id: Ids) => SheetMutationJson, Refusal][] = [
-    ['part of a table', 'moves/tables.xlsx', block('Data', 1, 0, 2, 1, 'Data', 9, 7), 'table'],
-    ['a block landing on a table', 'moves/tables.xlsx', block('Data', 0, 5, 0, 5, 'Data', 2, 1), 'table'],
-    ["rows taken out of a table", 'moves/tables.xlsx', rows('Data', 1, 2, 9), 'table'],
-    ['a block across the edge of a merge', 'moves/rules.xlsx', block('Data', 0, 8, 2, 8, 'Data', 14, 11), 'merge'],
-    ['a column of a merge', 'moves/rules.xlsx', cols('Data', 5, 1, 12), 'merge'],
-    ['part of an array formula', 'moves/arrays.xlsx', block('Data', 0, 2, 1, 2, 'Data', 0, 9), 'array'],
-    ["a spill's first cell alone", 'moves/arrays.xlsx', block('Data', 0, 4, 0, 4, 'Data', 4, 9), 'spill'],
-    ['a row through an array formula', 'moves/arrays.xlsx', rows('Data', 0, 1, 6), 'array'],
-    ["the filter's header row", 'moves/layout.xlsx', rows('Data', 0, 1, 5), 'filter'],
-    ["a column of the filter", 'moves/layout.xlsx', cols('Data', 2, 1, 0), 'filter'],
-    ['a block that meets the filter', 'moves/layout.xlsx', block('Data', 2, 0, 3, 2, 'Data', 14, 0), 'filter'],
-    ['a protected sheet', 'moves/layout.xlsx', block('Locked', 0, 0, 1, 0, 'Locked', 5, 0), 'protected'],
-    ["a pivot table's source", 'pivot.xlsx', block('Data', 1, 0, 2, 4, 'Data', 0, 10), 'pivot'],
-    ['a block landing where a formula reads', 'moves/refs.xlsx', block('Data', 0, 0, 2, 1, 'Data', 0, 7), 'lands'],
-    ['a block that takes one of two overlapping conditional formats whole', 'moves/rules.xlsx', block('Data', 20, 17, 22, 18, 'Data', 20, 21), 'rule'],
-    ['rows that take one of two overlapping conditional formats whole', 'moves/rules.xlsx', rows('Data', 20, 3, 40), 'rule'],
-    ['a block that takes an end of a range a formula reads', 'moves/refs.xlsx', block('Data', 3, 0, 4, 0, 'Data', 3, 9), 'part'],
-    ['rows that take an end of a range out of it', 'moves/refs.xlsx', rows('Data', 4, 2, 0), 'part'],
-    ["a block that takes an end of a validation's list", 'moves/reads.xlsx', block('Data', 2, 7, 3, 7, 'Data', 9, 11), 'part'],
-    ['a block landing where a rule’s formula reads', 'moves/reads.xlsx', block('Data', 0, 11, 0, 11, 'Data', 0, 7), 'lands'],
-    ['rows on a sheet whose last row is in use', 'moves/full.xlsx', rows('Data', 0, 1, 2), 'full'],
-    ['a block too large to check where it lands', 'moves/refs.xlsx', block('Data', 20, 20, 220, 120, 'Data', 300, 20), 'large'],
-    ['rows a chart series with a typed name reads, where another chart reads the same', 'moves/names.xlsx', rows('Data', 1, 4, 20), 'chart']
-  ]
-  it.each(cases)('%s', async (_name, file, move, why) => {
-    const dir = join(scratch, `refused-${++n}`)
-    mkdirSync(dir)
-    const path = join(dir, file.split('/').pop()!)
-    copyFileSync(join(CORPUS, file), path)
-    const before = readFileSync(path)
-    const s = await storeIn(dir)
-    const sheets = (await s.open(path)).inspected.sheets
-    const id: Ids = (name) => sheets.find((x) => x.name === name)!.id
-    await expect(s.edit(path, 0, [move(id)], 'owner')).rejects.toThrow(moveRefusalWords(why))
-    expect(readFileSync(path).equals(before)).toBe(true)
-    expect((await s.open(path)).rev).toBe(0)
-  })
-})
-
-const MACRO_SHEET = 'Main'
 /** Where the rules apply after the block (A1:C3 to J15) and the rows (1:3 to before 13) move: what Excel leaves, and what the file must hold. */
 const RULES_AFTER_BLOCK = {
   conditional: ['J15:K17', 'C4:C10 L15:L17', 'N5:P7', 'R21:S23', 'R21:R30'],

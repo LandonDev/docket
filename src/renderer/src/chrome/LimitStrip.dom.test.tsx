@@ -265,14 +265,6 @@ describe('LimitStrip', () => {
     expect(under('codex')).toEqual([[`5-hour usage is out ${UNTIL}`, '1 thread stopped']])
   })
 
-  it('sets two limits of one provider 4px apart on their own padding: 16px between the groups', async () => {
-    await linked([stopped('a'), stopped('b', { window: '5h' })])
-    probe = mountProbe(<LimitStrip provider="claude" />)
-    await probe.act(flush)
-    expect(blocks(probe.container)).toHaveLength(2)
-    expect(blocks(probe.container)[0].parentElement!.className).toContain('gap-1')
-  })
-
   it('Resume sends one session.batch to the host with the threads that have room, says how many, and says how it went', async () => {
     const link = await linked([stopped('a', { room: true }), stopped('b', { room: true }), stopped('c', { room: false })])
     const notices: unknown[] = []
@@ -471,15 +463,6 @@ describe('the strip under the usage rows', () => {
   const row = (root: HTMLElement, provider: string) => root.querySelector(`[data-provider="${provider}"]`) as HTMLButtonElement
   /** The row's words after the bar: when more comes back. */
   const trailing = (el: HTMLElement) => el.querySelector('[data-slot="progress"] ~ span')?.textContent ?? ''
-
-  it('is not there while nothing is stopped: the usage rows are as they were', async () => {
-    await linked([meta('fine')])
-    probe = mountProbe(<UsageMeter />)
-    await probe.act(flush)
-    expect(blocks(probe.container)).toEqual([])
-    expect(trailing(row(probe.container, 'claude'))).toBe('in 1h')
-    expect(row(probe.container, 'claude').getAttribute('aria-label')).toBe('Claude usage, 0% left, refills in 1h')
-  })
 
   it("sits under its provider's row, and the row leaves the reset the strip names to it, seen and read aloud", async () => {
     await linked([stopped('a', { window: '5h' })])

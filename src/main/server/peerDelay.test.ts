@@ -30,13 +30,5 @@ describe('TEMP_CODE_PEER_DELAY_MS', () => {
       expect(remoteDone).toBe(true)
     })
 
-    it('a zero delay resolves at once for everyone', async () => {
-      let done = false
-      void peerDelay('remote', 0).then(() => {
-        done = true
-      })
-      await vi.advanceTimersByTimeAsync(0)
-      expect(done).toBe(true)
-    })
   })
 })

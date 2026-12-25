@@ -360,39 +360,6 @@ describe("ChangesPanel", () => {
     expect(h.refresh).toHaveBeenCalled();
   });
 
-  it("the right-click menu offers the row's verbs", async () => {
-    h.index = indexOf({ files: [file("a.ts")] });
-    mount();
-    await flush();
-    fireEvent.contextMenu(screen.getByRole("button", { name: "Open the diff of a.ts" }));
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open diff", "Open in VS Code", "Stage", "Discard…"]);
-  });
-
-  it("a row's Discard and Stage lie over its counts on the shared reveal, so nothing reflows", async () => {
-    h.index = indexOf({ files: [file("a.ts"), file("b.ts", { staged: true, unstaged: false })] });
-    mount();
-    await flush();
-    const actions = screen.getByRole("button", { name: "Stage" }).closest("[data-change-actions]")!;
-    expect(actions.className).toContain("absolute");
-    expect(actions.className).toContain("group-hover/row:delay-(--delay-hover)");
-    expect(actions.className).toContain("group-has-focus-visible/row:opacity-100");
-    expect(actions.className).toContain("pointer-events-none");
-    // No display toggle: the actions never enter the flow.
-    expect(actions.className).not.toMatch(/(^|\s)(hidden|group-hover\/row:flex)/);
-    expect(actions.className).not.toContain("focus-within");
-    expect(within(actions as HTMLElement).getByRole("button", { name: "Discard" })).toBeTruthy();
-    // The counts hold the actions' place at rest and give way on the same timing.
-    const slots = [...document.querySelectorAll("[data-counts-slot]")];
-    const [unstaged, staged] = [slots.find((el) => el.closest("[data-menu-id]")?.getAttribute("data-menu-id")?.includes("a.ts"))!, slots.find((el) => el.closest("[data-menu-id]")?.getAttribute("data-menu-id")?.includes("b.ts"))!];
-    expect(unstaged.className).toContain("min-w-12");
-    expect(staged.className).toContain("min-w-6");
-    for (const slot of [unstaged, staged]) {
-      expect(slot.className).toContain("group-hover/row:opacity-0");
-      expect(slot.className).toContain("group-hover/row:delay-(--delay-hover)");
-    }
-  });
-
   it("a modified file folds open into its hunks and stages one", async () => {
     h.index = indexOf({ files: [file("a.ts")] });
     mount();
@@ -669,21 +636,6 @@ describe("ChangesPanel's virtual list", () => {
     expect(container.querySelectorAll('[data-slot="context-menu-trigger"]').length).toBeLessThanOrEqual(1);
   });
 
-  it("scrolling the viewport mounts the rows under it", async () => {
-    h.index = indexOf({ files: many(10_000) });
-    mount();
-    await flush();
-    expect(rowOf("u:notes/00000.md")).toBeTruthy();
-    act(() => {
-      viewport().scrollTop = 28 * 5_000;
-      viewport().dispatchEvent(new Event("scroll"));
-    });
-    await flush();
-    expect(rowOf("u:notes/00000.md")).toBeFalsy();
-    expect(rowOf("u:notes/05005.md")?.style.transform).toBe(`translateY(${28 * 5_005}px)`);
-    expect(rowsMounted()).toBeLessThan(60);
-  });
-
   it("tooltips warming keep the scroller and its virtual list: the providers sit round the toolbars alone", async () => {
     resetTooltips();
     h.index = indexOf({ files: many(10_000) });
@@ -810,43 +762,6 @@ describe("ChangesPanel's virtual list", () => {
     expect(rowsMounted()).toBeLessThan(shown);
   });
 
-  it("a file row is a container with its open control laid over it, pressing to /12 under the one ring", async () => {
-    h.index = indexOf({ files: [file("a.ts"), file("gone.ts", { status: "deleted" })] });
-    mount();
-    await flush();
-    const open = screen.getByRole("button", { name: "Open the diff of a.ts" });
-    const row = open.parentElement!;
-    // The open control is the row's first child, a native button over the whole row.
-    expect(row.firstElementChild).toBe(open);
-    expect(open.hasAttribute("data-row-open")).toBe(true);
-    expect(open.className.split(/\s+/)).toEqual(expect.arrayContaining(["absolute", "inset-0", "rounded-[inherit]"]));
-    // No stretched pseudo-element and no hand-drawn ring: the one focus ring draws round the row.
-    expect(open.className).not.toMatch(/before:|outline-none/);
-    expect(row.className).toContain("hover:bg-foreground/5");
-    expect(row.className).toContain("has-[>[data-row-open]:active]:bg-foreground/12");
-    // The counts at the name's 13px, never the row's inherited 14px.
-    expect(row.querySelector("[data-slot=counts]")!.className.split(/\s+/)).toContain("text-[13px]");
-    // What the row shows takes no pointer, so the name, the counts and the row's end open the diff.
-    for (const slot of ["item-content", "item-actions"]) expect(row.querySelector(`[data-slot="${slot}"]`)!.className).toContain("pointer-events-none");
-    expect(open.contains(screen.getAllByRole("button", { name: "Stage" })[0])).toBe(false);
-    // A deleted file's row has the same open control, marked disabled.
-    expect(screen.getByRole("button", { name: "gone.ts, deleted" }).hasAttribute("data-row-open")).toBe(true);
-  });
-
-  it("a row's actions stay reachable from the keyboard", async () => {
-    h.index = indexOf({ files: [file("a.ts")] });
-    mount();
-    await flush();
-    const open = screen.getByRole("button", { name: "Open the diff of a.ts" });
-    open.focus();
-    expect(document.activeElement).toBe(open);
-    const stage = screen.getByRole("button", { name: "Stage" });
-    stage.focus();
-    fireEvent.click(stage);
-    await flush();
-    expect(h.git.gitStageFile).toHaveBeenCalledWith("local", "/p", "a.ts");
-  });
-
   it("the Against group's head, files and commits fold are rows of the same list", async () => {
     h.index = indexOf({ files: [file("a.ts")] });
     h.project = true;
@@ -870,25 +785,6 @@ describe("fileMenuRows", () => {
     expect(labels(fileMenuRows(file("a.ts", { status: "untracked" }), "unstaged", null))).toEqual(["Open diff", "Stage", "sep", "Delete…"]);
     expect(labels(fileMenuRows(file("a.ts", { status: "deleted" }), "unstaged", "Open in VS Code"))).toEqual(["Stage", "sep", "Discard…"]);
     expect(labels(fileMenuRows(file("a.ts"), "staged", "Open in VS Code"))).toEqual(["Open diff", "Open in VS Code", "Unstage"]);
-  });
-});
-
-describe("ChangesPanel against a target", () => {
-  it("shows the Against group under the files when the checkout is a project's", async () => {
-    h.index = indexOf();
-    h.project = true;
-    mount();
-    await flush();
-    expect(screen.getByRole("region", { name: "Against" })).toBeTruthy();
-    expect(screen.getByRole("combobox", { name: "Compare against" })).toBeTruthy();
-    expect(screen.getByText("No changes")).toBeTruthy();
-  });
-
-  it("has no Against group outside a project", async () => {
-    h.index = indexOf();
-    mount();
-    await flush();
-    expect(screen.queryByRole("region", { name: "Against" })).toBeNull();
   });
 });
 

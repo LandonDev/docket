@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACT_KINDS, ACT_PILLAR, CANVAS_KINDS, CANVAS_PILLAR, type ActKind, type CanvasSource } from "@shared/work";
+import { ACT_KINDS, ACT_PILLAR, CANVAS_KINDS, type ActKind, type CanvasSource } from "@shared/work";
 import { ACT_VIEWS } from "../acts/registry";
 import { agendaActs } from "../agenda/act";
 import { browserActs } from "../browser/act";
@@ -44,21 +44,11 @@ describe("the canvas kinds", () => {
     }
   });
 
-  it("names each kind's chunk for the pillar that owns it", () => {
-    for (const kind of CANVAS_KINDS) expect(CANVAS[kind].chunk.name).toBe(`work-${CANVAS_PILLAR[kind]}-canvas`);
-  });
-
   it("shows every kind on the phone, and lets a guest into documents and sheets alone", () => {
     for (const kind of CANVAS_KINDS) expect(["web", "native"]).toContain(CANVAS[kind].phone);
     expect(CANVAS_KINDS.filter((kind) => CANVAS[kind].guestable)).toEqual(["document", "sheet"]);
   });
 
-  it("gives each kind a label and a glyph", () => {
-    for (const kind of CANVAS_KINDS) {
-      expect(CANVAS[kind].label).toMatch(/^[A-Z]/);
-      expect(CANVAS[kind].icon, kind).toBeTruthy();
-    }
-  });
 });
 
 describe("kindFor", () => {
@@ -152,11 +142,6 @@ describe("kindForFile", () => {
 });
 
 describe("the act views", () => {
-  it("lists every act kind once, under its own name", () => {
-    expect(Object.keys(ACT_VIEWS).sort()).toEqual([...ACT_KINDS].sort());
-    for (const kind of ACT_KINDS) expect(ACT_VIEWS[kind].kind).toBe(kind);
-  });
-
   it("each pillar's file holds the kinds that are its own, and no other", () => {
     const files = { agenda: agendaActs, browser: browserActs, files: filesActs, forms: formsActs, frameio: frameioActs, google: googleActs, guests: guestsActs, mail: mailActs, messages: messagesActs, meet: meetActs, msforms: msformsActs, office: officeActs, outbox: outboxActs };
     const owned = (pillar: string): ActKind[] => ACT_KINDS.filter((kind) => ACT_PILLAR[kind] === pillar);
@@ -176,12 +161,6 @@ describe("the act views", () => {
 });
 
 describe("a kind this build does not know", () => {
-  it("answers a known kind's own definition", async () => {
-    const { kindDefOf, knowsKind } = await import("./registry");
-    for (const kind of CANVAS_KINDS) expect(kindDefOf(CANVAS, kind)).toBe(CANVAS[kind]);
-    expect(knowsKind(CANVAS, "sheet")).toBe(true);
-  });
-
   it("stands a plain file in for one a newer host made: one definition per kind, claiming nothing, with a body", async () => {
     const { kindDefOf, knowsKind } = await import("./registry");
     const stand = kindDefOf(CANVAS, "hologram" as never);

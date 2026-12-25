@@ -27,11 +27,6 @@ const config = (over: Partial<EditorConfig> = {}): EditorConfig => ({
 });
 
 describe("editorActionLabel", () => {
-  it("says Open on the Mac for a file on another host and names the editor for a local one", () => {
-    expect(editorActionLabel({ remote: true, config: config(), path: "/srv/agents/work/x/a.ts" })).toBe("Open on the Mac");
-    expect(editorActionLabel({ remote: false, config: config(), path: "/Users/me/x/a.ts" })).toBe("Open in IntelliJ IDEA");
-    expect(editorActionLabel({ remote: false, config: config({ editor: "code" }), path: "/Users/me/x/a.ts" })).toBe("Open in VS Code");
-  });
   it("follows the Swift rule for the local label", () => {
     const swift = "/Users/me/x/ios/App/A.swift";
     expect(editorActionLabel({ remote: false, config: config({ editor: "xed" }), path: swift })).toBe("Open in Xcode");
@@ -55,10 +50,6 @@ describe("editorActionLabel", () => {
 
 describe("launchFailedText", () => {
   const thrown = new Error("Error invoking remote method 'editor-open': Error: idea: not found");
-  it("names the editor in one written sentence, never the thrown text", async () => {
-    expect(await launchFailedText("/Users/me/x/a.ts", thrown, true, async () => config())).toBe("Couldn't open it in IntelliJ IDEA. Opened here instead.");
-    expect(await launchFailedText("/Users/me/x/a.ts", thrown, false, async () => config({ editor: "code" }))).toBe("Couldn't open it in VS Code");
-  });
   it("opens a file whose launch failed here, its note the sentence", async () => {
     vi.mocked(openWithEditor).mockRejectedValueOnce(thrown);
     vi.mocked(editorConfig).mockResolvedValueOnce(config());

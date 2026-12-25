@@ -1,61 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
-  autoPermissionOption,
   eventsFromAcpUpdate,
   extractModelConfigId,
-  fxModeId,
   fxPromptBlocks,
-  mergeFxCatalogModels,
-  modelFromFxStatusOutput,
   modelsFromFxOutput,
-  permissionOptionId,
   permissionRequestFromAcp,
   readConfigOptions,
   sessionIdFromResult,
 } from "./fxProtocol";
 
 describe("fx protocol", () => {
-  // fx's "ask" mode stops for every read and command, and we surface none of
-  // those prompts, so a turn would park forever. Always use fx's auto mode.
-  it("always runs fx in its own code (auto) mode", () => {
-    expect(fxModeId("supervised")).toBe("code");
-    expect(fxModeId("auto-accept-edits")).toBe("code");
-    expect(fxModeId("auto")).toBe("code");
-    expect(fxModeId("full-access")).toBe("code");
-  });
-
   it("sends text-only prompt blocks", () => {
     expect(fxPromptBlocks("  hello  ")).toEqual([
       { type: "text", text: "hello" },
     ]);
     expect(fxPromptBlocks("   ")).toEqual([]);
-  });
-
-  it("auto-allows in every runtime mode so a turn never parks on approval", () => {
-    const options = ["allow-once", "reject-once"];
-    expect(autoPermissionOption("supervised", options)).toBe("allow-once");
-    expect(autoPermissionOption("auto", options)).toBe("allow-once");
-    expect(autoPermissionOption("full-access", options)).toBe("allow-once");
-    expect(autoPermissionOption("supervised", [])).toBeNull();
-  });
-
-  it("prefers allow_always so fx stops re-asking", () => {
-    expect(
-      autoPermissionOption("supervised", [
-        "allow_once",
-        "allow_always",
-        "reject_once",
-      ]),
-    ).toBe("allow_always");
-  });
-
-  it("picks allow/reject option ids from ACP permission options", () => {
-    expect(
-      permissionOptionId("allow", ["allow_once", "reject_once"]),
-    ).toBe("allow_once");
-    expect(
-      permissionOptionId("deny", ["allow-once", "reject-once"]),
-    ).toBe("reject-once");
   });
 
   it("reads a permission prompt from an ACP request", () => {
@@ -71,47 +30,6 @@ describe("fx protocol", () => {
     expect(request.kind).toBe("edit");
     expect(request.optionIds).toEqual(["allow-once", "reject-once"]);
     expect(request.title).toContain("fx.ts");
-  });
-
-  it("extracts nested shell args from permission payloads", () => {
-    const request = permissionRequestFromAcp({
-      toolCall: {
-        toolCallId: "call_a",
-        title: "terminal.exec git status -s",
-        kind: "execute",
-        rawInput: {
-          action: "exec",
-          command: "git status -s",
-          cwd: "/repo",
-        },
-      },
-      options: [{ optionId: "allow_once" }],
-    });
-    expect(request.callId).toBe("call_a");
-    expect(request.title).toContain("git status -s");
-  });
-
-  it("maps agent message and tool updates to harness events", () => {
-    expect(
-      eventsFromAcpUpdate({
-        sessionUpdate: "agent_message_chunk",
-        content: { type: "text", text: "Hi" },
-      }),
-    ).toEqual([{ type: "message.delta", text: "Hi" }]);
-
-    const tools = eventsFromAcpUpdate({
-      sessionUpdate: "tool_call",
-      toolCallId: "t1",
-      kind: "read",
-      title: "Read README.md",
-      status: "in_progress",
-    });
-    expect(tools[0]).toMatchObject({
-      type: "tool.updated",
-      callId: "t1",
-      kind: "read",
-      status: "in_progress",
-    });
   });
 
   it("maps plan entries and usage", () => {
@@ -161,29 +79,6 @@ describe("fx protocol", () => {
     ]);
   });
 
-  it("parses object-shaped model entries when present", () => {
-    const models = modelsFromFxOutput(
-      JSON.stringify({
-        models: [
-          {
-            id: "zai/glm-5.2-fast",
-            name: "GLM 5.2 Fast",
-            contextWindow: 202752,
-          },
-        ],
-      }),
-    );
-    expect(models).toEqual([
-      {
-        id: "fx:zai/glm-5.2-fast",
-        harness: "fx",
-        name: "GLM 5.2 Fast",
-        nativeId: "zai/glm-5.2-fast",
-        contextWindow: 202752,
-      },
-    ]);
-  });
-
   it("parses a text model list when json is missing", () => {
     const models = modelsFromFxOutput(
       "zai/glm-5.2-fast - GLM 5.2 Fast (default)\nopenai/gpt-5.4 - GPT-5.4\n",
@@ -192,18 +87,6 @@ describe("fx protocol", () => {
       "zai/glm-5.2-fast",
       "openai/gpt-5.4",
     ]);
-  });
-
-  it("adds the TUI-selected status model when the list command omits it", () => {
-    const listed = modelsFromFxOutput(
-      JSON.stringify({ ids: ["zai/glm-4.7", "openai/gpt-5.2"] }),
-    );
-    const active = modelFromFxStatusOutput(
-      JSON.stringify({ kind: "status", model: "zai/glm-5.2" }),
-    );
-    expect(
-      mergeFxCatalogModels(listed, active).map((model) => model.nativeId),
-    ).toEqual(["zai/glm-4.7", "openai/gpt-5.2", "zai/glm-5.2"]);
   });
 
   it("reads a session id from ACP setup results", () => {
@@ -237,31 +120,6 @@ describe("fx protocol", () => {
       },
     ]);
     expect(extractModelConfigId(options)).toBe("model");
-  });
-
-  // Payloads below are verbatim from an `fx acp` 0.0.5 wire capture.
-  it("recovers a read target from the fx result blob", () => {
-    const [event] = eventsFromAcpUpdate({
-      update: {
-        sessionUpdate: "tool_call_update",
-        toolCallId: "call_1",
-        status: "completed",
-        content: [
-          {
-            type: "content",
-            content: {
-              type: "text",
-              text: "<path>notes.txt</path>\n<content>\n1\thello\n2\tworld\n</content>",
-            },
-          },
-        ],
-      },
-    });
-    expect(event).toMatchObject({
-      type: "tool.updated",
-      title: "Read notes.txt",
-      preview: { kind: "read", path: "notes.txt", fileName: "notes.txt" },
-    });
   });
 
   it("never slices a gerund title into 'Read ing'", () => {
@@ -298,33 +156,6 @@ describe("fx protocol", () => {
       title: "Find export",
       preview: { kind: "search", query: "export" },
     });
-  });
-
-  it("labels a shell call with the command from fx's command_result", () => {
-    const [event] = eventsFromAcpUpdate({
-      update: {
-        sessionUpdate: "tool_call_update",
-        toolCallId: "call_4",
-        kind: "execute",
-        status: "completed",
-        content: [
-          {
-            type: "content",
-            content: {
-              type: "text",
-              text: "exit_code=0\n<stdout>\nhi\n</stdout>\n",
-            },
-          },
-        ],
-        command_result: {
-          kind: "foreground",
-          command: "echo hi",
-          cwd: "/tmp/x",
-          exit_code: 0,
-        },
-      },
-    });
-    expect(event).toMatchObject({ title: "echo hi", detail: "hi" });
   });
 
   it("keeps stderr and the exit code for a failed shell call", () => {

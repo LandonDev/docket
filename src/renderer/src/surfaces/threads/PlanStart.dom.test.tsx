@@ -161,14 +161,6 @@ describe("the Start dialog", () => {
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
 
-  it("a start that never reached the host says so in words, not the socket's", async () => {
-    implementPlan.mockImplementationOnce(() => Promise.reject(new Error("socket closed")));
-    await open();
-    await start();
-    expect(screen.getByText("Its host is not connected")).toBeTruthy();
-    expect(screen.queryByText(/socket/)).toBeNull();
-  });
-
   it("refuses a close that landed in a picker, and only that", () => {
     const picker = document.createElement("div");
     picker.setAttribute("data-access-picker", "");

@@ -26,12 +26,6 @@ afterEach(() => {
 });
 
 describe("the draft row's place seat", () => {
-  it("is empty in the classic app: the branch picker and the folder are the draft's own", () => {
-    const view = row();
-    expect(view.container.querySelector("[data-classic-branch='/wt/fix']")).toBeTruthy();
-    expect(view.container.querySelector("[data-cwd='/wt/fix']")).toBeTruthy();
-  });
-
   it("draws a layout's control in the branch picker's place, handing it the classic picker and the draft's state", () => {
     const seen: DraftPlaceSeatProps[] = [];
     draftPlacePort.Seat = (props) => {

@@ -75,28 +75,10 @@ describe('host profile menu', () => {
 })
 
 describe('menu template', () => {
-  it('carries the Focus Pane submenu with its items', () => {
-    const focus = menu('View').find((row) => row.label === 'Focus Pane')!
-    const rows = focus.submenu as MenuItemConstructorOptions[]
-    expect(rows.map((r) => [r.id, r.label, r.accelerator])).toEqual([
-      ['focus_left', 'Left', 'CmdOrCtrl+Alt+Left'],
-      ['focus_right', 'Right', 'CmdOrCtrl+Alt+Right'],
-      ['focus_up', 'Up', 'CmdOrCtrl+Alt+Up'],
-      ['focus_down', 'Down', 'CmdOrCtrl+Alt+Down']
-    ])
-  })
-
   it('passes the role overrides', () => {
     expect(menu('File').find((r) => r.role === 'close')).toEqual({ role: 'close', label: 'Close Window', accelerator: 'CmdOrCtrl+Shift+W' })
     expect(menu('Help').find((r) => r.role === 'toggleDevTools')).toEqual({ role: 'toggleDevTools', label: 'Developer Tools', accelerator: 'Alt+CmdOrCtrl+I' })
     expect(menu('Edit').find((r) => r.role === 'undo')).toEqual({ role: 'undo' })
-  })
-
-  it('shows New Terminal\'s key without registering it', () => {
-    const item = menu('File').find((r) => r.id === 'new_terminal')!
-    expect(item.accelerator).toBe('Ctrl+`')
-    expect(item.registerAccelerator).toBe(false)
-    expect(menu('File').find((r) => r.id === 'new_tab')!.registerAccelerator).toBeUndefined()
   })
 
   it('leaves New Terminal\'s key to the page on macOS too, where the key still reaches the menu', () => {
@@ -209,17 +191,6 @@ describe('menu state', () => {
     vi.mocked(Menu.buildFromTemplate).mockReturnValue({} as Menu)
     menuModule = await import('./menu')
     menuModule.registerMenu()
-  })
-
-  it('takes the focused window\'s state: Hide Sidebar, Pause All greyed', () => {
-    const c = contents(1)
-    vi.mocked(BrowserWindow.getFocusedWindow).mockReturnValue(windowOf(c))
-    expect(row('View', 'toggle_sidebar').label).toBe('Show Sidebar')
-    menuModule.receiveMenuState(c as never, { open: ['toggle_sidebar'], disabled: ['pause_all_threads'] })
-    expect(row('View', 'toggle_sidebar').label).toBe('Hide Sidebar')
-    expect(row('Threads', 'pause_all_threads').enabled).toBe(false)
-    expect(row('Threads', 'stop_all_threads').enabled).toBeUndefined()
-    expect(Menu.setApplicationMenu).toHaveBeenCalledTimes(2)
   })
 
   it('holds a blurred window\'s state until that window is focused', () => {

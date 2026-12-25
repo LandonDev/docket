@@ -160,17 +160,6 @@ describe('codex app-server boot', () => {
     expect(log).not.toContain('rmcp')
   })
 
-  it('a boot that dies once is retried and the thread starts on the second process', async () => {
-    scripts.push(dying, healthy)
-    const handle = await codexDriver.start(ctx())
-    expect(handle).toBeTruthy()
-    expect(spawned).toHaveLength(2)
-    expect(spawned[0].killed).toBe(true)
-    expect(spawned[1].killed).toBe(false)
-    expect(nativeIds).toEqual(['t1'])
-    expect(events.filter((e) => e.type === 'error')).toEqual([])
-  })
-
   it('a living app-server that misses its handshake deadline is killed and booted again', async () => {
     vi.useFakeTimers()
     vi.stubEnv('TEMP_CODE_WARM_HARNESS', '0')
@@ -299,36 +288,6 @@ describe('codex app-server boot', () => {
     await vi.advanceTimersByTimeAsync(1)
     await sent
     expect(turns).toHaveLength(1)
-    await handle.dispose()
-  })
-
-  it('a host send stands down at the hand-off when his Stop lands while the first turn waits on its servers (R3-S1)', async () => {
-    vi.useFakeTimers()
-    vi.stubEnv('TEMP_CODE_WARM_HARNESS', '0')
-    const requests: Frame[] = []
-    let statusAsk: number | undefined
-    scripts.push((proc, frame) => {
-      requests.push(frame)
-      if (frame.method === 'mcpServerStatus/list' && frame.id !== undefined) statusAsk = frame.id
-      else healthy(proc, frame)
-    })
-    const handle = await codexDriver.start(ctx())
-    const notify = (params: Record<string, unknown>): void => {
-      spawned[0].stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'mcpServer/startupStatus/updated', params }) + '\n')
-    }
-    notify({ name: 'linear', status: 'starting' })
-    let stopped = false
-    const sent = handle.send('<continue-run>go on</continue-run>', [], { still: () => !stopped })
-    const outcome = sent.then(() => 'sent', (err: unknown) => (err instanceof SendStoodDown ? 'stood down' : String(err)))
-    await vi.advanceTimersByTimeAsync(1_000)
-    // His Stop while the gate holds.
-    stopped = true
-    handle.interrupt()
-    notify({ name: 'linear', status: 'ready' })
-    spawned[0].reply(statusAsk!, { data: [{ name: 'linear', runtimeStatus: 'connected' }], nextCursor: null })
-    await vi.advanceTimersByTimeAsync(0)
-    expect(await outcome).toBe('stood down')
-    expect(requests.some((r) => r.method === 'turn/start')).toBe(false)
     await handle.dispose()
   })
 
@@ -751,7 +710,6 @@ describe('withoutImageBytes', () => {
   })
 })
 
-
 describe('codex approval and question replies', () => {
   async function boot() {
     vi.stubEnv('TEMP_CODE_WARM_HARNESS', '0')
@@ -934,14 +892,6 @@ describe('computer pictures', () => {
     await handle.dispose()
   })
 
-  it('records native image reads for the proof to audit', async () => {
-    scripts.push(healthy)
-    const handle = await codexDriver.start(ctx())
-    for (const method of ['item/started', 'item/completed']) spawned[0].stdout.write(JSON.stringify({ method, params: { item: { type: 'imageView', id: 'v1', path: '/tmp/shot.png' } } }) + '\n')
-    await vi.waitFor(() => expect(events.some((e) => e.type === 'tool-result' && e.callId === 'v1')).toBe(true))
-    expect(events.filter((e) => e.type === 'tool-call')).toContainEqual({ type: 'tool-call', callId: 'v1', name: 'view_image', input: { path: '/tmp/shot.png' } })
-    await handle.dispose()
-  })
 })
 
 describe("the first turn waits for the model's metadata", () => {

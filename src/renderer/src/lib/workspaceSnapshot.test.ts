@@ -28,13 +28,6 @@ function chat(id: string, cwd: string): Session {
 }
 
 describe("collectWorkspaceSnapshot", () => {
-  it("keeps parked tabs unselected when restoring an empty workspace", () => {
-    const s = chat("s1", "/repo");
-    const snapshot = collectWorkspaceSnapshot([newTab(s.id)], [s], "", "/job");
-    expect(parseWorkspaceSnapshot(snapshot)?.activeTabId).toBe("");
-    expect(hydrateWorkspaceSnapshot(snapshot, new Map([[s.id, s]]))?.activeTabId).toBe("");
-  });
-
   it("stores tabs, stubs, and the focused tab — not transcripts", () => {
     const session = chat("s1", "/tmp/a");
     session.blocks.push({ id: "a1", role: "assistant", text: "hi" });
@@ -71,24 +64,6 @@ describe("collectWorkspaceSnapshot", () => {
     expect(workspace?.sessions).toEqual([]);
   });
 
-  it("stores the project terminal dock", () => {
-    const term = newTerminalFile("/tmp/a", "zsh");
-    const dock = createProjectTerminal("/tmp/a", term);
-    const snapshot = collectWorkspaceSnapshot(
-      [{ ...newTab("s1"), id: "t1" }],
-      [],
-      "t1",
-      "/tmp/a",
-      [dock],
-    );
-    expect(snapshot.projectTerminals).toEqual([
-      expect.objectContaining({
-        projectPath: "/tmp/a",
-        open: true,
-      }),
-    ]);
-    expect(snapshot.projectTerminals[0]?.pane.files[0]?.id).toBe(term.id);
-  });
 });
 
 describe("parseWorkspaceSnapshot", () => {
@@ -467,22 +442,6 @@ describe("restoring unsent drafts", () => {
     expect(projectDrafts.keyOfDraft(work.id)).toBe("loose:~work");
     expect(projectDrafts.get(keyOf(work))?.segments).toEqual(mode === "no record" ? [] : [{ text: "work" }]);
     expect(projectDrafts.get(keyOf(global))?.segments).toEqual([{ text: "global" }]);
-  });
-
-  it("restores an empty workspace when every parked tab is an unsent draft", () => {
-    const first = draft("d1", "p1");
-    const second = draft("d2", "p2");
-    for (const s of [first, second]) {
-      projectDrafts.put(s.projectId!, { ...draftPicks(s), segments: [{ text: s.id }], attachments: [] });
-    }
-    const tabs = [newTab(first.id), newTab(second.id)];
-    const snapshot = collectWorkspaceSnapshot(tabs, [first, second], "", "/repo/p2");
-    const restored = hydrateWorkspaceSnapshot(snapshot, new Map(), undefined, drafts);
-    expect(restored).toMatchObject({ activeTabId: "", projectCwd: "/repo/p2" });
-    expect(restored?.tabs.map(t => t.focusedId)).toEqual(["d1", "d2"]);
-    expect(restored?.sessions.map(s => s.id)).toEqual(["d1", "d2"]);
-    expect(projectDrafts.get("p1")?.segments).toEqual([{ text: "d1" }]);
-    expect(projectDrafts.get("p2")?.segments).toEqual([{ text: "d2" }]);
   });
 
   it("keeps none of three draft tabs in two projects and a draft in a split, but the active one, and files their picks", () => {

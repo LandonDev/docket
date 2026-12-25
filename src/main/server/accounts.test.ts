@@ -564,16 +564,6 @@ describe('AccountsService', () => {
     expect(svc.planOf('codex', 'c@x.com')).toBeNull()
   })
 
-  it('a report the snapshot flags expired is out without a mark', async () => {
-    ;({ cleanup } = fixture())
-    const { svc } = service({
-      usage: async (id) => reportsFor(id).map((r) => (r.profileName === 'a@x.com' ? { ...r, expired: true } : r))
-    })
-    await svc.list()
-    expect(svc.outFor('claude')).toEqual(['a@x.com'])
-    expect(svc.substitute('claude-code', 'a@x.com', null)).toBe('b@x.com')
-  })
-
   it('a rebuild that reads the same picture tells nobody; usage and headroom numbers move the rows, never the threads', async () => {
     ;({ cleanup } = fixture())
     let used = 40

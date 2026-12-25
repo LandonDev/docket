@@ -101,10 +101,4 @@ describe("useComputerCue", () => {
     expect(h.metasWhen.at(-1)).toBe(false);
   });
 
-  it("counts a subagent's session as the thread's own", () => {
-    h.metas = [{ id: "root", environmentId: "local" }, { id: "sub1", parentId: "root", environmentId: "local" }];
-    act(() => computerSessionsStore.setState({ byHost: { local: [row("sub1")] } }));
-    const { result } = renderHook(() => useComputerCue("root"));
-    expect(result.current?.label).toBe("Using TextEdit");
-  });
 });

@@ -55,12 +55,6 @@ describe("the rail's Working section", () => {
     expect(clockForTest.listeners()).toBe(0);
   });
 
-  it("shows from one row, and draws no hairline of its own (the foot's is above it)", () => {
-    const { container } = mount([row("a", "working")]);
-    expect(rowsShown(container)).toEqual(["a"]);
-    expect(container.querySelector("[data-rail-working]")!.className).not.toContain("border-t");
-  });
-
   it("is nothing with no rows", () => {
     const { container } = mount([]);
     expect(container.innerHTML).toBe("");

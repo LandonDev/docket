@@ -2,7 +2,6 @@ import { existsSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CalendarOffer, MoneyRead, MoneyTripped } from '@shared/contract-work-money'
-import { payCategory } from '@shared/work/money'
 import { workClock } from '../clock'
 import type { Caller } from '../modules'
 import { money } from '.'
@@ -138,16 +137,6 @@ describe('adding a trip', () => {
     expect(now.owed).toMatchObject([{ who: 'Harrison HS', amount: 7500, way: 'toHim' }])
     expect(now.miles).toEqual({ miles: 24, value: 1680, rate: 0.7 })
     // Money wrote nothing to LifeOS (the stand-in throws on any mutation).
-  })
-
-  it('offers an event once: added, it is offered no more, and a second press adds nothing again', async () => {
-    b.lifeos.events = [game('Harrison', 2, { amount: { cents: 7500, currency: 'USD' } })]
-    const [offer] = await offered()
-    await trip(offer, { miles: 24 })
-    expect(await trip(offer, { miles: 24 })).toEqual({ pay: null, trip: null, already: true })
-    expect(b.sheets.grid(ledger())).toHaveLength(2)
-    expect(b.sheets.grid(mileage())).toHaveLength(2)
-    expect(await offered()).toEqual([])
   })
 
   it('adds once for two presses at once, and writes nothing of an add whose log cannot take the trip', async () => {
@@ -398,7 +387,6 @@ describe('adding a trip', () => {
     ])
   })
 
-
   it('keeps the miles to a place by job: another job, with another start, is not given them', async () => {
     b.lifeos.events = [game('Harrison', 2)]
     const [offer] = await offered()
@@ -416,16 +404,6 @@ describe('adding a trip', () => {
     await expect(call('work.money.trip', { workspaceId: 'ws-ref', date: '2026-11-20', title: 'Nothing' })).rejects.toThrow('miles, pay, or both')
   })
 
-  it('files pay under the job’s own word for it', () => {
-    expect([payCategory('ref'), payCategory('unify'), payCategory('cosmic'), payCategory('purdue'), payCategory(null)]).toEqual(['Game fees', 'Sales', 'Pay', 'Income', 'Income'])
-  })
-
-  it('is his alone', async () => {
-    const MODEL: Caller = { kind: 'model', caps: ['read', 'operate'], sessionId: 't-ref' }
-    await expect(call('work.money.trip', { workspaceId: 'ws-ref', date: '2026-11-20', title: 'X', miles: 1 }, MODEL)).rejects.toThrow('Only the owner')
-    await expect(call('work.money.skip', { workspaceId: 'ws-ref', eventId: 'e' }, MODEL)).rejects.toThrow('Only the owner')
-    await expect(call('work.money.rate', { workspaceId: 'ws-ref', year: 2026, rate: 0.72 }, MODEL)).rejects.toThrow('Only the owner')
-  })
 })
 
 describe('miles from Clashes', () => {

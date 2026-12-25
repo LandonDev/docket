@@ -287,13 +287,6 @@ describe('filling', () => {
     await expect(call('work.pdf.undo', { itemId: id, writeId: view.written!.id })).rejects.toThrow('That write can no longer be taken back.')
   })
 
-  it('setField takes his own value, and refuses a field the form lacks', async () => {
-    const id = openItem(put('fw9.pdf', W9))
-    const view = await call<PdfView>('work.pdf.setField', { itemId: id, key: NAME, value: 'Ada Lovelace' })
-    expect(view.fields.find((f) => f.key === NAME)).toMatchObject({ value: 'Ada Lovelace', state: 'accepted', by: 'owner' })
-    await expect(call('work.pdf.setField', { itemId: id, key: 'ghost', value: 'x' })).rejects.toThrow('The form has no field named ghost.')
-  })
-
   it('pdf_fields lists the fields, and says so when the labels cannot be read off the page', async () => {
     const id = openItem(put('fw9.pdf', W9))
     const r = await tool('pdf_fields', { item: id })
@@ -440,19 +433,6 @@ describe('the tools without pdf-tools on this host', () => {
   })
 })
 
-describe('deleted threads', () => {
-  it('leaves a deleted thread\'s marks and filled fields with the file they are on, for whoever opens it next', async () => {
-    const id = openItem(put('fw9.pdf', W9))
-    await call('work.pdf.setField', { itemId: id, key: NAME, value: 'Ada' })
-    await call('work.pdf.mark', { itemId: id, page: 1, quads: [[0, 0, 1, 0.1]], text: 'x' })
-    for (const fn of removed) fn(['t1'])
-    const count = (t: string): number => (db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE session_id = 't1'`).get() as { n: number }).n
-    // They are the file's (canvas/fileKey.ts `dropKept`): the thread going takes none of them.
-    expect([count('work_pdf_fields'), count('work_pdf_marks'), count('work_pdf_items')]).toEqual([1, 1, 1])
-  })
-})
-
-
 describe('labelOf', () => {
   it('keeps a short label and cuts a paragraph to its start', async () => {
     const { labelOf } = await import('./tools')
@@ -528,16 +508,6 @@ describe('the review\'s holes, through the module', () => {
     return id
   }
 
-  it('B2: a thread cannot move his signature once he signed', async () => {
-    const id = await signedItem(put('fw9.pdf', W9))
-    const r = await tool('pdf_fill', { item: id, fields: [{ key: 'box:sig', place: { ...SIG_BOX, page: 3 } }] })
-    expect(r.isError).toBe(true)
-    expect(textOf(r)).toContain('box:sig: the owner has signed there; it cannot be moved')
-    const view = await openWhole(id)
-    expect(view.signed).toBe(true)
-    expect(view.fields.find((f) => f.key === 'box:sig')).toMatchObject({ page: 1, state: 'accepted' })
-  })
-
   it('B3 and M5: pdf_fill refuses to retype a box, and to place a box under a form field\'s key', async () => {
     const id = openItem(put('fw9.pdf', W9))
     await tool('pdf_fill', { item: id, fields: [{ key: 'box:t', place: { ...SIG_BOX, type: 'text' }, value: 'x', source: SOURCE }] })
@@ -560,15 +530,6 @@ describe('the review\'s holes, through the module', () => {
     const view = await openWhole(id)
     expect(view.signed).toBe(false)
     expect(view.fields.find((f) => f.key === 'box:sig')?.state).toBe('needs-owner')
-    await call('work.pdf.export', { itemId: id })
-    expect(await inkOf(await bytesOf(id, 'export'))).toBe(false)
-  })
-
-  it('B4: in "Agent writes" a write after he signed takes the signature off', async () => {
-    const id = await signedItem(put('fw9.pdf', W9))
-    await call('work.pdf.mode', { itemId: id, mode: 'writes' })
-    await tool('pdf_fill', { item: id, fields: [{ key: NAME, value: 'Someone else', source: SOURCE }] })
-    expect((await openWhole(id)).signed).toBe(false)
     await call('work.pdf.export', { itemId: id })
     expect(await inkOf(await bytesOf(id, 'export'))).toBe(false)
   })

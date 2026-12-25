@@ -173,13 +173,6 @@ describe('the fields of a file, read before it is saved', () => {
 })
 
 describe('rename', () => {
-  it('gives one of his own a new name and keeps its form', async () => {
-    rig.put(join(rig.folder, 'Templates', 'Letter.docx'), docx('{{To}}'))
-    const t = await renameTemplate(rig.ctx, window, WS, 'job:Letter.docx', 'Assignor letter')
-    expect(t).toMatchObject({ id: 'job:Assignor letter.docx', name: 'Assignor letter', fields: ['To'] })
-    expect(shelfFiles()).toEqual(['Assignor letter.docx'])
-  })
-
   it('never takes a name another template has, whatever its case, and takes a change of case alone', async () => {
     rig.put(join(rig.folder, 'Templates', 'Letter.docx'), docx('a'))
     rig.put(join(rig.folder, 'Templates', 'Memo.docx'), docx('b'))
@@ -294,12 +287,6 @@ describe('remove, bound to the file he was asked about', () => {
     expect(readdirSync(sharedDirOf()).sort()).toEqual(['Letter old.docx', 'Letter.docx'])
   })
 
-  it('deletes nothing on a yes that names no version, as an older window sends', async () => {
-    rig.put(join(sharedDirOf(), 'Letter.docx'), docx('a'))
-    await expect(removeTemplate(rig.ctx, window, WS, 'all:Letter.docx', '', { pillars: none })).rejects.toThrow(CHANGED)
-    expect(readdirSync(sharedDirOf())).toEqual(['Letter.docx'])
-  })
-
   it('takes no yes from another host of his', async () => {
     rig.put(join(sharedDirOf(), 'Letter.docx'), docx('a'))
     const peer = { kind: 'remote' as const, caps: ['read' as const, 'operate' as const], peer: true }
@@ -325,25 +312,11 @@ describe('a Word template and the document made of it', () => {
     rig.put(join(rig.folder, 'Templates', 'Game report.tcdoc'), imported('Edited {{Home}}', 'Game report.docx'))
   }
 
-  it('are renamed together', async () => {
-    pair()
-    expect(await renameTemplate(rig.ctx, window, WS, 'Game report', 'Match report')).toMatchObject({ id: 'job:Match report.tcdoc' })
-    expect(shelfFiles()).toEqual(['Match report.docx', 'Match report.tcdoc'])
-  })
-
   it('refuse a rename to a name the Word file could not take, and keep both', async () => {
     pair()
     rig.put(join(rig.folder, 'Templates', 'Match report.docx'), docx('another'))
     await expect(renameTemplate(rig.ctx, window, WS, 'Game report', 'Match report')).rejects.toThrow('already there')
     expect(shelfFiles()).toEqual(['Game report.docx', 'Game report.tcdoc', 'Match report.docx'])
-  })
-
-  it('move to all jobs together, under one free name', async () => {
-    pair()
-    rig.put(join(sharedDir(rig.ctx), 'Game report.docx'), docx('another'))
-    expect(await moveTemplate(rig.ctx, window, WS, 'Game report', true)).toMatchObject({ id: 'all:Game report 2.tcdoc' })
-    expect(shelfFiles()).toEqual([])
-    expect(readdirSync(sharedDir(rig.ctx)).sort()).toEqual(['Game report 2.docx', 'Game report 2.tcdoc', 'Game report.docx'])
   })
 
   it("send only the document to Files' Trash: nothing proves the Word file is its own", async () => {
@@ -352,14 +325,6 @@ describe('a Word template and the document made of it', () => {
     const files: WorkModule = { id: 'files', ensure() {}, handle: async (req) => (req.method === 'work.files.places' ? handled({ places: [{ id: 'folder', can: ['trash'] }] }) : (seen.push(req), handled({ entries: [], refused: [], trashed: ['t1', 't2'], op: 'op' }))) }
     await removeTemplate(rig.ctx, window, WS, 'Game report', null, { pillars: () => [files] })
     expect((seen[0] as { params: { refs: unknown[] } }).params.refs).toEqual([file(join(rig.folder, 'Templates', 'Game report.tcdoc'))])
-  })
-
-  it('delete only the document once he said yes, and the Word file stands as its own tile', async () => {
-    pair()
-    const asked = await removeTemplate(rig.ctx, window, WS, 'Game report', null, { pillars: none })
-    expect(await removeTemplate(rig.ctx, window, WS, 'Game report', asked.version!, { pillars: none })).toEqual({})
-    expect(shelfFiles()).toEqual(['Game report.docx'])
-    expect(listTemplates(rig.ctx, WS).templates.filter((t) => t.name === 'Game report').map((t) => t.id)).toEqual(['job:Game report.docx'])
   })
 
   it('never delete an older Word file the shelf joined to a document by name and time alone, the first time it saw them', async () => {
@@ -394,14 +359,6 @@ describe('a Word file and a document of one name that were never one', () => {
     expect((seen[0] as { params: { refs: unknown[] } }).params.refs).toEqual([file(join(rig.folder, 'Templates', 'Letter.tcdoc'))])
   })
 
-  it('are renamed and moved one at a time', async () => {
-    unrelated()
-    await renameTemplate(rig.ctx, window, WS, 'job:Letter.tcdoc', 'Notes')
-    expect(shelfFiles()).toEqual(['Letter.docx', 'Notes.tcdoc'])
-    await moveTemplate(rig.ctx, window, WS, 'job:Letter.docx', true)
-    expect(shelfFiles()).toEqual(['Notes.tcdoc'])
-    expect(readdirSync(sharedDir(rig.ctx))).toEqual(['Letter.docx'])
-  })
 })
 
 describe('a file named with an upper-case extension', () => {

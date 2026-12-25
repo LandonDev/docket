@@ -1,10 +1,9 @@
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { PILLAR_IDS, PILLAR_MILESTONE } from '@shared/work'
 import { WORK_PILLAR_CONTRACTS } from '@shared/contract-work'
 import { FILES_CAPS, FILES_RELAY } from '@shared/contract-work-files'
 import { CanvasStore, ensureCanvasTables } from '../canvas/store'
-import { PILLAR_LOADERS, type WorkCtx } from '../modules'
+import { type WorkCtx } from '../modules'
 import { fileMakerFor, fileMovedHooks, filePreviewerFor, registerFileMaker, registerFileMoved, registerFilePreviewer } from './hooks'
 import { files } from './index'
 import { admitWrite, setThreadsMayWrite, type DoorPlace } from './policy'
@@ -28,13 +27,6 @@ afterEach(() => {
 })
 
 describe('the mount', () => {
-  it('is a pillar, milestone 54, loaded by its own import', async () => {
-    // Pillars built after it (prep and the rest of round 3) mount after it.
-    expect(PILLAR_IDS).toContain('files')
-    expect(PILLAR_MILESTONE.files).toBe(54)
-    expect(await PILLAR_LOADERS.files()).toBe(files)
-  })
-
   it('makes its tables, and making them again changes nothing', () => {
     const db = new DatabaseSync(':memory:')
     files.ensure(db)

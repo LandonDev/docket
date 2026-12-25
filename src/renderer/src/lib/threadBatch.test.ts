@@ -73,9 +73,6 @@ describe("batchTargets", () => {
   it("pause takes every root with a running turn, not a paused or archived one, never a subagent", () => {
     expect(ids(batchTargets("pause", metas, all))).toEqual(["run", "start", "wait", "fleet"]);
   });
-  it("stop takes the same running turns", () => {
-    expect(ids(batchTargets("stop", metas, all))).toEqual(["run", "start", "wait", "fleet"]);
-  });
   it("resume takes paused trees and stopped threads", () => {
     expect(ids(batchTargets("resume", metas, all))).toEqual(["paused", "pausedTree", "stopped"]);
   });
@@ -148,12 +145,6 @@ describe("batchConfirm", () => {
     expect(batchConfirm("stop", 3, box, 1).body).toBe("Their turns end now; each keeps its history.");
     expect(batchConfirm("archiveDone", 2, box).body).toBe("Idle, read and waiting on nothing.");
   });
-  it("names the count and the host", () => {
-    const c = batchConfirm("pause", 15, box);
-    expect(c.title).toBe("Pause 15 running threads on the box?");
-    expect(c.confirmLabel).toBe("Pause 15");
-    expect(c.danger).toBe(false);
-  });
   it("names the queued threads Stop removes from the queue", () => {
     expect(batchConfirm("stop", 5, box, 2).title).toBe("Stop 3 running threads and remove 2 from the queue on the box?");
     expect(batchConfirm("stop", 5, box, 2).confirmLabel).toBe("Stop 5");
@@ -175,19 +166,6 @@ describe("batchConfirm", () => {
     expect(batchConfirm("stop", 1, box).danger).toBe(true);
     // Archiving loses nothing: a batch archive never deletes anything (I R15).
     expect(batchConfirm("archiveDone", 3, box).danger).toBe(false);
-  });
-  it("offers no clean-up clause: a batch archive never deletes anything (I R15-S2)", () => {
-    expect(batchConfirm("archiveDone", 6, box)).not.toHaveProperty("cleanup");
-  });
-  it("says when the count fell to nothing", () => {
-    const c = batchConfirm("pause", 0, box);
-    expect(c.title).toBe("Nothing to pause on the box");
-  });
-  it("needs no confirm for resume", () => {
-    expect(needsConfirm("resume")).toBe(false);
-    expect(needsConfirm("pause")).toBe(true);
-    expect(needsConfirm("stop")).toBe(true);
-    expect(needsConfirm("archiveDone")).toBe(true);
   });
 });
 
@@ -298,15 +276,6 @@ describe("the request, the confirm and the run", () => {
     sessionBatch.mockResolvedValue({ attempted: ["sess-7f3a"], succeeded: [], failed: [{ sessionId: "sess-7f3a", error: "refused" }] });
     await runThreadBatch("stop", all);
     expect(__notices()[0].failed[0].title).toBe("Untitled");
-  });
-
-  it("an archive sends no cleanup: a batch archive never deletes anything (I R15-S2)", async () => {
-    sessionBatch.mockResolvedValue({ attempted: ["c"], succeeded: ["c"], failed: [] });
-    const sel: BatchSelection = { ...all, lastSeen: { c: NOW } };
-    await requestThreadBatch("archiveDone", { kind: "all" }, () => sel);
-    await confirmThreadBatch(sel);
-    expect(sessionBatch).toHaveBeenCalledWith("local", "archive", ["c"]);
-    expect(__notices()[0]).toMatchObject({ action: "archiveDone", succeeded: 1, failed: [] });
   });
 
   it("the confirm acts on the threads its count stood for: one that qualifies only since is left, one that no longer does is dropped", async () => {

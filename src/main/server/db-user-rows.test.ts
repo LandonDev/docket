@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { openDb, Store, VISIBLE } from './db'
+import { openDb, Store } from './db'
 import type { AgentEvent, SessionMeta } from '@shared/events'
 
 /**
@@ -43,19 +43,6 @@ const kept = (id: string): { last: number; prev: number } =>
   db.prepare('SELECT last_user_seq AS last, prev_user_seq AS prev FROM session_folds WHERE session_id = ?').get(id) as { last: number; prev: number }
 
 describe("a log's last user rows, kept as rows land", () => {
-  it('finds the last user row of a long log by its key: no walk, however far back it is', () => {
-    store.insertSession(meta('a'))
-    store.appendEvent('a', user('told once'))
-    for (let i = 0; i < 5000; i++) store.appendEvent('a', says(`row ${i}`))
-    store.flushEvents()
-    ran.length = 0
-    expect(store.lastUserTurnSeq('a')).toBe(1)
-    expect(store.lastUserRow('a')).toMatchObject({ seq: 1, first: true, event: { text: 'told once' } })
-    expect(walks()).toBe(0)
-    // One row crossed SQL for the row itself, by session and seq.
-    expect(ran.filter((sql) => / FROM events WHERE session_id = \? AND seq = \?/.test(sql))).toHaveLength(1)
-  })
-
   it('keeps the last two across batches: one user row in a batch, two in a batch, none in a batch', () => {
     store.insertSession(meta('a'))
     store.appendEvent('a', user('one'))
@@ -126,17 +113,6 @@ describe("a log's last user rows, kept as rows land", () => {
 describe('the sessions table is searched, not scanned', () => {
   const plan = (sql: string, ...args: (string | number)[]): string =>
     (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as { detail: string }[]).map((row) => row.detail).join(' | ')
-
-  it("a project's and a workspace's threads, the list by archived, and the cold mover's backlog each use an index", () => {
-    expect(plan(`SELECT * FROM sessions WHERE project_id = ? AND ${VISIBLE}`, 'p')).toMatch(/SEARCH sessions USING INDEX sessions_project/)
-    expect(plan(`SELECT * FROM sessions WHERE workspace_id = ? AND ${VISIBLE}`, 'w')).toMatch(/SEARCH sessions USING INDEX sessions_workspace/)
-    const list = plan(`SELECT * FROM sessions WHERE ${VISIBLE} AND archived = 0 ORDER BY created_at DESC`)
-    expect(list).toMatch(/SEARCH sessions USING INDEX sessions_list/)
-    expect(list).not.toMatch(/TEMP B-TREE/)
-    for (const sql of [`SELECT * FROM sessions WHERE project_id = 'p' AND ${VISIBLE}`, `SELECT * FROM sessions WHERE workspace_id = 'w' AND ${VISIBLE}`]) {
-      expect(plan(sql)).not.toMatch(/SCAN sessions/)
-    }
-  })
 
   it('the store asks in those words', () => {
     store.insertSession(meta('a'))

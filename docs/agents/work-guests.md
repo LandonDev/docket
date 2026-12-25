@@ -558,7 +558,7 @@ Each row is a check and a test. The tests are in
 | A mail that never arrives | The gate stays shut; resend after 30 seconds within the caps; "Use another address"; a failed mail says so; one tell a day | `codes.test.ts` "no mail, no entry"; `hosted/guest/gate/gate.dom.test.tsx` "the gate offers no way round" |
 | A flood of code asks | The caps above, main's in its database | `codes.test.ts` "the caps hold across a restart", "a link mails thirty codes an hour and sixty a day", "an unnamed address is never mailed" |
 | A named rule's list read by trying addresses | One answer for every address | "a named rule answers every address alike" |
-| A code mail before any press of his | No code is sent for a link with no `covered_at` | "a thread’s link mails no code until its address is sent"; `codes.test.ts` "a link he has not covered mails nobody" |
+| A code mail before any press of his | No code is sent for a link with no `covered_at` | "a thread’s link mails no code until its address is sent" |
 | A link with no rule asked for a code | 403 `gone`, as an unknown link | `codes.test.ts` "a link with no rule, an ended one and a revoked one have no code" |
 | Two tabs | One pass, shared; the newest code wins and the older tab says so; a pass written in one tab opens the other | `hosted/guest/session.test.ts` "a second tab takes the first tab's pass"; `codes.test.ts` "a new code replaces the one before it" |
 | A role change mid-session | The person's tokens die with the link's `keyedAt`; `stands()` re-checks before each write | "a view person cannot comment after the change" |

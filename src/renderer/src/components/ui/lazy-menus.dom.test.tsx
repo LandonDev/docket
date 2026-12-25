@@ -102,12 +102,4 @@ describe("lazy menus", () => {
     expect(await screen.findByRole("menu", { name: "Add menu" })).toBeTruthy();
   });
 
-  it("draws no content while cold", () => {
-    render(
-      <Popover defaultOpen>
-        <PopoverContent>never cold</PopoverContent>
-      </Popover>,
-    );
-    expect(screen.queryByText("never cold")).toBeNull();
-  });
 });

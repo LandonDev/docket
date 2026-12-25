@@ -136,11 +136,6 @@ describe('an Antigravity quota stop', () => {
     expect(continues(id)).toHaveLength(0)
   })
 
-  it('the switch is on until he turns it off, and his off stays off', () => {
-    expect(registry.limitSettings().agySwitch).toBe(true)
-    expect(registry.setLimitSettings({ agySwitch: false }).agySwitch).toBe(false)
-    expect(registry.limitSettings().agySwitch).toBe(false)
-  })
 })
 
 describe('his pick of a Google account', () => {

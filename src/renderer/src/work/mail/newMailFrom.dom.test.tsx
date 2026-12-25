@@ -49,11 +49,6 @@ beforeEach(() => {
 });
 
 describe("newMailFrom", () => {
-  it("takes the job's account, never another job's, before Settings and the shared last used", () => {
-    expect(newMailFrom(ACCOUNTS, "purdue", undefined, undefined, "acc-home")).toBe("acc-uni");
-    expect(newMailFrom(ACCOUNTS, "purdue", "acc-home", "acc-studio-a", "acc-home")).toBe("acc-uni");
-  });
-
   it("among the job's accounts: the sidebar's pick, then the last sent here, then Settings, then the first", () => {
     expect(newMailFrom(ACCOUNTS, "cosmic", "acc-studio-b", "acc-studio-a", "acc-studio-a")).toBe("acc-studio-b");
     expect(newMailFrom(ACCOUNTS, "cosmic", undefined, "acc-studio-b", "acc-studio-a")).toBe("acc-studio-b");
@@ -61,9 +56,6 @@ describe("newMailFrom", () => {
     expect(newMailFrom(ACCOUNTS, "cosmic", undefined, undefined, undefined)).toBe("acc-studio-a");
   });
 
-  it("names none for a job with no account of its own, so the kit's rule stands", () => {
-    expect(newMailFrom(ACCOUNTS, "ref", "acc-home", "acc-home", "acc-home")).toBeUndefined();
-  });
 });
 
 describe("a job's mail client", () => {

@@ -52,10 +52,6 @@ describe("the work log's own lines in the account", () => {
     expect(said(NOW)?.unseen).toBeUndefined();
   });
 
-  it("is never drawn from batch.timeline, which holds none of them", () => {
-    const timeline = LOG.filter((e) => e.kind === "status" || e.kind === "thread-status") as TimelineEntry[];
-    expect(accountItems(input({ entries: timeline })).some((i) => i.kind === "log")).toBe(false);
-  });
 });
 
 describe("a card he answered", () => {

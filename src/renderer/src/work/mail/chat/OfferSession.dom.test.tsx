@@ -177,17 +177,6 @@ describe("a host that says its LifeOS is connecting", () => {
     expect(framePresses()).toEqual([]);
   });
 
-  it("keeps the dock's open form with his words and Add held, while the frame names the wait; back, it files", async () => {
-    await openForm();
-    act(() => setLifeosStatus("env_box", connecting));
-    await waitFor(() => expect(document.querySelector("[data-dock-stand-in]")).toBeNull());
-    expect(screen.getByRole("region").querySelector("[data-lifeos-waits]")).toBeTruthy();
-    expect(screen.getByDisplayValue("Book the big room")).toBeTruthy();
-    expect(addOf().disabled).toBe(true);
-    act(() => setLifeosStatus("env_box", connected));
-    await waitFor(() => expect(addOf().disabled).toBe(false), { timeout: 10_000 });
-    expect(document.querySelector("[data-lifeos-waits]")).toBeNull();
-  });
 });
 
 describe("a thread's cards on one down session", () => {

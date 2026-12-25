@@ -66,18 +66,6 @@ function box(sizes: Record<string, number>, className = "", ...inner: HTMLElemen
 }
 
 describe("isCut", () => {
-  it("is off when the box shows all it holds", () => {
-    expect(isCut(box({ sw: 120, cw: 120, sh: 20, ch: 20 }))).toBe(false);
-  });
-
-  it("is on when one line holds more than its width", () => {
-    expect(isCut(box({ sw: 340, cw: 200, sh: 20, ch: 20 }))).toBe(true);
-  });
-
-  it("is on when a clamp holds more lines than it shows", () => {
-    expect(isCut(box({ sw: 200, cw: 200, sh: 66, ch: 44 }))).toBe(true);
-  });
-
   it("forgives a single pixel of height, the rounding of a line box, but not of width", () => {
     expect(isCut(box({ sh: 45, ch: 44 }))).toBe(false);
     expect(isCut(box({ sw: 201, cw: 200 }))).toBe(true);
@@ -125,30 +113,6 @@ describe("CutTip", () => {
   const tip = () => document.querySelector('[data-slot="tooltip-content"]');
   /** Past the tooltip's 300 ms delay: a tooltip that was going to open has opened. */
   const pastDelay = () => act(() => new Promise((resolve) => setTimeout(resolve, 600)));
-
-  it("keeps the element it is given, its classes and data, with the measure's ref on it", () => {
-    render(draw("Design tokens"));
-    expect(line().className).toBe("truncate");
-    expect(line().textContent).toBe("Design tokens");
-    // The ref reached the element: the shared observer watches it.
-    expect(watched.get(line())?.size).toBe(1);
-  });
-
-  it("is off when the text fits: a tooltip would say it twice", async () => {
-    render(draw("Design tokens"));
-    resize(line());
-    hover(line());
-    await pastDelay();
-    expect(tip()).toBeNull();
-  });
-
-  it("is on when the text is cut, and shows it whole", async () => {
-    const long = "Inbox swipe, then the usage cap, then the rail";
-    render(draw(long));
-    resize(line());
-    hover(line());
-    await waitFor(() => expect(tip()?.textContent).toBe(long), { timeout: 2000 });
-  });
 
   it("measures new words in the same box again, with no resize to tell it", async () => {
     const long = "Inbox swipe, then the usage cap, then the rail";

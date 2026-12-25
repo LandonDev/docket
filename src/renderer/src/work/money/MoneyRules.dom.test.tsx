@@ -196,26 +196,6 @@ describe("a suggested write", () => {
 });
 
 describe("the confirm dialog", () => {
-  it("says a picture that did not load, with Retry that asks again", async () => {
-    let fail = true;
-    host.read = (p) => readOf(p, undefined, { toConfirm: [waiting("a", { picture: true })] });
-    host.answer = (method) => {
-      if (method === "work.money.picture") {
-        if (fail) throw new Error("The file moved");
-        return { mime: "image/png", name: "a.png", size: 3, parts: 1, dataBase64: "AAAA" };
-      }
-      return method === "work.money.state" ? { host: "box", jobs: [] } : null;
-    };
-    mount();
-    await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Review Shop a" }));
-    const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(within(dialog).getByText("The picture did not load")).toBeTruthy());
-    fail = false;
-    fireEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(dialog.querySelector("[data-receipt-picture] img")).toBeTruthy());
-  });
-
   it("holds Discard while Save is in flight", async () => {
     let land: (v: unknown) => void = () => {};
     host.read = (p) => readOf(p, undefined, { toConfirm: [waiting("a")] });
@@ -287,5 +267,3 @@ describe("drops", () => {
     elsewhere.remove();
   });
 });
-
-

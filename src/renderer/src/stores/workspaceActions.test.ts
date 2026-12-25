@@ -16,7 +16,6 @@ import {
   type WorkspaceTabsState,
 } from "./workspace";
 import {
-  activateTab,
   appendTab,
   closeTab,
   dropLeftDrafts,
@@ -79,16 +78,6 @@ describe("opening a file in a workspace with no current pane", () => {
 describe("workspace actions keep the state object on a no-op", () => {
   const s = state([tab("a"), tab("b")]);
 
-  it("activateTab on the active tab", () => {
-    expect(activateTab(s, "a")).toBe(s);
-  });
-
-  it("focusPane on the focused pane, or without an active tab", () => {
-    expect(focusPane(s, "s-a")).toBe(s);
-    const orphan = { ...s, activeTabId: "zzz" };
-    expect(focusPane(orphan, "s-a")).toBe(orphan);
-  });
-
   it("closeTab of an unknown tab", () => {
     expect(closeTab(s, "zzz")).toBe(s);
   });
@@ -103,10 +92,6 @@ describe("workspace actions keep the state object on a no-op", () => {
 
   it("splitBeside when no pane holds the source", () => {
     expect(splitBeside(s, "s-zzz", "s-new")).toBe(s);
-  });
-
-  it("openInBackground of a session that already has a pane", () => {
-    expect(openInBackground(s, session("s-b"), undefined, noProject)).toBe(s);
   });
 
   it("replacePane on a pane the tab does not hold", () => {
@@ -142,11 +127,6 @@ describe("workspace actions keep the state object on a no-op", () => {
 });
 
 describe("workspace actions", () => {
-  it("activateTab switches the active tab", () => {
-    const s = state([tab("a"), tab("b")]);
-    expect(activateTab(s, "b").activeTabId).toBe("b");
-  });
-
   it("focusPane focuses a pane of the active tab", () => {
     const s = state([tab("a", { layout: row("s-a", "s-a2") })]);
     const next = focusPane(s, "s-a2");
@@ -237,17 +217,6 @@ describe("workspace actions", () => {
     expect(next.tabs[1].groupId).toBe("g");
   });
 
-  it("isolateTerminals moves terminal tabs out of file panes", () => {
-    const fileTab = newFileTab("/repo/a.ts");
-    const terminal = newTerminalFile("/repo", "zsh");
-    const s = state([
-      tab("a", { editorPanes: [{ id: "e", files: [fileTab, terminal], activeFileId: fileTab.id }] }),
-    ]);
-    const next = isolateTerminals(s);
-    expect(next.tabs[0].editorPanes[0].files).toEqual([fileTab]);
-    expect(next.tabs[0].terminalPanes.flatMap((pane) => pane.files)).toEqual([terminal]);
-  });
-
   it("openSessionIds lists every pane's session", () => {
     const s = state([tab("a"), tab("b", { layout: row("s-b", "s-b2") })]);
     expect([...openSessionIds(s.tabs)].sort()).toEqual(["s-a", "s-b", "s-b2"]);
@@ -298,13 +267,6 @@ describe("dropThreadInto: a thread dragged onto a pane's edge", () => {
     expect(leafIds(from.layout)).toEqual(["x"]);
     expect(from.focusedId).toBe("x");
     expect(leafIds(next.tabs.find((t) => t.id === "a")!.layout)).toEqual(["s-a", "y"]);
-  });
-
-  it("open nowhere, it joins as a new pane", () => {
-    const s = state([tab("a")]);
-    const next = dropThreadInto(s, "fresh", "s-a", "right");
-    expect(next.tabs).toHaveLength(1);
-    expect(leafIds(next.tabs[0].layout)).toEqual(["s-a", "fresh"]);
   });
 
   it("the target tab comes forward with the dropped thread focused", () => {

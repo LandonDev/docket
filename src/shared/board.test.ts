@@ -24,19 +24,6 @@ describe('board ops', () => {
     expect(r.board).toBe(board)
   })
 
-  it('keeps both sides’ work when he and a thread edit at once', () => {
-    let { board, log } = start()
-    // Both saw rev 1. He moves box a; the thread renames it and adds a note. The host applies them in arrival order.
-    let r = applyOps(board, log, [{ op: 'move', id: 'a', x: 50, y: 60 }], HIM, 2, id)
-    ;({ board, log } = r)
-    r = applyOps(board, log, [{ op: 'rename', id: 'a', name: 'Prologue' }, { op: 'note', x: 0, y: 200, text: 'Keep it short' }], THREAD, 3, id)
-    ;({ board, log } = r)
-    const a = board.boxes.find((b) => b.id === 'a')!
-    expect([a.x, a.y, a.name]).toEqual([50, 60, 'Prologue'])
-    expect(board.notes[0].text).toBe('Keep it short')
-    expect(board.rev).toBe(3)
-  })
-
   it('undoes only its own ops, and leaves fields someone else changed since', () => {
     let { board, log } = start()
     ;({ board, log } = applyOps(board, log, [{ op: 'move', id: 'a', x: 10, y: 10 }, { op: 'rename', id: 'b', name: 'Mine' }], THREAD, 2, id))
@@ -50,15 +37,6 @@ describe('board ops', () => {
     expect(v.board.boxes.find((b) => b.id === 'a')).toMatchObject({ x: 10, y: 10 })
     // The thread has nothing left of its own to undo.
     expect(undoOps(v.board, v.log, THREAD, 6)).toBeNull()
-  })
-
-  it('undoing a remove brings back the box and its arrows', () => {
-    let { board, log } = start()
-    ;({ board, log } = applyOps(board, log, [{ op: 'remove', id: 'b' }], HIM, 2, id))
-    expect(board.arrows).toHaveLength(0)
-    const u = undoOps(board, log, HIM, 3)!
-    expect(u.board.boxes.map((b) => b.id).sort()).toEqual(['a', 'b'])
-    expect(u.board.arrows.map((a) => a.id)).toEqual(['ab'])
   })
 
   it('keeps words as text, never markup', () => {

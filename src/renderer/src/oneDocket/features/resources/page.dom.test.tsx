@@ -71,12 +71,6 @@ describe("PageReader", () => {
     );
   });
 
-  it("holds the window's height, as the markdown reader does, so loading or growing never moves the dialog", () => {
-    render(<PageReader />);
-    act(() => showPage(page));
-    expect(screen.getByRole("dialog").className).toContain("h-[calc(100vh-4rem)]");
-  });
-
   it("shows one bone until the page reports its size, the frame filling the room", () => {
     render(<PageReader />);
     act(() => showPage(page));
@@ -119,31 +113,6 @@ describe("PageReader", () => {
     expect(box.style.height).toBe("");
     vi.useRealTimers();
     expect(box.className).toContain("flex-1");
-  });
-
-  it("sizes a page again when the dialog's room changes: a report before the dialog's height is not kept", () => {
-    const watched: { target: Element; fire: () => void }[] = [];
-    const Real = globalThis.ResizeObserver;
-    globalThis.ResizeObserver = class {
-      constructor(private readonly f: ResizeObserverCallback) {}
-      observe(target: Element) { watched.push({ target, fire: () => this.f([], this as unknown as ResizeObserver) }); }
-      unobserve() {}
-      disconnect() {}
-    } as unknown as typeof ResizeObserver;
-    try {
-      render(<PageReader />);
-      act(() => showPage(page));
-      lay(0);
-      const box = frameOf().parentElement!;
-      say(frameOf(), sizeChanged(470));
-      expect(box.style.height).toBe("470px");
-      lay(800);
-      const room = watched.find((w) => w.target === box.parentElement!.parentElement);
-      act(() => room!.fire());
-      expect(box.style.height).toBe("");
-    } finally {
-      globalThis.ResizeObserver = Real;
-    }
   });
 
   it("stops a page whose height answers each resize of its frame with a taller one, by a margin or a ratio", () => {

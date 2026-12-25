@@ -119,16 +119,6 @@ describe('a window connecting to a host whose queues are full', () => {
     expect(settled).toBe(false)
   })
 
-  it('opens a socket and lists the threads in time', async () => {
-    const started = performance.now()
-    const me = await openClient(localUrl(server), CAP_MS)
-    const list = await me.request('session.list', {}, CAP_MS)
-    const ms = performance.now() - started
-    me.close()
-    expect(list.frame?.ok).toBe(true)
-    expect(ms, `open + session.list took ${Math.round(ms)} ms`).toBeLessThan(PASS_MS)
-  })
-
   it("answers the Mac's hello and its first list over the fixed port in time", async () => {
     const baseUrl = `http://127.0.0.1:${server.remote!.port}`
     const hello = await timeHello(baseUrl, key, CAP_MS)

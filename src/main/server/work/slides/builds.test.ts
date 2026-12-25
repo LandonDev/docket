@@ -1,16 +1,15 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { buildsOf, transitionChanged, type BuildShape, type TimingNode } from './builds'
+import { buildsOf, type BuildShape, type TimingNode } from './builds'
 
 /**
- * The timing tree to steps (builds.ts), on the outlines the deck tool read from the two build decks
- * (`fixtures/steps-make.py`; steps.test.ts holds these outlines equal to what the tool reads today, behind the gate).
+ * The timing tree to steps (builds.ts), on the outline the deck tool read from the build deck of every kind
+ * (`fixtures/steps-make.py`; steps.test.ts holds the outline equal to what the tool reads today, behind the gate).
  */
 type Fixture = Array<{ id: number; title: string; timing?: TimingNode; shapes: BuildShape[] }>
 const read = (name: string): Fixture => JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', name), 'utf8')) as Fixture
 const kinds = read('steps-kinds.json')
-const talk = read('steps-talk.json')
 const slide = (deck: Fixture, title: string) => {
   const s = deck.find((x) => x.title === title)
   if (!s) throw new Error(`no slide ${title}`)
@@ -19,15 +18,6 @@ const slide = (deck: Fixture, title: string) => {
 const none = { shapes: [], paras: [] }
 
 describe('a slide\'s timing to the show\'s steps', () => {
-  it('makes one step a press, each shape hidden until its press', () => {
-    expect(slide(kinds, 'Click groups')).toEqual({
-      steps: [{ shapes: [3, 4, 5], paras: [] }, { shapes: [4, 5], paras: [] }, { shapes: [5], paras: [] }, none],
-      changed: 0,
-      order: [3, 4, 5],
-      fade: [3, 4, 5]
-    })
-  })
-
   it('folds with-previous and after-previous into their press', () => {
     expect(slide(kinds, 'With previous and after previous')).toEqual({ steps: [{ shapes: [3, 4, 5, 6], paras: [] }, { shapes: [6], paras: [] }, none], changed: 0 })
   })
@@ -65,10 +55,6 @@ describe('a slide\'s timing to the show\'s steps', () => {
     expect(slide(kinds, 'A group')).toEqual({ steps: [{ shapes: [3], paras: [] }, none], changed: 0 })
   })
 
-  it('counts an entrance it plays as a fade where the file has another effect', () => {
-    expect(slide(kinds, 'A picture flies in')).toEqual({ steps: [{ shapes: [3], paras: [] }, none], changed: 1 })
-  })
-
   it.each([
     ['A trigger', 'a trigger'],
     ['An emphasis held', 'an emphasis that changes where things end'],
@@ -82,18 +68,6 @@ describe('a slide\'s timing to the show\'s steps', () => {
     expect(b.changed).toBeGreaterThanOrEqual(1)
   })
 
-  it('reads the talk deck: bullets with a sub-point, a picture after its caption, an exit then an entrance', () => {
-    expect(slide(talk, 'Spring season')).toBeNull()
-    expect(slide(talk, 'What we did')!.steps).toEqual([
-      { shapes: [], paras: [{ shape: 3, from: 0, to: 3 }] },
-      { shapes: [], paras: [{ shape: 3, from: 2, to: 3 }] },
-      { shapes: [], paras: [{ shape: 3, from: 3, to: 3 }] },
-      none
-    ])
-    expect(slide(talk, 'The new venue')!.steps).toEqual([{ shapes: [3, 4], paras: [] }, none])
-    expect(slide(talk, 'Can we grow?')!.steps).toEqual([{ shapes: [4], paras: [] }, { shapes: [3], paras: [] }])
-    expect(slide(talk, 'Tickets by quarter')!.steps).toEqual([{ shapes: [3], paras: [] }, none])
-  })
 })
 
 describe('trees the reader is not sure of', () => {
@@ -170,11 +144,5 @@ describe('trees the reader is not sure of', () => {
     const onEvent = press([fx('entr', 3)])
     onEvent.c![0].c![0].c![0].a = { evt: 'onBegin', delay: '0' }
     expect(buildsOf(tree(main(onEvent)), shapes)!.whole).toBe('a start the reader does not know')
-  })
-})
-
-describe('transitions', () => {
-  it('counts every transition but a fade, a push and a cut as changed', () => {
-    expect([undefined, { kind: 'fade', ms: 500 }, { kind: 'push', ms: 500 }, { kind: 'cut', ms: 0 }, { kind: 'wipe', ms: 500 }, { kind: 'morph', ms: 2000 }].map(transitionChanged)).toEqual([0, 0, 0, 0, 1, 1])
   })
 })

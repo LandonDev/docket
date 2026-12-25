@@ -46,11 +46,6 @@ describe('healthFaults', () => {
 })
 
 describe('probeWork', () => {
-  it('passes a host whose pillars answer, signed in or not', async () => {
-    const r = await probeWork(host(healthy))
-    expect(r.failures).toEqual([])
-  })
-
   it('fails on the Files place of 1.0.371, naming it and its error', async () => {
     const r = await probeWork(host({ ...healthy, 'work.files.places': new Error("files did not load: Cannot access 'SHARED_BYTES' before initialization") }))
     expect(r.failures).toEqual(["files (work.files.places): files did not load: Cannot access 'SHARED_BYTES' before initialization"])

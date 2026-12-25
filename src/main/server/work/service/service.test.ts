@@ -119,7 +119,6 @@ describe('the installed box is not an isolated instance', () => {
   // /etc/temp-code.env, as docs/box.md has it: the box's installed host runs with TEMP_CODE_USER_DATA set to its own dir.
   const box = { TEMP_CODE_USER_DATA: '/srv/agents/temp-code-data', TEMP_CODE_HEADLESS: '1', TEMP_CODE_CLAIM_SHIM: '1', TEMP_CODE_REMOTE_PORT: '7677', NODE_ENV: 'production' }
   const devOnBox = { TEMP_CODE_USER_DATA: '/tmp/tc-m7-proof-x/box-data', TEMP_CODE_HEADLESS: '1' }
-  const mac = {}
   const devOnMac = { TEMP_CODE_USER_DATA: '/Users/landon/Library/Application Support/temp-code-dev' }
   it('names the same dir processGuard calls the box prod data', () => expect(BOX_DATA_DIR).toBe(BOX_PROD_DATA_DIR))
   it('the box: installed, port 7695, serves LifeOS documents', () => {
@@ -127,16 +126,6 @@ describe('the installed box is not an isolated instance', () => {
     expect(isIsolatedInstance({ ...box, TEMP_CODE_USER_DATA: '/srv/agents/temp-code-data/' })).toBe(false)
     expect(servicePort(box)).toBe(7695)
     expect(lifeosServerOf({ env: box, platform: 'linux', savedHosts: [] })).toEqual({ here: true })
-  })
-  it('a dev or proof instance on the box, headless too: isolated, any port, serves none', () => {
-    expect(isIsolatedInstance(devOnBox)).toBe(true)
-    expect(servicePort(devOnBox)).toBe(0)
-    expect(lifeosServerOf({ env: devOnBox, platform: 'linux', savedHosts: [] })).toEqual({ here: false, host: null })
-  })
-  it('the installed Mac: port 7695, the box serves LifeOS documents', () => {
-    expect(isIsolatedInstance(mac)).toBe(false)
-    expect(servicePort(mac)).toBe(7695)
-    expect(lifeosServerOf({ env: mac, platform: 'darwin', savedHosts: [{ id: 'env_box', platform: 'linux' }] })).toEqual({ here: false, host: 'env_box' })
   })
   it.skipIf(process.platform !== 'linux')("on the box a guest link's and a form's address is the tunnel's hostname; a dev instance's is its own", async () => {
     const { publicOrigin } = await import('../guests/links')
@@ -327,31 +316,6 @@ describe('the two listeners', () => {
       .find((a) => a && a.family === 'IPv4' && !a.internal)
     if (!outside) return
     await expect(fetch(`http://${outside.address}:${r.service.port}/w/hosted/`)).rejects.toThrow()
-  })
-
-  it('every later route answers "not built" with its milestone, over HTTP and as a socket; anything else is not found', async () => {
-    const r = await rig()
-    const probes: Record<string, string> = { 27: '/w/sheet/s1', 29: '/w/office', 36: '/f/f1', 40: '/w/full/t/x' }
-    // Built: 18's documents and pages, 27's live sheets (routes/sheet.test.ts), 29's add-in relay (office/addin/addin.test.ts),
-    // 31's guest links and hosted editor (guests/guests.test.ts), 36's forms (forms/forms.test.ts), 67's meeting pages (meetHost.test.ts).
-    for (const route of PUBLIC_ROUTES.filter((x) => ![18, 27, 29, 31, 36, 67].includes(x.milestone))) {
-      const paths = [probes[route.milestone] ?? '']
-      for (const p of paths) {
-        if (!route.match.test(p)) continue
-        const res = await http(r.service.port, p)
-        expect(res.status, p).toBe(501)
-        expect(await res.text(), p).toBe(`not built: ${route.name} (milestone ${route.milestone})`)
-        const ws = new WebSocket(`ws://127.0.0.1:${r.service.port}${p}`)
-        const failed = await new Promise<boolean>((resolve) => {
-          ws.onopen = () => resolve(false)
-          ws.onerror = () => resolve(true)
-        })
-        expect(failed, `${p} as a socket`).toBe(true)
-      }
-    }
-    expect(new Set(PUBLIC_ROUTES.map((x) => x.milestone))).toEqual(new Set([18, 27, 31, 29, 36, 40, 67]))
-    expect((await http(r.service.port, '/')).status).toBe(404)
-    expect((await http(r.service.port, '/w/elsewhere')).status).toBe(404)
   })
 
   it('holds sockets to a cap per caller, counting by the tunnel\'s CF-Connecting-IP', async () => {

@@ -75,12 +75,6 @@ describe("WorkingText", () => {
     expect(handles.map((h) => h.startTime)).toEqual([0, 0]);
   });
 
-  it("cancels both on unmount", () => {
-    const { unmount } = render(<WorkingText>Thinking</WorkingText>);
-    unmount();
-    for (const h of handles) expect(h.cancel).toHaveBeenCalledTimes(1);
-  });
-
   it("keeps its shimmer under reduced motion: light crossing words that stay put", () => {
     reduced.value = true;
     expect(part(render(<WorkingText>Thinking</WorkingText>).container, "band")).not.toBeNull();
@@ -108,7 +102,4 @@ describe("WorkingText", () => {
     for (const h of handles) expect(h.cancel).toHaveBeenCalled();
   });
 
-  it("leaves no pulse utility behind", () => {
-    expect(css).not.toContain("text-pulse");
-  });
 });

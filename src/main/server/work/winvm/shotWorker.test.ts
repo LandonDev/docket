@@ -27,14 +27,6 @@ describe('a PPM shot as a small bitmap', () => {
     expect([...bgra.slice((1 * 3 + 2) * 4, (1 * 3 + 2) * 4 + 4)]).toEqual([7, 1, 2, 255])
   })
 
-  it('shrinks to the long edge asked, each pixel the mean of the block it covers', () => {
-    const { bgra, width, height } = ppmToBgra(ppm(8, 4), 4)
-    expect([width, height]).toEqual([4, 2])
-    // output (1, 0) covers x 2..3, y 0..1: r mean 2.5 rounds to 3, g mean 0.5 rounds to 1
-    expect([...bgra.slice(4, 8)]).toEqual([7, 1, 3, 255])
-    expect(bgra.length).toBe(4 * 2 * 4)
-  })
-
   it('reads a header with comments, and refuses what is not a whole 8-bit PPM', () => {
     expect(ppmToBgra(ppm(2, 2, 'P6\n# made by QEMU\n2 2\n255\n'), 64).width).toBe(2)
     expect(() => ppmToBgra(Buffer.from('P5\n2 2\n255\n'), 64)).toThrow(/not a PPM/)

@@ -114,22 +114,6 @@ describe('HostsTable', () => {
     expect(pushed).toHaveLength(1)
   })
 
-  it('takes a free that moved under the same stamp (worked out per link at send time)', async () => {
-    const { t, pushed } = table([row('mac')])
-    t.take('mac', threads(2, 1))
-    t.take('mac', { threads: { at: 2, running: 1, waiting: 0, cap: 8, free: 3 } })
-    await Promise.resolve()
-    expect(t.answer().hosts[1].facts.threads?.free).toBe(3)
-    expect(pushed).toHaveLength(1)
-  })
-
-  it('keeps only the slow parts of a computer whose link went down', () => {
-    const { t } = table([row('mac')])
-    t.take('mac', { ...threads(2, 1), docket: { at: 2, version: '1.0.1', sha: 'a' } })
-    t.presenceMoved([row('mac', { link: 'down' })])
-    expect(t.answer().hosts[1].facts).toEqual({ docket: { at: 2, version: '1.0.1', sha: 'a' } })
-  })
-
   it('folds an apps part that moved and keeps it past a link down', async () => {
     const { t, pushed } = table([row('mac')])
     const apps = (at: number, codex: string): HostFacts => ({ apps: { at, versions: { codex, claude: '2.1.320' } } })

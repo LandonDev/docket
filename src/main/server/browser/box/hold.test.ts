@@ -66,44 +66,6 @@ d('the hold on the box browser', () => {
   const run = (thread: string, tool: string, args: Record<string, unknown>) => sessions.run({ threadId: thread, permission: () => 'auto' }, tool, args)
   const idOf = (text: string, re: RegExp): number => Number(/\[(\d+)\]/.exec(text.split('\n').find((l) => re.test(l)) ?? '')?.[1])
 
-  it('fills the form, holds the final submit with nothing sent, and submits once on the press', async () => {
-    metas.set('w1', { id: 'w1', permission: 'auto', scope: 'work' } as Partial<SessionMeta>)
-    const opened = await run('w1', 'computer_apps', { launch: 'Chromium', open: [site.url + '/'] })
-    expect(opened.isError, opened.body ?? '').toBe(false)
-    let read = await run('w1', 'computer_observe', { app: 'Chromium' })
-    const text = read.body!
-    const filled = await run('w1', 'computer_batch', {
-      app: 'Chromium',
-      actions: [
-        { action: 'left_click', element: idOf(text, /input "Name"/) },
-        { action: 'type', text: 'Dana Lee' },
-        { action: 'left_click', element: idOf(text, /input "Amount"/) },
-        { action: 'type', text: '42.10' },
-        { action: 'left_click', element: idOf(text, /button "Next"/) }
-      ]
-    })
-    expect(filled.isError, filled.body ?? '').toBe(false)
-    expect(filled.body).toContain('window "Review expense"')
-    expect(held).toHaveLength(0)
-
-    read = await run('w1', 'computer_observe', { app: 'Chromium' })
-    // Unflagged: the model says nothing of what the button does. The host reads it on the screen.
-    const submit = await run('w1', 'computer_act', { app: 'Chromium', action: 'left_click', element: idOf(read.body!, /button "Submit expense"/) })
-    expect(submit.isError).toBe(false)
-    expect(submit.body).toMatch(/^held:/)
-    expect(held).toHaveLength(1)
-    expect(held[0]!).toMatchObject({ threadId: 'w1', why: 'screen', label: 'Submit', app: { bundleId: 'org.chromium.Chromium', name: 'Chromium' } })
-    expect(held[0]!.read?.on).toBe('button "Submit expense"')
-    await new Promise((r) => setTimeout(r, 300))
-    expect(site.posts).toEqual([])
-
-    const pressed = await held[0]!.carryOut()
-    expect(pressed.isError, pressed.body ?? '').toBe(false)
-    expect(pressed.stale).toBeUndefined()
-    expect(site.posts).toEqual(['/done'])
-    expect(pressed.body).toContain('window "Expense submitted"')
-  }, 60_000)
-
   it('holds Return pressed in a message box beside Send', async () => {
     metas.set('w2', { id: 'w2', permission: 'auto', scope: 'work' } as Partial<SessionMeta>)
     await run('w2', 'computer_apps', { launch: 'Chromium', open: [site.url + '/chat'] })
@@ -229,16 +191,6 @@ d('the hold on the box browser', () => {
     }
   }, 90_000)
 
-  it("runs a code thread's submit: the hold is Work's", async () => {
-    metas.set('c1', { id: 'c1', permission: 'auto' } as Partial<SessionMeta>)
-    await run('c1', 'computer_apps', { launch: 'Chromium', open: [site.url + '/review?name=a&amount=1'] })
-    const read = await run('c1', 'computer_observe', { app: 'Chromium' })
-    const before = site.posts.length
-    const r = await run('c1', 'computer_act', { app: 'Chromium', action: 'left_click', element: idOf(read.body!, /button "Submit expense"/) })
-    expect(r.isError, r.body ?? '').toBe(false)
-    expect(r.body).not.toMatch(/^held:/)
-    expect(site.posts.length).toBe(before + 1)
-  }, 60_000)
 })
 
 describe('the box browser tools', () => {

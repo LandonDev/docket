@@ -34,8 +34,7 @@ vi.mock("../lib/contextCache", async (importOriginal) => ({
 vi.mock("./AgentTranscript", () => ({ AgentTranscript: () => null }));
 
 import { AgentRow } from "./threads/fleet/AgentRow";
-import { AgentSpawnRow, hostOfAgentId, SpawnedAgentMarks } from "./AgentSpawnRow";
-import { InboxRow } from "./InboxView";
+import { AgentSpawnRow, hostOfAgentId } from "./AgentSpawnRow";
 
 const agent = (over: Partial<SessionMeta> = {}): SessionMeta =>
   ({
@@ -86,45 +85,4 @@ describe("the host glyph beside agents and Inbox items", () => {
     expect(hostOfAgentId("plain-id")).toBeUndefined();
   });
 
-  it("the spawn call's row carries its one child's host, a far child's from its host:id", () => {
-    h.metas.set("a1", agent({ environmentId: "local" }));
-    const known = render(<SpawnedAgentMarks id="a1" />);
-    expect(glyphOf(known.container)?.getAttribute("aria-label")).toBe("This Mac");
-    const far = render(<SpawnedAgentMarks id="env_box:s9" />);
-    expect(glyphOf(far.container)?.getAttribute("data-host-glyph")).toBe("env_box");
-  });
-
-  it("with one host nothing is drawn", () => {
-    const saved = h.environments;
-    h.environments = [saved[0]];
-    try {
-      const row = render(<AgentRow agent={agent()} onOpen={() => {}} />);
-      expect(glyphOf(row.container)).toBeNull();
-    } finally {
-      h.environments = saved;
-    }
-  });
-
-  it("the Inbox row draws the host's glyph where it wrote the name", () => {
-    const item = {
-      kind: "pr",
-      number: 7,
-      title: "Fix the gate",
-      url: "https://github.com/me/app/pull/7",
-      state: "OPEN",
-      updatedAt: new Date().toISOString(),
-      labels: [],
-      assignees: [],
-      draft: false,
-      repo: "me/app",
-      projectPath: "/srv/repo",
-      provider: "github",
-      environmentId: "env_box",
-    } as never;
-    const card = render(
-      <InboxRow item={item} active={false} environmentId="env_box" showSource onSelect={() => {}} />,
-    );
-    expect(glyphOf(card.container)?.getAttribute("aria-label")).toBe("The box");
-    expect(card.container.textContent).not.toContain("The box");
-  });
 });

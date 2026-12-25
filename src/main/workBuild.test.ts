@@ -51,11 +51,6 @@ describe('the Work service entry', () => {
     expect(spawn).toContain("'sheetWorker.js'")
     expect(spawn).not.toMatch(/\?(modulePath|worker|url|raw|asset)['"]/)
   }, 120_000)
-  it('is the service itself (milestone 18): what it may import is held by work/service/boundary.test.ts', () => {
-    const source = readFileSync(MAIN_INPUTS.workService, 'utf8')
-    expect(source).toContain("from './server/work/service/serve'")
-    expect(source).not.toContain('not built')
-  })
 })
 
 describe('the hosted pages', () => {

@@ -25,20 +25,4 @@ describe("ActivityThinkingRow", () => {
     expect(view.container.querySelector("[data-slot=working-text]")).toBeNull();
   });
 
-  it("sits on the step grid: the thought glyph in the 14px slot, the text in the reasoning column's type on the text column", () => {
-    const view = render(<ActivityThinkingRow block={thought({ text: "First.\n\nSecond paragraph." })} />);
-    const row = view.container.querySelector<HTMLElement>("[data-slot=thought-row]")!;
-    expect(row.className).toContain("items-start");
-    expect(row.className).toContain("in-data-[table]:px-3");
-    const glyph = row.firstElementChild as HTMLElement;
-    expect(glyph.className).toContain("size-3.5");
-    expect(glyph.querySelector("svg")).not.toBeNull();
-    // The text column takes the row's width; the markdown inside is AgentMarkdown at
-    // the prose size with `.agent-reasoning` (14px on 22px lines, muted; the jsdom
-    // render holds the text in its placeholder, so the classes are read in the browser).
-    const column = row.querySelector<HTMLElement>("[data-thought-text]")!;
-    expect(column.className).toBe("min-w-0 flex-1");
-    expect(column.textContent).toContain("First.");
-    expect(column.textContent).toContain("Second paragraph.");
-  });
 });

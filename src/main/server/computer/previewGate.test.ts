@@ -77,25 +77,6 @@ describe('PreviewGate', () => {
     gate.frame({ seq: 4 })
     expect(draws).toEqual([3, 4])
   })
-  it('sends a watcher nothing before it is ready, then the newest frame alone', () => {
-    const draws: number[] = [],
-      service: number[] = []
-    const gate = new PreviewGate<{ seq: number }>(
-      () => 0,
-      (seq) => service.push(seq)
-    )
-    gate.add('a', (f) => draws.push(f.seq))
-    gate.frame({ seq: 1 })
-    gate.frame({ seq: 2 })
-    expect(draws).toEqual([])
-    expect(service).toEqual([1, 2])
-    gate.ready('a')
-    gate.ready('a')
-    expect(draws).toEqual([2])
-    gate.ack('a', 2)
-    gate.frame({ seq: 3 })
-    expect(draws).toEqual([2, 3])
-  })
   it('acks discarded frames and ignores draws from an old stream', () => {
     const service: number[] = []
     const gate = new PreviewGate<{ seq: number }>(

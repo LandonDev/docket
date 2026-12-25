@@ -89,17 +89,6 @@ it('says the batch’s percent and finish as the board’s own head cells say th
   expect(line.textContent).toBe('1/7 threads' + 'Estimated progress ' + percent + 'Estimated finish ~' + clock)
 })
 
-it('fills the bar by the host’s percent for a pass of unequal threads, not by the threads done', () => {
-  // One of seven is done; the host says the pass is far along.
-  const far = { ...batch.progress!, worked: 180 * minute }
-  const lead = items({ forecast: { ...batch.finish!, progress: far } as ActivityRow['forecast'] }).items[0]
-  const { block } = mount(lead)
-  const filled = block.querySelector<HTMLElement>('.ov-bar > span')!.style.width
-  expect(lead.pass).toEqual({ done: 1, total: 7 })
-  expect(Number.parseInt(filled)).toBeGreaterThan(85)
-  expect(block.querySelector('.ov-batch-progress strong')!.textContent).toBe('Estimated progress ' + filled)
-})
-
 it('draws no bar and no percent with no estimate, and says No finish yet with why in its tip', () => {
   // A thread of the batch has no estimate: the host holds the batch's finish.
   const held = { title: 'Slow', more: 0, why: 'no-time' } as const

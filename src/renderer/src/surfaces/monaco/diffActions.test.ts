@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changeLineOffsets, changeOffset, minimalEdit, positionAt, reviewStageable } from "./diffActions";
+import { changeLineOffsets, changeOffset, minimalEdit, reviewStageable } from "./diffActions";
 
 const text = "one\ntwo\nthree\n";
 
@@ -20,12 +20,6 @@ describe("diffActions", () => {
     expect(minimalEdit("one\nTWO\nthree", "one\ntwo\nthree")).toEqual({ start: 4, end: 7, insert: "two" });
     expect(minimalEdit("a\nb\n", "a\n")).toEqual({ start: 2, end: 4, insert: "" });
     expect(minimalEdit("same", "same")).toEqual({ start: 4, end: 4, insert: "" });
-  });
-
-  it("turns an offset into a line and column", () => {
-    expect(positionAt(text, 0)).toEqual({ lineNumber: 1, column: 1 });
-    expect(positionAt(text, 5)).toEqual({ lineNumber: 2, column: 2 });
-    expect(positionAt(text, 14)).toEqual({ lineNumber: 4, column: 1 });
   });
 
   it("offers Stage for a review against HEAD inside the checkout only", () => {

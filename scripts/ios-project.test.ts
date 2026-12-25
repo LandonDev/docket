@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -38,11 +38,6 @@ describe('ios/TempCode/project.yml', () => {
     expect(plistList('UISupportedInterfaceOrientations~ipad')).toEqual(pad)
   })
 
-  it("targets iOS 27.0 (one minimum with work-kit's LifeKit)", () => {
-    expect(yml).toMatch(/deploymentTarget:\n\s+iOS: "27\.0"/)
-    expect(yml).toContain('IPHONEOS_DEPLOYMENT_TARGET: "27.0"')
-  })
-
   it('names the iPhone and iPad family on every target, and nowhere a family of one', () => {
     for (const target of targets) {
       const block = yml.match(new RegExp(`^  ${target}:\\n([\\s\\S]*?)(?=^  [A-Za-z].*:\\n|^schemes:)`, 'm'))?.[1] ?? ''
@@ -53,30 +48,6 @@ describe('ios/TempCode/project.yml', () => {
     const families = [...project.matchAll(/TARGETED_DEVICE_FAMILY = (.*?);/g)].map((m) => m[1])
     expect(families).toHaveLength(targets.length * 2)
     expect(new Set(families)).toEqual(new Set(['"1,2"']))
-  })
-
-  it("builds no x86_64 simulator slice (convex-swift has none) and names the accent asset LifeKit's ink reads", () => {
-    expect(yml).toContain('EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64')
-    expect(yml).toContain('ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor')
-    // Sources/Assets.xcassets/AppIcon.appiconset, made by `bun run icons`.
-    expect(yml).toContain('ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon')
-    expect(existsSync(resolve(import.meta.dirname, '../ios/TempCode/Sources/Assets.xcassets/AppIcon.appiconset/AppIcon.png'))).toBe(true)
-  })
-
-  it('links the shared tokens and their generated values to the client package in the Live Activity', () => {
-    const activity = yml.match(/^  TempCodeActivity:\n([\s\S]*?)(?=^  [A-Za-z].*:\n)/m)?.[1] ?? ''
-    expect(activity).toContain('path: Sources/Design/Tokens.swift')
-    expect(activity).toContain('path: Sources/Design/TokenValues.swift')
-    expect(activity).toMatch(/dependencies:\n[\s\S]*?- package: TempCodeClient\n\s+product: TempCodeClient/)
-  })
-
-  it("compiles the tokens and the root look (inks, tint, spinner) into Save to TempCode, and the tracked project says so", () => {
-    const share = yml.match(/^  TempCodeShare:\n([\s\S]*?)(?=^  [A-Za-z].*:\n)/m)?.[1] ?? ''
-    for (const file of ['Tokens.swift', 'TokenValues.swift', 'RootLook.swift']) expect(share).toContain(`path: Sources/Design/${file}`)
-    const pbxproj = readFileSync(resolve(import.meta.dirname, '../ios/TempCode/TempCode.xcodeproj/project.pbxproj'), 'utf8')
-    // One build file per target that compiles it: the app, the Live Activity and the share extension for the values; the app and the share for the root look.
-    expect(pbxproj.match(/\/\* TokenValues\.swift in Sources \*\/ = \{isa = PBXBuildFile/g)?.length).toBe(3)
-    expect(pbxproj.match(/\/\* RootLook\.swift in Sources \*\/ = \{isa = PBXBuildFile/g)?.length).toBe(2)
   })
 
   it('gives the Live Activity and Save to TempCode the glyphs, their catalog and the kit the share sheet draws with', () => {

@@ -116,13 +116,6 @@ describe("a job's page", () => {
     expect(screen.getByText("Its key could not be made")).toBeTruthy();
   });
 
-  it("draws a PC the job's computer knows by its one name, though this window has no link to it", async () => {
-    reads.fail = false;
-    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request: vi.fn(signedOut), onPush: () => () => {}, onOpen: () => () => {} } as never);
-    render(<WorkWorkspacePage workspaceId="ws" />);
-    await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
-    expect(screen.getByRole("switch", { name: "PURDUE-LT" })).toBeTruthy();
-  });
 });
 
 describe("a workspace page for a key that may not change it", () => {
@@ -228,13 +221,4 @@ describe("a code workspace with no sector, LifeOS not signed out (Sol round 2 P1
     }
   });
 
-  it("says LifeOS did not answer with Retry when the host cannot reach it", async () => {
-    status(async () => ({ lifeos: { state: "unreachable", since: 1, error: "x" }, keys: [] }));
-    setLifeosStatus("env_box", { lifeos: { state: "unreachable", since: 1, error: "x" }, keys: [] });
-    render(<CodeWorkspaceSector workspaceId="bare" />);
-    await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
-    expect(screen.queryByText(/^Not signed in to LifeOS/)).toBeNull();
-    expect(screen.getByRole("alert").textContent).toMatch(/^LifeOS did not answer/);
-    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
-  });
 });

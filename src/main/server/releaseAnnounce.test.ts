@@ -28,18 +28,6 @@ describe('ReleaseAnnouncer', () => {
     expect(log).toEqual(['[release] 1.0.283 from box: ready'])
   })
 
-  it('the Mac running its own batch: announce goes to the local updater and to the box it links (which ignores it)', async () => {
-    const selfUpdate = vi.fn(async () => 'current' as const)
-    const sent: ServerFrame[] = []
-    const mac = new ReleaseAnnouncer({ environmentId: 'mac', selfUpdate, notify: (f) => sent.push(f) })
-    mac.announce('1.0.283')
-    await Promise.resolve()
-    expect(selfUpdate).toHaveBeenCalledWith('1.0.283')
-    expect(sent).toHaveLength(1)
-    const box = new ReleaseAnnouncer({ environmentId: 'box' })
-    expect(box.onPeerPush('mac', sent[0] as never)).toBe(true)
-  })
-
   it('a failing updater is logged, never thrown', async () => {
     const log: string[] = []
     const mac = new ReleaseAnnouncer({

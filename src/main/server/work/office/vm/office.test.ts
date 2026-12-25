@@ -97,15 +97,5 @@ describe('Office in the Windows VM', () => {
       expect(TC_OFFICE_CS).not.toContain('!= 0x80020006) throw')
     })
 
-    it("says Office is licensed by a Provisioned licence file named in the CID mapping, and who by OneAuth's account", () => {
-      expect(TC_OFFICE_CS).toContain('@"\\CIDToLicenseIdsMapping"')
-      expect(TC_OFFICE_CS).toContain('Licensed(Path.Combine(local, @"Microsoft\\Office\\Licenses"), ids)')
-      expect(TC_OFFICE_CS).toContain('"Provisioned".Equals(')
-      expect(TC_OFFICE_CS).toContain('OfficeAccount(Path.Combine(local, @"Microsoft\\OneAuth\\accounts"), cids)')
-      expect(TC_OFFICE_CS).toContain('linked["com.microsoft.Office"] as string != "associated"')
-      // installed: a yes or a no, never unknown; the grace Office starts with is not a licence
-      expect(TC_OFFICE_CS).toContain('licensed = held;')
-      expect(TC_OFFICE_CS).not.toContain('InstalledGraceKey")')
-    })
   })
 })

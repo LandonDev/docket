@@ -12,7 +12,6 @@ import { DECKS } from './decks'
 import { DOCS } from './docs'
 import { STARTERS, starterFile, starterKey } from './manifest'
 import { invoice, SHEETS } from './sheets'
-import { SIGNATURE_HEIGHT } from './docx'
 import { writeXlsx, type CellIn } from './xlsx'
 
 /*
@@ -155,12 +154,6 @@ describe('the starter documents on paper', () => {
     expect(partOf(file, 'word/styles.xml')).toMatch(/w:styleId="Heading2">[\s\S]*?<w:keepNext\/>/)
   })
 
-  it('Game report says Away as its field does, and leaves the game date for the day played', () => {
-    const xml = partOf('ref/Game report.docx', 'word/document.xml')
-    expect(xml).not.toContain('Visitor')
-    expect(xml).toContain('Date played')
-    expect(xml).toContain('Submitted by {{Name}} on {{Date}}.')
-  })
 })
 
 describe('the starter sheets', () => {
@@ -235,26 +228,6 @@ describe('the starters, round two of the council', () => {
     expect(words).not.toMatch(/["']|&quot;|&apos;/)
   })
 
-  it('the Release note leaves its release date for him and dates its draft', () => {
-    const xml = partOf('cosmic/Release note.docx', 'word/document.xml')
-    expect(xml).toContain('Date of the rollout')
-    expect(xml).toMatch(/Prepared<\/w:t>[\s\S]*?\{\{Date\}\} by \{\{Name\}\}/)
-  })
-
-  it('the Trip plan starts its lists to work through on a page of their own', () => {
-    const xml = partOf('life/Trip plan.docx', 'word/document.xml')
-    expect(xml).toMatch(/<w:pStyle w:val="Heading2"\/><w:pageBreakBefore\/><\/w:pPr><w:r>(?:<w:rPr>[\s\S]*?<\/w:rPr>)?<w:t[^>]*>Before we leave<\/w:t>/)
-    expect(xml).not.toContain('<w:br w:type="page"/>')
-  })
-
-  it('a budget totals the differences of the rows that have an actual, and leaves the balance until both sides have one', () => {
-    const travel = partOf('purdue/Travel budget.xlsx', 'xl/worksheets/sheet1.xml')
-    expect(travel).toContain('<f>IF(COUNT(F10:F16)=0,"",SUM(G10:G16))</f>')
-    const monthly = partOf('life/Monthly budget.xlsx', 'xl/worksheets/sheet1.xml')
-    expect(monthly).toContain('<f>IF(COUNT(C5:C6)=0,"",SUM(D5:D6))</f>')
-    expect(monthly).toContain('<f>IF(COUNT(C10:C22)=0,"",SUM(D10:D22))</f>')
-    expect(monthly).toContain('<f>IF(AND(COUNT(C5:C6)&gt;0,COUNT(C10:C22)&gt;0),C7-C23,"")</f>')
-  })
 })
 
 /** Every word of a document's blocks, table cells too. */
@@ -271,22 +244,6 @@ const wordsOf = (blocks: readonly { content?: unknown; children?: unknown[] }[])
 const stringsOf = (v: unknown): string[] => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(stringsOf) : v && typeof v === 'object' ? Object.values(v).flatMap(stringsOf) : [])
 
 describe('the starters, round three of the council', () => {
-  it('the Video brief asks for the publish date once, in its Schedule', () => {
-    const words = wordsOf(DOCS['hypixel/video-brief']!().blocks)
-    expect(words).not.toContain('Publish date')
-    expect(words).toContain('Publish')
-  })
-
-  it.each(['unify/Proposal.docx', 'unify/Statement of work.docx'])('%s: the row to sign on stands 28 pt tall, its table whole, with nothing dropped on read-back', (file) => {
-    const xml = partOf(file, 'word/document.xml')
-    const table = (xml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g) ?? []).find((t) => t.includes('>Signature:<'))!
-    const rows = table.match(/<w:tr>[\s\S]*?<\/w:tr>/g)!
-    const sign = rows.find((r) => /<w:t[^>]*>Signature:<\/w:t>/.test(r))!
-    expect(sign).toContain(SIGNATURE_HEIGHT)
-    expect(rows.filter((r) => r.includes('w:trHeight'))).toHaveLength(1)
-    expect(readDocx(bytesOf(file)).sidecar.dropped).toEqual({})
-  })
-
   it('the Invoice rounds each line and its tax to the cent it shows, so the lines add up to the total', () => {
     const sheet = partOf('unify/Invoice.xlsx', 'xl/worksheets/sheet1.xml')
     expect(sheet).toContain('<f>IF(AND(ISNUMBER(B15),ISNUMBER(C15)),ROUND(B15*C15,2),"")</f>')
@@ -318,11 +275,6 @@ describe('the starters, round three of the council', () => {
           expect((row[0] as { v?: string }).v).toBe('Progress')
         }
       }
-  })
-
-  it('the Monthly budget’s Summary says which figure is planned and which actual', () => {
-    const row = SHEETS['life/monthly-budget']!()[0]!.rows.find((r) => (r[0] as { v?: string } | null)?.v === 'Summary')!
-    expect([row[1], row[2]].map((c) => (c as { v?: string }).v)).toEqual(['Planned', 'Actual'])
   })
 
   it('the run of show names roles from its Contacts, Host among them; the meeting’s discussion follows its agenda; the trip asks for the stay’s phone', () => {

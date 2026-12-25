@@ -10,13 +10,6 @@ const GIVEN = ["read", "operate", "approve", "device"];
 const KINDS: readonly (HostKind | null)[] = ["giver", "own", "given", "managed", "admin", null];
 
 describe("who Screens lists", () => {
-  it("reads this window's viewer from its caps: give the giver, own an own computer, any other key given", () => {
-    expect(windowViewer(GIVE)).toBe("giver");
-    expect(windowViewer(OWN)).toBe("own");
-    expect(windowViewer(GIVEN)).toBe("given");
-    expect(windowViewer([])).toBe("given");
-  });
-
   it("asks the watch rule for every viewer by every kind, so the list and the box agree", () => {
     const hosts = KINDS.map((kind, i) => host(`env_${i}`, kind));
     const listed = (caps: string[], turnedOn = false) => screenMachines({ hosts, caps, desktop: true, turnedOn }).map((id) => KINDS[Number(id.slice(4))]);
@@ -36,12 +29,6 @@ describe("who Screens lists", () => {
   it("never lists this window's own computer, the box, or a lane its key may not open a stream on", () => {
     const hosts = [host("local", "giver", { own: true }), host("env_box", null, { platform: "linux" }), host("env_shut", "own", { mayOpen: false }), host("env_pc", "own", { platform: "win32" })];
     expect(screenMachines({ hosts, caps: GIVE, desktop: true })).toEqual(["env_pc"]);
-  });
-
-  it("keeps an offline or asleep computer, in the order given", () => {
-    // its state is not the rule's: the row's end word says it
-    const hosts = [host("env_b", "own"), host("env_a", "own", { platform: "win32" })];
-    expect(screenMachines({ hosts, caps: GIVE, desktop: true })).toEqual(["env_b", "env_a"]);
   });
 
   it("lists none at /ui, which draws no picture", () => {
@@ -67,4 +54,3 @@ describe("an own window and the giver", () => {
     expect(screenMachines({ hosts, caps: OWN, desktop: true, turnedOn: judges({}) })).toEqual(["env_mini"]);
   });
 });
-

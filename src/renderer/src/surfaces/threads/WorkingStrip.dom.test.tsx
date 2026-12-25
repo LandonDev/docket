@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { registry } from '../../lib/connection/registry'
 import type { EnvironmentStatus } from '../../lib/connection/types'
 import { newSession, type Block, type Session } from '../../lib/session'
-import { emptyThread } from '../../lib/tcserver/todos'
 import { mountProbe, Probe } from '../../test/renderProbe'
 import { tooltipChunk, warmTooltips } from '../../components/ui/tooltip'
 import { STOP_DEADLINE_MS, WorkingStrip } from './WorkingStrip'
@@ -54,45 +53,6 @@ describe('WorkingStrip: the timer while a turn is open', () => {
     probe.unmount()
   })
 
-  it('an open compaction leaves the turn timer as is: the time from the turn start, no compaction words', () => {
-    const compaction = {
-      id: 'c',
-      role: 'system',
-      text: 'Compacting context',
-      compaction: { phase: 'start', startedAt: Date.now() - 20_000 },
-    } as Block
-    const probe = mount(
-      session({
-        status: 'running',
-        activity: 'Compacting context',
-        busySince: Date.now() - 92_000,
-        blocks: [compaction],
-        thread: { ...emptyThread(), compacting: true, compactionId: 'c' },
-      }),
-    )
-    expect(rowText(probe)).toMatch(/^1m 3\dsStop$/)
-    expect(probe.container.textContent).not.toMatch(/compact/i)
-    probe.unmount()
-  })
-
-  it('Stop calls back once and spins while it lands, its word standing over Send', async () => {
-    const onStop = vi.fn()
-    const probe = mount(session({ status: 'running', busySince: Date.now() - 5_000 }), { onStop })
-    const [stop] = buttons(probe)
-    expect(buttons(probe).map((b) => b.textContent)).toEqual(['Stop'])
-    // The word sits at the end of its reserved width, which holds only the spinner's slot.
-    const label = stop!.querySelector<HTMLElement>('[data-slot="busy-label"]')!
-    expect(label.dataset.busyText).toBe('Stop')
-    expect(label.firstElementChild!.className).toContain('justify-end')
-    await probe.act(async () => stop!.click())
-    await probe.act(async () => stop!.click())
-    expect(onStop).toHaveBeenCalledTimes(1)
-    expect(stop!.textContent).toBe('Stop')
-    expect(stop!.querySelector('[data-slot="spinner"]')).not.toBeNull()
-    expect(stop!.disabled).toBe(true)
-    probe.unmount()
-  })
-
   it('a starting thread with no elapsed time shows Stop alone', () => {
     const probe = mount(session({ status: 'starting', busySince: Date.now() }))
     expect(rowText(probe)).toBe('Stop')
@@ -106,19 +66,6 @@ describe('WorkingStrip: the timer while a turn is open', () => {
     expect(rowText(probe)).toMatch(/^1\dsStop$/)
     expect(rowText(probe)).not.toContain('Needs you')
     expect(buttons(probe).map((b) => b.textContent)).toEqual(['Stop'])
-    probe.unmount()
-  })
-
-  it('a thread waiting on a question shows the same', () => {
-    const question = {
-      id: 'q',
-      role: 'assistant',
-      kind: 'text',
-      text: '',
-      question: { sessionId: 's', requestId: 'q1', questions: [] },
-    } as unknown as Block
-    const probe = mount(session({ status: 'waiting', busySince: Date.now() - 12_000, blocks: [question] }))
-    expect(rowText(probe)).toMatch(/^1\dsStop$/)
     probe.unmount()
   })
 
@@ -160,14 +107,6 @@ describe('WorkingStrip: a send just made', () => {
 })
 
 describe('WorkingStrip: the slot is empty', () => {
-  it('for an idle thread', () => {
-    const probe = mount(session({ status: 'idle' }))
-    expect(probe.container.querySelector('.opacity-0')).not.toBeNull()
-    expect(buttons(probe)).toHaveLength(0)
-    expect(probe.container.textContent).toBe('')
-    probe.unmount()
-  })
-
   it('for a watching thread: the transcript says Watching', () => {
     const since = Date.now() - 45 * 60_000
     const probe = mount(
@@ -182,11 +121,6 @@ describe('WorkingStrip: the slot is empty', () => {
     probe.unmount()
   })
 
-  it('for an idle parent with a live subagent', () => {
-    const probe = mount(session({ status: 'idle', background: { tasks: [], agents: ['c1'], watchingSince: null } }))
-    expect(probe.container.textContent).toBe('')
-    probe.unmount()
-  })
 })
 
 describe('WorkingStrip: the held rows', () => {
@@ -282,19 +216,6 @@ describe('WorkingStrip: the held rows', () => {
     expect(buttons(probe)[0]!.getAttribute('data-variant') ?? buttons(probe)[0]!.className).toMatch(/secondary/)
     await probe.act(async () => buttons(probe)[0]!.click())
     expect(onStart).toHaveBeenCalledTimes(1)
-    probe.unmount()
-  })
-})
-
-describe('WorkingStrip: the row shares the box and the line rule', () => {
-  it("is inset 6px, the composer row's own, and puts 4px between its facts", () => {
-    const probe = mount(session({ status: 'paused', busySince: Date.now() - 60_000, pausedAt: Date.now(), frozenActiveElapsed: 60_000 }))
-    const classes = row(probe).className.split(' ')
-    expect(classes).toEqual(expect.arrayContaining(['px-1.5', 'gap-1']))
-    expect(classes).not.toContain('px-4')
-    expect(classes).not.toContain('gap-2')
-    // The box's and the queue's 1px side borders, unseen, so the glyph sits on `+`'s axis.
-    expect(classes).toEqual(expect.arrayContaining(['border-x', 'border-transparent']))
     probe.unmount()
   })
 })

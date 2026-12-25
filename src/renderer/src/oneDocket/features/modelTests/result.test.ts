@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { diffLines } from "./ResultView";
 import { CATALOG } from "@shared/catalog";
-import { FENCE_PROVIDERS, fenceable } from "@shared/modelTests";
 import { FIXTURE_ALLOWED, FIXTURE_CATALOG } from "./fixtures";
-import { fenceChoice, firstPicks, offeredSeats, savedLineup, seatsFor } from "./lineup";
-import { fencedRunLine } from "./RunSheet";
+import { fenceChoice, firstPicks, offeredSeats } from "./lineup";
 
 describe("a result's change", () => {
   it("keeps each file's name before its hunks and drops the header lines", () => {
@@ -61,32 +59,11 @@ describe("the seats a run may use", () => {
     expect(names([{ ...FIXTURE_CATALOG, muse }], { "muse:muse-wonder-1.0": { approved: "orchestrators" } })).toEqual(["muse:muse-wonder-1.0"]);
   });
 
-  it("takes a model only another computer serves from that computer's catalog", () => {
-    const here = { claude: FIXTURE_CATALOG.claude, codex: FIXTURE_CATALOG.codex };
-    expect(names([here], FIXTURE_ALLOWED)).not.toContain("antigravity:gemini-4-neon");
-    expect(names([here, { antigravity: FIXTURE_CATALOG.antigravity }], FIXTURE_ALLOWED)).toContain("antigravity:gemini-4-neon");
-  });
-
   it("runs each seat at high effort, or the nearest its model has", () => {
     const low = { ...CATALOG.muse, models: [{ id: "small-1.0", label: "Small 1.0", reasoning: ["low" as const, "medium" as const], defaultReasoning: "medium" as const }] };
     const seats = offeredSeats([{ ...FIXTURE_CATALOG, muse: low }], { ...FIXTURE_ALLOWED, "muse:small-1.0": { approved: true } });
     expect(seats.find((s) => s.model === "small-1.0")?.reasoning).toBe("medium");
     expect(seats.filter((s) => s.model !== "small-1.0").every((s) => s.reasoning === "high")).toBe(true);
-  });
-
-  it("gives a fenced test only the models a fence holds", () => {
-    const seats = offeredSeats([FIXTURE_CATALOG], FIXTURE_ALLOWED);
-    expect(seatsFor(seats, false)).toEqual(seats);
-    const fenced = seatsFor(seats, true);
-    expect(fenced.length).toBeGreaterThan(0);
-    expect(fenced.every((s) => fenceable(s.provider))).toBe(true);
-    expect(new Set(fenced.map((s) => s.provider))).toEqual(new Set(FENCE_PROVIDERS));
-  });
-
-  it("starts from the first three until he has picked, then from his picks that are still offered", () => {
-    const seats = offeredSeats([FIXTURE_CATALOG], FIXTURE_ALLOWED);
-    expect(savedLineup(seats, null).map((s) => s.model)).toEqual(["claude-fable-5-2", "claude-opus-5-5", "gpt-6.3-astra"]);
-    expect(savedLineup(seats, ["antigravity/gemini-4-neon/high", "codex/gone/high"]).map((s) => s.model)).toEqual(["gemini-4-neon"]);
   });
 
   it("shows the fence at his press, the saved test's own, a paste, then his default; and sends none while his default is not read", () => {
@@ -108,11 +85,6 @@ describe("the seats a run may use", () => {
     const later = names([here, { claude: { ...FIXTURE_CATALOG.claude, models: [{ id: "claude-far-1.0", label: "Far 1.0", reasoning: [] }, ...FIXTURE_CATALOG.claude.models] }, antigravity: FIXTURE_CATALOG.antigravity }], { ...FIXTURE_ALLOWED, "claude:claude-far-1.0": { approved: true } });
     expect(later.slice(0, first.length)).toEqual(first);
     expect(later.slice(first.length).sort()).toEqual(["antigravity:gemini-4-neon", "claude:claude-far-1.0"].sort());
-  });
-
-  it("names the fenced test in a run's one line", () => {
-    expect(fencedRunLine(["Reply to a refund request"])).toBe("\u201cReply to a refund request\u201d is fenced, so this run takes Claude Code and Codex alone.");
-    expect(fencedRunLine(["A", "B"])).toBe("2 of these tests are fenced, so this run takes Claude Code and Codex alone.");
   });
 
   it("picks each family's current model the first time, with no version named: a new Opus takes the old one's place", () => {

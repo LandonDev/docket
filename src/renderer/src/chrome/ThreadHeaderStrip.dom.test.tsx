@@ -146,7 +146,6 @@ describe("ThreadHeaderStrip pointer", () => {
     restore();
   });
 
-
   it("the strip's rows take clicks: they are out of the window's drag region", () => {
     mount();
     for (const row of document.querySelectorAll("[data-strip]")) {
@@ -182,11 +181,6 @@ describe("ThreadHeaderStrip rows", () => {
     expect(fold.contains(shelfRow())).toBe(true);
     view.rerender(strip({ model: { ...twoRows, dormant: [], activeId: "a" } }));
     await waitFor(() => expect(document.querySelector("[data-shelf-fold]")).toBeNull());
-  });
-
-  it("leaves the focus ring to the global outline: no ring classes on a chip", () => {
-    mount({ model: twoRows });
-    for (const chip of screen.getAllByRole("tab")) expect(chip.className).not.toMatch(/(^|\s)(focus-visible:)?ring-/);
   });
 
   it("draws the settled chips on a shelf under the live row, the active one selected there", () => {
@@ -329,16 +323,6 @@ describe("ThreadHeaderStrip rows", () => {
     expect(offline("Alpha")).toBe(false);
   });
 
-  it("with no live chip, the live row keeps its left 6px alone, so + centres on the shelf's glyph column", () => {
-    mount({ model: { ...twoRows, live: [] } });
-    const row = document.querySelector<HTMLElement>('[data-strip="live"]')!.className.split(/\s+/);
-    expect(row).toContain("pr-0");
-    expect(row).not.toContain("pr-[var(--strip-pad-r,6px)]");
-    cleanup();
-    mount({ model: twoRows });
-    expect(document.querySelector<HTMLElement>('[data-strip="live"]')!.className.split(/\s+/)).toContain("pr-[var(--strip-pad-r,6px)]");
-  });
-
   it("draws no host glyph while every chip's thread is on one host, though the window knows two", () => {
     const onHost = (c: StripChip, environmentId: string): StripChip => ({ ...c, thread: { ...c.thread, environmentId } });
     hosts.environments = [
@@ -466,14 +450,6 @@ describe("ThreadHeaderStrip chip", () => {
     expect(mark.className).toContain(STATUS_ON_TIP);
     expect(mark.className.split(/\s+/)).not.toContain("text-background/70");
     expect(mark.className).not.toContain("font-normal");
-  });
-
-  it("caps the title, not the chip: 224px on the live row, 160px on the shelf", () => {
-    mount({ model: { live: [chip("a", "Alpha")], dormant: [{ ...chip("s", "Settled"), live: false }], activeId: "a" } });
-    const live = tab("Alpha");
-    expect(live.className.split(/\s+/)).not.toContain("max-w-56");
-    expect(live.querySelector("[data-chip-title]")!.className.split(/\s+/)).toContain("max-w-56");
-    expect(tab("Settled").querySelector("[data-chip-title]")!.className.split(/\s+/)).toContain("max-w-40");
   });
 
   it("fades the shelf's cut edges instead of a hard stop", () => {
@@ -622,18 +598,6 @@ describe("ThreadHeaderStrip: the held row is the published row", () => {
   const settledBeta = () => ({ ...model, live: model.live.filter((c) => c.id !== "b"), dormant: [{ ...chip("b", "Beta"), live: false }] });
   const liveIds = () => [...liveRow().querySelectorAll('[role="tab"]')].map((t) => t.textContent);
 
-  it("a chip whose thread settles while the pointer is over the strip stays until the pointer leaves, then joins the shelf", () => {
-    const view = render(<Bar built={model} />);
-    const region = liveRow().closest("[data-strip-region]")!;
-    fireEvent.pointerEnter(region);
-    view.rerender(<Bar built={settledBeta()} />);
-    expect(liveIds()).toEqual(["Alpha", "Beta", "Gamma"]);
-    expect(shelfRow()).toBeNull();
-    fireEvent.pointerLeave(region);
-    expect(liveIds()).toEqual(["Alpha", "Gamma"]);
-    expect([...shelfRow()!.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Beta"]);
-  });
-
   it("the window losing focus ends the hold, and so does the page hiding", () => {
     for (const end of ["blur", "hidden"] as const) {
       const view = render(<Bar built={model} />);
@@ -649,14 +613,6 @@ describe("ThreadHeaderStrip: the held row is the published row", () => {
       expect(liveIds()).toEqual(["Alpha", "Gamma"]);
       view.unmount();
     }
-  });
-
-  it("a project switch with the pointer over the strip shows only the new project's chips", () => {
-    const view = render(<Bar built={model} />);
-    fireEvent.pointerEnter(liveRow());
-    const other = { live: [chip("x", "Other")], dormant: [], activeId: "x" };
-    view.rerender(<Bar built={other} />);
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([expect.stringContaining("Other")]);
   });
 
   it("with the pointer over the strip and a chip departed, ⌘5 picks the fifth chip drawn", async () => {

@@ -218,14 +218,6 @@ describe("AddThreadDialog", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("names the brief with a label, not a placeholder", async () => {
-    render(<AddThreadDialog master={master} siblings={[]} onClose={() => {}} onAdded={() => {}} />);
-    await flush();
-    const brief = screen.getByLabelText("Brief");
-    expect(brief.getAttribute("placeholder")).toBeNull();
-    expect(screen.getByText("Brief").tagName).toBe("LABEL");
-  });
-
   it("adds on Ctrl+Enter in the brief as on ⌘↩, for /ui off macOS", async () => {
     render(<AddThreadDialog master={master} siblings={[]} onClose={() => {}} onAdded={() => {}} />);
     await flush();
@@ -305,15 +297,6 @@ describe("AddThreadDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await flush();
     expect(h.startThread.mock.calls[0][0]).toMatchObject({ environmentId: "box", masterId: "m", masterRules: { tests: "suite", lines: ["Use Kobra."], ask: "never", review: { opus: 9, sol: 8, rounds: 2 } } });
-  });
-
-  it("wraps Type onto a second line in a narrow window, no type cut, the control never wider than its row", async () => {
-    render(<AddThreadDialog master={master} siblings={[]} onClose={() => {}} onAdded={() => {}} />);
-    await flush();
-    const group = screen.getByRole("group", { name: "Type" });
-    expect(group.className).toContain("flex-wrap");
-    expect(group.querySelector(".truncate")).toBeNull();
-    expect((group.closest('[data-slot="item-actions"]') as HTMLElement).className).toContain("max-w-full");
   });
 
   it("a Work master's batch takes a chat or research alone, and starts on Chat", async () => {

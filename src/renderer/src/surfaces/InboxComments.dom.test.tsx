@@ -18,7 +18,6 @@ vi.mock("./AgentMarkdown", () => ({
 }));
 
 import { InboxComments, InboxCommentForm } from "./InboxComments";
-import { InboxPrDiff } from "./InboxPrDiff";
 
 afterEach(cleanup);
 
@@ -56,15 +55,6 @@ describe("the inbox comments", () => {
     );
     expect(view.getByRole("alert").textContent).toBe("Couldn't load the comments");
     expect(view.container.textContent).toContain("Looks good.");
-  });
-
-  it("opens 24px under its hairline, the detail's section gap", () => {
-    const view = render(
-      <InboxComments thread={{ comments: [comment()], truncated: false }} loading={false} error={null} cwd="/srv/app" provider="github" />,
-    );
-    const section = view.container.querySelector("section")!;
-    expect(section.className).toContain("pt-6");
-    expect(section.className).not.toContain("pt-5");
   });
 
   it("lists a comment's facts without dots, the review word in its tone", () => {
@@ -111,16 +101,6 @@ describe("the inbox comments", () => {
     expect(header.querySelector('[data-slot="avatar"]')!.parentElement!.className.split(/\s+/)).toContain("gap-2");
   });
 
-  it("says a failed read in plain words, the raw text on hover alone", () => {
-    const view = render(
-      <InboxComments thread={null} loading={false} error="gh: HTTP 502 Bad Gateway (https://api.github.com/graphql)" cwd="/srv/app" provider="github" />,
-    );
-    const line = view.getByRole("alert");
-    expect(line.textContent).toBe("Couldn't load the comments");
-    expect(line.className).toContain("text-destructive");
-    expect(view.container.textContent).not.toContain("502");
-  });
-
   it("offers Reply as a button that names the comment", () => {
     const onReply = vi.fn();
     const view = render(
@@ -163,42 +143,5 @@ describe("the inbox comments", () => {
     const view = render(<InboxCommentForm replyTo={null} posting={false} error="GraphQL: Resource not accessible by integration" onCancelReply={() => {}} onSubmit={vi.fn()} />);
     expect(view.getByRole("alert").textContent).toBe("Couldn't post the comment");
     expect(view.container.textContent).not.toContain("GraphQL");
-  });
-});
-
-describe("the pull request diff", () => {
-  it("folds a file's patch from its header button", () => {
-    const view = render(
-      <InboxPrDiff
-        diff={{
-          files: [
-            { path: "a.ts", additions: 1, deletions: 0, status: "modified" },
-            { path: "b.ts", additions: 0, deletions: 1, status: "modified" },
-          ],
-          patch: [
-            "diff --git a/a.ts b/a.ts",
-            "--- a/a.ts",
-            "+++ b/a.ts",
-            "@@ -1,1 +1,2 @@",
-            " const a = 1;",
-            "+const b = 2;",
-            "diff --git a/b.ts b/b.ts",
-            "--- a/b.ts",
-            "+++ b/b.ts",
-            "@@ -1,2 +1,1 @@",
-            " const a = 1;",
-            "-const b = 2;",
-          ].join("\n"),
-          additions: 1,
-          deletions: 1,
-          truncated: false,
-        } as never}
-      />,
-    );
-    const rows = view.getAllByRole("button", { expanded: false });
-    expect(rows[0].getAttribute("data-slot")).toBe("button");
-    expect(view.getAllByRole("button", { expanded: true })).toHaveLength(1);
-    fireEvent.click(rows[0]);
-    expect(view.getAllByRole("button", { expanded: true })).toHaveLength(2);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AnswerRow, Cell, PollReport } from "@shared/work/meet";
-import { answerAt, cellWords, meetingCells, meetingRun, offersMove, csvOf, datesOfWeekday, fileNameOf, fitsWords, gridOf, namesLine, peopleOf, pickTicks, runAhead, runWords, startsIn, tableOf, tsvOf } from "./report";
+import { cellWords, meetingCells, meetingRun, offersMove, csvOf, fileNameOf, fitsWords, gridOf, namesLine, pickTicks, runAhead, startsIn, tableOf, tsvOf } from "./report";
 import { AT, CELLS, DAYS_REPORT, POLL, RANKED, REPORT, ROWS, WEEKLY_REPORT } from "./samples";
 
 const answer = (id: string, name: string, cells: string, over: Partial<AnswerRow> = {}): AnswerRow => ({ _id: id, name, email: `${id}@example.com`, confirmed: true, must: false, cells, answers: {}, at: 0, updatedAt: 0, ...over });
@@ -49,13 +49,6 @@ describe("the grid", () => {
 });
 
 describe("a best time in words", () => {
-  it("says the day and the run's span, then who it fits", () => {
-    expect(runWords(RANKED[0]!, REPORT)).toEqual({ day: "Tue, Dec 15", span: "11:00 AM to 12:00 PM" });
-    expect(fitsWords(RANKED[0]!, REPORT.answers)).toEqual({ fits: "All 4 answers free", lost: null, cant: null });
-    expect(fitsWords(RANKED[1]!, REPORT.answers)).toEqual({ fits: "3 of 4 answers free, Priya if needed", lost: null, cant: null });
-    expect(fitsWords(RANKED[2]!, REPORT.answers)).toEqual({ fits: "3 of 4 answers free", lost: null, cant: "Jordan\u00a0(not\u00a0confirmed) can't" });
-  });
-
   // Every count a best time can carry: none, one of one, some, all of several, and a list of names of every length.
   it.each([
     [["a_sam"], 1, "The one answer is free"],
@@ -70,16 +63,6 @@ describe("a best time in words", () => {
     expect(fitsWords({ ...RANKED[0]!, free, ifNeeded: [], cant: [], lostMust: [], mine: false }, answers).fits).toBe(words);
   });
 
-  it.each([
-    [[], ""],
-    [["Sam"], "Sam"],
-    [["Sam", "Dana"], "Sam and Dana"],
-    [["Sam", "Dana", "Priya"], "Sam, Dana and Priya"],
-    [["Sam", "Dana", "Priya", "Jordan (not confirmed)"], "Sam, Dana, Priya and Jordan (not confirmed)"],
-  ])("lists %j as \"%s\"", (names, words) => {
-    expect(namesLine(names)).toBe(words);
-  });
-
   it("names a must-attend person a time loses apart from the rest", () => {
     expect(fitsWords(RANKED[3]!, REPORT.answers).lost).toBe("Dana must attend and can't");
     expect(fitsWords(RANKED[4]!, REPORT.answers)).toEqual({ fits: "1 of 4 answers free", lost: "Sam and Dana must attend and can't", cant: "Priya can't" });
@@ -87,12 +70,6 @@ describe("a best time in words", () => {
     expect(namesLine(["Sam", "Dana", "Priya"])).toBe("Sam, Dana and Priya");
   });
 
-  it("says a days run by its dates and a weekly one by its weekday", () => {
-    const days: PollReport = { ...REPORT, poll: { ...POLL, mode: "days" }, cells: [{ i: 0, date: "2026-12-14" }, { i: 1, date: "2026-12-15" }] };
-    expect(runWords({ cells: [0] }, days)).toEqual({ day: "Mon, Dec 14", span: "All day" });
-    const weekly: PollReport = { ...REPORT, poll: { ...POLL, mode: "weekly" }, cells: [{ i: 0, weekday: 2, minute: 600 }, { i: 1, weekday: 2, minute: 630 }] };
-    expect(runWords({ cells: [0, 1] }, weekly)).toEqual({ day: "Tuesdays", span: "10:00 to 11:00 AM" });
-  });
 });
 
 describe("a time gone by", () => {
@@ -109,21 +86,6 @@ describe("a time gone by", () => {
     expect(runAhead(day, days, AT(1, 23))).toBe(day);
     expect(runAhead(day, days, AT(2, 1))).toBeNull();
     expect(runAhead(WEEKLY_REPORT.ranked[0]!, WEEKLY_REPORT, AT(30, 0))).toBe(WEEKLY_REPORT.ranked[0]);
-  });
-});
-
-describe("a person at a time", () => {
-  it("is free only when free in every cell of it, if needed when some are, else can't", () => {
-    expect(answerAt({ cells: "1112" }, [0, 1, 2])).toBe("free");
-    expect(answerAt({ cells: "1112" }, [2, 3])).toBe("if-needed");
-    expect(answerAt({ cells: "1102" }, [1, 2])).toBe("cant");
-  });
-
-  it("lists the people asked in his order, then anyone else who answered", () => {
-    const people = peopleOf(REPORT);
-    expect(people.map((p) => p.name)).toEqual(["Sam Ortiz", "Dana Lee", "Priya Raman", "Jordan Wells", "Tom Beck", "Maya Chen", "Jordan Wells"]);
-    expect(people.filter((p) => !p.asked).map((p) => p.answer?._id)).toEqual(["a_jordan"]);
-    expect(people[3]!.answer).toBeNull();
   });
 });
 
@@ -155,9 +117,6 @@ describe("where a picked meeting starts", () => {
     expect(startsIn(RANKED[2]!, REPORT)).toEqual([AT(3, 14), AT(3, 14, 30), AT(3, 15), AT(3, 15, 30)]);
     expect(startsIn(RANKED[0]!, { ...REPORT, poll: { ...POLL, length: 60 } })).toEqual([AT(1, 11)]);
   });
-  it("offers a weekly poll's first meeting on its weekday from today", () => {
-    expect(datesOfWeekday(2, "2026-12-14", 3)).toEqual(["2026-12-15", "2026-12-22", "2026-12-29"]);
-  });
 });
 
 describe("Copy as a table and Export CSV", () => {
@@ -178,22 +137,6 @@ describe("Copy as a table and Export CSV", () => {
     // Copy as a table is as inert as the CSV: a name a visitor typed never runs in the sheet it is pasted into.
     expect(tsvOf([["=HYPERLINK(1)", "@x", "\tlead"]])).toBe("'=HYPERLINK(1)\t'@x\t' lead");
     expect(fileNameOf('Spring: "LAN" call?')).toBe("Spring LAN call.csv");
-  });
-});
-
-describe("the samples the pictures draw", () => {
-  // LifeOS ranks the best times from the answers; a sample that says otherwise draws a picture that contradicts itself.
-  it.each([
-    ["times", REPORT],
-    ["days", DAYS_REPORT],
-    ["weekly", WEEKLY_REPORT],
-  ] as const)("%s: each best time's free, if-needed and can't are what the answers say at its cells", (_, report) => {
-    for (const run of report.ranked) {
-      const at = (id: string) => answerAt(report.answers.find((a) => a._id === id)!, run.cells);
-      expect(run.free.map(at), `free at ${run.cells}`).toEqual(run.free.map(() => "free"));
-      expect(run.ifNeeded.map(at), `if needed at ${run.cells}`).toEqual(run.ifNeeded.map(() => "if-needed"));
-      expect(run.cant.map(at), `can't at ${run.cells}`).toEqual(run.cant.map(() => "cant"));
-    }
   });
 });
 

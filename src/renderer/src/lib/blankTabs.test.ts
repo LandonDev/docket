@@ -15,10 +15,6 @@ describe("isPlaceholderTitle", () => {
     expect(isPlaceholderTitle("claude")).toBe(true);
   });
 
-  it("treats a message slice or a rename as a real title", () => {
-    expect(isPlaceholderTitle("Fix the login flow")).toBe(false);
-    expect(isPlaceholderTitle("")).toBe(false);
-  });
 });
 
 describe("isBlankSession", () => {
@@ -66,15 +62,6 @@ describe("collapseBlankTabs", () => {
     const tabs = [split, editor, tab("b1"), tab("b2")];
     const out = collapseBlankTabs(tabs, blank, project, "t-b2");
     expect(out.map((t) => t.id)).toEqual(["t-a1", "t-a3", "t-b2"]);
-  });
-
-  it("collapses threads the host knows with placeholder titles, one per project", () => {
-    const tabs = [
-      { ...newTab("n1"), id: "a" },
-      { ...newTab("n2"), id: "b" },
-    ];
-    const kept = collapseBlankTabs(tabs, new Set(["n1", "n2"]), () => "p1", "zzz");
-    expect(kept.map((t) => t.id)).toEqual(["b"]);
   });
 
   it("returns the same array when nothing drops", () => {

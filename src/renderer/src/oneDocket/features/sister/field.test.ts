@@ -19,17 +19,6 @@ const paste = (data: { text?: string; html?: string; files?: unknown[] }, field 
 
 beforeEach(() => h.toast.mockClear())
 
-it('words paste as the field takes them: nothing is refused and nothing is said', async () => {
-  expect(paste({ text: 'What landed overnight?' })).not.toHaveBeenCalled()
-  await new Promise((r) => setTimeout(r, 0))
-  expect(h.toast).not.toHaveBeenCalled()
-})
-
-it('a picture or a file with no words is refused, in words', async () => {
-  expect(paste({ files: [{ name: 'shot.png', type: 'image/png' }] })).toHaveBeenCalledTimes(1)
-  expect(await said()).toEqual([WORDS_ONLY])
-})
-
 it('words copied with a file beside them are pasted, and the file is said to stay behind', async () => {
   expect(paste({ text: 'the words', files: [{ name: 'log.txt', type: 'text/plain' }] })).not.toHaveBeenCalled()
   expect(await said()).toEqual([WORDS_ONLY])

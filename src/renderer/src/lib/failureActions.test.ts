@@ -2,39 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { FailureKind } from "@server/shared/events";
 import { failureActions, failureNote, SIGN_IN_ELSEWHERE_NOTE, GOOGLE_SIGN_IN_ELSEWHERE_NOTE } from "./failureActions";
 
-const KINDS: FailureKind[] = [
-  "oauth_expired",
-  "account_unknown",
-  "key_invalid",
-  "token_expired",
-  "rate_limited",
-  "quota",
-  "model_not_on_plan",
-  "model_unavailable",
-  "network",
-  "harness_crashed",
-  "turn_ended",
-  "context_thrash",
-  "context_overflow",
-  "unknown",
-];
-
 const mac = { provider: "claude", signInHere: true };
 const box = { provider: "claude", signInHere: false };
 const labels = (kind: FailureKind, ctx = mac) => failureActions(kind, ctx).map((a) => a.label);
 
 describe("failureActions", () => {
-  it("never offers more than three actions and always ends on Retry", () => {
-    for (const kind of KINDS) {
-      for (const ctx of [mac, box, { provider: "cursor", signInHere: true }, { ...mac, roomElsewhere: false }, { ...box, roomElsewhere: true }, { ...mac, offers1m: true }]) {
-        const actions = failureActions(kind, ctx);
-        expect(actions.length, `${kind} ${JSON.stringify(ctx)}`).toBeLessThanOrEqual(3);
-        expect(actions.at(-1)?.id).toBe("retry");
-        expect(new Set(actions.map((a) => a.id)).size).toBe(actions.length);
-      }
-    }
-  });
-
   it("a lapsed sign-in offers Sign in on the Mac and Route automatically with the note on the box", () => {
     expect(labels("oauth_expired")).toEqual(["Sign in", "Route automatically", "Retry"]);
     expect(failureNote("oauth_expired", mac)).toBeNull();

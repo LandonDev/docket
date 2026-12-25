@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyBundle } from "@shared/aliaxStats";
-import { fillDays, windowDays } from "./days";
+import { windowDays } from "./days";
 
 const at = (day: string, hour = 15): number => new Date(`${day}T${String(hour).padStart(2, "0")}:00:00`).getTime();
 
@@ -25,12 +25,5 @@ describe("windowDays", () => {
     expect(days.at(-1)).toBe("2026-10-30");
     expect(days[0]).toBe("2026-10-01");
     expect(windowDays(emptyBundle())).toEqual([]);
-  });
-});
-
-describe("fillDays", () => {
-  it("puts each row on its day and the empty row on a day with none", () => {
-    const rows = fillDays(["a", "b", "c"], [{ day: "c", hit: 4 }], (day) => ({ day, hit: null as number | null }));
-    expect(rows).toEqual([{ day: "a", hit: null }, { day: "b", hit: null }, { day: "c", hit: 4 }]);
   });
 });

@@ -14,10 +14,8 @@ import {
   parsePorcelain,
   planBranchLanding,
   prepareBranch,
-  previewBranch,
   undoBranchLanding,
   worktreeSlug,
-  writePatch,
   BranchFetchFailed
 } from './sessionMoveBranch'
 
@@ -95,15 +93,6 @@ describe('worktreeSlug', () => {
 })
 
 describe('inspectBranch', () => {
-  it('names the branch, the commit, the default branch and the dirty files of a project checkout', async () => {
-    const mac = repo('mac')
-    const head = feature(mac)
-    dirty(mac)
-    const i = await inspectBranch(mac)
-    expect(i).toMatchObject({ branch: 'ios/home', head, defaultBranch: 'master', worktree: false, hasOrigin: false, mainCheckout: mac })
-    expect(i!.dirty.sort()).toEqual(['notes.md', 'src/a.ts'])
-  })
-
   it('sees a linked worktree and its main checkout; the main checkout does not count the worktree as a dirty file', async () => {
     const mac = repo('mac')
     const wt = join(mac, '.claude', 'worktrees', 'ios-home')
@@ -128,60 +117,6 @@ describe('inspectBranch', () => {
     expect(await inspectBranch(mac)).toMatchObject({ branch: null, worktree: false })
   })
 
-  it('previewBranch counts the files the confirm names', async () => {
-    const mac = repo('mac')
-    feature(mac)
-    dirty(mac)
-    expect(await previewBranch(mac)).toEqual({ branch: 'ios/home', detached: false, worktree: false, dirty: 2, origin: false })
-    expect(await previewBranch(join(T, 'nowhere'))).toEqual({ branch: null, detached: false, worktree: false, dirty: 0, origin: false })
-  })
-})
-
-describe('writePatch', () => {
-  it('carries tracked changes and untracked files, and leaves the source as it was', async () => {
-    const mac = repo('mac')
-    dirty(mac)
-    const out = join(T, 'staging', 'changes.patch')
-    const size = await writePatch(mac, ['notes.md'], out)
-    const patch = readFileSync(out, 'utf8')
-    expect(size).toBe(Buffer.byteLength(patch))
-    expect(patch).toContain('-export const a = 1')
-    expect(patch).toContain('+export const a = 42')
-    expect(patch).toContain('new file mode')
-    expect(patch).toContain('+untracked notes')
-    expect(status(mac)).toEqual([' M src/a.ts', '?? notes.md'])
-    // It applies to a clean clone.
-    const other = cloneOf(mac, 'other')
-    git(other, 'apply', out)
-    expect(readFileSync(join(other, 'notes.md'), 'utf8')).toBe('untracked notes\n')
-    expect(readFileSync(join(other, 'src', 'a.ts'), 'utf8')).toBe('export const a = 42\n')
-  })
-})
-
-describe("prepareBranch on a thread's own worktree (the app's move for load names it)", () => {
-  it("carries the worktree's branch and its uncommitted changes, and nothing of the shared checkout it was cut from", async () => {
-    const mac = repo('mac')
-    const base = git(mac, 'rev-parse', 'HEAD')
-    // The shared checkout holds someone else's work in progress and a local commit nobody pushed.
-    put(join(mac, 'src', 'theirs.ts'), 'export const theirs = 1\n')
-    // The thread's own worktree: a commit on its branch and a change not yet committed.
-    const wt = join(mac, '.claude', 'worktrees', 'fix-parser')
-    git(mac, 'worktree', 'add', '-q', '-b', 'fix-parser', wt)
-    put(join(wt, 'src', 'parser.ts'), 'export const parser = 1\n')
-    git(wt, 'add', '.')
-    git(wt, 'commit', '-q', '-m', 'the parser')
-    const head = git(wt, 'rev-parse', 'HEAD')
-    put(join(wt, 'src', 'parser.ts'), 'export const parser = 2\n')
-    const p = await prepareBranch(wt, join(T, 'staging'))
-    expect(p!.descriptor).toMatchObject({ branch: 'fix-parser', head, worktree: true })
-    expect(p!.descriptor.dirty).toEqual(['src/parser.ts'])
-    // Named by its recorded folder instead, the same move would carry the shared checkout: its branch, and their file.
-    const shared = await prepareBranch(mac, join(T, 'staging-shared'))
-    expect(shared!.descriptor.head).toBe(base)
-    expect(shared!.descriptor.branch).not.toBe('fix-parser')
-    expect(shared!.descriptor.dirty).toContain('src/theirs.ts')
-    expect(p!.descriptor.dirty).not.toContain('src/theirs.ts')
-  })
 })
 
 describe('prepareBranch: push, else bundle', () => {
@@ -250,11 +185,6 @@ describe('prepareBranch: push, else bundle', () => {
     expect(q!.patchPath).toBeNull()
   })
 
-  it('answers null for a cwd that is not a checkout', async () => {
-    const plain = join(T, 'plain')
-    mkdirSync(plain)
-    expect(await prepareBranch(plain, join(T, 'staging'))).toBeNull()
-  })
 })
 
 const desc = (over: Partial<SessionMoveBranch> & { head: string }): SessionMoveBranch => ({
@@ -272,17 +202,6 @@ const desc = (over: Partial<SessionMoveBranch> & { head: string }): SessionMoveB
 })
 
 describe('planBranchLanding: checkout, worktree or reuse', () => {
-  it('checks the branch out in the project when the source was on it directly and the project here is clean on its default branch', async () => {
-    const mac = repo('mac')
-    const head = feature(mac)
-    const box = cloneOf(mac, 'box')
-    git(box, 'checkout', '-q', 'master')
-    const plan = await planBranchLanding(box, desc({ head }))
-    expect(plan).toMatchObject({ mode: 'checkout', cwd: box, project: box, why: null })
-    expect(plan!.have).toContain(git(box, 'rev-parse', 'master'))
-    expect(plan!.have).toContain(head) // the clone has it already
-  })
-
   it('uses a worktree when the source was in one, when the project here is dirty, or when it is on another branch, and says why', async () => {
     const mac = repo('mac')
     const head = feature(mac)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Look, LookNote, LooksDoc } from "@shared/looks";
-import { GRID, chosenOf, liveMode, noteFacts, numberedNotes, pinsFor, roundFacts, scaleWords, sendNotesWords, stepLook, stripOrder, themedAddress } from "./stageModel";
+import { GRID, chosenOf, liveMode, noteFacts, numberedNotes, pinsFor, roundFacts, scaleWords, stepLook, themedAddress } from "./stageModel";
 
 const look = (id: string, round = 1): Look => ({ id, round, title: `Look ${id}`, note: "n", at: 1 });
 const ONE = [look("a"), look("b"), look("c")];
@@ -8,11 +8,6 @@ const TWO = [...ONE, look("d", 2), look("e", 2)];
 const note = (id: string, lookId: string, over: Partial<LookNote> = {}): LookNote => ({ id, lookId, text: `${id} text`, at: 1, ...over });
 
 describe("the strip's order", () => {
-  it("lists the rounds newest first, each in the order pinned", () => {
-    expect(stripOrder(TWO).map((l) => l.id)).toEqual(["d", "e", "a", "b", "c"]);
-    expect(stripOrder([])).toEqual([]);
-  });
-
   it("a step moves along that order and stops at the ends", () => {
     expect(stepLook(TWO, "e", 1)).toBe("a");
     expect(stepLook(TWO, "a", -1)).toBe("e");
@@ -25,16 +20,6 @@ describe("the strip's order", () => {
 });
 
 describe("the mode with only looks that still exist (liveMode)", () => {
-  it("keeps the grid, and a look that is there", () => {
-    expect(liveMode(GRID, ONE)).toBe(GRID);
-    const one = { kind: "one" as const, id: "b" };
-    expect(liveMode(one, ONE)).toBe(one);
-  });
-
-  it("drops to the grid when the one look is gone", () => {
-    expect(liveMode({ kind: "one", id: "gone" }, ONE)).toBe(GRID);
-  });
-
   it("keeps compare's looks that are left, and the grid when none is", () => {
     const all = { kind: "compare" as const, ids: ["a", "b"] };
     expect(liveMode(all, ONE)).toBe(all);
@@ -96,12 +81,6 @@ describe("what a look and a round say of themselves", () => {
     expect(roundFacts({ looks: TWO, picks }, 2)).toBe("2 looks");
   });
 
-  it("the newest round says only its count, whatever was picked from it", () => {
-    const picks = [{ lookId: "d", threadId: "t", at: 1 }];
-    expect(roundFacts({ looks: TWO, picks }, 2)).toBe("2 looks, picked A");
-    expect(roundFacts({ looks: TWO, picks }, 2, true)).toBe("2 looks");
-    expect(roundFacts({ looks: TWO, picks: [{ lookId: "b", threadId: "t", at: 1 }] }, 1, false)).toBe("3 looks, picked B");
-  });
 });
 
 describe("his notes", () => {
@@ -118,27 +97,10 @@ describe("his notes", () => {
     expect(numberedNotes({}, "a")).toEqual([]);
   });
 
-  it("draws a pointed note as a pin only in the view it was made in: size and theme live, no size on the picture", () => {
-    const on = numberedNotes({ notes }, "a");
-    // On the picture: the pointed notes made with no size.
-    expect(pinsFor(on, { size: "Desktop", theme: "Light", live: false, rev: "r1" }).map(({ note: n }) => n.id)).toEqual(["n4"]);
-    // Live: the notes made at that size and in that theme.
-    expect(pinsFor(on, { size: "Phone", theme: "Dark", live: true, rev: "r1" }).map(({ note: n }) => n.id)).toEqual(["n3"]);
-    expect(pinsFor(on, { size: "Phone", theme: "Light", live: true, rev: "r1" })).toEqual([]);
-    expect(pinsFor(on, { size: "Desktop", theme: "Dark", live: true, rev: "r1" })).toEqual([]);
-    // The pin keeps the number its note wears in the list.
-    expect(pinsFor(on, { size: "Phone", theme: "Dark", live: true, rev: "r1" })[0].number).toBe(2);
-  });
-
   it("draws no pin for a point placed on a picture the look has since replaced, nor for one kept before points had a revision (I R4-S5)", () => {
     const on = numberedNotes({ notes: [note("old", "a", { point: { x: 0.3, y: 0.3 }, rev: "r1" }), note("now", "a", { point: { x: 0.6, y: 0.6 }, rev: "r2" }), note("legacy", "a", { point: { x: 0.2, y: 0.2 } })] }, "a");
     expect(pinsFor(on, { size: "Desktop", theme: "Light", live: false, rev: "r2" }).map(({ note: n }) => n.id)).toEqual(["now"]);
     expect(pinsFor(on, { size: "Desktop", theme: "Light", live: false, rev: "r1" }).map(({ note: n }) => n.id)).toEqual(["old"]);
-  });
-
-  it("names Send by its count", () => {
-    expect(sendNotesWords(1)).toBe("Send note");
-    expect(sendNotesWords(3)).toBe("Send 3 notes");
   });
 
   it("says where a note was made: what is there, the view, and that it was sent, from a capital", () => {

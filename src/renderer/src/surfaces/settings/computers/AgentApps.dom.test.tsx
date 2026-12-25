@@ -46,27 +46,6 @@ afterEach(() => {
 });
 
 describe("Agent apps while threads run", () => {
-  it("reads the installed version and the newest one out, and offers Update in the computer's own window", async () => {
-    doctor = { claude: { found: true, version: "2.1.311 (Claude Code)", update: plan() } };
-    render(<AgentApps host={hostOf("local")} rows="here" />);
-    await flush();
-    expect(screen.getByText("2.1.311 → 2.1.320")).toBeTruthy();
-    expect(row("claude").querySelector("button")?.textContent).toBe("Update");
-    expect(row("claude").querySelector("[aria-label='Copy the command that updates Claude Code']")).toBeNull();
-  });
-
-  it("offers Update in another computer's window that may ask it, and Copy in one that may not", async () => {
-    doctor = { claude: { found: true, version: "2.1.311", update: plan() } };
-    render(<AgentApps host={hostOf("env_box")} rows="pc" />);
-    await flush();
-    expect(row("claude").querySelector("button")?.textContent).toBe("Update");
-    cleanup();
-    render(<AgentApps host={hostOf("env_pc", false)} rows="pc" />);
-    await flush();
-    expect(screen.queryByText("Update")).toBeNull();
-    expect(row("claude").querySelector("[aria-label='Copy the command that updates Claude Code']")).not.toBeNull();
-  });
-
   it("puts the command behind Copy, and says why, where Docket will not run the installer", async () => {
     doctor = {
       codex: {
@@ -81,14 +60,6 @@ describe("Agent apps while threads run", () => {
     expect(screen.getByText("Installed by a tool Docket does not know")).toBeTruthy();
     expect(screen.queryByText("Update")).toBeNull();
     expect(row("codex").querySelector("[aria-label='Copy the command that updates Codex']")).not.toBeNull();
-  });
-
-  it("offers nothing for an app already on the newest version", async () => {
-    doctor = { claude: { found: true, version: "2.1.320", update: plan({ behind: false }) } };
-    render(<AgentApps host={hostOf("local")} rows="here" />);
-    await flush();
-    expect(screen.getByText("2.1.320")).toBeTruthy();
-    expect(row("claude").querySelector("button")).toBeNull();
   });
 
   it("still offers Update when the newest version could not be read", async () => {

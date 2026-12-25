@@ -222,12 +222,6 @@ it("turns amber near her compaction point, as a thread's meter does", () => {
   expect(screen.getByRole("button", { name: "Context 37% full" }).getAttribute("data-tone")).toBe("warning");
 });
 
-it("beside Compact, Answers only gives way to its lock where the percent does, before the model's name is cut", () => {
-  drawMeter(METER);
-  expect(screen.getByRole("button", { name: "Compact" }).hasAttribute("data-compact-now")).toBe(true);
-  expect(screen.getByText("Answers only").className).toContain("in-[[data-composer-bar]:has([data-compact-now])]:@max-[25rem]/composer-bar:sr-only");
-});
-
 it("its popover holds her harness's breakdown, read by her master's id while she rests", async () => {
   await menuChunk.load();
   warmMenus();

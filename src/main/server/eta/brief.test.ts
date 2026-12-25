@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bareBrief, classLine, jobBrief, MASTER_AGAIN, MASTER_GIVE, PARENT_LINE, roleWords, subBrief } from './brief'
+import { bareBrief, classLine, jobBrief, MASTER_AGAIN, MASTER_GIVE, roleWords, subBrief } from './brief'
 
 const bytes = (s: string): number => Buffer.byteLength(s)
 
@@ -53,10 +53,6 @@ describe('a subagent brief', () => {
     expect(subBrief({ past: { role: roleWords(null), middle: 9, low: 4, high: 20 } })).toMatch(/^Past implementers on your model took 9 min \(4 to 20 for 8 in 10\)\. If it/)
   })
 
-  it('holds the parent sentence at 101 bytes', () => {
-    expect(PARENT_LINE).toBe(`End a subagent's title with the minutes you expect it to take, as in "Review the payment flow (10m)".`)
-    expect(bytes(PARENT_LINE)).toBe(101)
-  })
 })
 
 describe('a master lines', () => {

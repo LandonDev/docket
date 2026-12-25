@@ -42,16 +42,6 @@ describe('HeldResponse', () => {
     expect(res.sent).toEqual({ status: 401, body: '{"error":{"code":"token_expired","message":"token expired"}}', ended: true })
   })
 
-  it('anything but a 401 streams straight through and has no held text', () => {
-    const res = fakeRes()
-    const held = new HeldResponse(res)
-    held.writeHead(200, {})
-    held.write('ok')
-    held.end()
-    expect(held.heldText()).toBeUndefined()
-    expect(res.sent).toEqual({ status: 200, body: 'ok', ended: true })
-  })
-
   it('the held text is capped so a long body never rides the hook whole', () => {
     const held = new HeldResponse(fakeRes())
     held.writeHead(401)

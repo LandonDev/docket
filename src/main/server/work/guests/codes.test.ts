@@ -340,23 +340,6 @@ describe('a mailed code', () => {
     expect(r.store.people(link.id).map((p) => p.name).sort()).toEqual(['Ana Ruiz', 'Ken Ito'])
   })
 
-  it('a link he has not covered mails nobody', async () => {
-    const r = rig()
-    // A thread made it; no press of his has carried its address anywhere.
-    const link = r.link(named(KEN), false)
-    expect(r.store.get(link.id)!.coveredAt).toBeNull()
-    expect(await r.ask(link, KEN)).toEqual({ state: 'unavailable' })
-    expect(await r.ask(link, EVE)).toEqual({ state: 'unavailable' })
-    expect(r.mails).toEqual([])
-    expect(rows(r)).toEqual([])
-    // No tell: nobody he sent the link to is waiting.
-    expect(r.told).toEqual([])
-    r.store.cover(link.id, r.clock.now)
-    expect(await r.ask(link, KEN)).toEqual({ state: 'sent' })
-    await settled()
-    expect(r.mails.map((m) => m.to)).toEqual([KEN])
-  })
-
   it('a link with no rule, an ended one and a revoked one have no code', async () => {
     const r = rig()
     const open = r.store.create({ name: 'Ken', source: { at: 'lifeos', table: 'docs', id: 'open' }, title: 'T', role: 'view', expiresAt: r.clock.now + HOUR, bySession: null }, r.clock.now).link

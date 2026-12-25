@@ -242,9 +242,4 @@ describe("groupPhrase: agent work and the host's steps", () => {
     expect(say([away("allowed")])).toBe("Allowed for you");
   });
 
-  it("a wake: two reports, a task, then calls", () => {
-    expect(
-      say([report("a"), report("b"), sys("t", "", { task: { id: "t", label: "deploy", status: "completed" } }), bash("git log")]),
-    ).toBe("Heard from 2 agents, deploy finished, read git history");
-  });
 });

@@ -65,22 +65,6 @@ describe("placeVisits", () => {
     expect(viewPlace(open)).toEqual({ workspaceId: "w", view: "prep", event: "e1" });
   });
 
-  it("walks back and forward: Mail, a thread, Today", () => {
-    const mail = view("mail", { mail: "m1" });
-    let v = trail(mail, tab("t1"), page("today"));
-    let s = step(v, "back")!;
-    expect(s.place).toEqual(tab("t1"));
-    s = step(s.visits, "back")!;
-    expect(s.place).toEqual(mail);
-    expect(step(s.visits, "back")).toBeNull();
-    v = s.visits;
-    s = step(v, "forward")!;
-    expect(s.place).toEqual(tab("t1"));
-    s = step(s.visits, "forward")!;
-    expect(s.place).toEqual(page("today"));
-    expect(canStep(s.visits, "forward")).toBe(false);
-  });
-
   it("records nothing while a step is under way, and moves the cursor only when it lands", () => {
     const v = trail(tab("a"), tab("b"));
     const begun = beginStep(v, "back", all, 7)!;

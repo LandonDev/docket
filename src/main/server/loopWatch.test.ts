@@ -86,7 +86,7 @@ describe('watchdogFor', () => {
  * ended; one held in a syscall is named by what the kernel says; a desktop's only writes; and one stopped by
  * SIGSTOP for longer than the kill mark is left alone.
  */
-describe.runIf(process.platform === 'linux')('the watchdog', () => {
+describe.runIf(process.platform === 'linux').concurrent('the watchdog', () => {
   type Mode = 'spin' | 'read' | 'stop' | 'desktop' | 'wait-then-spin'
   const run = async (mode: Mode): Promise<{ lines: string[]; signal: NodeJS.Signals | null; code: number | null; fifo: string }> => {
     const dir = mkdtempSync(join(tmpdir(), 'loopwatch-'))

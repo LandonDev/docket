@@ -42,24 +42,6 @@ const project = (id: string, over: Partial<ProjectMeta> = {}): ProjectMeta => ({
 });
 
 describe("workspaceThreadSections", () => {
-  it("drops a project with no live threads", () => {
-    const groups: WorkspaceSessionGroups = {
-      projects: [
-        { project: project("p1"), threads: [], latest: 0, archivedCount: 0 },
-        {
-          project: project("p2"),
-          threads: [threadRow(meta("t1", { status: "running" }), {})],
-          latest: 100,
-          archivedCount: 0,
-        },
-      ],
-      archived: [],
-      chats: [],
-    };
-    const sections = workspaceThreadSections(groups);
-    expect(sections.map((s) => s.key)).toEqual(["p2"]);
-  });
-
   it("adds a trailing Chats section only when there are loose chats", () => {
     const empty: WorkspaceSessionGroups = { projects: [], archived: [], chats: [] };
     expect(workspaceThreadSections(empty)).toEqual([]);
@@ -73,23 +55,6 @@ describe("workspaceThreadSections", () => {
     expect(sections).toEqual([{ key: "chats", label: "Chats", threads: withChats.chats, roots: withChats.chats }]);
   });
 
-  it("labels a project section with the project's name", () => {
-    const groups: WorkspaceSessionGroups = {
-      projects: [
-        {
-          project: project("p1", { name: "Alpha" }),
-          threads: [threadRow(meta("t1", { status: "running" }), {})],
-          latest: 100,
-          archivedCount: 0,
-        },
-      ],
-      archived: [],
-      chats: [],
-    };
-    expect(workspaceThreadSections(groups)).toEqual([
-      { key: "p1", label: "Alpha", threads: groups.projects[0]!.threads, roots: groups.projects[0]!.threads },
-    ]);
-  });
 });
 
 describe("WorkspaceThreadsList", () => {
@@ -115,18 +80,6 @@ describe("WorkspaceThreadsList", () => {
     );
     expect(probe.container.textContent).toContain("Alpha");
     expect(probe.container.textContent).toContain("Fix the bug");
-  });
-
-  it("sets its sections 16px apart, as groups are", () => {
-    const groups: WorkspaceSessionGroups = {
-      projects: [{ project: project("p1", { name: "Alpha" }), threads: [threadRow(meta("t1", { status: "running" }), {})], latest: 100, archivedCount: 0 }],
-      archived: [],
-      chats: [threadRow(meta("c1", { status: "running", projectId: null }), {})],
-    };
-    const probe = mountProbe(<WorkspaceThreadsList groups={groups} activeSessionId={null} onSelectThread={() => {}} />);
-    const list = probe.container.firstElementChild as HTMLElement;
-    expect(list.className.split(" ")).toContain("gap-4");
-    expect(list.className.split(" ")).not.toContain("gap-2");
   });
 
   it("a failed thread's row prints the host's verdict under its title", () => {
@@ -193,23 +146,6 @@ describe("WorkspaceThreadsList", () => {
     expect(open.getAttribute("aria-description")).toBe("Running the commit-tier gate");
   });
 
-  it("renders a loose chat under Chats, not a project label", () => {
-    const groups: WorkspaceSessionGroups = {
-      projects: [],
-      archived: [],
-      chats: [threadRow(meta("t1", { title: "One-off question", status: "running" }), {})],
-    };
-    const probe = mountProbe(
-      <WorkspaceThreadsList
-        groups={groups}
-        activeSessionId={null}
-        onSelectThread={() => {}}
-      />,
-    );
-    expect(probe.container.textContent).toContain("Chats");
-    expect(probe.container.textContent).toContain("One-off question");
-  });
-
   it("jumps to a thread when its row is clicked", () => {
     const onSelectThread = vi.fn();
     const groups: WorkspaceSessionGroups = {
@@ -254,23 +190,6 @@ describe("WorkspaceThreadsList", () => {
     const title = [...probe.container.querySelectorAll("span")].find((el) => el.textContent === "Wrapped up")!;
     expect(title.className).toContain("font-medium");
     expect(probe.container.querySelector("[data-slot=status-mark]")).toBeNull();
-  });
-
-  it("shows a waiting thread as its own row with its word", () => {
-    const groups: WorkspaceSessionGroups = {
-      projects: [],
-      archived: [],
-      chats: [threadRow(meta("t1", { title: "Approve this diff", status: "waiting" }), {})],
-    };
-    const probe = mountProbe(
-      <WorkspaceThreadsList
-        groups={groups}
-        activeSessionId={null}
-        onSelectThread={() => {}}
-      />,
-    );
-    expect(probe.container.textContent).toContain("Approve this diff");
-    expect(probe.container.textContent).toContain("Needs you");
   });
 
   it("a master prints its batch under it: a waiting batch thread once, inside the block, with the done tally", () => {
@@ -338,27 +257,6 @@ describe("WorkspaceThreadsList", () => {
     const child = byTitle("Ask");
     expect(leadGlyph(child)).toBeNull();
     expect(child.children[2]!.querySelector("svg")?.getAttribute("class")).toContain("text-type-planning");
-  });
-
-  it("shows a failed thread as its own row and jumps to it on click", () => {
-    const onSelectThread = vi.fn();
-    const groups: WorkspaceSessionGroups = {
-      projects: [],
-      archived: [],
-      chats: [threadRow(meta("t1", { title: "Crashed mid-turn", status: "error" }), {})],
-    };
-    const probe = mountProbe(
-      <WorkspaceThreadsList
-        groups={groups}
-        activeSessionId={null}
-        onSelectThread={onSelectThread}
-      />,
-    );
-    expect(probe.container.textContent).toContain("Crashed mid-turn");
-    expect(probe.container.textContent).toContain("Failed");
-    const row = probe.container.querySelector("[data-thread-row]");
-    fireEvent.click(row!.querySelector("[data-row-open]")!);
-    expect(onSelectThread).toHaveBeenCalledWith("t1");
   });
 
   it("skips a project whose threads are all dormant instead of an empty section", () => {

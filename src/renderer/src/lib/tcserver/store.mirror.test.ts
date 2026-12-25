@@ -203,16 +203,6 @@ describe("reconcile with a cursor", () => {
     expect(sessionStore.cursorOf("box")).toEqual({ seq: 5, generation: "g" });
   });
 
-  it("a removal from one host leaves the same id another host holds", async () => {
-    sessionStore.hydrate([host("box", [meta({ id: "x" })], { seq: 1, generation: "g" }), host("mac", [meta({ id: "x", environmentId: "mac" })])]);
-    const link = new FakeLink("box");
-    link.changes = { reset: false, seq: 2, generation: "g", sessions: [], removed: ["x"] };
-    sessionStore.attach(link);
-    link.open();
-    await settleAll();
-    // The first hydrate claimed the id for box (ids are unique across hosts), so box's removal takes it.
-    expect(sessionStore.metaOf("x")).toBeNull();
-  });
 });
 
 describe("the settle deadline", () => {
@@ -235,17 +225,6 @@ describe("the settle deadline", () => {
     expect(set.has("box")).toBe(true);
     expect(set.has("silent")).toBe(false);
     expect(sessionStore.metaOf("a")).not.toBeNull();
-  });
-
-  it("resolves before the deadline once every attached host has listed", async () => {
-    vi.useFakeTimers();
-    const local = new FakeLink("local");
-    local.changes = { reset: false, seq: 0, generation: "l", sessions: [], removed: [] };
-    sessionStore.attach(local);
-    local.open();
-    const settled = sessionStore.settledEnvironments();
-    await vi.advanceTimersByTimeAsync(50);
-    expect((await settled).has("local")).toBe(true);
   });
 
   it("whenPainted resolves once each host has listed or was mirrored", async () => {

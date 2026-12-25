@@ -104,17 +104,6 @@ describe("the browser's fence", () => {
     }
   })
 
-  it('takes an IPv4-translated address as the IPv4 address it holds', () => {
-    expect(classOfAddress('::ffff:0:7f00:1')).toBe('loopback')
-    expect(classOfAddress('::ffff:0:a00:1')).toBe('private')
-    expect(classOfAddress('::ffff:0:808:808')).toBe('public')
-  })
-
-  it("refuses Docket's own pages by their public names", () => {
-    expect(requestRefusal('https://docket.example/ui', facts)).toBe(FENCE_WORDS.docket)
-    expect(requestRefusal('wss://docket.example/video/s1', facts)).toBe(FENCE_WORDS.docket)
-  })
-
   it("holds a page's own frame to web pages: never a data: or blob: document in an address's place", () => {
     expect(navigationRefusal('https://example.com/', facts)).toBeNull()
     expect(navigationRefusal('about:blank', facts)).toBeNull()

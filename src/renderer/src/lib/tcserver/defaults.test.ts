@@ -4,15 +4,10 @@ import { agentModelsFor } from "./catalog";
 import type { ProviderInfo } from "./types";
 import {
   BUILT_IN_SCOPE,
-  EFFORT_LABELS,
-  REASONING_LEVELS,
-  PERMISSION_HINTS,
-  PERMISSION_LABELS,
   clampReasoning,
   coerceDefaults,
   sameDefaults,
   draftFromDefaults,
-  effortLadder,
   modelForDefaults,
   normalizeDefaults,
   parseDefaultsScope,
@@ -91,13 +86,6 @@ describe("parseDefaultsScope", () => {
 });
 
 describe("effort ladders", () => {
-  it("come from the model's catalog entry", () => {
-    live();
-    const opus = modelForDefaults({ provider: "claude", model: "claude-opus-5" });
-    expect(effortLadder(opus)).toEqual(["low", "medium", "high", "xhigh", "max"]);
-    expect(effortLadder(modelForDefaults({ provider: "cursor", model: "" }))).toEqual([]);
-  });
-
   it("an empty model means the provider default", () => {
     live();
     expect(modelForDefaults({ provider: "claude", model: "" }).nativeId).toBe("claude-sonnet-5-5");
@@ -114,12 +102,6 @@ describe("effort ladders", () => {
     expect(clampReasoning(opus, "ultra")).toBe("high");
     // No ladder: nothing to clamp against.
     expect(clampReasoning(modelForDefaults({ provider: "cursor", model: "" }), "ultra")).toBe("ultra");
-  });
-
-  it("every rung has its word, Persistent among them", () => {
-    for (const level of REASONING_LEVELS) expect(EFFORT_LABELS[level]).toBeTruthy();
-    expect(EFFORT_LABELS.persistent).toBe("Persistent");
-    expect(REASONING_LEVELS[REASONING_LEVELS.length - 1]).toBe("persistent");
   });
 
   it("a model without Persistent takes its own default for it, never its top rung; one with no ladder never carries it", () => {
@@ -172,14 +154,5 @@ describe("draftFromDefaults", () => {
     expect(
       draftFromDefaults({ provider: "claude", model: "claude-opus-5", reasoning: "high", permission: "edits" }, "research").model,
     ).toBe("claude:claude-opus-5");
-  });
-});
-
-describe("permission words", () => {
-  it("name each policy as the composer's permission picker does", () => {
-    expect(PERMISSION_LABELS).toEqual({ safe: "Supervised", edits: "Auto-accept edits", auto: "Full access" });
-    expect(PERMISSION_HINTS.safe).toBe("Asks before every step");
-    expect(PERMISSION_HINTS.edits).toBe("Asks before anything but edits");
-    expect(PERMISSION_HINTS.auto).toBe("Asks before nothing. Sends, posts and payments still wait.");
   });
 });

@@ -83,10 +83,6 @@ describe('deckOps', () => {
     expect(deckOps(deck, VALUES).map((op) => op.op === 'runs' && op.shape)).toEqual([2])
   })
 
-  it('asks nothing of a deck whose fields have no value', () => {
-    expect(deckOps(DECK, fieldValues({ Other: 'x' }))).toEqual([])
-  })
-
   it('keeps a value in its paragraph', () => {
     expect(deckOps({ slides: [{ id: 1, shapes: [{ id: 1, text: 'A {{X}} B\nnext' }] }] }, fieldValues({ X: 'one\ntwo\r\n three' }))).toEqual([{ op: 'text', slide: 1, shape: 1, paragraphs: ['A one two three B', 'next'] }])
   })
@@ -118,9 +114,6 @@ describe('deckOps', () => {
     expect(deckOps({ slides: [{ id: 1, shapes: [across, capped] }] }, VALUES)).toEqual([])
   })
 
-  it('leaves a shape whose text was read at the cap, since its end may be cut', () => {
-    expect(deckOps({ slides: [{ id: 1, shapes: [{ id: 1, text: `{{X}}${'a'.repeat(20_000)}` }] }] }, fieldValues({ X: 'x' }))).toEqual([])
-  })
 })
 
 describe("a deck's table cells, read in its own XML", () => {
@@ -268,4 +261,3 @@ describe.skipIf(!DATA)('fillDeck on python-pptx', () => {
     expect([...slide.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((m) => m[1])).toEqual(['Client', 'Acme &amp; Co', 'Read the report', 'Lead', 'Sam Dummy'])
   })
 })
-

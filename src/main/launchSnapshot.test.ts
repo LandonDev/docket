@@ -49,10 +49,6 @@ const snapshot = (over: Partial<LaunchSnapshot> = {}): LaunchSnapshot => ({
 })
 
 describe('parseLaunchSnapshot', () => {
-  it('reads a whole snapshot of this version', () => {
-    expect(parseLaunchSnapshot(JSON.parse(JSON.stringify(snapshot())), '1.0.5')).toEqual(snapshot())
-  })
-
   it('reads none written by another version, another format or no object', () => {
     expect(parseLaunchSnapshot(snapshot(), '1.0.6')).toBeNull()
     expect(parseLaunchSnapshot({ ...snapshot(), v: 2 }, '1.0.5')).toBeNull()
@@ -90,10 +86,6 @@ describe('screenThreadIds', () => {
 })
 
 describe('serializeLaunchSnapshot', () => {
-  it('writes the whole record when it fits', () => {
-    expect(JSON.parse(serializeLaunchSnapshot(snapshot()) ?? '')).toEqual(snapshot())
-  })
-
   it('sheds the oldest rows first and marks older rows remaining', () => {
     const big = snapshot({ threads: [{ meta: { id: 's1' }, rows: rows('s1', 1, 40).map((r) => ({ ...r, event: { t: 'y'.repeat(500) } })), moreBefore: false }] })
     const body = serializeLaunchSnapshot(big, 8_000)

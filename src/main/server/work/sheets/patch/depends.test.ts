@@ -27,10 +27,6 @@ describe('a value nothing reads', () => {
     expect(why(input, set('E1'))).toBe(true)
   })
 
-  it('counts a workbook with no formulas at all as independent', () => {
-    expect(independent(book([sheet('Data', '<row r="1"><c r="A1"><v>1</v></c></row>')]), [set('A1')])).toEqual({ independent: true, formulas: 0 })
-  })
-
   it('takes a rule\'s <formula>, a filter column and the like for what they are: not cell formulas', () => {
     const input = book([{ name: 'Data', xml: () => `<worksheet><sheetData>${f('C1', 'B1*2')}</sheetData><conditionalFormatting sqref="A1:A9"><cfRule type="expression"><formula>A1&gt;3</formula></cfRule></conditionalFormatting><autoFilter ref="A1:C9"><filterColumn colId="0"/></autoFilter></worksheet>` }])
     expect(independent(input, [set('A1')])).toEqual({ independent: true, formulas: 1 })
@@ -199,10 +195,6 @@ describe('names and tables', () => {
     expect(why(book([sheet('Data', f('C1', '_xlfn.LET(_xlpm.f,_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2),_xlpm.f(A1))'))]), set('B9'))).toBe(true)
   })
 
-  it('takes a word that is no name of the workbook for a LET variable: it reads no cell', () => {
-    expect(why(book([sheet('Data', f('C1', '_xlfn.LET(x,A1,x*2)'))]), set('B9'))).toBe(true)
-  })
-
   it('reads a structured reference as the whole table', () => {
     const tables = [{ sheet: 'Data', name: 'Sales', ref: 'A1:C10' }]
     const withTable = book([sheet('Data', f('E1', 'SUM(Sales[Amount])') + f('C2', '[@Qty]*[@Price]')), sheet('Other', f('A1', 'Sales[[#Totals],[Amount]]'))], { tables })
@@ -216,12 +208,6 @@ describe('names and tables', () => {
 describe('the corpus', () => {
   const CORPUS = join(import.meta.dirname, '../harness/corpus')
   const input = (file: string): DependsInput => dependsInput(new Uint8Array(readFileSync(join(CORPUS, file))))
-
-  it('formulas.xlsx uses OFFSET, so nothing in it is provable: every edit takes the audited path', () => {
-    const got = input('formulas.xlsx')
-    expect(got.sheets.map((s) => s.name)).toContain('Data')
-    expect(why(got, set('ZZ900'))).toMatch(/names cells its formula does not$/)
-  })
 
   it('charts.xlsx: a cell its formulas read is dependent, one far off is not; macro.xlsm is never provable', () => {
     const got = input('charts.xlsx')

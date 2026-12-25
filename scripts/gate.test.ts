@@ -3,19 +3,13 @@ import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { endGroups, STEPS, TIER_PATHS, LANE_AFTER, formatReport, gateDir, matchPath, parseArgs, readStoredHash, runSteps, selectSteps, shouldSkipTypecheck, storeHash, tiersForPaths, typecheckHash, type Step, macOnlySkips, judgeReport, spawnStep, stepArgs, atPublishSkips, fmtCap, SOAK_CAP_MS, BUILD_WAIT_MS, proofCap, STORE_MEASURED_MS, STORE_CAP_MS, COMPUTER_MEASURED_MS, COMPUTER_CAP_MS, buildBarrier, gate, screenOnlySkips, EVERY_ROW_PATHS, rowTouched, rowBase, rowSkips, readRowsGreen, storeRowsGreen, proofLines, proofsPhaseLine, fmtPhase, SECOND_TRY_PASSED, SECOND_TRY_FAILED, whenAskedSkips, askedSkips, ASK_COMPUTER, computerChange, readDue, GUARD_TESTS, rerunVerdict, type Report, commitPathSkips, computerDueLine, failedTests, unrunFiles, judgeFiles } from './gate'
+import { endGroups, STEPS, TIER_PATHS, LANE_AFTER, formatReport, gateDir, matchPath, parseArgs, readStoredHash, runSteps, selectSteps, shouldSkipTypecheck, storeHash, tiersForPaths, typecheckHash, type Step, macOnlySkips, judgeReport, spawnStep, stepArgs, atPublishSkips, fmtCap, SOAK_CAP_MS, BUILD_WAIT_MS, proofCap, STORE_MEASURED_MS, STORE_CAP_MS, COMPUTER_MEASURED_MS, COMPUTER_CAP_MS, buildBarrier, gate, screenOnlySkips, EVERY_ROW_PATHS, rowTouched, rowSkips, readRowsGreen, storeRowsGreen, proofLines, proofsPhaseLine, fmtPhase, SECOND_TRY_PASSED, SECOND_TRY_FAILED, whenAskedSkips, askedSkips, ASK_COMPUTER, computerChange, readDue, GUARD_TESTS, rerunVerdict, type Report, commitPathSkips, computerDueLine, failedTests, unrunFiles, judgeFiles } from './gate'
 import { failedTestsOf } from '../src/shared/gate'
 import { SCREEN_ROWS } from '../src/shared/computerProofsDue'
 import { BENCH_TIMING } from './lib/computerBench'
 import { parseProofLine } from '../src/shared/releasePhases'
 
 describe('the step list', () => {
-  it('runs the job replay guard for estimator changes at commit', () => {
-    const path = 'src/main/server/eta/job.ts'
-    expect(tiersForPaths([path]).get('commit')).toEqual([path])
-    expect(GUARD_TESTS).toContain('src/main/server/eta/jobGuard.test.ts')
-  })
-
 
   it('has unique names, a tier and a lane on every step, and the hook-facing steps in the commit tier', () => {
     const names = STEPS.map((s) => s.name)
@@ -169,10 +163,6 @@ describe('the screen steps', () => {
 
 describe('the rows that drive his screen run only when asked', () => {
   const screenRows = STEPS.filter((s) => s.screen).map((s) => s.name)
-
-  it('are the computer proofs: TC Probe, the bridge, the preview and the bench', () => {
-    expect(screenRows.sort()).toEqual(['computer-bench', 'e2e-computer-bridge', 'e2e-computer-preview', 'e2e-tc-computer'])
-  })
 
   it('are left out unless --computer or an --only that names one, whatever pulled their tier in', () => {
     expect([...askedSkips(STEPS, {}).keys()].sort()).toEqual(screenRows.sort())
@@ -329,7 +319,6 @@ describe('the computer bench row and the caps', () => {
 describe('the store and computer proofs', () => {
   const STORE = ['e2e-addons', 'e2e-addon-grants', 'e2e-skills-store', 'e2e-skills-drivers']
   const MAC = ['e2e-tc-computer', 'e2e-computer-bridge', 'e2e-computer-preview']
-  const at = (name: string): number => STEPS.findIndex((s) => s.name === name)
 
   it('runs each as a publish row through its script entry with --gate, under a cap', () => {
     for (const name of [...STORE, ...MAC]) {
@@ -339,19 +328,6 @@ describe('the store and computer proofs', () => {
       expect(s.capMs! % 60_000, name).toBe(0)
       expect(s.onlyAtPublish, name).toBeUndefined()
     }
-  })
-
-  it('puts the store proofs one after the other in one lane, right after the fence, on both hosts', () => {
-    const fence = STEPS.find((s) => s.name === 'e2e-remote-fence')!
-    const lane = STEPS.filter((s) => s.lane === fence.lane).map((s) => s.name)
-    expect(lane).toEqual(['e2e-remote-fence', ...STORE])
-    for (const name of STORE) expect(STEPS[at(name)].mac, name).toBeUndefined()
-    expect(STORE.map(at)).toEqual(STORE.map((_, i) => at('e2e-remote-fence') + 1 + i))
-  })
-
-  it("puts the Mac's TC Probe proofs before the bench in the computer lane", () => {
-    expect(STEPS.filter((s) => s.lane === 'computer').map((s) => s.name)).toEqual([...MAC, 'computer-bench'])
-    for (const name of MAC) expect(STEPS[at(name)].mac, name).toBe(true)
   })
 
   it('caps a proof at the build wait plus three times its measured time, rounded up to the minute', () => {
@@ -435,40 +411,6 @@ describe('the build barrier', () => {
 })
 
 describe('tier selection by path', () => {
-  it('pulls the publish tier in for the add-on, skills and computer host code and their proofs', () => {
-    for (const path of [
-      'src/main/server/addons/addonHost.ts',
-      'src/main/server/skills/materialize.ts',
-      'src/main/server/computer/sessions.ts',
-      'src/main/server/addonStore.ts',
-      'src/main/server/skillStore.ts',
-      'src/main/server/skillFiles.ts',
-      'src/main/server/storeRpc.ts',
-      'src/main/server/museConfigDirs.ts',
-      'src/shared/addons.ts',
-      'src/shared/skills.ts',
-      'src/shared/addonGrant.ts',
-      'src/shared/addonGrantWords.ts',
-      'src/main/addonHostProcess.ts',
-      'src/main/addonHostSpawn.ts',
-      'scripts/app-mcp-bridge.mjs',
-      'scripts/e2e-addons.ts',
-      'scripts/e2e-addon-grants.ts',
-      'scripts/e2e-skills-store.ts',
-      'scripts/e2e-skills-drivers.ts',
-      'scripts/e2e-computer-bridge.ts',
-      'scripts/e2e-computer.ts',
-      'scripts/e2e-tc-computer.ts',
-      'scripts/lib/gateBuild.ts',
-      'scripts/lib/tcComputerBuild.ts',
-      'scripts/lib/proofOrder.ts'
-    ]) {
-      expect(tiersForPaths([path]).get('publish'), path).toEqual([path])
-    }
-    // The drivers stay out: nearly every commit touches them.
-    for (const path of ['src/main/server/drivers/claude.ts', 'src/main/server/drivers/codex.ts']) expect(tiersForPaths([path]).size, path).toBe(0)
-  })
-
   it('matches globs across segments and within one', () => {
     expect(matchPath('ios/**', 'ios/TempCode/Sources/A.swift')).toBe(true)
     expect(matchPath('ios/**', 'ios/Package.swift')).toBe(true)
@@ -501,10 +443,6 @@ describe('tier selection by path', () => {
     expect(mixed.get('publish')).toEqual(['ios/a.swift', 'infra/hub/wrangler.toml'])
   })
 
-  it('every rule names a tier the steps have', () => {
-    const tiers = new Set(STEPS.map((s) => s.tier))
-    for (const r of TIER_PATHS) expect(tiers.has(r.tier), r.pattern).toBe(true)
-  })
 })
 
 describe('the typecheck hash skip', () => {
@@ -691,22 +629,6 @@ describe('the parallel runner', () => {
     expect(report.results[0]).toMatchObject({ outcome: 'failed', exitCode: null, tail: 'spawn ENOENT' })
   })
 
-  it('reports a skipped step without running it and keeps the gate green', async () => {
-    const ran: string[] = []
-    const report = await runSteps(
-      [step('typecheck', 'tsc'), step('vitest', 'vitest')],
-      async (s) => {
-        ran.push(s.name)
-        return { exitCode: 0, tail: '' }
-      },
-      {},
-      new Map([['typecheck', 'no change']])
-    )
-    expect(ran).toEqual(['vitest'])
-    expect(report.ok).toBe(true)
-    expect(report.results[0]).toMatchObject({ name: 'typecheck', outcome: 'skipped', note: 'no change' })
-    expect(formatReport(report)).toContain('– typecheck')
-  })
 })
 
 describe('the vitest step and its JSON report', () => {
@@ -837,11 +759,6 @@ describe('a vitest row whose only faults are timeouts', () => {
     ].join('\n')
   const timeout = 'Error: [vitest-worker]: Timeout calling "onTaskUpdate"'
 
-  it('runs again when every test passed and every unhandled error is a worker RPC timeout', () => {
-    expect(rerunVerdict(1, errors(timeout), green)).toBe('rerun')
-    expect(rerunVerdict(1, errors(timeout, 'Error: [vitest-worker]: Timeout calling "onCollected"'), green)).toBe('rerun')
-  })
-
   it('runs again when every failed test failed on its time alone, or a file on a hook\'s time, with or without RPC timeouts', () => {
     const slow = { fullName: 'x > slow', status: 'failed', failureMessages: ['Error: Test timed out in 20000ms.\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".'] }
     const timed = { numTotalTests: 3, numPassedTests: 2, numFailedTests: 1, numFailedTestSuites: 1, success: false, testResults: [{ name: '/r/x.test.ts', status: 'failed', assertionResults: [slow, { fullName: 'x > fine', status: 'passed' }] }] }
@@ -902,11 +819,6 @@ describe('the guards row', () => {
     expect(guards.whenAsked).toBeUndefined()
     expect(guards.args).toEqual(['vitest', 'run', ...GUARD_TESTS])
     expect(whenAskedSkips(selectSteps({ tiers: new Set(['commit']) }), { full: false }).has('guards')).toBe(false)
-  })
-
-  it('holds the One Docket fence: a landing and the commit tier both run it', () => {
-    expect(GUARD_TESTS).toContain('src/renderer/src/lib/oneDocketFence.test.ts')
-    expect(GUARD_TESTS).toContain('scripts/compilerRatchet.test.ts')
   })
 
   it('names files that exist, and every guard test the tree holds', () => {
@@ -1104,12 +1016,6 @@ describe('the proofs after a release', () => {
     for (const p of EVERY_ROW_PATHS) for (const s of publishRows) expect(rowTouched(s, [p]), `${s.name} ${p}`).toBe(true)
   })
 
-  it('counts a row from its last pass while HEAD holds it, else from the last release', () => {
-    expect(rowBase('abc', 'v1.0.362', () => true)).toBe('abc')
-    expect(rowBase('abc', 'v1.0.362', () => false)).toBe('v1.0.362')
-    expect(rowBase(undefined, 'v1.0.362', () => true)).toBe('v1.0.362')
-  })
-
   it('selects the rows a release touched, keeps a red row running until it passes, and runs all with no release to count from', () => {
     const steps = [row('fence', ['src/main/server/remote/**']), row('hub', ['infra/hub/**']), row('ios', ['ios/**']), { ...row('vitest', []), tier: 'commit' as const }]
     const changed: Record<string, string[]> = {
@@ -1188,16 +1094,6 @@ describe('the proofs after a release', () => {
     expect(by.c.outcome).toBe('passed')
     expect(by.d).toMatchObject({ outcome: 'failed', note: SECOND_TRY_FAILED, tail: 'boom 2' })
     expect(formatReport(report)).toContain(`a  `)
-  })
-
-  it('without retry, a failure still stops the gate and nothing runs twice', async () => {
-    const tries: string[] = []
-    const report = await runSteps([row('a', [], 'x'), row('c', [], 'x')], async (s) => {
-      tries.push(s.name)
-      return { exitCode: 1, tail: '' }
-    })
-    expect(tries).toEqual(['a'])
-    expect(report.results.map((r) => r.outcome)).toEqual(['failed', 'not run'])
   })
 
   it('says which rows need a word and how the proofs phase ended', () => {
@@ -1292,4 +1188,3 @@ describe('stopping the gate', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 })
-

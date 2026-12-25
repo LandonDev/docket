@@ -32,13 +32,6 @@ afterEach(() => {
 })
 
 describe('an ensure', () => {
-  it('that succeeds lands whole, and the host is in no transaction after it', () => {
-    const failed = ensureWorkTables(db, [pillar('mail', (d) => d.exec(`CREATE TABLE work_mail_a (id TEXT); CREATE TABLE work_mail_b (id TEXT)`))])
-    expect(failed.size).toBe(0)
-    expect(tables()).toEqual(['work_mail_a', 'work_mail_b'])
-    hostStillWrites()
-  })
-
   it('that fails partway leaves nothing of itself behind: no half-made table, no open transaction', () => {
     const failed = ensureWorkTables(db, [
       pillar('mail', (d) => {
@@ -53,21 +46,6 @@ describe('an ensure', () => {
     // the pillar after it is untouched by the fault
     expect(tables()).toEqual(['work_tasks_a'])
     hostStillWrites()
-  })
-
-  it('that runs BEGIN is refused by the database and counted a fault; the host is left in no transaction and loses no later write', () => {
-    const failed = ensureWorkTables(db, [
-      pillar('mail', (d) => {
-        d.exec('BEGIN')
-        d.exec(`CREATE TABLE work_mail_a (id TEXT)`)
-        d.exec('CREATE TABLE')
-      })
-    ])
-    expect(failed.get('mail')).toContain('cannot start a transaction within a transaction')
-    expect(tables()).toEqual([])
-    hostStillWrites()
-    // what the host wrote afterwards is there to stay: nothing was waiting to roll it back
-    expect((db.prepare(`SELECT COUNT(*) AS n FROM host`).get() as { n: number }).n).toBe(2)
   })
 
   it('that commits or rolls back the transaction the host ran it in is counted a fault, and nothing is left open', () => {

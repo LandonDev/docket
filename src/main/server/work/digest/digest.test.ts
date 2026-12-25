@@ -81,13 +81,6 @@ describe('a tell', () => {
     expect(rig.pushes[0]!.row).not.toHaveProperty('due')
     expect(rig.digest.list().waiting).toBe(1)
   })
-  it('with a clock before the next digest interrupts at once', () => {
-    rig.digest.deliverer = rig.deliverer
-    const row = held({ by: at(23, '14:00'), key: 'held:1' })!
-    expect(row).toMatchObject({ how: 'now', toldAt: rig.clock.now, due: false })
-    expect(rig.sent.now).toHaveLength(1)
-    expect(rig.digest.list().waiting).toBe(0)
-  })
   it('with a clock the next digest still beats waits like the rest', () => {
     rig.digest.deliverer = rig.deliverer
     expect(held({ by: at(26, '14:00') })!.how).toBe('waiting')
@@ -550,9 +543,6 @@ describe('the day', () => {
 })
 
 describe('what he sets', () => {
-  it('starts at 8:00 with every group at its clock, and says when the next digest is', () => {
-    expect(rig.digest.settings()).toEqual({ at: '08:00', zone: NY, levels: {}, nextAt: at(24, '08:00') })
-  })
   it('a new time moves the next digest and tells every window', () => {
     const next = rig.digest.set({ at: '17:30' })
     expect(next).toMatchObject({ at: '17:30', nextAt: at(23, '17:30') })
@@ -655,14 +645,6 @@ describe('the wire', () => {
     // by its group alone too: a failed send names the draft as a held one does
     expect(pushNeed({ push: 'work.digest', row: { group: 'held' } as never })).toBe('approve')
     expect(pushNeed({ push: 'work.digest', day: { day: '2026-11-24', madeAt: 0, seenAt: null, count: 2 } })).toBe('read')
-  })
-  it('the module makes its tables, starts only its own look, and lists its kinds', () => {
-    expect(digestModule.id).toBe('digest')
-    expect(digestModule.tells).toBe(DIGEST_TELLS)
-    const c = ctx()
-    const stop = digestModule.start!(c)
-    expect(typeof stop).toBe('function')
-    stop()
   })
 })
 

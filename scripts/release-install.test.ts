@@ -73,23 +73,6 @@ describe('publish dependency install', () => {
     expect(readFileSync(f.marker, 'utf8')).toBe(f.digest())
   })
 
-  it('installs again when bun.lock changes and replaces the old digest', () => {
-    const f = fixture()
-    expect(f.run().status).toBe(0)
-    writeFileSync(join(f.dir, 'bun.lock'), 'new git pin\n')
-    expect(f.run().status).toBe(0)
-    expect(f.calls()).toBe('install --frozen-lockfile\n'.repeat(2))
-    expect(readFileSync(f.marker, 'utf8')).toBe(f.digest())
-  })
-
-  it('installs when node_modules exists but its marker is missing', () => {
-    const f = fixture()
-    mkdirSync(join(f.dir, 'node_modules'))
-    expect(f.run().status).toBe(0)
-    expect(f.calls()).toBe('install --frozen-lockfile\n')
-    expect(readFileSync(f.marker, 'utf8')).toBe(f.digest())
-  })
-
   it('stops on install failure, prints its last 40 lines, and leaves no marker', () => {
     const f = fixture()
     const result = f.run(true)

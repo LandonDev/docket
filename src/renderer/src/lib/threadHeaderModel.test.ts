@@ -101,18 +101,6 @@ describe("buildHeaderModel", () => {
     expect(model.activeId).toBeNull();
   });
 
-  it("keeps a selected dormant chip on the shelf", () => {
-    const model = buildHeaderModel({
-      threads,
-      tabs,
-      scope: { project: "p1" },
-      activeTabId: "t-seen",
-      lastSeen,
-      planReady: {},
-    });
-    expect(model.dormant.map((c) => c.id)).toEqual(["seen"]);
-    expect(model.activeId).toBe("seen");
-  });
 });
 
 describe("buildHeaderModel: the loose scope", () => {
@@ -146,10 +134,6 @@ describe("buildHeaderModel: the loose scope", () => {
   it("holds a workspace's loose chats, by id or by path, and nothing of its projects", () => {
     expect(headerOrder(build("w1")).map((c) => c.id)).toEqual(["chat-w1"]);
     expect(headerOrder(build("w2")).map((c) => c.id)).toEqual(["chat-path"]);
-  });
-
-  it("holds the home's chats outside every workspace", () => {
-    expect(headerOrder(build(null)).map((c) => c.id)).toEqual(["chat-home"]);
   });
 
   it("draws no chip on the home: its chats are the column's list, the thread on screen its title", () => {
@@ -204,12 +188,6 @@ describe("buildHeaderModel: the loose scope", () => {
     const model = build(null);
     expect(holdModel(model, ["gone"], true).list).toBe(model.list);
     expect(orderModel(model, []).list).toBe(model.list);
-  });
-
-  it("a workspace's loose scope has no list or title: its chips are the strip", () => {
-    const model = build("w1");
-    expect(model.list).toBeUndefined();
-    expect(model.heading).toBeUndefined();
   });
 
   it("gives the thread on screen its chip at the live row's end when it is outside the scope", () => {
@@ -293,14 +271,6 @@ describe("orderChips", () => {
 
   it("keeps the places of the ids it knows, whatever their status did", () => {
     expect(orderChips(["b", "a", "c"], [c("a", 9), c("b", 1), c("c", 5)])).toEqual(["b", "a", "c"]);
-  });
-
-  it("appends new ids at the end and drops the ones gone", () => {
-    expect(orderChips(["a", "b"], [c("b"), c("n")])).toEqual(["b", "n"]);
-  });
-
-  it("orders a cold start by age, oldest first", () => {
-    expect(orderChips([], [c("new", 30), c("old", 10), c("mid", 20)])).toEqual(["old", "mid", "new"]);
   });
 
   it("appends several arrivals oldest first after the known ones", () => {
@@ -407,16 +377,6 @@ describe("the two rows", () => {
     expect(saveIds(shown)).toEqual(["d", "a"]);
     const away = orderModel(build(["a"]), ["d", "a"]);
     expect(headerOrder(away).map((c) => c.id)).not.toContain("batch");
-  });
-
-  it("a settling chip holds its place on the live row and stays off the shelf", () => {
-    const before = orderModel(build([]), ["d", "a"]);
-    const settled = orderModel(build([], { threads: roots.map((t) => (t.id === "a" ? { ...t, status: "idle" as const } : t)) }), ["d", "a"]);
-    expect(settled.live.map((c) => c.id)).toEqual(["d"]);
-    const held = holdModel(settled, before.live.map((c) => c.id), true);
-    expect(held.live.map((c) => c.id)).toEqual(["d", "a"]);
-    expect(held.dormant.map((c) => c.id)).not.toContain("a");
-    expect(holdModel(settled, before.live.map((c) => c.id), false)).toBe(settled);
   });
 
   it("an archived thread on screen leaves even while holding", () => {

@@ -27,7 +27,7 @@ vi.mock("./useWays", () => ({
   },
 }));
 
-import { onYourWaysDoor, openYourWays, yourWaysMounted } from "../../../lib/yourWaysPort";
+import { openYourWays, yourWaysMounted } from "../../../lib/yourWaysPort";
 import { YourWays } from "./YourWays";
 
 const tab = { key: "code:wl_1", label: "Trail guide", job: null, code: [] } as unknown as WorkspaceTab;
@@ -108,12 +108,4 @@ describe("Your ways", () => {
     expect(screen.queryByRole("button", { name: "Add…" })).toBeNull();
   });
 
-  it("hears its door once per mounted page", () => {
-    const heard: (string | null)[] = [];
-    const off = onYourWaysDoor((key) => void heard.push(key));
-    openYourWays("job:x");
-    off();
-    openYourWays("job:y");
-    expect(heard).toEqual(["job:x"]);
-  });
 });

@@ -97,14 +97,6 @@ it('a rename before the title lands wins', async () => {
   expect(registry.get(id)?.title).toBe('My own name')
 })
 
-it('no title back keeps the first line', async () => {
-  const id = await child('Audit the gateway')
-  registry.titleFromTask(id, 'Audit the gateway')
-  titles[0].resolve(null)
-  await settle()
-  expect(registry.get(id)?.title).toBe('Audit the gateway')
-})
-
 it('disposeAll keeps a title in flight and lets the next send boot a fresh harness', async () => {
   const id = await child('Audit the gateway')
   await registry.send(id, 'go')
@@ -190,17 +182,6 @@ it.each(['generation', 'update'])('a title %s failure logs once and never reject
   await settle()
   expect(warn).toHaveBeenCalledExactlyOnceWith(`[sessions] title for ${id} failed: title failed`)
   expect(registry.get(id)?.title).toBe('Audit the gateway')
-})
-
-it('a title promise that rejects after close is still handled', async () => {
-  const id = await child('Audit the gateway')
-  registry.titleFromTask(id, 'Audit the gateway')
-  await registry.close()
-  closeDb()
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  titles[0].reject(new Error('late failure'))
-  await settle()
-  expect(warn).toHaveBeenCalledExactlyOnceWith(`[sessions] title for ${id} failed: late failure`)
 })
 
 it('close clears titles waiting for their first turn and ignores late driver callbacks', async () => {

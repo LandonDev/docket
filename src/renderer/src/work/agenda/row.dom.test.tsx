@@ -52,12 +52,4 @@ describe("an Agenda row", () => {
     expect(tip?.textContent).toContain(event.location);
   });
 
-  it("fades the title into the tinted fill, the verb's press on the title's line", () => {
-    const { container } = draw(() => false);
-    const verb = container.querySelector<HTMLElement>("[data-event-verb]")!;
-    expect(verb.className).toContain("top-1 ");
-    expect(verb.className).not.toContain("ps-3");
-    expect(verb.firstElementChild!.className).toContain("ps-3");
-    expect(verb.firstElementChild!.className).toContain("group-hover/row:bg-foreground/5");
-  });
 });

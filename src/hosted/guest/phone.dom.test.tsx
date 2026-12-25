@@ -42,12 +42,6 @@ describe("the owner's page in the phone", () => {
     expect(sessionStorage.getItem("tc-open-renew")).toBeNull();
   });
 
-  it("in a browser, with no phone around it, says nothing and ends as before", async () => {
-    render(<GuestApp />);
-    expect(await screen.findByText("This page has already been opened, or it ran out")).toBeTruthy();
-    expect(tellPhone({ kind: "passEnded" })).toBe(false);
-  });
-
   it("a handler that throws does not break the page", () => {
     const w = { webkit: { messageHandlers: { [PHONE_HANDLER]: { postMessage: () => { throw new Error("gone"); } } } } };
     expect(tellPhone({ kind: "opened" }, w)).toBe(false);

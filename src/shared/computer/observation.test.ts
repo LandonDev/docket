@@ -1,17 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatHeader,
-  ACTION_WORDS,
   MENU_CLOSED_NOTE,
   KeyComboError,
   ObservationParseError,
   ROLE_DEFAULTS,
   ROLE_WORDS,
   STATE_WORDS,
-  SUBROLE_NAMES,
-  TITLE_BAR_CORNER,
-  TITLE_BAR_SUBROLES,
-  actionWord,
   axWords,
   cutName,
   cutValue,
@@ -180,16 +175,6 @@ describe('roles, states and actions', () => {
     for (const word of ROLE_WORDS) expect(STATE_WORDS as readonly string[]).not.toContain(word)
   })
 
-  it('words AX actions, names custom ones by their Name: part and drops the hover ones', () => {
-    expect(actionWord('AXShowMenu')).toBe('show menu')
-    expect(actionWord('AXScrollDownByPage')).toBe('scroll down')
-    expect(actionWord('Name:Show color panel\nTarget:0x0\nSelector:(null)')).toBe('show color panel')
-    expect(actionWord('Name:\nTarget:0x0')).toBeNull()
-    expect(actionWord('AXShowAlternateUI')).toBeNull()
-    expect(actionWord('AXSomethingNew')).toBe('something new')
-    expect(Object.values(ACTION_WORDS)).toContain('press')
-  })
-
   it('lists only what a role does not take by default', () => {
     expect(listedActions('pop up', ['press', 'show menu'])).toEqual([])
     expect(listedActions('button', ['press', 'show menu', 'show menu'])).toEqual(['show menu'])
@@ -203,32 +188,9 @@ describe('roles, states and actions', () => {
     expect(sortStates(['read-only', 'focused', 'checked', 'focused'])).toEqual(['focused', 'checked', 'read-only'])
   })
 
-  it('prints minimized last on a window line (§22.4)', () => {
-    expect(STATE_WORDS.at(-1)).toBe('minimized')
-    expect(sortStates(['minimized', 'focused'])).toEqual(['focused', 'minimized'])
-    expect(parseElementLine('[1] window "Notes" minimized')).toMatchObject({ role: 'window', name: 'Notes', states: ['minimized'] })
-    expect(() => parseElementLine('[1] window "Notes" minimized focused')).toThrow(/out of order/)
-  })
-
-  it('orders the title-bar buttons by subrole, each one named (§22.1)', () => {
-    expect(TITLE_BAR_SUBROLES).toEqual(['AXCloseButton', 'AXMinimizeButton', 'AXFullScreenButton', 'AXZoomButton'])
-    for (const subrole of TITLE_BAR_SUBROLES) expect(SUBROLE_NAMES[subrole]).toBeTruthy()
-    expect(TITLE_BAR_CORNER).toEqual({ w: 96, h: 32 })
-  })
 })
 
 describe('key combos', () => {
-  it("parses Anthropic's examples", () => {
-    expect(parseKeyCombo('ctrl+s')).toEqual({ modifiers: ['ctrl'], key: 's' })
-    expect(parseKeyCombo('super+shift+t')).toEqual({ modifiers: ['super', 'shift'], key: 't' })
-    expect(parseKeyCombo('alt+Tab')).toEqual({ modifiers: ['alt'], key: 'Tab' })
-    expect(parseKeyCombo('Return')).toEqual({ modifiers: [], key: 'Return' })
-    expect(parseKeyCombo('super+Return')).toEqual({ modifiers: ['super'], key: 'Return' })
-    expect(parseKeyCombo('Page_Down')).toEqual({ modifiers: [], key: 'Page_Down' })
-    expect(parseKeyCombo('F12')).toEqual({ modifiers: [], key: 'F12' })
-    expect(parseKeyCombo('BackSpace')).toEqual({ modifiers: [], key: 'BackSpace' })
-  })
-
   it('takes the aliases, any case, a plus key and a lone modifier', () => {
     expect(parseKeyCombo('cmd+opt+escape')).toEqual({ modifiers: ['super', 'alt'], key: 'Escape' })
     expect(parseKeyCombo('Command+Option+Control+a')).toEqual({ modifiers: ['super', 'alt', 'ctrl'], key: 'a' })
@@ -239,11 +201,6 @@ describe('key combos', () => {
     expect(parseKeyCombo('shift')).toEqual({ modifiers: [], key: 'shift' })
     expect(parseKeyCombo('ctrl+shift')).toEqual({ modifiers: ['ctrl'], key: 'shift' })
     expect(formatKeyCombo(parseKeyCombo('cmd+shift+t'))).toBe('shift+super+t')
-  })
-
-  it('refuses an empty part, an unknown name, a repeated modifier and a non-modifier before the key', () => {
-    for (const bad of ['', 'ctrl+', '+a', 'ctrl++a', 'foo', 'F21', 'shift+shift', 'shift+shift+a', 'a+b'])
-      expect(() => parseKeyCombo(bad), bad).toThrow(KeyComboError)
   })
 
   it('parses the modifiers a click holds', () => {

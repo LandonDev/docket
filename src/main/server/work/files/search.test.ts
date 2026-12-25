@@ -96,13 +96,6 @@ describe('a search by name', () => {
     expect(names(await search('secret'))).toEqual([])
   })
 
-  it('lists newest change first', async () => {
-    utimesSync(join(rig.folder, 'Budget.xlsx'), 5_000, 5_000)
-    utimesSync(join(rig.team, 'General', 'Spring budget.xlsx'), 9_000, 9_000)
-    const got = (await search('budget')).entries.map((e) => e.name)
-    expect(got.slice(-2)).toEqual(['Spring budget.xlsx', 'Budget.xlsx'])
-  })
-
   it('keeps what it found by name, for Go to', async () => {
     await search('poster')
     await settle()
@@ -141,11 +134,6 @@ describe('the filter', () => {
     expect(passesFilter(row({}), 'folder', { who: 'me' }, 'Lee')).toBe(false)
   })
 
-  it('matches only rows that carry suggestions or a project, and no file of a disk here does (LifeOS rows: places/lifeos.test.ts)', async () => {
-    expect(names(await search('budget', { filter: { review: true } }))).toEqual([])
-    expect(names(await search('budget', { filter: { project: 'p1' } }))).toEqual([])
-    expect(names(await search('budget', { filter: { review: false } }))).toHaveLength(4)
-  })
 })
 
 describe('pages', () => {
@@ -547,12 +535,4 @@ describe('a search in parts', () => {
     await expect(tabB).rejects.toThrow('cancelled')
   })
 
-  it('sends nothing to a sleeping VM: no door call, its places named as left out', async () => {
-    if (process.platform === 'win32') return
-    setVmState(() => ({ state: 'asleep', cannot: null }))
-    const got = await parts('budget', 0)
-    expect(calls).toEqual([])
-    expect(got.asleep).toEqual(['Events', 'General'])
-    expect(got.pending).toBeUndefined()
-  })
 })

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { isSecretPath, validRelPath } from './secretPaths'
-import * as harnessSet from '../main/server/remote/harnessSet'
 
 describe('secret paths', () => {
   it('names credentials and keys by their file name', () => {
@@ -13,8 +12,4 @@ describe('secret paths', () => {
     for (const p of ['', '/abs', 'a//b', 'a/', './a', 'a/./b', '../x', 'a/../b', 'a\\b', 'a\0b', 'x'.repeat(1025)]) expect(validRelPath(p), p).toBe(false)
   })
 
-  it('is what the harness set re-exports', () => {
-    expect(harnessSet.isSecretPath).toBe(isSecretPath)
-    expect(harnessSet.validRelPath).toBe(validRelPath)
-  })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HostJobStatus } from "@server/shared/contract-host";
-import { deployConfirmText, deployRowParts, hostJobCard, tailLines } from "./hostJobCard";
+import { deployConfirmText, hostJobCard, tailLines } from "./hostJobCard";
 
 const status = (patch: Partial<HostJobStatus>): HostJobStatus => ({
   job: "deploy",
@@ -65,19 +65,5 @@ describe("deployConfirmText", () => {
     expect(deployConfirmText("box", "1.0.274", "1.0.273")).toMatch(/^box runs v1\.0\.274, which is newer than the newest release, v1\.0\.273\./);
     expect(deployConfirmText("box", "1.0.270", null)).toMatch(/^box runs v1\.0\.270\./);
     expect(deployConfirmText("box", null, null)).toMatch(/^box builds the newest release/);
-  });
-});
-
-describe("deployRowParts", () => {
-  it("says what the box runs, whether a deploy runs or it matches master, and nothing while not connected", () => {
-    const at = (patch: Partial<Parameters<typeof deployRowParts>[0]>) =>
-      deployRowParts({ installed: true, version: "1.0.270", masterVersion: "1.0.273", connected: true, phase: "idle", ...patch });
-    expect(at({})).toEqual(["Runs v1.0.270"]);
-    expect(at({ version: "1.0.273" })).toEqual(["Runs v1.0.273", "up to date"]);
-    expect(at({ masterVersion: null })).toEqual(["Runs v1.0.270"]);
-    expect(at({ version: null })).toEqual(["Runs an unknown version"]);
-    expect(at({ phase: "running" })).toEqual(["Runs v1.0.270", "updating"]);
-    expect(at({ installed: false })).toEqual(["This computer cannot be updated from here"]);
-    expect(at({ connected: false })).toEqual([]);
   });
 });

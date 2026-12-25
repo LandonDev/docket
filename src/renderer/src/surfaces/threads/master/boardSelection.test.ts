@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { batchTargets } from "../../../lib/threadBatch";
 import { batchConfirm } from "../../../lib/threadBatchCopy";
 import type { SessionMeta } from "../../../lib/tcserver/types";
-import { NO_SELECTION, pick, pickAll, prune, selectedWords, selectionCounts, selectionScope, stepFrom } from "./boardSelection";
+import { NO_SELECTION, pick, pickAll, prune, selectionCounts, selectionScope, stepFrom } from "./boardSelection";
 
 const order = ["a", "b", "c", "d", "e"];
 const keys = (s: { keys: ReadonlySet<string> }) => [...s.keys].sort();
@@ -59,9 +59,6 @@ describe("selecting rows on the board", () => {
     expect(stepFrom(order, "z", 1)).toBeNull();
   });
 
-  it('says its count as "3 selected"', () => {
-    expect(selectedWords(3)).toBe("3 selected");
-  });
 });
 
 const meta = (over: Partial<SessionMeta>): SessionMeta =>

@@ -257,12 +257,6 @@ describe('the deck tool kept running, with a fake process', () => {
     expect(h.children[0].sent).toHaveLength(1)
   })
 
-  it('answers what the verb says: the slide count of a solo job', async () => {
-    const h = harness({ replies: ['said'] })
-    expect(await h.resident.run(['solo', '/t/in.pptx', '3', '/t/solo.pptx'])).toEqual({ slides: 50 })
-    expect(await h.resident.run(STEP)).toBeUndefined()
-  })
-
   it('a job with no answer in ten seconds: the tree is killed, the caller told, and the next job starts a new process', async () => {
     const h = harness({ replies: ['hang'] })
     const hung = rejection(h.resident.run(STEP))

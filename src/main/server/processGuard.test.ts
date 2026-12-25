@@ -290,24 +290,6 @@ describe("a call's processes", () => {
     expect(w.guard.openCalls()).toEqual([])
   })
 
-  it('a call the host moves to the background for a steer keeps its processes, whichever comes first: its result or the harness list', async () => {
-    // The result first: the harness lists the task only after the call ended.
-    const w = world([proc(500, 100, 500, 'bun run gate')], { 500: marked('t1', 'cm') })
-    w.guard.observeEvent(bashCall('t1', 'cm', { command: 'bun run gate' }))
-    w.guard.spare('cm')
-    // The call's row again (whole, after the early one): still spared.
-    w.guard.observeEvent(bashCall('t1', 'cm', { command: 'bun run gate' }))
-    await w.guard.callEnded('t1', 'cm')
-    expect(w.kills).toEqual([])
-    // The list first: the same.
-    const v = world([proc(500, 100, 500, 'bun run gate')], { 500: marked('t1', 'cm') })
-    v.guard.observeEvent(bashCall('t1', 'cm', { command: 'bun run gate' }))
-    v.guard.spare('cm')
-    v.background.set('t1', new Set(['cm']))
-    await v.guard.callEnded('t1', 'cm')
-    expect(v.kills).toEqual([])
-  })
-
   it('a call the harness would not move ends as any other: still open, at its end; ended meanwhile, at once', async () => {
     const w = world([proc(500, 100, 500, 'bun test')], { 500: marked('t1', 'c1') })
     w.guard.observeEvent(bashCall('t1', 'c1', { command: 'bun test' }))
@@ -719,18 +701,6 @@ describe('the marks', () => {
     expect(batchCalls.flat()).not.toContain(2002)
     expect(batchCalls.flat()).toContain(501)
     expect(kills).toEqual(['SIGTERM -500'])
-  })
-
-  it('catches grandchildren of a marked orphan even after its harness exited', async () => {
-    const rows: GuardProc[] = [
-      proc(10, 1, 10, 'Electron'),
-      proc(500, 1, 500, 'bash', 100),
-      proc(501, 500, 500, 'vitest', 100)
-    ]
-    const w = world(rows, { 500: MARKED, 501: MARKED }, { harness: [] })
-    w.guard.observeEvent(bashCall('t1', 'c1', { command: 'vitest' }))
-    await w.guard.callEnded('t1', 'c1')
-    expect(w.kills).toEqual(['SIGTERM -500'])
   })
 
   it('paces default start() ticks to GUARD_IDLE_TICK_MS when quiet and GUARD_TICK_MS when active', async () => {

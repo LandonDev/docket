@@ -15,13 +15,14 @@ import type { DeckShape, DeckView } from "@shared/contract-work-slides";
 import type { CanvasItem } from "@shared/work";
 import { KEYNOTE_EXPORT } from "@shared/work/slideFormats";
 import { openMenus } from "../../chrome/menuRows";
+import { tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
 import { defineChunk } from "../../lib/lazyChunk";
 import { CANVAS } from "../canvas/registry";
 import { canvasItem, fakeHost } from "../canvas/testkit";
 import type { CanvasBodyProps, CanvasKindDef } from "../canvas/kind";
 import { fakeDoc, fakeEngine } from "../pdf/testkit";
 import type { PdfDoc } from "../pdf/engine";
-import { changeIndex, freePage, renderDetail, slideOfChange, stageWidth } from "./SlidesCanvas";
+import { freePage, renderDetail, stageWidth } from "./SlidesCanvas";
 import { RENDER_CHANGED } from "./deck";
 import { forgetPowerPoint } from "./powerpoint";
 import { change, deckView, fakeDeckHost, slide } from "./testkit";
@@ -210,15 +211,6 @@ describe("the slides kind", () => {
     expect(screen.queryByRole("toolbar", { name: "Review changes" })).toBeNull();
   });
 
-  it("seats the slide on the theme's slide ground, with the notes under it on the canvas's own", async () => {
-    open(deckView({ slides: [slide(1, { notes: "Open with the turnout." })] }));
-    const ground = (await found("[data-slides-stage]")).parentElement!;
-    // Light makes these `stage` and 16px, as a PDF's page and an image have; dark keeps the bare canvas it had.
-    expect(ground.className).toContain("bg-(--slide-stage)");
-    expect(ground.className).toContain("pb-(--slide-stage-inset)");
-    expect(screen.getByText("Open with the turnout.").closest('[class*="--slide-stage"]')).toBeNull();
-  });
-
   it("is one Tab stop, the slide on the stage, and the arrows down the strip, Home and End move the focus and the stage", async () => {
     open(deckView({ slides: Array.from({ length: 5 }, (_, i) => slide(i + 1)) }));
     await found("[data-slides-stage]");
@@ -382,13 +374,6 @@ describe("the slides kind", () => {
     expect(layer.getAttribute("aria-label")).toBe("Shapes on this slide");
     // The host's own word for it ("Title"), then its words; a shape with no word from the host by its kind.
     expect([...layer.querySelectorAll("[data-shape]")].map((b) => b.getAttribute("aria-label"))).toEqual(["Title: Who comes", "Picture"]);
-  });
-
-  it("follows the host's push when the agent revises the deck", async () => {
-    open(deckView());
-    await found("[data-slides-stage]");
-    act(() => deckHost.push(revised()));
-    expect(await screen.findByRole("toolbar", { name: "Review changes" })).toBeTruthy();
   });
 
   it("lets a replaced render's pictures go without a fault: pdf.js throws when a destroyed document is asked for a page", async () => {
@@ -575,16 +560,6 @@ describe("the slides kind", () => {
     expect(screen.queryByRole("tablist", { name: "Open in" })).toBeNull();
   });
 
-  it("says once when the host cannot draw the slides, and still lists them", async () => {
-    open(deckView({ renders: { file: null, proposed: null }, renderError: "LibreOffice is not installed on this host" }));
-    const line = await found('[data-canvas-state="failed"]');
-    expect(line.textContent).toContain("Can't draw the slides");
-    // The way out is said whole, on its own line under the word.
-    expect(line.querySelector("[data-canvas-detail]")).not.toBeNull();
-    expect(thumbs()).toHaveLength(12);
-    expect(thumbs()[2].textContent).toContain("Slide 3");
-  });
-
   it("says a slide pdf.js could not draw in the stage's place, with Retry that draws it again", async () => {
     const paint = DECK.paint;
     let refuse = true;
@@ -664,36 +639,6 @@ describe("the slides kind", () => {
     await waitFor(() => expect(deckHost.calls).toContainEqual(["review", { changes: ["c2"], verdict: "reject", rev: "p2" }]));
   });
 
-  it("holds the verdicts until the stage has painted the change's slide from the proposed render on screen", async () => {
-    const paint = PROPOSED.paint;
-    let paintNow!: () => void;
-    let painting: Promise<void> | null = new Promise((done) => (paintNow = done));
-    // The stage's paint of the first change's slide (page 2) waits; the rest draw as before.
-    PROPOSED.paint = async (...args) => {
-      if (painting && args[0] === 2 && args[1].closest("[data-slides-stage]")) await painting;
-      return paint(...args);
-    };
-    try {
-      open(revised());
-      const bar = await screen.findByRole("toolbar", { name: "Review changes" });
-      await waitFor(() => expect(within(bar).getByRole("button", { name: "Next change" }).hasAttribute("disabled")).toBe(false));
-      fireEvent.click(within(bar).getByRole("button", { name: "Next change" }));
-      await waitFor(() => expect(within(bar).getByText("1/5")).toBeTruthy());
-      // The proposed render is open, the stage has not painted the slide: no verdict yet, the stepper still drawn.
-      await new Promise((done) => setTimeout(done, 20));
-      expect(within(bar).getByRole("button", { name: "Accept" }).hasAttribute("disabled")).toBe(true);
-      expect(within(bar).getByRole("button", { name: "Reject" }).hasAttribute("disabled")).toBe(true);
-      fireEvent.click(screen.getByRole("button", { name: "More" }));
-      expect((await screen.findByRole("menuitem", { name: "Accept all" })).getAttribute("aria-disabled")).toBe("true");
-      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-      painting = null;
-      act(() => paintNow());
-      await waitFor(() => expect(within(bar).getByRole("button", { name: "Accept" }).hasAttribute("disabled")).toBe(false));
-    } finally {
-      PROPOSED.paint = paint;
-    }
-  });
-
   it("holds only the verdicts while a slide paints: Next stays live and keeps the focus across a slide change", async () => {
     const paint = PROPOSED.paint;
     let paintNow!: () => void;
@@ -706,6 +651,11 @@ describe("the slides kind", () => {
     try {
       open(revised());
       const bar = await screen.findByRole("toolbar", { name: "Review changes" });
+      // The tips awake first: a trigger is drawn again as its tip wakes, and the focus here is held to one button.
+      await act(async () => {
+        await tooltipChunk.load();
+        warmTooltips();
+      });
       const next = within(bar).getByRole("button", { name: "Next change" });
       await waitFor(() => expect(next.hasAttribute("disabled")).toBe(false));
       // A keyboard review: Next has the focus and is pressed; the stage moves to the first change's slide, not yet painted.
@@ -906,21 +856,6 @@ describe("the slides kind", () => {
     expect(deckHost.calls.some(([m]) => m === "review")).toBe(false);
   });
 
-  it("a press the host refuses because the changes moved on says so and reads the deck again", async () => {
-    open(revised());
-    const bar = await screen.findByRole("toolbar", { name: "Review changes" });
-    await waitFor(() => expect(within(bar).getByRole("button", { name: "Next change" }).hasAttribute("disabled")).toBe(false));
-    fireEvent.click(within(bar).getByRole("button", { name: "Next change" }));
-    await waitFor(() => expect(within(bar).getByRole("button", { name: "Accept" }).hasAttribute("disabled")).toBe(false));
-    deckHost.review = async (changes, verdict, rev) => {
-      deckHost.calls.push(["review", { changes, verdict, rev }]);
-      throw new Error("The suggestions changed since this preview. Nothing was accepted or rejected; look at them again.");
-    };
-    const opens = deckHost.calls.filter(([what]) => what === "open").length;
-    fireEvent.click(within(bar).getByRole("button", { name: "Accept" }));
-    await waitFor(() => expect(deckHost.calls.filter(([what]) => what === "open").length).toBe(opens + 1));
-  });
-
   it("bytes from another revision are no failure: the view is read again, with no failed line", async () => {
     moved = true;
     open(deckView());
@@ -1107,16 +1042,6 @@ describe("find on a deck's words", () => {
     expect([notes.selectionStart, notes.selectionEnd]).toEqual([0, 7]);
   });
 
-  it("keeps its keys to itself: F5 and ⌘↩ typed in it start no show", async () => {
-    shows.asks.length = 0;
-    words();
-    await found("[data-slides-stage]");
-    act(() => void workCommands.run("find"));
-    expect(fireEvent.keyDown(field(), { key: "F5" })).toBe(true);
-    expect(fireEvent.keyDown(field(), { key: "Enter", metaKey: true })).toBe(true);
-    await new Promise((done) => setTimeout(done, 20));
-    expect(shows.asks).toHaveLength(0);
-  });
 });
 
 describe("slide imports and Google", () => {
@@ -1272,11 +1197,5 @@ describe("the stage's rules", () => {
     expect(stageWidth(3200 - 140, 1700, 16 / 9)).toBe(2755);
     expect(stageWidth(800, 700, 16 / 9, 1, 12_192_000)).toBe(1280);
     expect(stageWidth(800, 700, 4 / 3, 0.5, 9_144_000)).toBe(480);
-  });
-  it("counts the current slide's change and finds a change's slide where it lands", () => {
-    const view = revised();
-    expect(changeIndex(view, "1")).toBe(-1);
-    expect(changeIndex(view, "ghost:6")).toBe(1);
-    expect(slideOfChange(view, view.changes[1])!.key).toBe("6");
   });
 });

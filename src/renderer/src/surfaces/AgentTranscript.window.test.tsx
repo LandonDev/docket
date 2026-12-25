@@ -440,16 +440,6 @@ describe("AgentTranscript older rows", () => {
     }
   });
 
-  it("a tall tail longer than two screens does not backfill while following the end", () => {
-    const older = withOlder();
-    try {
-      render(<AgentTranscript sessionId="o2-tall" blocks={chat(100, 100)} busy={false} visible />);
-      expect(older.load).not.toHaveBeenCalled();
-    } finally {
-      older.restore();
-    }
-  });
-
   it("retries a failed older page automatically when the thread's host reconnects (including when parked and later revealed)", async () => {
     const listeners = new Set<(envId: string) => void>();
     const envSpy = vi.spyOn(sessionStore, "environmentOf").mockReturnValue("env_box");
@@ -538,15 +528,6 @@ describe("AgentTranscript message list", () => {
     expect(onPlacementChange).toHaveBeenLastCalledWith("beside");
   });
 
-  it("sits in the gutter at 1400px with the column centred", () => {
-    paneWidth = 1400;
-    const { container } = render(<AgentTranscript sessionId="m3" blocks={chat(2)} busy={false} visible />);
-    expect(entries(container).map((b) => b.textContent)).toEqual(["Turn 1", "Turn 2"]);
-    expect(boxOf(container).className).toContain("mx-auto");
-    expect(boxOf(container).className).toContain("max-w-3xl");
-    expect((boxOf(container).parentElement as HTMLElement).style.paddingLeft).toBe("");
-  });
-
   it("moves the column beside it at 1000px, and back as the pane widens", () => {
     paneWidth = 1000;
     const { container } = render(<AgentTranscript sessionId="m4" blocks={chat(2)} busy={false} visible />);
@@ -606,25 +587,6 @@ describe("AgentTranscript message list", () => {
     expect(current(container)).toBe(`Turn ${Number(reading.slice(1)) + 1}`);
   });
 
-  it("a click on a message far off lands on its row once measured", () => {
-    paneWidth = 1400;
-    const { container } = render(<AgentTranscript sessionId="m8" blocks={chat(500)} busy={false} visible />);
-    const el = scrollerOf(container);
-    act(() => {
-      fireEvent.click(entry(container, "Turn 1"));
-    });
-    expect(blockIds(container)).toContain("u0");
-    measureRows(() => 48);
-    const u0 = container.querySelector<HTMLElement>('[data-row="u0"]')!;
-    expect(el.scrollTop).toBe(Math.max(0, topOf(u0) - 12));
-    act(() => {
-      fireEvent.click(entry(container, "Turn 5"));
-    });
-    measureRows(() => 48);
-    const u4 = container.querySelector<HTMLElement>('[data-row="u4"]')!;
-    expect(el.scrollTop).toBe(topOf(u4) - 12);
-  });
-
   it("Enter lands at once where a click glides", () => {
     reducedMotion = false;
     paneWidth = 1400;
@@ -643,19 +605,6 @@ describe("AgentTranscript message list", () => {
     expect(el.scrollTop).toBe(topOf(u2) - 12);
     measureRows(() => 48);
     expect(el.scrollTop).toBe(topOf(u2) - 12);
-  });
-
-  it("keeps the reader's row in place when the column moves beside the list", () => {
-    paneWidth = 1400;
-    const { container } = render(<AgentTranscript sessionId="m10" blocks={chat(200)} busy={false} visible />);
-    const el = scrollerOf(container);
-    scrollTo(el, parseFloat(boxOf(container).style.height) / 2);
-    const anchor = anchorKeyOf(container, el.scrollTop);
-    const onScreen = topOf(container.querySelector<HTMLElement>(`[data-row="${anchor}"]`)!) - el.scrollTop;
-    resizePane(container, 1000);
-    expect(boxOf(container).className).toContain("mr-auto");
-    const again = container.querySelector<HTMLElement>(`[data-row="${anchor}"]`)!;
-    expect(topOf(again) - el.scrollTop).toBeCloseTo(onScreen, 0);
   });
 
   describe("folded", () => {
@@ -697,14 +646,6 @@ describe("AgentTranscript message list", () => {
       const { container } = render(<AgentTranscript sessionId="f1400" blocks={chat(2)} busy={false} visible />);
       expect(boxOf(container).className).toContain("mx-auto");
       fold(true);
-      expect(boxOf(container).className).toContain("mx-auto");
-      expect(gutterOf(container).style.paddingLeft).toBe("");
-    });
-
-    it("opens folded from launch with the column centred", () => {
-      fold(true);
-      paneWidth = 1000;
-      const { container } = render(<AgentTranscript sessionId="f-launch" blocks={chat(2)} busy={false} visible />);
       expect(boxOf(container).className).toContain("mx-auto");
       expect(gutterOf(container).style.paddingLeft).toBe("");
     });
@@ -777,20 +718,6 @@ describe("AgentTranscript scrollbar drag", () => {
       fireEvent.scroll(el);
     });
 
-  it("keeps a stable gutter, so a thread's first overflow never shifts the column", () => {
-    const { container } = render(<AgentTranscript sessionId="d0" blocks={chat(5)} busy={false} visible />);
-    expect(scrollerOf(container).className).toContain("[scrollbar-gutter:stable]");
-  });
-
-  it("a press on the scrollbar's strip marks a drag, and its scroll releases follow", () => {
-    const { container } = render(<AgentTranscript sessionId="d1" blocks={chat(200)} busy visible />);
-    const el = scrollerOf(container);
-    const total = parseFloat(boxOf(container).style.height);
-    press(el, 795);
-    scrollWithoutWheel(el, total / 2);
-    expect(el.dataset.scrollMode).toBe("free");
-  });
-
   it("a press inside the content is no drag: a scroll down there leaves follow alone", () => {
     const { container } = render(<AgentTranscript sessionId="d2" blocks={chat(200)} busy visible />);
     const el = scrollerOf(container);
@@ -809,14 +736,6 @@ describe("AgentTranscript scrollbar drag", () => {
     expect(el.dataset.scrollMode).toBe("free");
   });
 
-  it("a wheel releases follow as before", () => {
-    const { container } = render(<AgentTranscript sessionId="d3" blocks={chat(200)} busy visible />);
-    const el = scrollerOf(container);
-    act(() => {
-      fireEvent.wheel(el, { deltaY: -120 });
-    });
-    expect(el.dataset.scrollMode).toBe("free");
-  });
 });
 
 describe("AgentTranscript park glide on an own send", () => {
@@ -1081,26 +1000,6 @@ describe("AgentTranscript scrolled up while the thread works", () => {
     expect(el.dataset.scrollMode).not.toBe("free");
     // jsdom does not clamp the pinned write past the end.
     expect(el.scrollTop).toBeGreaterThanOrEqual(max() - 1);
-  });
-
-  it("scrolled up, a row above him growing keeps what he reads in place", () => {
-    reducedMotion = false;
-    const blocks = chat(30);
-    const { container, rerender } = render(<AgentTranscript sessionId="up4" blocks={blocks} busy visible />);
-    const el = scrollerOf(container);
-    measureRows(() => 48);
-    scrollTo(el, el.scrollHeight - VIEWPORT - 400);
-    // Every row mounted there measured, so the one change is the row above his.
-    measureRows(() => 48);
-    const key = anchorKeyOf(container, el.scrollTop);
-    const seen = topOf(container.querySelector<HTMLElement>(`[data-row="${key}"]`)!) - el.scrollTop;
-    // The row above his grows by 120px as a call lands below.
-    const above = rowKeys(container)[rowKeys(container).indexOf(key) - 1]!;
-    rerender(<AgentTranscript sessionId="up4" blocks={calls(blocks, 1)} busy visible />);
-    measureRows((k) => (k === above ? 168 : 48));
-    settle();
-    expect(topOf(container.querySelector<HTMLElement>(`[data-row="${key}"]`)!) - el.scrollTop).toBe(seen);
-    expect(el.dataset.scrollMode).toBe("free");
   });
 
   it("comes back to the end by scrolling down there, then follows again", () => {

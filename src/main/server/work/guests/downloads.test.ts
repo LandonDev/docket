@@ -295,7 +295,7 @@ async function serviceRig(answer: (ask: GuestAsk) => Promise<unknown>) {
       trusted: [{ by: 'host', iss: 'tempcode:env_box', aud: TEMPCODE_COLLAB_AUDIENCE, keys: [keys.publicJwk] }],
       links: []
     },
-    { jwt: async () => 'owner-jwt', log: (l) => logs.push(l), guestAsk: (a) => (asks.push(a), answer(a)) }
+    { jwt: async () => 'owner-jwt', storeMs: 20, log: (l) => logs.push(l), guestAsk: (a) => (asks.push(a), answer(a)) }
   )
   open.services.push(service)
   const exp = Date.now() + HOUR

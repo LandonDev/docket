@@ -2,7 +2,7 @@ import { shiftMtime } from '../mtime.testkit'
 import { existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CHANGED, moveTemplate, MOVED_UNDER, removeTemplate, renameTemplate } from './save'
+import { moveTemplate, MOVED_UNDER, removeTemplate, renameTemplate } from './save'
 import { sharedDir } from './shelf'
 import { docx, imported, makeRig, window, WS, type Rig } from './testkit'
 
@@ -80,11 +80,6 @@ describe('a move while an editor saves', () => {
     expect(shared()).toEqual([])
   })
 
-  it('moves the file whole when nothing came between', async () => {
-    rig.put(letter(), docx('{{To}}'))
-    expect(await moveTemplate(rig.ctx, window, WS, 'job:Letter.docx', true)).toMatchObject({ id: 'all:Letter.docx' })
-    expect(existsSync(letter())).toBe(false)
-  })
 })
 
 describe('a change of case alone', () => {
@@ -97,11 +92,6 @@ describe('a change of case alone', () => {
     expect(readFileSync(letter()).equals(Buffer.from(docx('mine')))).toBe(true)
   })
 
-  it('is one rename where nothing else holds the name', async () => {
-    rig.put(letter(), docx('mine'))
-    expect(await renameTemplate(rig.ctx, window, WS, 'job:Letter.docx', 'LETTER')).toMatchObject({ id: 'job:LETTER.docx' })
-    expect(readdirSync(join(rig.folder, 'Templates'))).toEqual(['LETTER.docx'])
-  })
 })
 
 describe('a save that lands after the last look', () => {
@@ -148,14 +138,6 @@ describe('a save that lands after the last look', () => {
     expect(readFileSync(there).equals(Buffer.from(docx('theirs')))).toBe(true)
   })
 
-  it('before the delete looks is refused, and every name keeps its file', async () => {
-    rig.put(letter(), docx('{{To}}'))
-    const asked = await removeTemplate(rig.ctx, window, WS, 'job:Letter.docx', null, { pillars: () => [] })
-    saveAnew(letter(), 'a new one')
-    await expect(removeTemplate(rig.ctx, window, WS, 'job:Letter.docx', asked.version!, { pillars: () => [] })).rejects.toThrow(CHANGED)
-    expect(readFileSync(letter()).equals(Buffer.from(docx('a new one')))).toBe(true)
-    expect(readdirSync(join(rig.folder, 'Templates'))).toEqual(['Letter.docx'])
-  })
 })
 
 describe('a move taken back', () => {

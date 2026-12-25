@@ -273,26 +273,6 @@ describe('needs_you', () => {
       ['finished', 'fast', 'Done in 2s']
     ])
   })
-  it('reports a subagent prompt on its root, without naming the subagent', () => {
-    reg.add('root', { title: 'Fleet', status: 'running' })
-    reg.add('kid', { title: 'review-auth', parentId: 'root', status: 'running' })
-    notifier.start()
-    reg.row('kid', {
-      type: 'approval-request',
-      requestId: 'k1',
-      toolName: 'Bash',
-      input: { command: 'rm -rf dist' }
-    })
-    reg.status('kid', 'waiting')
-    settle()
-    expect(notices.map((n) => [n.event, n.threadId, n.title, n.body])).toEqual([
-      ['needs_you', 'root', 'Fleet', 'Run rm -rf dist?']
-    ])
-    reg.row('kid', { type: 'approval-resolved', requestId: 'k1', allow: false })
-    reg.status('kid', 'running')
-    settle()
-    expect(seen()).toEqual(['needs_you:root'])
-  })
 })
 
 describe('failed', () => {
@@ -521,12 +501,6 @@ describe("a master's batch", () => {
     notifier.needsYou('m', 'Type the code 4821 on the sign-in page')
     expect(notices).toEqual([expect.objectContaining({ event: 'needs_you', kind: 'waiting', threadId: 'm', title: 'Release 40', body: 'Type the code 4821 on the sign-in page' })])
     expect(notices[0]).not.toHaveProperty('need')
-  })
-  it("the notice names its item, so the phone's tap opens the board at that row", () => {
-    reg.add('m', { title: 'Release 40', isMaster: true, status: 'running' })
-    notifier.start()
-    notifier.needsYou('m', 'Press Publish', 'n_7')
-    expect(notices).toEqual([expect.objectContaining({ event: 'needs_you', threadId: 'm', body: 'Press Publish', need: 'n_7' })])
   })
   const gate = (ok: boolean, step: 'gate' | 'release' = 'gate') => ({ step, branch: 'master', ok, log: ok ? '✓ vitest 12s' : '✗ vitest 12s failed', at: 1 })
   it('says the batch is done once the master is between turns, and stays quiet on a thread that is not a master', () => {

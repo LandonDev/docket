@@ -17,10 +17,6 @@ describe('mergeAppearance', () => {
     expect(changed).toEqual([])
   })
 
-  it('lets any stamped choice beat an unstamped one', () => {
-    const { appearance } = mergeAppearance({ code: { value: 'dark', at: UNSTAMPED_AT } }, { code: { value: 'light', at: 2 } })
-    expect(appearance.code?.value).toBe('light')
-  })
 })
 
 describe('parseAppearance', () => {

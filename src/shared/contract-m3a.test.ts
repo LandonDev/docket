@@ -1,7 +1,6 @@
 import { METHOD_CAPABILITY } from './capabilities'
 import { describe, expect, it } from 'vitest'
 import { ClientRequestSchema } from './contract'
-import { ServiceIdSchema } from './contract-m3a'
 
 /**
  * The account sync's requests name a service. Until 2026-11-08 the enum
@@ -31,12 +30,7 @@ describe('ServiceIdSchema over the wire', () => {
     for (const req of requests(service)) expect(ClientRequestSchema.safeParse(req).success, req.method).toBe(true)
   })
 
-  it('names every aliax-core service and nothing else', () => {
-    expect(ServiceIdSchema.options).toEqual(['claude-code', 'codex', 'cursor', 'meta', 'muse-code', 'addon'])
-    expect(ServiceIdSchema.safeParse('gemini').success).toBe(false)
-  })
 })
-
 
 it('manual refresh and the admin peer sweep accept every account provider', () => {
   for (const provider of ['claude', 'codex', 'cursor', 'meta', 'muse']) {

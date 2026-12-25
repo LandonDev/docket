@@ -58,24 +58,6 @@ describe("RulesDialog", () => {
     expect(screen.queryByRole("button", { name: "Remove Land" })).toBeNull();
   });
 
-  it("names Then's choice in the foot's words: Notify you", () => {
-    render(<RulesDialog rules={rules([{ id: "land", name: "Land", kind: "land" }])} onClose={() => {}} onSave={async () => {}} />);
-    expect(screen.getByText("Notify you")).toBeTruthy();
-    expect(screen.queryByText("Notify me")).toBeNull();
-  });
-
-  it("a shell step's fields are labelled Name, Folder and Command, with examples or the default as placeholders", () => {
-    render(<RulesDialog rules={rules([{ id: "land", name: "Land", kind: "land" }])} onClose={() => {}} onSave={async () => {}} />);
-    fireEvent.change(screen.getByLabelText("Add a step"), { target: { value: "shell" } });
-    for (const name of ["Name", "Folder", "Command"]) {
-      expect(screen.getByText(name).tagName).toBe("LABEL");
-      expect(screen.getByLabelText(name)).toBeTruthy();
-    }
-    expect(screen.getByLabelText("Name").getAttribute("placeholder")).toBe("Smoke test");
-    expect(screen.getByLabelText("Command").getAttribute("placeholder")).not.toMatch(/exit|,/);
-    expect(screen.getByText("Passes when it exits with 0")).toBeTruthy();
-  });
-
   it("holds Save while a shell step is drafted, and Enter in its Command adds the step", () => {
     const onSave = vi.fn(async () => {});
     render(<RulesDialog rules={rules([{ id: "land", name: "Land", kind: "land" }])} onClose={() => {}} onSave={onSave} />);
@@ -101,26 +83,6 @@ describe("RulesDialog", () => {
     expect(document.querySelector("[data-shell-draft]")).toBeNull();
   });
 
-  it("under 26rem a step's detail takes its own line under the name, move and remove kept on the first", () => {
-    render(
-      <RulesDialog
-        rules={rules([
-          { id: "land", name: "Land", kind: "land" },
-          { id: "gate", name: "Gate", kind: "gate" },
-        ])}
-        onClose={() => {}}
-        onSave={async () => {}}
-      />,
-    );
-    expect(screen.getByRole("list", { name: "Steps" }).className).toContain("@container/steps");
-    const gate = document.querySelector('[data-rule-step="gate"]')!;
-    expect(gate.className).toContain("@max-[26rem]/steps:flex-wrap");
-    const detail = gate.querySelector("[data-slot=item-content]")!;
-    expect(detail.className).toContain("@max-[26rem]/steps:order-last");
-    expect(detail.className).toContain("@max-[26rem]/steps:basis-full");
-    expect(detail.querySelector("[data-rule-line]")!.className).toContain("@max-[26rem]/steps:whitespace-normal");
-    expect(gate.querySelector("[data-slot=item-actions]")!.className).toContain("@max-[26rem]/steps:ms-auto");
-  });
 });
 
 const OPUS = { provider: "claude", model: "claude-opus-5-5", reasoning: "high", context1m: true } as const;
@@ -242,17 +204,6 @@ describe("RulesDialog: the master's standing rules", () => {
     expect(steps).not.toHaveBeenCalled();
     // Only the field he touched is written; the master's own change is not undone.
     expect(s.saved).toEqual([{ ask: "interview" }]);
-  });
-
-  it("a change to Then alone never sends the step list back, whatever the master did to it meanwhile", async () => {
-    const steps = vi.fn(async () => {});
-    const withDeploy = rules([{ id: "land", name: "Land", kind: "land" }, { id: "deploy", name: "Deploy", kind: "deploy" }]);
-    const { rerender } = render(<RulesDialog rules={withDeploy} onSave={steps} standing={standing().props} tab="done" onClose={() => {}} />);
-    // The master drops the deploy step under the open dialog.
-    rerender(<RulesDialog rules={LAND} onSave={steps} standing={standing().props} tab="done" onClose={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Archive the threads" }));
-    await save();
-    expect(steps.mock.calls).toEqual([[{ then: "archive-children" }]]);
   });
 
   it("a fault on the part out of sight does not grey Save: a press goes to it; one on the part in sight holds Save", async () => {

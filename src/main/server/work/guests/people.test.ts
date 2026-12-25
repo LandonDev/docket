@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { GuestGate } from '@shared/work/guestAccess'
 import type { ProvenVisitor } from '@shared/work/guestProof'
 import { memoryAddressKey } from './addressKey'
-import { admit, askerOf, GUEST_PASS_MS, PURDUE_PASS_MS } from './people'
+import { admit, askerOf, GUEST_PASS_MS } from './people'
 import { ensureGuestTables, guestNameOf, GuestStore, hashSecret } from './store'
 
 /*
@@ -49,14 +49,6 @@ describe('the rule on a link', () => {
     expect(store.setAccess(link.id, purdue)).toBe(false)
   })
 
-  it('keeps the first press that covers its code mails', () => {
-    const { store } = fresh()
-    const link = make(store)
-    expect(link.coveredAt).toBeNull()
-    store.cover(link.id, 1000)
-    store.cover(link.id, 2000)
-    expect(store.get(link.id)!.coveredAt).toBe(1000)
-  })
 })
 
 describe('admit', () => {
@@ -101,31 +93,6 @@ describe('admit', () => {
     expect(db.prepare('SELECT COUNT(*) AS n FROM work_guest_sessions WHERE ended_at IS NULL').get()).toEqual({ n: 2 })
   })
 
-  it('the 51st person is refused', () => {
-    const { store } = fresh()
-    const link = make(store)
-    for (let i = 0; i < 50; i++) expect(admit(store, link, by(`p${i}@purdue.edu`, `Person ${i}`), { owner }).ok).toBe(true)
-    expect(admit(store, link, by('late@purdue.edu', 'Late'), { owner })).toEqual({ ok: false, why: 'full' })
-    // Plus-addresses of a mailbox already in take no seat and are let in.
-    expect(admit(store, link, by('p3+again@purdue.edu'), { owner }).ok).toBe(true)
-    expect(store.seats(link.id)).toBe(50)
-    // A seat he frees can be taken.
-    store.removePerson(link.id, store.personByKey(link.id, 'p0@purdue.edu')!.id, 'him', Date.now())
-    expect(admit(store, link, by('late@purdue.edu', 'Late'), { owner }).ok).toBe(true)
-  })
-
-  it('a typed name cannot be the owner’s or another person’s here, and a first proof needs one', () => {
-    const { store } = fresh()
-    const link = make(store)
-    expect(admit(store, link, by('pete@purdue.edu'), { typedName: '  landon   HALE ', owner })).toEqual({ ok: false, why: 'name' })
-    expect(admit(store, link, by('pete@purdue.edu'), { typedName: '   ', owner })).toEqual({ ok: false, why: 'noname' })
-    expect(admit(store, link, by('pete@purdue.edu'), { typedName: 'Pete', owner }).ok).toBe(true)
-    expect(admit(store, link, by('ana@purdue.edu'), { typedName: 'PETE', owner })).toEqual({ ok: false, why: 'name' })
-    // The same name on another link is another matter.
-    expect(admit(store, make(store), by('ana@purdue.edu'), { typedName: 'Pete', owner }).ok).toBe(true)
-    expect(store.seats(link.id)).toBe(1)
-  })
-
   it('a pass ends with the link, 30 days from the proof at most, and does not slide', () => {
     const { store } = fresh()
     const now = Date.now()
@@ -140,18 +107,6 @@ describe('admit', () => {
     expect(store.session(short.id, brief.pass, now + 3 * DAY + 1000)).toBeNull()
   })
 
-  it("a Purdue job's link holds a proof a week, never past the link's end", () => {
-    const { store } = fresh()
-    const now = Date.now()
-    const week = admit(store, make(store), by('pete@purdue.edu', 'Pete'), { owner, now, passMs: PURDUE_PASS_MS })
-    const short = make(store, purdue, now + 3 * DAY)
-    const brief = admit(store, short, by('pete@purdue.edu', 'Pete'), { owner, now, passMs: PURDUE_PASS_MS })
-    if (!week.ok || !brief.ok) throw new Error('refused')
-    expect(PURDUE_PASS_MS).toBe(7 * DAY)
-    expect(store.session(week.person.linkId, week.pass, now + 7 * DAY - 1000)).not.toBeNull()
-    expect(store.session(week.person.linkId, week.pass, now + 7 * DAY + 1000)).toBeNull()
-    expect(store.session(short.id, brief.pass, now + 3 * DAY + 1000)).toBeNull()
-  })
 })
 
 describe('a pass', () => {

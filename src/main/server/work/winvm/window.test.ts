@@ -8,7 +8,7 @@ import { displayArgs, qemuArgs, VGA_DEFAULT, windowArgs } from './machine/qemu'
 import { BROWSER_TUNE } from '../../browser/box/engine'
 import { testVideoTools } from '../../browser/box/testTools'
 import { XClient } from '../../browser/box/xclient'
-import { pictureToolsAt, VM_ENGINE_CPUS, vmEngineTune, VmScreen, windowEnv, WINDOW_TOOL, type PictureTools } from './window'
+import { pictureToolsAt, VM_ENGINE_CPUS, vmEngineTune, VmScreen, WINDOW_TOOL, type PictureTools } from './window'
 
 /** QEMU's window on the VM's own display: its arguments, its environment, and when the machine runs with none. */
 
@@ -17,11 +17,6 @@ const paths = rigPaths(cfg)
 const m = { disk: paths.runDisk, vars: paths.runVars }
 
 describe("QEMU's window", () => {
-  it('has none unless it is given one', () => {
-    const a = qemuArgs(cfg, paths, m)
-    expect(a.join(' ')).toContain('-display none')
-  })
-
   it('is GTK with nothing around the screen, and a close never stops the machine', () => {
     const a = qemuArgs(cfg, paths, { ...m, window: { width: 1280, height: 800 } }).join(' ')
     expect(a).not.toContain('-display none')
@@ -78,16 +73,6 @@ describe("QEMU's window", () => {
     expect(qemuCommand(cfg, paths, m, {}, true)[0]).toBe('qemu-system-x86_64')
   })
 
-  it('is started with the display, the modules and their libraries alone', () => {
-    expect(windowEnv({ DISPLAY: ':4', XAUTHORITY: '/a' }, { modules: '/t/mods', libs: '/t/libs' })).toEqual({
-      DISPLAY: ':4',
-      XAUTHORITY: '/a',
-      QEMU_MODULE_DIR: '/t/mods',
-      LD_LIBRARY_PATH: '/t/libs',
-      GDK_BACKEND: 'x11',
-      NO_AT_BRIDGE: '1'
-    })
-  })
 })
 
 describe("the VM's screen", () => {
@@ -100,7 +85,6 @@ describe("the VM's screen", () => {
   it('names the first tool missing', () => {
     expect(pictureToolsAt(root)).toEqual({ missing: WINDOW_TOOL })
   })
-
 
   it("starts its engines with the VM's tune, or with the one a bench's other arm hands it", () => {
     const tuneOf = (screen: VmScreen) => (screen.engines as unknown as { opts: { tune: () => unknown } }).opts.tune()

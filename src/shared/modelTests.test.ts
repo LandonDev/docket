@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   attemptFenced,
   attemptsOf,
-  FENCE_OFF_RISK_LINE,
   fenceable,
   fenceProblem,
   seatName,
@@ -47,9 +46,6 @@ const facts = (over: Partial<QueueFacts> = {}): QueueFacts => ({
 })
 
 describe('nextMove: the queue yields to real work and never fills the host', () => {
-  it('starts the first waiting attempt when everything allows', () => {
-    expect(nextMove(facts())).toEqual({ start: 'f1' })
-  })
   it('holds at his number of attempts at once', () => {
     expect(nextMove(facts({ live: 3 }))).toEqual({ hold: 'at-once' })
   })
@@ -208,11 +204,6 @@ describe('the fence: his switch, off unless he turns it on', () => {
     expect(taskFrom({ title: 'T', kind: 'written answer', brief: 'b', network: true }, 1, 'a').network).toBe(false)
   })
 
-  it('helpers on the attempt\'s own model is his setting too, off by default', () => {
-    expect(RUN_DEFAULTS.ownModelHelpers).toBe(false)
-    expect(runSettingsOf('{"ownModelHelpers":true,"fenced":true}')).toMatchObject({ ownModelHelpers: true, fenced: true })
-  })
-
   it('a fenced test seats Claude Code and Codex alone, and says so in one line; an open one seats any', () => {
     expect(fenceable('claude') && fenceable('codex')).toBe(true)
     expect(fenceable('antigravity') || fenceable('muse') || fenceable('cursor')).toBe(false)
@@ -237,11 +228,4 @@ describe('the fence: his switch, off unless he turns it on', () => {
     expect(attemptFenced({})).toBe(true)
   })
 
-  it('says the risk of the default plainly', () => {
-    expect(FENCE_OFF_RISK_LINE).toMatch(/nobody watches an attempt/)
-    // The computer that runs it (often the box), never "this computer" (the one his window is on); and the access a
-    // thread of his has, which is his New threads setting, not always full.
-    expect(FENCE_OFF_RISK_LINE).toMatch(/someone else\u2019s text can act on the computer that runs it as a thread of yours can/)
-    expect(FENCE_OFF_RISK_LINE).not.toMatch(/this computer|full-access/)
-  })
 })

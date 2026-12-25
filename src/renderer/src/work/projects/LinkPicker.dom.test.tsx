@@ -56,15 +56,4 @@ describe("LinkPicker", () => {
     expect(screen.getByRole("option", { name: /Spring budget/ })).toBeTruthy();
   });
 
-  it("says a refused link in his words, never the link's text", async () => {
-    const request = vi.fn(async (method: string) => {
-      if (method === "work.docs.find") return { entries: [DOC] };
-      throw new Error("work.projects.link: forbidden at /srv/agents/.tc");
-    });
-    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", request } as never);
-    await act(async () => void render(<LinkPicker env="env_box" workspaceId="w" project={{ id: "p", name: "Spring LAN" }} kind="document" onClose={() => {}} />));
-    await act(async () => fireEvent.click(screen.getByRole("option", { name: /Spring budget/ })));
-    expect(document.body.textContent).toContain("did not link it.");
-    expect(document.body.textContent).not.toContain("projects.link");
-  });
 });

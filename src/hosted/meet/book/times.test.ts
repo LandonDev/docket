@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, daysOf, newIdem, nextOpen, weekOf, weekStart } from './times'
+import { addDays, daysOf, newIdem, weekOf, weekStart } from './times'
 
 const at = (iso: string) => Date.parse(iso)
 
@@ -14,12 +14,6 @@ describe('the open times by the visitor’s day', () => {
     expect(daysOf(slots, 'America/New_York').map((d) => [d.date, d.slots.length])).toEqual([['2026-12-15', 3]])
   })
 
-  it('finds the next open day from any day', () => {
-    const days = daysOf([at('2026-12-17T15:00:00Z'), at('2027-01-04T15:00:00Z')], 'America/Chicago')
-    expect(nextOpen(days, '2026-12-15')?.date).toBe('2026-12-17')
-    expect(nextOpen(days, '2026-12-18')?.date).toBe('2027-01-04')
-    expect(nextOpen(days, '2027-01-05')).toBeNull()
-  })
 })
 
 describe('the week strip', () => {

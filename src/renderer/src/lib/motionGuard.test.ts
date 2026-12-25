@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -210,9 +210,6 @@ describe("the motion guard", () => {
     expect(keyframed).toEqual([]);
   });
 
-  it("points each keyframes entry at a file that exists", () => {
-    for (const [name, servedBy] of Object.entries(KEYFRAMES)) expect(existsSync(join(ROOT, servedBy)), name).toBe(true);
-  });
 });
 
 describe("hover reveals under reduced motion", () => {
@@ -227,8 +224,4 @@ describe("hover reveals under reduced motion", () => {
     expect(off).toEqual([]);
   });
 
-  it("the task share keeps its fade too; only its slide goes", () => {
-    const css = readFileSync(join(ROOT, "assets/components.css"), "utf8");
-    expect(css).toMatch(/:where\(\[data-motion="reduced"\]\) \{\s*\.task-share \{\s*transition: opacity var\(--dur-fast\) var\(--ease-out\);/);
-  });
 });

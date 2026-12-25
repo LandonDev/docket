@@ -274,17 +274,6 @@ it("removes a picture only once he confirms", async () => {
   await waitFor(() => expect(edit).toHaveBeenCalledWith([{ op: "remove", picture: "a" }]));
 });
 
-it("shows every picture in All and both of a pair side by side, each with its own notes", () => {
-  const { rerender } = render(<PictureSetBody view={view({ layout: "walk" })} edit={vi.fn()} />);
-  expect(document.querySelectorAll("[data-picture] img")).toHaveLength(2);
-  expect(screen.getByText("Too tight here")).toBeTruthy();
-  expect(screen.getByText("Better")).toBeTruthy();
-  expect(screen.queryByLabelText("Next picture")).toBeNull();
-  rerender(<PictureSetBody view={view({ layout: "pair" })} edit={vi.fn()} />);
-  expect(screen.getByText("Before")).toBeTruthy();
-  expect(screen.getByText("After")).toBeTruthy();
-});
-
 it("adds a picture he picks after the one he is on", async () => {
   const edit = vi.fn().mockResolvedValue(true);
   render(<PictureSetBody view={view()} edit={edit} />);

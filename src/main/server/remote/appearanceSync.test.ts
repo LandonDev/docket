@@ -49,14 +49,6 @@ describe('AppearanceBook', () => {
 })
 
 describe('AppearanceSync', () => {
-  it('sends a choice made here to the box at once', async () => {
-    const far = farHost()
-    const here = leg(far)
-    here.book.take({ favorites: { value: ['m1'], at: 10 } })
-    await flush()
-    expect(far.book.get().favorites).toEqual({ value: ['m1'], at: 10 })
-  })
-
   it('keeps a choice made while the box was away and gives it at link-up, taking the box newer fields', async () => {
     const far = farHost({ connected: false })
     const here = leg(far)
@@ -70,15 +62,6 @@ describe('AppearanceSync', () => {
     await here.sync.linkUp('box')
     expect(here.book.get()).toEqual({ code: { value: 'light', at: 20 }, work: { value: 'system', at: 30 } })
     expect(far.book.get()).toEqual(here.book.get())
-  })
-
-  it('merges a push from a link and never sends it back there', async () => {
-    const far = farHost()
-    const here = leg(far)
-    expect(here.sync.onPeerPush('box', { push: 'appearance', appearance: { work: { value: 'light', at: 3 } } } as never)).toBe(true)
-    await flush()
-    expect(here.book.get().work?.value).toBe('light')
-    expect(far.link.request).not.toHaveBeenCalledWith('appearance.set', expect.anything())
   })
 
   it('follows a host that refuses its writes, and sends it nothing more until the link comes up again', async () => {

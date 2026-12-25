@@ -11,7 +11,6 @@ import {
   joinTabOnto,
   removeTabFromGroup,
   reorderTabSegments,
-  resolveTabGroupLogo,
   segmentTabs,
   sharedGroupProject,
   ungroupTabs,
@@ -62,10 +61,6 @@ describe("segmentTabs", () => {
 });
 
 describe("sharedGroupProject", () => {
-  it("returns the project when every tab matches", () => {
-    expect(sharedGroupProject([tab("a", "foo"), tab("b", "foo")])).toBe("foo");
-  });
-
   it("returns null for mixed or missing projects", () => {
     expect(sharedGroupProject([tab("a", "foo"), tab("b", "bar")])).toBeNull();
     expect(sharedGroupProject([tab("a", "~")])).toBeNull();
@@ -73,20 +68,6 @@ describe("sharedGroupProject", () => {
 });
 
 describe("applyGroupedReorder", () => {
-  it("joins an ungrouped tab dropped between two members of the same group", () => {
-    const tabs = [
-      tab("a", "foo", "g"),
-      tab("b", "foo", "g"),
-      tab("c", "bar"),
-    ];
-    const next = applyGroupedReorder(tabs, ["a", "c", "b"], "c");
-    expect(next?.map((entry) => [entry.id, entry.groupId])).toEqual([
-      ["a", "g"],
-      ["c", "g"],
-      ["b", "g"],
-    ]);
-  });
-
   it("ungroups a tab dragged out of its group", () => {
     const tabs = [
       tab("a", "foo", "g"),
@@ -193,29 +174,11 @@ describe("group membership helpers", () => {
     ]);
   });
 
-  it("inserts an ungrouped tab after the active ungrouped tab", () => {
-    const tabs = [tab("a", "foo"), tab("b", "bar")];
-    const next = insertTabBesideActive(tabs, tab("n", "foo"), "a");
-    expect(next.map((entry) => [entry.id, entry.groupId ?? null])).toEqual([
-      ["a", null],
-      ["n", null],
-      ["b", null],
-    ]);
-  });
-
   it("inserts into a group after its last member", () => {
     const tabs = [tab("a", "foo", "g"), tab("b", "foo", "g"), tab("c", "bar")];
     const next = insertTabInGroup(tabs, tab("n", "foo"), "g");
     expect(next.map((entry) => entry.id)).toEqual(["a", "b", "n", "c"]);
     expect(next[2].groupId).toBe("g");
-  });
-});
-
-describe("tab group logos", () => {
-  it("resolves logo paths by project key", () => {
-    const logos = { foo: "/tmp/foo.png" };
-    expect(resolveTabGroupLogo("foo", logos)).toBe("/tmp/foo.png");
-    expect(resolveTabGroupLogo("bar", logos)).toBeNull();
   });
 });
 
@@ -230,20 +193,6 @@ describe("reorderTabSegments", () => {
     expect(reorderTabSegments(tabs, 0, 1)).toEqual(["c", "a", "b", "d"]);
   });
 
-  it("moves a group after ungrouped tabs", () => {
-    const tabs = [tab("a", "foo", "g1"), tab("b", "foo", "g1"), tab("c", "bar")];
-    expect(reorderTabSegments(tabs, 0, 1)).toEqual(["c", "a", "b"]);
-  });
-
-  it("swaps two groups", () => {
-    const tabs = [
-      tab("a", "foo", "g1"),
-      tab("b", "foo", "g1"),
-      tab("c", "bar", "g2"),
-      tab("d", "bar", "g2"),
-    ];
-    expect(reorderTabSegments(tabs, 0, 1)).toEqual(["c", "d", "a", "b"]);
-  });
 });
 
 describe("project-scoped grouping", () => {

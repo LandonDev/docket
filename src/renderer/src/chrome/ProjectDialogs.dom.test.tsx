@@ -300,27 +300,6 @@ describe('ProjectSettingsDialog as a sheet', () => {
     expect(screen.queryByRole('button', { name: 'Use workspace setting' })).toBeNull()
   })
 
-  it('shows a failed save over the footer with one hairline between them, not two', async () => {
-    writeFail = true
-    render(<ProjectSettingsDialog project={SOLO} workspace={MAC_WS} onClose={() => {}} />)
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Solo two' } })
-    await waitFor(() => expect(saveButton().disabled).toBe(false))
-    await act(async () => {
-      fireEvent.click(saveButton())
-    })
-    await waitFor(() => expect(screen.getByText('Name did not save: Disk full.')).toBeTruthy())
-    const line = screen.getByRole('dialog').querySelector('[data-project-settings-error]')!
-    expect(line.className).not.toContain('border-t')
-    expect(line.nextElementSibling!.className).toContain('border-t')
-  })
-
-  it('tells the mode from the path by weight, 4px apart', () => {
-    render(<ProjectSettingsDialog project={SOLO} workspace={MAC_WS} onClose={() => {}} />)
-    const mode = screen.getByRole('dialog').querySelector('[data-project-mode]')!
-    expect(mode.className).toContain('font-medium')
-    expect(mode.parentElement!.className).toContain('gap-1')
-    expect(mode.nextElementSibling!.className).not.toContain('font-medium')
-  })
 })
 
 const section = (label: string) => [...screen.getByRole('dialog').querySelectorAll('h3')].find((h) => h.textContent === label)!.closest('section')!

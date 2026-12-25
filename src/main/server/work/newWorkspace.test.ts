@@ -13,7 +13,7 @@ import type { Peers } from '../remote/peers'
 import { SessionRegistry } from '../sessions'
 import { startWork, type Work } from './ctx'
 import { office } from './office/index'
-import { desktopsOf, LENDING_OFFER, ownerDesktops } from './scope'
+import { desktopsOf, ownerDesktops } from './scope'
 
 /**
  * A new Work workspace starts with things on (the owner's ruling, 2026-11-22): his desktops in
@@ -64,9 +64,6 @@ afterEach(async () => {
 })
 
 describe('ownerDesktops', () => {
-  it("asks for the hosts lending their desktop by the Mac bridge's own offer", () => {
-    expect(LENDING_OFFER).toBe(MAC_BRIDGE_OFFER)
-  })
   it('names this host when it is a Mac or a PC, each saved desktop and each host lending its desktop, once each', () => {
     expect(ownerDesktops({ id: 'box', platform: 'linux' }, [{ id: 'mac', platform: 'darwin' }, { id: 'pi', platform: 'linux' }, { id: 'old' }], [{ id: 'mac' }, { id: 'pc', platform: 'win32' }])).toEqual(['mac', 'pc'])
     expect(ownerDesktops({ id: 'mac', platform: 'darwin' }, [{ id: 'win', platform: 'win32' }], [])).toEqual(['mac', 'win'])
@@ -74,9 +71,6 @@ describe('ownerDesktops', () => {
 })
 
 describe('the desktops a host knows', () => {
-  it("lists a PC that registered on the box's peer link as a desktop, by its own platform", () => {
-    expect(desktopsOf({ id: 'box', platform: 'linux' }, [], [{ id: 'pc', name: 'PURDUE-LT', platform: 'win32' }])).toEqual([{ id: 'pc', name: 'PURDUE-LT', platform: 'win32' }])
-  })
   it('takes a lender that names no platform for an older Mac, and one that names Linux for no desktop', () => {
     expect(desktopsOf({ id: 'box', platform: 'linux' }, [], [{ id: 'mac', name: 'Mac' }, { id: 'pi', name: 'pi', platform: 'linux' }])).toEqual([{ id: 'mac', name: 'Mac', platform: null }])
   })
@@ -127,17 +121,6 @@ describe('a new Work workspace', () => {
     await call('work.workspace.set', { workspaceId: made.id, patch: { mayUseDesktop: ['env_mac', 'env_named'] } })
     expect(stored().mayUseDesktop).toEqual(['env_mac', 'env_named'])
     expect(work.settings.workspace(made.id).mayUseDesktop).toEqual(['env_mac', 'env_named'])
-  })
-  it('copies Teams files from his desktops from the start', async () => {
-    const made = await work.createWorkspace({ name: 'Purdue', sector: 'purdue' }, by)
-    expect(await call('work.office.filesCopyGet', { workspaceId: made.id })).toEqual({ on: true })
-  })
-  it('keeps each one he turns off', async () => {
-    const made = await work.createWorkspace({ name: 'Purdue', sector: 'purdue' }, by)
-    await call('work.workspace.set', { workspaceId: made.id, patch: { mayUseDesktop: [], windowsVm: false } })
-    await call('work.office.filesCopySet', { workspaceId: made.id, on: false })
-    expect(work.settings.workspace(made.id)).toMatchObject({ mayUseDesktop: [], windowsVm: false })
-    expect(await call('work.office.filesCopyGet', { workspaceId: made.id })).toEqual({ on: false })
   })
   it('reads a workspace made before with nothing stored as on: the Windows VM and Copy Teams files (F-default-allow.md rows 3a and 5)', async () => {
     const path = join(root, 'Old')

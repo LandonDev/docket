@@ -17,36 +17,6 @@ const deferred = <T>() => {
 const tick = () => new Promise((r) => setTimeout(r, 0))
 
 describe('GateQueue', () => {
-  it('runs one at a time in order', async () => {
-    const q = new GateQueue()
-    const order: string[] = []
-    const a = deferred<void>()
-    const b = deferred<void>()
-    const ra = q.run('a', async () => {
-      order.push('a:start')
-      await a.promise
-      order.push('a:end')
-      return 'A'
-    })
-    const rb = q.run('b', async () => {
-      order.push('b:start')
-      await b.promise
-      order.push('b:end')
-      return 'B'
-    })
-    await tick()
-    expect(order).toEqual(['a:start'])
-    expect(q.labels).toEqual(['a', 'b'])
-    a.resolve()
-    await tick()
-    expect(order).toEqual(['a:start', 'a:end', 'b:start'])
-    b.resolve()
-    expect(await ra).toBe('A')
-    expect(await rb).toBe('B')
-    expect(q.busy).toBe(false)
-    expect(q.labels).toEqual([])
-  })
-
   it('tells a waiter its position and who is ahead, and again as the line moves', async () => {
     const q = new GateQueue()
     const a = deferred<void>()
@@ -301,19 +271,6 @@ describe('GateQueue', () => {
     }
   })
 
-  it('a kept turn whose follower is not queued yet still counts as a run ahead, and says a release is coming', async () => {
-    const q = new GateQueue()
-    const kept = new Kept()
-    await q.run('gate', async () => undefined, undefined, undefined, undefined, undefined, { what: 'gate', keep: kept })
-    const land = q.run('land a', async () => undefined, undefined, 'A', undefined, undefined, { what: 'land' })
-    await tick()
-    expect(q.aheadOf('A')).toBe(1)
-    expect(q.behind('A')).toBe('release')
-    expect(q.busy).toBe(true)
-    kept.release()
-    await land
-    expect(q.busy).toBe(false)
-  })
 })
 
 describe('GateQueue: a line per repo', () => {

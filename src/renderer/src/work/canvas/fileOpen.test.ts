@@ -68,7 +68,7 @@ vi.mock("./store", () => ({
 }));
 
 import { forgetAttachmentSettings } from "../../lib/attachmentUpload";
-import { inPlace, inside, openFiles, sortFiles, type OutsideFile } from "./fileOpen";
+import { inPlace, inside, openFiles, type OutsideFile } from "./fileOpen";
 
 const onMac = (path: string, text: string): OutsideFile => {
   host.files.set(path, new TextEncoder().encode(text));
@@ -84,17 +84,6 @@ beforeEach(() => {
   opened.length = 0;
   selected.length = 0;
   forgetAttachmentSettings();
-});
-
-describe("sortFiles", () => {
-  it("asks the registry which kind shows each file, and keeps the rest apart", () => {
-    const { shows, unknown } = sortFiles([{ name: "Budget.xlsx" }, { name: "site.zip", type: "application/zip" }, { name: "Brief.pdf" }]);
-    expect(shows.map((s) => [s.file.name, s.kind])).toEqual([
-      ["Budget.xlsx", "sheet"],
-      ["Brief.pdf", "pdf"],
-    ]);
-    expect(unknown.map((f) => f.name)).toEqual(["site.zip"]);
-  });
 });
 
 describe("in place", () => {

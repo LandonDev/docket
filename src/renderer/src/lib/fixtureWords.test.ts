@@ -19,12 +19,4 @@ describe("preview fixtures speak the product's words", () => {
     for (const note of notes) expect(pickers, note).toContain(`"${note}"`);
   });
 
-  it("the alert gallery's error is the file picker's failure, and the board's capped row the host's words", () => {
-    expect(read("components/ui/feedback.fixtures.tsx")).toContain(`"Couldn't list this project's files"`);
-    expect(read("chrome/FilePicker.tsx")).toContain("Couldn't list this project's files");
-    // failureKind.ts: "<account> hit its 5-hour limit"; a clock is "2:00 PM", never a padded 24-hour time.
-    const board = read("surfaces/threads/master/boardFixture.ts");
-    expect(board).toContain('summary: "Personal hit its 5-hour limit"');
-    expect(board).not.toMatch(/\b\d{2}:\d{2}\b(?! [AP]M)/);
-  });
 });

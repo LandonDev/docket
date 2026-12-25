@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { MemoryEntry } from '@shared/contract-memory'
+import { watchLoop } from '../loopBlock.testkit'
 import { listMemory } from './memorySet'
 import { MEMORY_EXCHANGE_MAX_ENTRIES, MEMORY_LATER, MemorySync, type MemorySyncDeps } from './memorySync'
 
@@ -46,6 +47,7 @@ const receiver = (over: Partial<MemorySyncDeps> = {}): MemorySync =>
     hostName: () => 'box',
     log: () => undefined,
     pressure: async () => 0,
+    lag: () => 0,
     ...over
   })
 
@@ -70,13 +72,8 @@ const exchange = (sync: MemorySync, list = entries, from = 'env_mac') =>
 describe('a memory exchange', () => {
   it('leaves the loop no block of 100 ms over 20,000 files on a slow disk', async () => {
     const sync = receiver()
-    let longest = 0
-    let last = performance.now()
-    const beat = setInterval(() => {
-      const now = performance.now()
-      longest = Math.max(longest, now - last)
-      last = now
-    }, 5)
+    const longest = watchLoop()
+    let block = 0
     slow.on = true
     slow.calls = 0
     try {
@@ -84,16 +81,17 @@ describe('a memory exchange', () => {
       expect(answer.pull).toHaveLength(FILES)
     } finally {
       slow.on = false
-      clearInterval(beat)
-      // The block still under way when the work ends has had no beat after it: counted here.
-      longest = Math.max(longest, performance.now() - last)
+      block = longest()
     }
     expect(slow.calls).toBe(0)
-    expect(longest).toBeLessThan(100)
+    expect(block).toBeLessThan(100)
   }, 300_000)
 
   it('asks a second driver to come back later while one is under way', async () => {
-    const sync = receiver()
+    // a home of its own: what is asked here is the turn-taking, not the 20,000 files
+    const empty = join(root, 'empty')
+    mkdirSync(empty)
+    const sync = receiver({ home: () => empty })
     const first = exchange(sync, entries.slice(0, 100), 'env_mac')
     await expect(exchange(sync, entries.slice(0, 100), 'env_pc')).rejects.toThrow(MEMORY_LATER)
     await first

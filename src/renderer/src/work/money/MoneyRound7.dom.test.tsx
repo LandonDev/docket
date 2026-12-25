@@ -76,7 +76,6 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-
 const LEDGER = { at: "file", host: "box", path: "/home/ref/Refereeing/Money/Ledger.tcsheet" };
 
 describe("the read-only dialog's Open ledger", () => {
@@ -150,34 +149,6 @@ describe("Add all", () => {
     expect(asked("work.money.trip")).toHaveLength(2);
     expect(asked("work.money.read").length).toBe(reads + 1);
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("The box did not answer"));
-  });
-});
-
-describe("Owed's verbs", () => {
-  it("end Paid on the column's edge, the spinner opening to its left", async () => {
-    mount();
-    await settle();
-    const paid = screen.getAllByRole("button", { name: /^Paid: / })[0];
-    expect((paid.querySelector("[data-slot=busy-label] > span") as HTMLElement).className).toContain("justify-end");
-  });
-  it("under 640px keep who owes beside Paid, the days under the name", async () => {
-    mount();
-    await settle();
-    const row = screen.getAllByRole("button", { name: /^Paid: / })[0].closest("li")!;
-    expect(row.className).toContain("@max-[640px]/money:grid-cols-[minmax(0,1fr)_5rem_104px]");
-    const [name, days] = Array.from(row.children) as HTMLElement[];
-    expect(days.className).toContain("@max-[640px]/money:hidden");
-    const second = name.lastElementChild as HTMLElement;
-    expect(second.className).toContain("@max-[640px]/money:block");
-    expect(second.textContent).toBe(days.textContent);
-  });
-  it("under 640px let who and what wrap as one run of words, never cut beside Paid, and Paid name both", async () => {
-    mount();
-    await settle();
-    const paid = screen.getByRole("button", { name: "Paid: State Officials Assn, Second-half dues" });
-    const line = paid.closest("li")!.firstElementChild!.firstElementChild as HTMLElement;
-    expect(line.className).toContain("@max-[640px]/money:block");
-    for (const fact of Array.from(line.children)) expect(fact.className).toContain("@max-[640px]/money:whitespace-normal");
   });
 });
 

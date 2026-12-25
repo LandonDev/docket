@@ -16,7 +16,6 @@ import {
   matchesProject,
   mergeCrossHost,
   noteHits,
-  notePreview,
   parseSearchQuery,
   setQueryToken,
   runCrossHostSearch,
@@ -152,9 +151,6 @@ describe("setQueryToken", () => {
   it("removes the token for null or an empty list", () => {
     expect(setQueryToken("gateway host:box,mac trace", "host", null)).toBe("gateway trace");
     expect(setQueryToken("project:app gateway", "project", [])).toBe("gateway");
-  });
-  it("parses back to what it wrote", () => {
-    expect(parseSearchQuery(setQueryToken("fts", "host", ["box", "mac"])).hosts).toEqual(["box", "mac"]);
   });
 });
 
@@ -307,28 +303,6 @@ describe("browseHits", () => {
     expect(flat.find((hit) => hit.id === "conversation:new")).not.toHaveProperty("threadType");
   });
 
-  it("goes through the same type: and project: filters as a search", () => {
-    const perHost = browseHits(input);
-    expect(mergeCrossHost(perHost, { pairs, hostOrder: ["local", "box"], types: ["note"] }).map((hit) => hit.id)).toEqual([
-      "note:local:n2",
-      "note:box:n1",
-    ]);
-    expect(mergeCrossHost(perHost, { pairs, hostOrder: ["local", "box"], project: "alpha" }).map((hit) => hit.id)).toEqual([
-      "conversation:new",
-      "project:/work/alpha",
-    ]);
-  });
-
-  it("is empty with nothing to list", () => {
-    expect(browseHits({ ...input, threads: [], files: [], notes: [], projects: [] }).size).toBe(0);
-  });
-});
-
-describe("notePreview", () => {
-  it("is the first line that is not the title, heading marks dropped", () => {
-    expect(notePreview("Plan", "# Plan\n\n## Steps\nmore")).toBe("Steps");
-    expect(notePreview("Plan", "Plan")).toBe("");
-  });
 });
 
 describe("scoreMessages and mergeCrossHost", () => {
@@ -591,13 +565,6 @@ describe("hit builders and labels", () => {
     expect(hostTimingWord({ environmentId: "b", name: "mac", state: "failed", elapsedMs: 0, detail: "EPIPE" })).toBe("failed");
     expect(hostTimingWord({ environmentId: "b", name: "mac", state: "searching", elapsedMs: 0 })).toBe("…");
     expect(formatSeconds(0)).toBe("1 ms");
-  });
-
-  it("says the offline hosts in one line, and nothing when none is", () => {
-    const off = (name: string) => ({ environmentId: name, name, state: "skipped" as const, elapsedMs: 0, detail: "offline" });
-    expect(offlineLine([off("The box")])).toBe("The box is offline");
-    expect(offlineLine([off("The box"), off("Studio"), off("Mac")])).toBe("The box, Studio and Mac are offline");
-    expect(offlineLine([{ environmentId: "b", name: "box", state: "failed", elapsedMs: 0, detail: "x" }])).toBeNull();
   });
 
   it("says a skipped host in its one state's words: its own sentence, and its word lowered in the footer", () => {

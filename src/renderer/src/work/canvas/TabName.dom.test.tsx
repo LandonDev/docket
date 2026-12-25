@@ -10,25 +10,6 @@ import { TabName } from "./TabName";
 
 afterEach(cleanup);
 
-describe("a tab's name", () => {
-  it("gives way whole under the room of a letter and its ellipsis, and stays the tab's name", () => {
-    render(
-      <button role="tab">
-        <TabName name="Ballroom contract.pdf" titleRef={() => undefined} />
-      </button>,
-    );
-    const name = screen.getByText("Ballroom contract.pdf");
-    expect(name.className.split(" ")).toEqual(expect.arrayContaining(["truncate", "@max-[1.25rem]/tab-name:sr-only"]));
-    expect(name.parentElement!.className.split(" ")).toContain("@container/tab-name");
-    // The copy that sizes the tab is a ::before, so the name is in the page once and is the tab's name.
-    const box = name.parentElement!.parentElement!;
-    expect(box.getAttribute("data-tab-name")).toBe("Ballroom contract.pdf");
-    expect(box.className).toContain("before:content-[attr(data-tab-name)]");
-    expect(box.className).toContain("before:invisible");
-    expect(screen.getByRole("tab", { name: "Ballroom contract.pdf" })).toBeTruthy();
-  });
-});
-
 describe("a tab's name among tabs that share a start", () => {
   it("is cut in its middle: the start gives way first and the end that differs stays", () => {
     render(
@@ -63,14 +44,6 @@ describe("a tab's name among tabs that share a start", () => {
     expect(screen.getByText("Sponsors").className.split(" ")).toContain("truncate");
   });
 
-  it("is cut at its end when nothing is shared", () => {
-    render(
-      <button role="tab">
-        <TabName name="Events" keep={null} titleRef={() => undefined} />
-      </button>,
-    );
-    expect(screen.getByText("Events").className.split(" ")).toContain("block");
-  });
 });
 
 describe("a name cut where it differs", () => {

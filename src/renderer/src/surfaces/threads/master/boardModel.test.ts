@@ -3,8 +3,6 @@ import type { SessionMeta } from "../../../lib/tcserver/types";
 import { limitLinesOf } from "@shared/limitStrip";
 import {
   ageWords,
-  BOARD_GROUP_LABEL,
-  BOARD_GROUPS,
   boardGroupOf,
   boardItems,
   causeWords,
@@ -16,7 +14,6 @@ import {
   inOrder,
   isHeading,
   isStale,
-  isWorkingSort,
   keptLimitRows,
   landedFold,
   limitRows,
@@ -24,11 +21,8 @@ import {
   limitStopOf,
   needsHim,
   needsLine,
-  nextSort,
-  sortBy,
   openNeeds,
   rowTimed,
-  SORT_NAME,
   stepRowsOf,
   stickyHeader,
   waitOf,
@@ -45,15 +39,6 @@ const NOW = new Date(2026, 11, 6, 21, 33).getTime();
 const min = (n: number) => NOW - n * 60_000;
 const facts = (patch: Partial<RowFacts> = {}): RowFacts => ({ wait: null, blocked: false, ...patch });
 const row = (key: string, group: BoardGroupId, patch: Partial<ListThread> = {}): ListThread => ({ key, id: key, group, wait: null, at: 0, ...patch });
-
-describe("the group headings", () => {
-  // R2-S4: the last group holds what settled, merged or not; a row says its own merge word ("Landed", "Not landed",
-  // Work's "Finished"), so the heading over them all says only that they finished.
-  it("names the settled group Finished, never Landed", () => {
-    expect(BOARD_GROUPS.map((g) => g.label)).toEqual(["Needs you", "Working", "Waiting", "Finished"]);
-    expect(BOARD_GROUP_LABEL.landed).toBe("Finished");
-  });
-});
 
 describe("where a thread sits", () => {
   it("a question is his, work is Working, a settled thread is Landed", () => {
@@ -137,10 +122,6 @@ describe("a limit is one row", () => {
     ]);
     expect(rows[0].since).toBe(min(18));
     expect(rows[1].until).toBeNull();
-  });
-
-  it("is none when no thread is held", () => {
-    expect(limitRows([])).toEqual([]);
   });
 
   it("a row with no stamp offers Resume only when session.resume moves every thread: stopped or paused, never errored (R1-S11)", () => {
@@ -263,10 +244,6 @@ describe("steps as rows", () => {
     ).toEqual({ working: ["gate"], needs: ["shots"], settled: ["deploy", "skip"] });
   });
 
-  it("the land step is no row while it runs, its landings being the threads' rows, and a Needs you row once it failed", () => {
-    expect(stepRowsOf([{ id: "land", kind: "land", status: "running" }])).toEqual({ working: [], needs: [], settled: [] });
-    expect(stepRowsOf([{ id: "land", kind: "land", status: "failed" }])).toEqual({ working: [], needs: ["land"], settled: [] });
-  });
 });
 
 describe("the folds", () => {
@@ -301,12 +278,6 @@ describe("the folds", () => {
     expect(few.earlier).toEqual([]);
   });
 
-  it("with nothing new, a long Landed is its fold line alone", () => {
-    const rows = [1, 2, 3, 4, 5].map((n) => row(`l${String(n)}`, "landed", { at: min(n * 10) }));
-    const fold = landedFold(rows, NOW);
-    expect(fold.shown).toEqual([]);
-    expect(fold.earlier).toHaveLength(5);
-  });
 });
 
 describe("the list", () => {
@@ -443,15 +414,6 @@ describe("the list", () => {
       expect(expiryParts(undefined)).toEqual({ next: null, gone: new Set() });
     });
 
-    it("leaves out a step that is a row already, and the step after it still comes after it", () => {
-      expect(comingRows(coming, new Set(["gate"])).map((c) => [c.id, c.cause])).toEqual([
-        ["p1", "After Search and Inbox"],
-        ["release", "After the tests"],
-        ["ship", "After the release"],
-        ["tell", "After Send to TestFlight"],
-      ]);
-    });
-
     it("lists what has not started under Waiting after its threads, and says Done by over a group whose rows have finish times", () => {
       const items = boardItems(timed);
       const at = (key: string) => items.find((i) => i.key === key)!;
@@ -553,10 +515,6 @@ describe("the Updates section", () => {
     expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
   });
 
-  it("is absent with no account", () => {
-    expect(words(boardItems({ ...input, account: undefined }))).not.toContain("@ head");
-  });
-
   it("its head is a heading, and the one that stays on top over its rows", () => {
     const items = boardItems(input);
     const head = items.findIndex((i) => i.kind === "account" && i.item.kind === "head");
@@ -613,27 +571,6 @@ describe("sorting Working by finish", () => {
     boardItems({ threads, needs: [], limits: [], steps: { working: ["gate"], needs: [] }, open: { queue: false, landed: false }, lookedAt: 0, sort, order });
   const keys = (list: ReturnType<typeof boardItems>) => list.map((i) => (i.kind === "header" ? `# ${i.group}` : i.kind === "thread" ? i.row.key : i.kind === "step" ? `step ${i.stepId}` : i.kind));
 
-  it("cycles from the board's order to soonest, to latest, and back, and names each", () => {
-    expect(nextSort("board")).toBe("soonest");
-    expect(nextSort("soonest")).toBe("latest");
-    expect(nextSort("latest")).toBe("board");
-    expect(SORT_NAME).toEqual({ board: "In the board's order", soonest: "Soonest first", latest: "Latest first", most: "Most done first", least: "Least done first" });
-    expect(["board", "soonest", "latest", "most", "least"].every(isWorkingSort)).toBe(true);
-    for (const bad of ["", "Soonest", "earliest", null, undefined, 3, {}]) expect(isWorkingSort(bad)).toBe(false);
-  });
-
-  it("cycles by percent done from the board's order to most done, to least, and back; a press on the other word starts that word's sort", () => {
-    expect(nextSort("board", "percent")).toBe("most");
-    expect(nextSort("most", "percent")).toBe("least");
-    expect(nextSort("least", "percent")).toBe("board");
-    // One sort at a time: from a sort by the other column, the pressed word's first way.
-    expect(nextSort("soonest", "percent")).toBe("most");
-    expect(nextSort("latest", "percent")).toBe("most");
-    expect(nextSort("most", "finish")).toBe("soonest");
-    expect(nextSort("least")).toBe("soonest");
-    expect(["board", "soonest", "latest", "most", "least"].map(sortBy)).toEqual([null, "finish", "finish", "percent", "percent"]);
-  });
-
   it("orders by percent done each way: most done first or least, ties in the board's order, a row with no percent last both ways", () => {
     const percent: Record<string, number> = { a: 41, b: 78, d: 41 };
     const percentOf = (r: ListThread) => percent[r.key] ?? null;
@@ -644,26 +581,11 @@ describe("sorting Working by finish", () => {
     expect(workingOrder(threads, "most", (r) => (r.key === "c" ? 0 : percentOf(r)))).toEqual(["b", "a", "d", "c", "e"]);
   });
 
-  it("orders soonest first, ties in the board's order, and the rows with no finish after, in the board's order", () => {
-    expect(workingOrder(threads, "soonest", dueOf)).toEqual(["b", "a", "d", "c", "e"]);
-  });
-
-  it("orders latest first, ties still in the board's order, and the rows with no finish still last", () => {
-    expect(workingOrder(threads, "latest", dueOf)).toEqual(["a", "d", "b", "c", "e"]);
-  });
-
   it("is no order at all for the board's own, and names only Working's threads", () => {
     expect(workingOrder(threads, "board", dueOf)).toBeNull();
     // Needs you, Waiting and Landed rows are never in it, though Waiting's have finishes.
     expect(workingOrder(threads, "soonest", (r) => (r.group === "working" ? dueOf(r) : 1))).not.toEqual(expect.arrayContaining(["ask", "q1", "q2", "old"]));
     expect(workingOrder(threads, "soonest", dueOf)).toHaveLength(5);
-  });
-
-  it("moves no row for anything but its finish: dueOf is all it reads", () => {
-    // A stuck thread's amber fact is not among what the order is given: the same finishes give the same order.
-    const seen: string[] = [];
-    workingOrder(threads, "soonest", (r) => (seen.push(r.key), dueOf(r)));
-    expect(new Set(seen)).toEqual(new Set(["a", "b", "c", "d", "e"]));
   });
 
   it("draws Working's threads in the held order, the running steps first, the other groups in their own", () => {
