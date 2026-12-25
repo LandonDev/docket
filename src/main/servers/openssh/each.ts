@@ -14,9 +14,11 @@ import { READY_MS, readFailure, type OpensshSignIn, type SshRun } from './signIn
  * So here each command, terminal, copy and forward signs in anew, a security key is touched for each, and a round trip
  * cannot be measured. Windows asks for the touch and the PIN in a window of its own.
  */
-/** ssh's own line, from its start: what a server says before it shows a key is in that log too, inside a line of ssh's. */
-export const HOST_KEY = /^debug1: Server host key: (\S+) (SHA256:\S+)/m
+/** ssh's own line, whole and from its start: what a server says before it shows a key is there too, inside a line of ssh's. */
+export const HOST_KEY = /^debug1: Server host key: (\S+) (SHA256:\S+)\r?\n/m
 const OPENED = /^Authenticated to |Entering interactive session/m
+/** A server that runs Windows, by the name its own sshd gives: no `sh`, no `stty`, and no tty with a name there. */
+const WINDOWS = /^debug1: .*remote software version \S*Windows/im
 const TTY = /\x1b\]docket;([^\x07]*)\x07/
 
 export async function eachClient(o: OpensshSignIn, run: SshRun): Promise<Client> {
@@ -26,7 +28,7 @@ export async function eachClient(o: OpensshSignIn, run: SshRun): Promise<Client>
     const log = join(run.dir, `log${count++}`)
     // the first of a word's values counts, so these stand before the shared ones
     const own = ['-o', `StrictHostKeyChecking=${first ? 'accept-new' : 'yes'}`, '-o', 'BatchMode=yes', '-o', 'ControlMaster=no', '-o', 'ControlPath=none']
-    const child = spawn(run.program, [...own, ...run.args, '-v', '-E', log, ...more, '--', run.target, ...command], { env: { ...run.env, TERM: 'xterm-256color' }, stdio: 'pipe', windowsHide: true, cwd: run.dir })
+    const child = spawn(run.program, [...own, ...run.args, '-v', ...(first ? [] : ['-E', log]), ...more, '--', run.target, ...command], { env: { ...run.env, TERM: 'xterm-256color' }, stdio: 'overlapped', windowsHide: true, cwd: run.dir })
     children.add(child)
     child.once('close', () => children.delete(child))
     for (const s of [child, child.stdin, child.stdout, child.stderr]) s!.on('error', () => {})
@@ -45,13 +47,19 @@ export async function eachClient(o: OpensshSignIn, run: SshRun): Promise<Client>
   const over = new Promise<void>((resolve) => heart.child.once('close', () => ((gone = true), resolve())))
   heart.child.once('error', () => (gone = true))
   heart.child.stdout!.resume()
-  heart.child.stderr!.resume()
+  // What the first one says is read as it comes, and not from a file: Windows' ssh lets nobody open its log while it
+  // runs. The first key named is the server's own. A banner, which may name another, is let through after it alone.
+  let said = ''
+  let key = null as RegExpExecArray | null
+  heart.child.stderr!.setEncoding('utf8').on('data', (d: string) => {
+    said += d
+    key ??= HOST_KEY.exec(said)
+    said = said.slice(-200_000)
+  })
   const until = Date.now() + (o.readyMs ?? READY_MS)
   try {
     for (;;) {
       o.signal?.throwIfAborted()
-      const said = read(heart.log)
-      const key = HOST_KEY.exec(said)
       if (key && !o.check({ type: key[1], fingerprint: key[2] })) throw new ServersError('host-key-changed', { on: o.on })
       if (key && OPENED.test(said)) break
       if (gone) throw readFailure(said, o.on)
@@ -63,6 +71,26 @@ export async function eachClient(o: OpensshSignIn, run: SshRun): Promise<Client>
     throw err
   }
 
+  const windows = WINDOWS.test(said)
+  /**
+   * What gives a Windows server's shell the terminal's size: ssh, with no terminal here, names none, and Windows takes
+   * 120 by 30. The size it starts with is the one it keeps, for no second session reaches its console.
+   */
+  let asked: Promise<string> | null = null
+  const windowsShell = async (cols: number, rows: number): Promise<string[]> => {
+    asked ??= new Promise((resolve) => {
+      const { child } = start([], ['echo %OS%-$PID'])
+      let out = ''
+      child.stdout!.on('data', (d: Buffer) => (out = (out + d.toString('latin1')).slice(0, 200)))
+      child.stderr!.resume()
+      child.stdin!.end()
+      child.once('close', () => resolve(out.trim()))
+    })
+    const mode = `mode con: cols=${cols} lines=${rows}`
+    const shell = await asked
+    if (shell.startsWith('Windows_NT')) return [`${mode} & cmd`]
+    return /^%OS%-\d+$/.test(shell) ? [`${mode}; & (Get-Process -Id $PID).Path`] : []
+  }
   /** A shell of its own that sets a terminal's size on the server: ssh with no terminal here has no other way to say it. */
   let sizer: ChildProcess | null = null
   const size = (tty: string, cols: number, rows: number): void => {
@@ -82,7 +110,7 @@ export async function eachClient(o: OpensshSignIn, run: SshRun): Promise<Client>
     let wanted: [number, number] | null = null
     channel.on('error', () => {})
     channel.pipe(child.stdin!)
-    if (pty) {
+    if (pty && !windows) {
       // its first words name the terminal, and are for us alone; what he typed before may stand in front of them
       let head: Buffer | null = Buffer.alloc(0)
       const pass = (d: Buffer): void => {
@@ -101,7 +129,7 @@ export async function eachClient(o: OpensshSignIn, run: SshRun): Promise<Client>
         tty = named?.[1] ?? ''
         if (tty && wanted) size(tty, ...wanted)
       }
-      // a server that names none, such as Windows, is not waited for
+      // a server that names none is not waited for
       const late = setTimeout(open, 5_000)
       child.stdout!.on('data', (d: Buffer) => {
         if (!head) return pass(d)
@@ -134,12 +162,18 @@ export async function eachClient(o: OpensshSignIn, run: SshRun): Promise<Client>
       session.on('pty', (yes, _no, info) => ((pty = { cols: info.cols, rows: info.rows }), yes?.()))
       // each ssh asks for the lent agent itself, as its own options say
       session.on('auth-agent', (yes) => yes?.())
-      session.on('window-change', (yes, _no, info) => (on?.size(info.cols, info.rows), yes?.()))
+      session.on('window-change', (yes, _no, info) => ((pty = { cols: info.cols, rows: info.rows }), on?.size(info.cols, info.rows), yes?.()))
       // ssh has no way to pass one on: ending it closes the channel, and the server hangs up on the command
       session.on('signal', (yes, _no, info) => (yes?.(), info.name === 'INT' && pty ? on?.child.stdin!.write('\x03') : on?.child.kill()))
       const sized = (then: string): string[] => [`stty rows ${pty!.rows} cols ${pty!.cols} 2>/dev/null; printf '\\033]docket;%s\\007' "$(tty)"; ${then}`]
-      session.on('exec', (yes, _no, { command }) => void (on = carry(yes(), pty ? ['-tt'] : [], pty ? sized(command) : [command], pty)))
-      session.on('shell', (yes) => void (on = carry(yes(), pty ? ['-tt'] : [], pty ? sized('exec "${SHELL:-/bin/sh}" -l') : [], pty)))
+      session.on('exec', (yes, _no, { command }) => void (on = carry(yes(), pty ? ['-tt'] : [], pty && !windows ? sized(command) : [command], pty)))
+      session.on('shell', (yes) => {
+        const channel = yes()
+        const go = (command: string[]): void => void (on = carry(channel, pty ? ['-tt'] : [], command, pty))
+        if (!pty) go([])
+        else if (!windows) go(sized('exec "${SHELL:-/bin/sh}" -l'))
+        else void windowsShell(pty.cols, pty.rows).then((command) => channel.destroyed || go(command))
+      })
       session.on('subsystem', (yes, _no, { name }) => void (on = carry(yes(), ['-s'], [name], null)))
     })
     conn.on('tcpip', (accept, _reject, info) => {
