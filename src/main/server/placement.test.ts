@@ -250,6 +250,64 @@ describe('pickHost, a batch start placed by load', () => {
     expect(pickHost(need, hosts, ['env_given', 'env_purdue', 'env_nokind', 'env_down'], 'env_box').host).toBeNull()
   })
 
+  /** The same fleet (32, 10 and 12 cores) with these threads running, and any running cap. */
+  const running = (box: number, mini: number, book: number, cap = 48): HostEntry[] =>
+    fleet().map((h) => {
+      const n = h.environmentId === 'env_box' ? box : h.environmentId === 'env_mini' ? mini : book
+      return { ...h, facts: { ...h.facts, threads: { at: 1, running: n, waiting: 0, cap, free: Math.max(0, cap - n) } } }
+    })
+
+  it('a computer running a thread for each of its cores is passed for the next in order, whatever its load says', () => {
+    expect(pickHost(need, running(31, 0, 0), [], 'env_box').host).toBe('env_box')
+    expect(pickHost(need, running(32, 0, 0), [], 'env_box')).toEqual({ host: 'env_mini', why: 'Mac mini: tempcode-box runs a thread for each of its 32 cores' })
+    expect(pickHost(need, running(33, 10, 0), [], 'env_box').host).toBe('env_book')
+    // His order is kept: his first computer is passed the same way, and the box is next.
+    expect(pickHost(need, running(0, 10, 0), ['env_mini', 'env_box'], 'env_box').host).toBe('env_box')
+  })
+
+  it('every open computer past a thread a core: the first open one as before, so no start is held for the count', () => {
+    expect(pickHost(need, running(40, 10, 12), [], 'env_box')).toEqual({ host: 'env_box', why: 'tempcode-box: first in the order of computers' })
+    // The box at a cap of 36: full there, so the next open one, past its cores too.
+    expect(pickHost(need, running(36, 10, 12, 36), [], 'env_box')).toEqual({ host: 'env_mini', why: 'Mac mini: tempcode-box has no free slot' })
+    // A cap under the cores is met first.
+    expect(pickHost(need, running(16, 0, 0, 16), [], 'env_box')).toEqual({ host: 'env_mini', why: 'Mac mini: tempcode-box has no free slot' })
+  })
+
+  it('a tight computer with nothing running is never the pick, though every other one is past a thread a core or full', () => {
+    const others = running(32, 0, 12).filter((h) => h.environmentId !== 'env_mini')
+    const mini = (o: Numbers): HostEntry => fleet({ mini: o }).find((h) => h.environmentId === 'env_mini')!
+    const all = new Set(['env_box', 'env_book'])
+    const short: [string, Numbers][] = [
+      ['load', { load1: 60, tight: ['cpu'], pressure: ['load'] }],
+      ['memory', { memUsed: 31 * GIB, tight: ['memory'], pressure: ['memory'] }],
+      ['its loop', { lagMs: 700, tight: ['cpu'], pressure: ['lag'] }],
+      // The first report past a line, before the computer calls itself tight: its numbers are enough.
+      ['load, first report', { load1: 109 }],
+      ['memory, first report', { memUsed: 31 * GIB }],
+      ['its loop, first report', { lagMs: 700 }]
+    ]
+    for (const [what, numbers] of short) {
+      const hosts = [...others, mini(numbers)]
+      expect(pickHost(need, hosts, ['env_mini'], 'env_box').host, what).toBe('env_book')
+      // Both others were given a start within the minute: no pick, and the start stays where it was asked.
+      expect(pickHost({ ...need, recent: all }, hosts, ['env_mini'], 'env_box'), what).toMatchObject({ host: null })
+    }
+    expect(pickHost(need, [...others, mini({ load1: 109 })], ['env_mini', 'env_book'], 'env_box').why).toBe('MacBook Pro: Mac mini is at load 109 on 10 cores')
+  })
+
+  it('past a thread a core, a computer given a start within the minute is passed; under it, it still takes them', () => {
+    expect(pickHost({ ...need, recent: new Set(['env_box']) }, running(40, 10, 12), [], 'env_box').host).toBe('env_mini')
+    expect(pickHost({ ...need, recent: new Set(['env_box', 'env_mini', 'env_book']) }, running(40, 10, 12), [], 'env_box').host).toBeNull()
+    expect(pickHost({ ...need, recent: new Set(['env_box']) }, running(12, 0, 0), [], 'env_box').host).toBe('env_box')
+  })
+
+  it('a computer that says no threads or no cores is never past the line, and a start sent by a need reads slots and load alone', () => {
+    const [book, mini, box] = running(99, 0, 0, 200)
+    expect(pickHost(need, [book, mini, { ...box, facts: { ...box.facts, threads: undefined } }], [], 'env_box').host).toBe('env_box')
+    expect(pickHost(need, [book, mini, { ...box, facts: { ...box.facts, load: undefined } }], [], 'env_box').host).toBe('env_box')
+    expect(pickHost({ asker: true, needs: ['linux'] }, [book, mini, box], [], 'env_book').host).toBe('env_box')
+  })
+
   it('a computer with no free slot for the asker is passed like a tight one', () => {
     expect(pickHost(need, fleet({ boxFree: 0 }), [], 'env_book')).toEqual({ host: 'env_mini', why: 'Mac mini: tempcode-box has no free slot' })
   })

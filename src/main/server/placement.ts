@@ -1,7 +1,7 @@
 import { ownComputer, registeredAsMac } from '@shared/hostOrder'
 import type { HostEntry, HostFacts } from '@shared/hostFacts'
 import type { HostKind } from '@shared/computerKind'
-import { numbersOf, pressureWords } from '@shared/hostPressure'
+import { numbersOf, pressureOf, pressureWords } from '@shared/hostPressure'
 
 /**
  * Placement (docs/agents/several-computers.md "Placement"): which of his computers takes a thread nobody sent by id.
@@ -16,7 +16,10 @@ import { numbersOf, pressureWords } from '@shared/hostPressure'
  *
  * A batch start nobody sent anywhere (`balance`, "Placement by load") is ranked the same way, over the computers
  * that hold its project and serve its model. Where he set no order the box is first, then the computers he is not
- * at, then the one he is at (`defaultOrder`). None open: no computer is picked, and the start stays with its starter.
+ * at, then the one he is at (`defaultOrder`). An open computer that already runs a thread for each of its cores is
+ * passed while another open one does not (`coresTaken`); with every open one past that line, one given a start within the
+ * minute (`recent`) is passed too, since its load does not show that start yet. None open: no computer is picked, and the start stays with its
+ * starter.
  */
 
 /** What a start asks of its computer: `needs` is an open list of names, a platform (`PLATFORM_NEEDS`) read in the
@@ -28,6 +31,8 @@ export interface Need {
   asker?: boolean
   /** A batch start placed by load: no pick when none is open (the start stays where it was asked). */
   balance?: boolean
+  /** With `balance`: the computers a start was placed on within the minute. */
+  recent?: ReadonlySet<string>
 }
 
 /** The needs that name a platform, each with its words; read in the row's platform, never in the facts. */
@@ -73,6 +78,19 @@ export function isOpen(facts: HostFacts): boolean {
   return (facts.threads?.free ?? 1) > 0 && !facts.load?.tight.length
 }
 
+/** A thread runs here for each core: load and memory are read after a burst has landed, this count before it. A computer
+ *  that does not say its threads or its cores is never past the line. */
+export function coresTaken({ threads, load }: HostFacts): boolean {
+  return !!threads && !!load && load.cores > 0 && threads.running >= load.cores
+}
+
+/** Open for a start placed by load: also nothing past its line in the numbers of this one report. A computer calls itself
+ *  tight only once two reads agree, and a burst does not wait for the second. */
+function openNow(facts: HostFacts): boolean {
+  const numbers = numbersOf(facts)
+  return isOpen(facts) && !(numbers && pressureOf(numbers).length)
+}
+
 /** Each id's place in the order: its first, when an id is there twice (the default Mac after his order). */
 function places(order: readonly string[]): Map<string, number> {
   const out = new Map<string, number>()
@@ -90,12 +108,12 @@ export function defaultOrder(hosts: readonly HostEntry[]): string[] {
   return [...hosts].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || a.environmentId.localeCompare(b.environmentId)).map((h) => h.environmentId)
 }
 
-/** Why a computer placement passed over is not open: what is short there in its own numbers, or its slots. */
+/** Why placement passed a computer over: what is short there in its own numbers, its slots, or its cores. */
 function shortWords(h: HostEntry): string {
   const numbers = numbersOf(h.facts)
-  const tight = numbers ? pressureWords(numbers) : null
+  const tight = numbers ? pressureWords(numbers) ?? pressureWords({ ...numbers, pressure: pressureOf(numbers) }) : null
   if (tight) return `${h.name} is ${tight}`
-  return `${h.name} has no free slot`
+  return isOpen(h.facts) ? `${h.name} runs a thread for each of its ${h.facts.load!.cores} cores` : `${h.name} has no free slot`
 }
 
 /**
@@ -145,7 +163,11 @@ export function pickHost(need: Need, hosts: readonly HostEntry[], order: readonl
       a.environmentId.localeCompare(b.environmentId)
   )
 
-  const open = ranked.find((h) => isOpen(h.facts))
+  // Every open one past a thread a core: the first that was given no start within the minute, so none is filled on a
+  // load read before the burst. With none left the start stays with its starter, as when every one is tight.
+  const open = need.balance
+    ? (ranked.find((h) => openNow(h.facts) && !coresTaken(h.facts)) ?? ranked.find((h) => openNow(h.facts) && !need.recent?.has(h.environmentId)))
+    : ranked.find((h) => isOpen(h.facts))
   if (!open && need.balance) return { host: null, why: `no ${what} of his is open: ${ranked.map(shortWords).join('; ')}` }
   const chosen = open ?? [...ranked].sort((a, b) => (a.facts.threads?.waiting ?? 0) - (b.facts.threads?.waiting ?? 0))[0]
   const why: string[] = []
