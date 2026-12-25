@@ -4889,9 +4889,12 @@ export async function startServer(
             const s = registry.rowOf(m)
             return s ? { title: s.title, createdAt: s.createdAt } : null
           },
-          timeline: (m) => wholeTimeline((before) => batchTimeline.page(m, before, 200)),
+          timeline: (m) => {
+            const { lines } = batchTimeline.reader(m)
+            return wholeTimeline((before) => lines(before, 200))
+          },
           planned: (m) => etas.plannedOf(m),
-          reviews: (m) => reviewStore.list({ scope: 'master', id: m, limit: 500 }),
+          reviews: (m) => reviewStore.list({ scope: 'master', id: m, limit: 500 }, { findings: false }),
           finish: (m) => etas.finishShown(m)?.at ?? null,
           subs: (m) => registry.listRaw({ archived: undefined }).flatMap((s) => (s.isMaster && s.masterId === m ? [{ masterId: s.id, title: s.title }] : [])),
           fenced,

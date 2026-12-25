@@ -8,7 +8,9 @@ import { makeFile, versionOf, withFileLocks } from '../files/write'
 import type { MadeSession } from '../../resources/today'
 import { maker } from './filing'
 import { fenced, houseOf } from './house'
-import { packRun, runFacts, type RunSources } from './runFacts'
+import { archiveJob } from './archiveJobs'
+import { runFacts, runFiles, type RunSources } from './runFacts'
+import { zipRun } from './runFile'
 import { fileRef, homeRow, type RecordOf, type Store } from './store'
 import { textThumbs } from './thumbs'
 
@@ -19,6 +21,8 @@ import { textThumbs } from './thumbs'
  */
 export const RUN_EVERY = 60_000
 export const RUN_NAME = 'Run record.tcrun'
+/** How long a record waits for the worker's zip before the loop makes it, as it did before the worker had it. */
+export const ZIP_WAIT_MS = 3_000
 export const RUN_REFUSED = 'Only Docket writes run records.'
 export const isRunRecord = (path: string) => /\.tcrun$/i.test(path)
 export const runId = (masterId: string) => 'run:' + masterId
@@ -36,6 +40,17 @@ export interface RunInputs {
   zone(): string | undefined
 }
 
+/** Zipped off the loop; here when the worker fails or is late, so a batch's last record is never lost to it. */
+function zipped(files: Record<string, string>): Promise<Uint8Array> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('The worker is late.')), ZIP_WAIT_MS)
+  })
+  return Promise.race([archiveJob({ kind: 'run', files }), late])
+    .catch(() => zipRun(files))
+    .finally(() => clearTimeout(timer))
+}
+
 /** Writes one master's record now, over whatever lies at its path. Null when the master or its batch is gone. */
 export async function writeRun(store: Store, inputs: RunInputs, masterId: string, now = Date.now()): Promise<RecordOf | null> {
   const id = runId(masterId)
@@ -49,7 +64,8 @@ export async function writeRun(store: Store, inputs: RunInputs, masterId: string
     const { ctx } = store
     const h = old?.house ?? houseOf(ctx, master, all)
     const zone = inputs.zone()
-    const { bytes, words } = packRun(facts, zone)
+    const { files, words } = runFiles(facts, zone)
+    const bytes = await zipped(files)
     let path = old?.path ?? join(h.folder, RUN_NAME)
     // Git's ignore check runs once, when the record is first made (or made again), not on each minute's write.
     const there = fenced(ctx, h, path, false, !old || !lstatSync(path, { throwIfNoEntry: false }))

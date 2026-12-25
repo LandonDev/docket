@@ -452,12 +452,19 @@ export class BatchTimeline {
 
   /** One page of the master's timeline, newest first, older than `before`. */
   async page(masterId: string, before?: number, limit = TIMELINE_PAGE): Promise<TimelinePage> {
-    const n = Math.max(1, Math.min(TIMELINE_PAGE_MAX, Math.floor(limit)))
+    const { names, lines } = this.reader(masterId)
+    const page = await lines(before, limit)
+    const away = this.awayStretch(names)
+    const seen = this.seenOf(masterId)
+    const summary = this.summaryOf ? { summary: await this.summaryOf(masterId) } : {}
+    return { ...page, away, seen, ...summary }
+  }
+
+  /** The master's lines alone, a page a call: a read of the whole timeline (its run record, each minute) names the
+   *  master's workspace once, not once a page. */
+  reader(masterId: string): { names: string[]; lines(before?: number, limit?: number): Promise<Pick<TimelinePage, 'entries' | 'before'>> } {
     // Statuses stored with one time, from before the host kept them apart, get times of their own first (once).
     this.deps.store.settleStatusTimes?.(masterId)
-    // The newest page has no upper bound: a status may carry a time ahead of this host's clock (the clock was set
-    // back, or two were posted in one millisecond).
-    const until = before ?? Number.MAX_SAFE_INTEGER
     const master = this.deps.meta(masterId)
     const names = this.awayNames(masterId, master)
     const read = async (until: number, since: number, limit: number) => {
@@ -477,15 +484,18 @@ export class BatchTimeline {
       const full = [...(rows.length >= limit ? [rows[rows.length - 1].ts] : []), ...(facts.length >= limit ? [facts[facts.length - 1].at] : [])]
       return { entries, full }
     }
-    const first = await read(until, master?.createdAt ?? 0, n)
-    const page = mergePage(first.entries, n, first.full)
-    const away = this.awayStretch(names)
-    const seen = this.seenOf(masterId)
-    const summary = this.summaryOf ? { summary: await this.summaryOf(masterId) } : {}
-    if (page.overflow === undefined) return { entries: page.entries, before: page.before, away, seen, ...summary }
-    // More than a page in one millisecond: that millisecond whole, then on below it.
-    const ms = await read(page.overflow + 1, page.overflow, TIMELINE_MS_MAX)
-    return { entries: ms.entries.sort((a, b) => b.at - a.at), before: page.overflow, away, seen, ...summary }
+    const lines = async (before?: number, limit = TIMELINE_PAGE) => {
+      const n = Math.max(1, Math.min(TIMELINE_PAGE_MAX, Math.floor(limit)))
+      // The newest page has no upper bound: a status may carry a time ahead of this host's clock (the clock was set
+      // back, or two were posted in one millisecond).
+      const first = await read(before ?? Number.MAX_SAFE_INTEGER, master?.createdAt ?? 0, n)
+      const page = mergePage(first.entries, n, first.full)
+      if (page.overflow === undefined) return { entries: page.entries, before: page.before }
+      // More than a page in one millisecond: that millisecond whole, then on below it.
+      const ms = await read(page.overflow + 1, page.overflow, TIMELINE_MS_MAX)
+      return { entries: ms.entries.sort((a, b) => b.at - a.at), before: page.overflow }
+    }
+    return { names, lines }
   }
 
   /** His newest stretch away under these names (awayNames): the newest flip on, and the flip off after it, if any (the

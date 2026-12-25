@@ -206,6 +206,10 @@ parts) and preview.md. `RunRecords` (`runRecord.ts`) rewrites a record at most o
 names it. Whose words stay out of a record (`RunSources.fenced`) is `runFence` (runFacts.ts): it reads the stored
 rows (`registry.rowOf`) and each far thread's record once a pass, never the decorated thread, since a record asks
 it once per timeline line.
+A record reads its timeline back in pages of 200 on the loop, so `Store.batchFacts` reads each page off the index in its
+order and sorts no more than a page (dbQueryPlans.test.ts pins it), and `BatchTimeline.reader` names the master's
+workspace once for all of them. Its reviews come without their findings, and the resource worker zips the file (`runFile.ts`)
+in a lane of its own; past `ZIP_WAIT_MS`, or when it fails, the loop does.
 
 - **No other writer.** `resource_file` refuses `.tcrun`; Files' edit verb and move refuse it
   (`refuseRunWrites`); a shell's write is replaced at the next rewrite. Rename and Move are refused in

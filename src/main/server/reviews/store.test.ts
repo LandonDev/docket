@@ -161,6 +161,26 @@ describe('the review store', () => {
     expect(store.openAll().map((r) => r.id)).toEqual(['open', 'other'])
   })
 
+  it('lists without findings: the same reviews with none, and their bodies never read', () => {
+    const { store } = fresh()
+    const seats = (id: string): void => {
+      store.addRound(id, { n: 1, head: 'h', beganAt: 1, readEndedAt: null, fixedAt: null, verdict: null, given: { diffBytes: 0, cut: false, pictures: [], files: [] } })
+      store.putSeat(id, sampleSeat({ state: 'scored', score: 8 }))
+      store.addFindings(id, [finding({ id: 'M1' })])
+    }
+    store.create(sampleReview({ id: 'one', masterId: 'm1', createdAt: 1 }))
+    seats('one')
+    store.create(sampleReview({ id: 'two', masterId: 'm1', createdAt: 2 }))
+    seats('two')
+    store.create(sampleReview({ id: 'alone', masterId: 'm2', createdAt: 3 }))
+    seats('alone')
+    for (const id of ['m1', 'm2']) {
+      const whole = store.list({ scope: 'master', id })
+      expect(whole.every((r) => r.findings.length === 1)).toBe(true)
+      expect(store.list({ scope: 'master', id }, { findings: false })).toEqual(whole.map((r) => ({ ...r, findings: [] })))
+    }
+  })
+
   it('listSummaries matches list().map(summaryOf) byte-for-byte across rounds, seats, states, and open findings', () => {
     const { store } = fresh()
     // Multi-round fixing review with mixed open/closed findings and optional seat fields
