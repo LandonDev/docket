@@ -43,6 +43,28 @@ import Testing
         #expect(String(MarkdownBlocks.inline("not *closed").characters).contains("closed"))
     }
 
+    @Test func `only its own mark closes a fence, and lines that look like other blocks stay code`() {
+        let text = "```swift\n~~~\n- a `tick`\n  # b\n\n| c |\n  ```\nafter\n~~~\n```\n~~~"
+        #expect(MarkdownBlocks.split(text) == [
+            .code("~~~\n- a `tick`\n  # b\n\n| c |", language: "swift"),
+            .paragraph("after"),
+            .code("```", language: nil)
+        ])
+        #expect(MarkdownBlocks.split("- one\n  more\n\tstill\n- two") == [.list(["one\nmore\nstill", "two"], ordered: false)])
+    }
+
+    /// A reply is split again at each step of its reveal, so a long open block must cost its lines, never their square.
+    @Test func `a block eight times as long costs about eight times as much`() {
+        func least(_ text: String) -> Duration {
+            (0..<5).map { _ in ContinuousClock().measure { _ = MarkdownBlocks.split(text) } }.min()!
+        }
+        for (open, line) in [("```swift\n", "    let value = compute(index)\n"), ("- item\n", "  goes on\n")] {
+            let short = least(open + String(repeating: line, count: 1_000))
+            let long = least(open + String(repeating: line, count: 8_000))
+            #expect(long < short * 24)
+        }
+    }
+
     @Test func `a pipe table is one block with every row padded to the header`() {
         let text = """
         Before
