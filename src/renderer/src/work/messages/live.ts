@@ -9,7 +9,7 @@ import { loadToast } from "../../components/ui/toaster";
 import { ConnectionLostError, registry, TimeoutError } from "../../lib/connection";
 import { saveDownload } from "../../lib/native";
 import { workErrorWords } from "../../lib/workErrorWords";
-import { sessionStore } from "../../lib/tcserver/store";
+import { useTitlesOf, type TitleOf } from "../../lib/threadMentions";
 import { shell } from "../../stores/shell";
 import { openItem } from "../canvas/store";
 import { discardItem, editItem, fetchItem, notSentWords, outboxNow, sendItem, useOutbox, wantOutboxItem, wentOut, type HostItem } from "../outbox/store";
@@ -172,15 +172,16 @@ export function liveData(session: LifeosSession, sector: SectorKey, env: string,
     useDrafts: (chatId) => {
       const held = useHeldReplies(env, workspaceId);
       const copies = useCopyDrafts(env, workspaceId);
+      const titleOf = useTitlesOf([...held.filter((item) => chatOf(item) === chatId), ...copies.filter((d) => d.chatId === chatId)].flatMap((each) => (each.sessionId ? [each.sessionId] : [])));
       return useMemo(
         () =>
           chatId
             ? [
-                ...held.filter((item) => chatOf(item) === chatId).map(heldDraft),
-                ...copies.filter((d) => d.chatId === chatId).map((d): ThreadDraft => ({ id: d.id, held: false, text: d.text, threadId: d.sessionId, ...(threadTitle(d.sessionId, d.thread) ? { thread: threadTitle(d.sessionId, d.thread) } : {}) })),
+                ...held.filter((item) => chatOf(item) === chatId).map((item) => heldDraft(item, titleOf)),
+                ...copies.filter((d) => d.chatId === chatId).map((d): ThreadDraft => ({ id: d.id, held: false, text: d.text, threadId: d.sessionId, ...(threadTitle(titleOf, d.sessionId, d.thread) ? { thread: threadTitle(titleOf, d.sessionId, d.thread) } : {}) })),
               ]
             : [],
-        [held, copies, chatId],
+        [held, copies, chatId, titleOf],
       );
     },
     sendDraft: async (draft, text) => {
@@ -278,10 +279,10 @@ async function saveFile(file: ChatFile): Promise<boolean> {
 
 const chatOf = (item: HostItem): string | undefined => ((item.payload ?? {}) as { chatId?: string }).chatId;
 /** A thread's title, from the host's own threads first, else the name the draft kept. */
-const threadTitle = (sessionId: string | null, kept?: string): string | undefined => (sessionId ? sessionStore.metaOf(sessionId)?.title?.trim() : undefined) || kept?.trim() || undefined;
-const heldDraft = (item: HostItem): ThreadDraft => {
+const threadTitle = (titleOf: TitleOf, sessionId: string | null, kept?: string): string | undefined => (sessionId ? titleOf(sessionId)?.trim() : undefined) || kept?.trim() || undefined;
+const heldDraft = (item: HostItem, titleOf: TitleOf): ThreadDraft => {
   // Sending (pressed elsewhere): still the item's until the list says how it ended.
-  const title = threadTitle(item.sessionId);
+  const title = threadTitle(titleOf, item.sessionId);
   return {
     id: item.ref.id,
     held: true,

@@ -37,7 +37,7 @@ import { cn } from "../../../../lib/cn";
 import { registry } from "../../../../lib/connection";
 import { DUR } from "../../../../lib/ease";
 import { modOrCtrl } from "../../../../lib/keys";
-import { useSessionMetas } from "../../../../lib/tcserver/store";
+import { useSessionMetas, useWanted } from "../../../../lib/tcserver/store";
 import { workErrorWords } from "../../../../lib/workErrorWords";
 import { FailedHost, OpenFailed } from "../../../../work/canvas/FetchState";
 import { BoardBones, bodyClass } from "./BoardBones";
@@ -120,6 +120,8 @@ function Canvas({ board: open, layout, narrow, chat, onClose }: Props) {
     void loadToast().then((toast) => toast.error(workErrorWords(err) || "The board did not change"));
     return null;
   };
+  // A note names the thread that wrote it, archived by now or not.
+  useWanted((board?.notes ?? []).map((note) => (note.by === SOMEONE ? null : note.by)));
   const read = useEffectEvent(() =>
     registry
       .linkOf(environmentId)

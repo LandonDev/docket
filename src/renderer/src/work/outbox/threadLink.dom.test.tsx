@@ -7,7 +7,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-vi.mock("../../lib/threadMentions", async (original) => ({ ...(await original<object>()), storeTitleOf: (id: string) => (id === "t1" ? "Spring LAN draft thread" : undefined) }));
+vi.mock("../../lib/threadMentions", async (original) => ({ ...(await original<object>()), useTitlesOf: (ids: string[]) => (id: string) => (ids.includes(id) && id === "t1" ? "Spring LAN draft thread" : undefined) }));
 
 const { DetailFacts } = await import("./HeldDetail");
 

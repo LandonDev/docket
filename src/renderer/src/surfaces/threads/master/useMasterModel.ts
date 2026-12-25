@@ -25,7 +25,7 @@ import { useEnvironmentStatuses } from "../../../lib/connection/status";
 import { hostWords, takesWork, type HostState } from "@shared/hostState";
 import { failureReason } from "../../../lib/threadActionFailure";
 import type { SessionBatchResult } from "@server/shared/contract";
-import { sessionStore, useSessionMeta } from "../../../lib/tcserver/store";
+import { sessionStore, useSessionMeta, useSessionMetaValue, useWanted } from "../../../lib/tcserver/store";
 import type { SessionMeta, SessionStatus, ThreadType } from "../../../lib/tcserver/types";
 import { REASONING_LEVELS, type ProviderId, type Reasoning } from "@server/shared/catalog";
 import { usePaneVisible } from "../../../hooks/paneVisibility";
@@ -1190,7 +1190,7 @@ export function useBoardLayout(
   // A child the store held and no longer does was removed by its host: the
   // batch's list, answered before that, must not stand it back up.
   const gone = useRef<{ held: Set<string>; removed: Set<string> }>({ held: new Set(), removed: new Set() });
-  return useSyncExternalStore(subscribe, () => {
+  const layout = useSyncExternalStore(subscribe, () => {
     const metas = sessionStore.metas();
     const inputs = [masterId, answer, listed, live, facts, digests?.factsVersion];
     const kept = laid.current;
@@ -1207,6 +1207,11 @@ export function useBoardLayout(
     cache.current = boardLayout(masterId, metas, storeMetaOf, answer, listed, cache.current, live, (id) => seen.removed.has(id), facts);
     return cache.current;
   });
+  // A build's row takes its plan's title, and the plan is archived once the build starts. The master above, archived
+  // or not, is where its standing rules come from (standingEdit.ts).
+  const plans = useMemo(() => layout.rows.map((row) => storeMetaOf(row.id)?.planThreadId), [layout]);
+  useWanted([useSessionMetaValue(masterId, (meta) => meta.masterId), ...plans]);
+  return layout;
 }
 
 /** A row's meta as the board shows it: the store's (with the batch's word

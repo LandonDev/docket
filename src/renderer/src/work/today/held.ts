@@ -6,7 +6,7 @@ import { KindGlyph, rowWords } from "../outbox/OutboxView";
 import { loadHost, loadOutbox, useOutbox, wantOutboxItem, type HostItem } from "../outbox/store";
 import { askedItemKeys, requestKey, requestName, useOpenRequests, type HostRequest } from "../outbox/requests";
 import { Outbox } from "../../chrome/icons";
-import { storeTitleOf } from "../../lib/threadMentions";
+import { storeTitleOf, useTitlesOf, type TitleOf } from "../../lib/threadMentions";
 import { shell } from "../../stores/shell";
 import { heldWhen } from "../outbox/when";
 import { itemFailWords } from "../outbox/failWords";
@@ -57,13 +57,14 @@ export function heldRows(
   now = Date.now(),
   jobOf: (item: Pick<HostItem, "environmentId" | "workspaceId">) => string | undefined = () => undefined,
   requests: readonly HostRequest[] = [],
+  titleOf: TitleOf = storeTitleOf,
 ): TodayRow[] {
   // A thread's open request is one row, and opens the Outbox on it; the items it lists are not listed again.
   const asked = askedItemKeys(requests);
   const askedRows: TodayRow[] = requests.map((request) => {
     const key = `held:${requestKey(request)}`;
     const job = jobOf(request);
-    const thread = storeTitleOf(request.sessionId);
+    const thread = titleOf(request.sessionId);
     return {
       key,
       section: SECTION.id,
@@ -114,11 +115,12 @@ function useHeld(env: TodayEnv): TodayAnswer {
   }, []);
   // Every workspace the window knows, as the sheet reads them: the row and the sheet name one place.
   const catalog = useWorkspaces();
+  const titleOf = useTitlesOf(requests.map((request) => request.sessionId));
   // The day is one of the row's inputs: a time held "7:42 AM" names its day once the day has turned.
   const day = env.day.from;
   return useMemo(
     () => ({
-      rows: heldRows(outbox.waiting, Date.now(), (item) => placeOf(item, (environmentId, workspaceId) => catalog.find((w) => w.environmentId === environmentId && w.id === workspaceId)?.name), requests),
+      rows: heldRows(outbox.waiting, Date.now(), (item) => placeOf(item, (environmentId, workspaceId) => catalog.find((w) => w.environmentId === environmentId && w.id === workspaceId)?.name), requests, titleOf),
       loading: !outbox.loaded,
       failed: outbox.errors.map((e) => ({ ...e, retry: () => loadHost(e.environmentId) })),
       // A job's host whose link dropped may hold items the last read never saw: the section does not say nothing waits
@@ -126,7 +128,7 @@ function useHeld(env: TodayEnv): TodayAnswer {
       ...(env.workspaces.some((w) => !w.open) ? { away: true } : {}),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `day`: the rows' times are read again when the day turns
-    [outbox, catalog, day, requests, env.workspaces],
+    [outbox, catalog, day, requests, titleOf, env.workspaces],
   );
 }
 

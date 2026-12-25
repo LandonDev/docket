@@ -7,7 +7,7 @@ import { Button } from "../../components/ui/button";
 import { JumpList, type JumpHow } from "../../chrome/JumpList";
 import { STATUS_WORD, StatusMark, threadStateOf } from "../../components/ui/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
-import { sessionStore } from "../../lib/tcserver/store";
+import { sessionStore, useWanted } from "../../lib/tcserver/store";
 import type { SessionMeta, ThreadType } from "../../lib/tcserver/types";
 import { planHeading, planTasks, splitSections, type Section } from "../../lib/threads/planDoc";
 import { usePlanFile } from "../../hooks/usePlanFile";
@@ -132,6 +132,7 @@ export function PlanView(props: ThreadViewProps) {
 
   // A project plan hands off milestone by milestone, never as a whole:
   // the builds sharing its file are no handoff chip.
+  useWanted([session.implementationId]);
   const spawnedRaw = useSyncExternalStore(subscribeMetas, () =>
     findSpawned(session.id, session.planPath, session.implementationId),
   );

@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   threadIdFromHref,
@@ -80,5 +82,18 @@ describe("threadIdFromHref", () => {
     expect(threadIdFromHref("#thread:abcdef123456")).toBe("abcdef123456");
     expect(threadIdFromHref("#top")).toBeUndefined();
     expect(threadIdFromHref(undefined)).toBeUndefined();
+  });
+});
+
+describe("who reads a title past the hooks", () => {
+  // `storeTitleOf` asks nobody: an archived thread, in no live list, has no title there. A component that draws a title
+  // takes it from `useTitlesOf` or `useThreadTitles`, which ask for it.
+  const PRESSES = ["lib/mentionAttachments.ts", "surfaces/ToolDetails.tsx", "surfaces/transcript/TranscriptBlock.tsx", "work/today/held.ts"];
+  it("is a press, or a body whose row has asked already", () => {
+    const root = resolve(__dirname, "..");
+    const readers = (readdirSync(root, { recursive: true }) as string[])
+      .map((file) => file.replaceAll("\\", "/"))
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.|^lib\/threadMentions/.test(file) && /\bstoreTitleOf\b/.test(readFileSync(join(root, file), "utf8")));
+    expect(readers.sort()).toEqual(PRESSES);
   });
 });

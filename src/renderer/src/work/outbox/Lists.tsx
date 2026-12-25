@@ -5,7 +5,7 @@ import { ItemButton } from "../../components/ui/item";
 import { reveal, yields } from "../../components/ui/reveal";
 import { StatusMark } from "../../components/ui/status";
 import { ChevronDown, Outbox } from "../../chrome/icons";
-import { storeTitleOf } from "../../lib/threadMentions";
+import { useTitlesOf } from "../../lib/threadMentions";
 import { requestKey, requestName, type HostRequest } from "./requests";
 import { heldWhen } from "./when";
 import { SectorDot } from "../../chrome/WorkspaceGlyph";
@@ -133,6 +133,7 @@ export function WaitingList({
   onExpand: (group: string) => void;
 }) {
   const ticking = ticked.size > 0;
+  const titleOf = useTitlesOf(requests.map((request) => request.sessionId));
   return (
     <div className="flex flex-col p-1" data-outbox-waiting data-ticking={ticking ? "" : undefined}>
       {requests.length ? (
@@ -148,7 +149,7 @@ export function WaitingList({
                   stop={stop === key}
                   current={current === key}
                   act={requestName(request)}
-                  about={storeTitleOf(request.sessionId) ?? null}
+                  about={titleOf(request.sessionId) ?? null}
                   side={heldWhen(request.createdAt, now)}
                   onPick={() => onPickRequest?.(request)}
                   lead={<Outbox className="size-3.5 text-muted-foreground" />}

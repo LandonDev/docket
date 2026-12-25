@@ -1110,10 +1110,11 @@ export const FOREIGN_REFS_BUDGET_MS = 15_000
 export const REFRESH_SLICE = 100
 const PROVIDER_TICK_MS = 5_000
 
-/** What `session.list` narrows by: archived or not, one project, Work's threads alone (`scope: 'work'`, the Work column's archived list). */
+/** What `session.list` narrows by: archived or not, one project, Work's threads alone (`scope: 'work'`, the Work column's archived list),
+ *  or some threads and their families (`ids`, `familyRows`). */
 /** `sisters`: a master's sister is listed too (docs/agents/sister.md); without it no list holds her. `trials`: the
  *  host's own read of model-test attempts too (modelTests/); never a client's. */
-export type ListOptions = { archived?: boolean; projectId?: string; scope?: 'work'; /** the threads that carry a job, in its folder or in a repo (`carriesJob`): Work search's */ job?: true; sisters?: true; trials?: true; sort?: boolean }
+export type ListOptions = { archived?: boolean; ids?: readonly string[]; projectId?: string; scope?: 'work'; /** the threads that carry a job, in its folder or in a repo (`carriesJob`): Work search's */ job?: true; sisters?: true; trials?: true; sort?: boolean }
 
 /** How long a thread's first message waits for Work's notice (a sign-in check reads kept state; 10 s at worst). */
 const FIRST_NOTICE_MS = 3_000
@@ -3325,7 +3326,7 @@ export class SessionRegistry {
    *  the archive sweep and the port sweep read them as they are. */
   listRaw(opts: ListOptions = { archived: false }, index: SessionIndex = this.indexOf()): SessionMeta[] {
     const rows: SessionMeta[] = []
-    for (const s of index.byId.values()) {
+    for (const s of opts.ids ? this.familyRows(opts.ids, index) : index.byId.values()) {
       // A sister is no thread of any list unless asked by name (docs/agents/sister.md).
       if (!opts.sisters && this.store.sisterOf(s.id)) continue
       // A model-test attempt is on no list of his (modelTests/fence.ts): the runner reads its own rows by id.
@@ -3334,6 +3335,28 @@ export class SessionRegistry {
     }
     if (opts.sort === false) return rows
     return rows.sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  }
+
+  /** The rows a window reads beside these threads: each one's whole tree, and the masters above that. None for a thread
+   *  that no list of his holds (`listRaw`), so its family says nothing of it. */
+  private familyRows(ids: readonly string[], index: SessionIndex): Iterable<SessionMeta> {
+    const rows = new Set<SessionMeta>()
+    const roots = new Set<string>()
+    for (const id of ids) {
+      if (!index.byId.has(id) || this.store.sisterOf(id) || isTrial(id)) continue
+      const root = this.rootSessionOf(id)
+      if (roots.has(root)) continue
+      roots.add(root)
+      for (const row of this.sessionTree(root)) rows.add(row)
+      const above = new Set<SessionMeta>()
+      for (let up = index.byId.get(root); up?.masterId; ) {
+        up = index.byId.get(up.masterId)
+        if (!up || above.has(up)) break
+        above.add(up)
+        rows.add(up)
+      }
+    }
+    return rows
   }
 
   /** Decorate rows together: one index, and each family's tree summarised once. */

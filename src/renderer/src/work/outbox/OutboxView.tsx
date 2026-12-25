@@ -19,7 +19,7 @@ import { bareKey, chordKey, modKey } from "../../lib/keys";
 import { innerLayerOwnsEscape, isTextField, usePageEscape } from "../../lib/pageEscape";
 import { IS_MAC } from "../../lib/platform";
 import { useWorkspaces } from "../../lib/tcserver/workspaces";
-import { storeTitleOf } from "../../lib/threadMentions";
+import { useTitlesOf } from "../../lib/threadMentions";
 import { useSlowClock } from "../../lib/turnClock";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { EmptyState, PAGE_LIST_WIDTH } from "../../surfaces/SurfaceSkeleton";
@@ -136,6 +136,7 @@ export function OutboxView({ besideRail = false, onClose, onToggleSidebar, onOpe
 
   const workspaces = useWorkspaces();
   const environments = useEnvironments();
+  const threadTitle = useTitlesOf([...outbox.waiting, ...outbox.done].flatMap((item) => (item.sessionId ? [item.sessionId] : [])));
   const places = useMemo(() => {
     const names = new Map(workspaces.map((w) => [`${w.environmentId}:${w.id}`, w.name]));
     // The jobs in the rail's order; Work Chats after every job.
@@ -145,9 +146,9 @@ export function OutboxView({ besideRail = false, onClose, onToggleSidebar, onOpe
     return {
       jobOf,
       jobOrder: (environmentId: string, workspaceId: string | null) => (workspaceId ? (order.get(`${environmentId}:${workspaceId}`) ?? 10_000) : 20_000),
-      titleOf: (item: { sessionId: string | null }) => (item.sessionId ? (storeTitleOf(item.sessionId) ?? null) : null),
+      titleOf: (item: { sessionId: string | null }) => (item.sessionId ? (threadTitle(item.sessionId) ?? null) : null),
     };
-  }, [workspaces]);
+  }, [workspaces, threadTitle]);
   const hostName = (id: string) => environments.find((e) => e.id === id)?.name ?? "A host";
   const sectorOf = (environmentId: string, workspaceId: string | null): string | null =>
     workspaces.find((w) => w.environmentId === environmentId && w.id === workspaceId)?.sector ?? null;
