@@ -39,8 +39,9 @@ const call = (async (method: string, params: unknown) => {
 const HOME = 'home'
 const named = registry.environment.bind(registry)
 ;(registry as unknown as { environment(id: string): unknown }).environment = (id: string) => (id === HOME ? { id, name: 'Studio Mac' } : id === 'box' ? { id, name: 'the box' } : named(id))
-const statuses = registry.statuses.bind(registry)
-;(registry as unknown as { statuses(): unknown }).statuses = () => new Map([...statuses(), ['box', { lastHello: { build: { headless: true } } }]])
+// one Map for good: what subscribes to it reads it again at each draw
+const statuses = new Map([...registry.statuses(), ['box', { lastHello: { build: { headless: true } } }]])
+;(registry as unknown as { statuses(): unknown }).statuses = () => statuses
 servers.start = () => {}
 servers.call = call
 
@@ -148,7 +149,8 @@ function App(): ReactNode {
     </div>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+const errors: string[] = []
+createRoot(document.getElementById('root')!, { onUncaughtError: (err) => void errors.push(String(err)) }).render(<App />)
 
 const read = async (): Promise<void> => {
   const state = await call('servers.state', {})
@@ -177,7 +179,7 @@ const find = (role: string, name: string): HTMLElement => {
   place,
   show: (shown: Shown) => flushSync(() => set(shown)),
   theme: (light: boolean) => document.documentElement.classList.toggle('theme-light', light),
-  text: () => document.body.innerText,
+  text: () => [document.body.innerText, ...errors].join('\n'),
   press: (name: string) => find('button,[role=menuitem]', name).click(),
   tick: (name: string) => find('[role=checkbox],[role=radio]', name).click(),
   pick: (words: string) => [...document.querySelectorAll<HTMLElement>('label')].find((l) => seen(l) && l.textContent!.startsWith(words))!.click(),

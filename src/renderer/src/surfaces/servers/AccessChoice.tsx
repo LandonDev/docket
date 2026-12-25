@@ -141,7 +141,7 @@ function JobsForm({
       <ModalBody>
         <RadioGroup aria-label="Jobs" value={some ? "some" : "all"} onValueChange={(next) => setSome(next === "some")}>
           <RadioChoice value="all" label={from?.jobs ? `As ${from.name}: ${jobsLine(from.jobs, jobs)}` : "Every job"} />
-          <RadioChoice value="some" label="Only these" description="To threads of any other job it is Off." />
+          <RadioChoice value="some" label="Only these" description="Off to the threads of any other job." />
         </RadioGroup>
         {some ? (
           <div role="group" aria-label="Only these" className="flex max-h-64 flex-col overflow-x-hidden overflow-y-auto ps-6">

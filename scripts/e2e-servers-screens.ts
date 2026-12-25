@@ -200,6 +200,7 @@ try {
   await says('Allow for this thread')
   await shot('ask-board')
   await show('needs')
+  await says('Needs you')
   await page(`[...document.querySelectorAll('[role=tab]')].find((t) => t.textContent.startsWith('Needs you')).click()`)
   await says('Allow for this thread')
   await shot('ask-needs')
