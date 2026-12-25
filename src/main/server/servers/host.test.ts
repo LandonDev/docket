@@ -462,6 +462,35 @@ describe('a terminal’s stream', () => {
     await until(() => mac.fake.state().terminals.find((t) => t.id === id)?.viewers === 0)
   })
 
+  it('of a server the Mac reaches is given straight to a window on that Mac, on his press proved at home', async () => {
+    const id = await openAt(await onMac('free'))
+    await until(() => box.host.state().terminals.some((t) => t.id === id))
+    const ask = (near: string, press: ServersCaller['press'] = () => ({ via: 'window' })): Promise<StreamOpenAnswer> => box.host.call('servers.terminal.attach', { terminalId: id, drive: true, near }, caller({ press, holder: { keyId: 'mac-window' } })) as Promise<StreamOpenAnswer>
+    await expect(ask(MAC, () => ({ refused: 'forbidden: not him' }))).rejects.toThrow('forbidden: not him')
+    // the Mac answers nobody but home, whoever asks for a stream there
+    await expect(mac.host.serveFar('env_other', { from: 'env_other', args: { op: 'call', call: { method: 'servers.terminal.attach', params: { terminalId: id }, by: { who: 'owner', via: 'window' } }, near: true } })).rejects.toMatchObject({ code: 'refused' })
+    await expect(mac.host.call('servers.terminal.attach', { terminalId: id }, caller())).rejects.toMatchObject({ code: 'not-set-up' })
+    const a = await ask(MAC)
+    expect(a).toMatchObject({ on: MAC, drive: true, ticket: '', near: { ticket: expect.stringMatching(/^ticket-/) } })
+    // the ticket opens the Mac's own socket, once, and nothing at home
+    const wrong = new Window(box.net.port, a.near!)
+    await until(() => wrong.refused !== null)
+    const w = new Window(mac.net.port, a.near!)
+    await until(() => w.frames.length > 1)
+    const twice = new Window(mac.net.port, a.near!)
+    await until(() => twice.refused !== null)
+    w.type('echo near\r')
+    await until(() => w.text.includes('\r\nnear'))
+    // who drives is still decided at home, by the same stream
+    await me(box, 'servers.terminal.drive', { terminalId: id, stream: a.stream, take: false })
+    await until(() => w.frames.some((f) => f.type === 'driver' && !f.mine))
+    // a window anywhere else comes through home
+    const b = await ask(HOME)
+    expect(b.near).toBeUndefined()
+    const other = new Window(box.net.port, b)
+    await until(() => other.text.includes('near'))
+  })
+
   it('carries a stream of any kind between home and another computer', async () => {
     const leg = await box.host.farLeg(MAC, 'file', async (up) => void mac.host.legHome(up, 'file').then((s) => s.send({ type: 'data', offset: 0, bytes: new Uint8Array([7]) })))
     const here = await leg.stream

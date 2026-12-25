@@ -70,6 +70,41 @@ describe("a window's terminal on a server", () => {
     expect(drawn).toEqual({ type: "ack", upTo: sent.seq + sent.bytes.length });
   });
 
+  it("on the computer that reaches the server takes the straight road, and home's when that will not open", async () => {
+    const id = await terminal();
+    const asked: unknown[] = [];
+    let nearTicket = (t: string): string => t;
+    // home's answer for a server this computer reaches: no ticket of its own
+    const home = Object.assign(new FakeLink(() => fake), {
+      request: async (method: string, params: { near?: string }) => {
+        const a = (await FakeLink.prototype.request.call(link, method, params)) as { stream: string; ticket: string };
+        if (method !== "servers.terminal.attach") return a;
+        asked.push(params.near);
+        return params.near ? { ...a, ticket: "", near: { stream: a.stream, ticket: nearTicket(a.ticket) } } : a;
+      },
+    });
+    const urls: string[] = [];
+    const open = (): TerminalStream => {
+      const s = new TerminalStream({ terminalId: id, drive: true }, { link: () => home as never, near: () => ({ env: "env_mac", url: "ws://127.0.0.1:4000/ws?token=t" }), socket: (url) => (urls.push(url), new FakeSocket(fake, url)) });
+      streams.push(s);
+      return s;
+    };
+    const s = open();
+    await settle();
+    expect(s.read()).toMatchObject({ status: { at: "live" }, mine: true });
+    expect(urls[0]).toMatch(/^ws:\/\/127\.0\.0\.1:4000\/server-stream\/[^?]+\?ticket=[^&]+$/);
+    // it stood, so a drop is no reason to leave that road
+    last().drop();
+    await settle();
+    expect(asked).toEqual(["env_mac", "env_mac"]);
+    nearTicket = () => "spent";
+    const t = open();
+    await settle();
+    expect(t.read()).toMatchObject({ status: { at: "live" } });
+    expect(urls.at(-1)).toMatch(/^wss:\/\/home\.example\/server-stream\//);
+    expect(asked.slice(2)).toEqual(["env_mac", undefined]);
+  });
+
   it("comes back by itself after a drop, with the same screen, no byte missed or twice, and the keyboard", async () => {
     const id = await terminal();
     const w = window_(id);

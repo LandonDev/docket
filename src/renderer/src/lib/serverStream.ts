@@ -55,6 +55,8 @@ export interface TerminalLink {
 export interface TerminalStreamDeps {
   link(): TerminalLink | null;
   socket(url: string, protocols: string[]): StreamSocket;
+  /** the computer this window runs on and its own host's address, for a server that computer reaches itself */
+  near?(): { env: string; url: string } | null;
   now?(): number;
   turns?: Turns;
 }
@@ -107,6 +109,8 @@ export class TerminalStream {
   private round = 0;
   private tries = 0;
   private closed = false;
+  /** the straight road did not open once: this terminal comes through home */
+  private notNear = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private beat: ReturnType<typeof setTimeout> | null = null;
   private asked = 0;
@@ -359,9 +363,10 @@ export class TerminalStream {
     this.offLink = link?.onOpen(() => this.check()) ?? null;
     const url = link?.transport?.url;
     if (!link || !url) return this.later();
+    const near = this.notNear ? null : (this.deps.near?.() ?? null);
     let answer: StreamOpenAnswer;
     try {
-      answer = await link.request<StreamOpenAnswer>("servers.terminal.attach", { terminalId: this.o.terminalId, drive: this.o.drive || this.view.mine });
+      answer = await link.request<StreamOpenAnswer>("servers.terminal.attach", { terminalId: this.o.terminalId, drive: this.o.drive || this.view.mine, ...(near ? { near: near.env } : {}) });
     } catch (err) {
       if (round !== this.round) return;
       const said = err instanceof Error ? err.message : String(err);
@@ -374,15 +379,19 @@ export class TerminalStream {
     if (round !== this.round) return;
     if (this.stream && this.view.mine) this.before = this.stream;
     this.stream = answer.stream;
-    const socket = this.deps.socket(streamAddress(url, answer.stream, answer.ticket), [SERVER_STREAM_PROTOCOL]);
+    const straight = near && answer.near;
+    const socket = this.deps.socket(straight ? streamAddress(near.url, answer.near!.stream, answer.near!.ticket) : streamAddress(url, answer.stream, answer.ticket), [SERVER_STREAM_PROTOCOL]);
+    let came = false;
     this.socket = socket;
     socket.binaryType = "arraybuffer";
     socket.onmessage = (event) => {
       if (round !== this.round || !(event.data instanceof ArrayBuffer)) return;
       const f = decodeFrame(new Uint8Array(event.data));
+      came = true;
       if (f) this.heard(f);
     };
     socket.onclose = () => {
+      if (straight && !came) this.notNear = true;
       if (round === this.round && this.view.status.at !== "ended") this.later();
     };
     socket.onerror = () => {};

@@ -209,10 +209,12 @@ public enum Methods {
         public struct Params: Codable, Hashable, Sendable {
             public let terminalId: String
             public let drive: Bool?
+            public let near: String?
 
-            public init(terminalId: String, drive: Bool? = nil) {
+            public init(terminalId: String, drive: Bool? = nil, near: String? = nil) {
                 self.terminalId = terminalId
                 self.drive = drive
+                self.near = near
             }
         }
 

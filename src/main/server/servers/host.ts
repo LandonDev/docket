@@ -456,19 +456,30 @@ export class ServersHost {
     if (env !== null) return this.attachFar(env, params, by, caller)
     const a = await this.ask('servers.terminal.attach', params, by)
     if (!('done' in a)) throw new ServersError('failed')
-    const { stream, ticket, kind } = a.done
-    this.grants.set(stream, { grant: { stream, ticket, kind }, connection: caller.connection })
-    // the service's own ticket stays here: a viewer gets this host's, bound to who asked
-    return this.deps.streams.offer({ ...a.done, on: null }, caller.holder, () => this.joinStream(stream))
+    return this.give(a.done, caller)
   }
-  /** One that another computer reaches: it dials here with the stream, and the window has it through this host. */
+  /** The service's own ticket stays here: a viewer gets this host's, bound to who asked. */
+  private give(open: StreamOpenAnswer, { holder, connection }: Pick<ServersCaller, 'holder' | 'connection'>): StreamOpenAnswer {
+    const { stream, ticket, kind } = open
+    this.grants.set(stream, { grant: { stream, ticket, kind }, connection })
+    return this.deps.streams.offer({ ...open, on: null }, holder, () => this.joinStream(stream))
+  }
+  /**
+   * One that another computer reaches: it dials here with the stream, and the window has it through this host. A window
+   * on that very computer gets it there: his press was proved here all the same, and the ticket that computer makes for
+   * it opens nothing but its own loopback socket, once.
+   */
   private async attachFar(env: string, params: ServersParams<'servers.terminal.attach'>, by: ServerActor, caller: ServersCaller): Promise<StreamOpenAnswer> {
     let answer!: StreamOpenAnswer
     const leg = await this.farLeg(env, 'terminal', async (up) => {
-      const a = (await this.askFar(env, { op: 'call', call: { method: 'servers.terminal.attach', params, by }, up }, FAR_CALL_MS)) as ServiceAnswer<'servers.terminal.attach'>
+      const a = (await this.askFar(env, { op: 'call', call: { method: 'servers.terminal.attach', params, by }, up, ...(params.near === env ? { near: true } : {}) }, FAR_CALL_MS)) as ServiceAnswer<'servers.terminal.attach'>
       if (!('done' in a)) throw new ServersError('failed')
       answer = a.done
     })
+    if (answer.near) {
+      leg.drop()
+      return { ...answer, on: env }
+    }
     return this.deps.streams.offer({ ...answer, on: env }, caller.holder, () => leg.stream, leg.drop)
   }
 
@@ -909,7 +920,11 @@ export class ServersHost {
         const asked = requestOf(method, p)
         if (asked.method === 'servers.service.restart') throw new ServersError('his-press')
         const answer = await this.here(asked.method, asked.params as never, by)
-        return asked.method === 'servers.terminal.attach' ? this.sendTerminal(answer as ServiceAnswer<'servers.terminal.attach'>, args.up) : answer
+        if (asked.method !== 'servers.terminal.attach') return answer
+        const terminal = answer as ServiceAnswer<'servers.terminal.attach'>
+        if (!args.near || !('done' in terminal)) return this.sendTerminal(terminal, args.up)
+        const { stream, ticket } = this.give(terminal.done, { holder: { local: 'servers:near' }, connection: this })
+        return { done: { ...terminal.done, ticket: '', near: { stream, ticket } } }
       }
     }
   }

@@ -8917,23 +8917,34 @@ public struct StreamOpenAnswer: Codable, Hashable, Sendable {
             }
         }
     }
+    public struct Near: Codable, Hashable, Sendable {
+        public let stream: String
+        public let ticket: String
+
+        public init(stream: String, ticket: String) {
+            self.stream = stream
+            self.ticket = ticket
+        }
+    }
 
     public let stream: String
     public let kind: Kind
     public let ticket: String
     public let drive: Bool
     public let on: String?
+    public let near: Near?
 
-    public init(stream: String, kind: Kind, ticket: String, drive: Bool, on: String?) {
+    public init(stream: String, kind: Kind, ticket: String, drive: Bool, on: String?, near: Near? = nil) {
         self.stream = stream
         self.kind = kind
         self.ticket = ticket
         self.drive = drive
         self.on = on
+        self.near = near
     }
 
     private enum CodingKeys: String, CodingKey {
-        case stream, kind, ticket, drive, on
+        case stream, kind, ticket, drive, on, near
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -8943,6 +8954,7 @@ public struct StreamOpenAnswer: Codable, Hashable, Sendable {
         try container.encode(ticket, forKey: .ticket)
         try container.encode(drive, forKey: .drive)
         try container.encode(on, forKey: .on)
+        try container.encodeIfPresent(near, forKey: .near)
     }
 }
 

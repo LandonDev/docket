@@ -1,4 +1,4 @@
-import { registry } from "./connection/registry";
+import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
 import { TerminalStream, type StreamSocket, type TerminalStreamDeps } from "./serverStream";
 
 /**
@@ -80,6 +80,11 @@ export const terminalFinders = {
 
 export const serverTerminals = new ServerTerminals((env) => ({
   link: () => registry.link(env) ?? null,
+  near: () => {
+    const here = registry.statusOf(LOCAL_ENVIRONMENT_ID).lastHello?.environmentId;
+    const url = registry.link(LOCAL_ENVIRONMENT_ID)?.transport?.url;
+    return here && url ? { env: here, url } : null;
+  },
   // the frames it sends are never over shared memory, which is all its type leaves open
   socket: (url, protocols) => new WebSocket(url, protocols) as StreamSocket,
 }));
