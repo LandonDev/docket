@@ -2,21 +2,19 @@
 // checkout's own files fail. The checks here run the real compiler on a small project in two folders.
 import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import type * as TS from 'typescript'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { TSC_SEED_ENV, commonDirOf, findSeed, keepCheckoutSeed, leavesSeed, moveBuildInfo, placeOf, plantSeed, pruneSeeds, saveSeed, seedsDirOf, treesBehind, typescriptOf, warmCheckout, type Place } from './tscSeed'
+import { NATIVE, TSC_SEED_ENV, commonDirOf, compilerOf, findSeed, keepCheckoutSeed, leavesSeed, moveBuildInfo, placeOf, plantSeed, pruneSeeds, saveSeed, seedsDirOf, treesBehind, typescriptOf, warmCheckout, type Place } from './tscSeed'
 
 const repo = resolve(__dirname, '../..')
 // Real paths throughout. On macOS the temp folder is /var/folders/…, a link to /private/var/…: a tsc started there
 // reads the real path as its folder, and a reading made through the link would find every file new. A worktree's
-// node_modules is often a link to the main checkout's: the compiler the checks spawn and the one this file reads
-// with are loaded from one real path, so both name the same lib files.
+// node_modules is often a link to the main checkout's.
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'tsc-seed-')))
-const tscBin = realpathSync(join(repo, 'node_modules/typescript/bin/tsc'))
-const ts = createRequire(tscBin)('../lib/typescript.js') as typeof TS
+const compiler = compilerOf(join(repo, 'node_modules'))!
+const version = compiler.version
+const tscBin = realpathSync(join(repo, 'node_modules', compiler.name, 'bin/tsc'))
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))
 
 const TREE_A = 'a'.repeat(40)
@@ -28,11 +26,11 @@ function project(name: string): { root: string; place: Place } {
   mkdirSync(join(root, 'src'), { recursive: true })
   mkdirSync(join(root, 'node_modules', 'dep'), { recursive: true })
   // The seed is read only by the TypeScript that wrote it: each project names the repo's own.
-  mkdirSync(join(root, 'node_modules', 'typescript'), { recursive: true })
-  writeFileSync(join(root, 'node_modules', 'typescript', 'package.json'), JSON.stringify({ name: 'typescript', version: ts.version }))
+  mkdirSync(join(root, 'node_modules', compiler.name), { recursive: true })
+  writeFileSync(join(root, 'node_modules', compiler.name, 'package.json'), JSON.stringify({ name: 'typescript', version }))
   writeFileSync(join(root, 'node_modules', 'dep', 'package.json'), JSON.stringify({ name: 'dep', version: '1.0.0', types: 'index.d.ts' }))
   writeFileSync(join(root, 'node_modules', 'dep', 'index.d.ts'), 'export declare const size: number\n')
-  writeFileSync(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, module: 'esnext', moduleResolution: 'bundler', target: 'es2022', skipLibCheck: true }, include: ['src/**/*'] }))
+  writeFileSync(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, module: 'esnext', moduleResolution: 'bundler', target: 'es2022', skipLibCheck: true, paths: { '@/*': ['./src/*'] } }, include: ['src/**/*'] }))
   writeFileSync(join(root, 'src', 'shape.ts'), 'export interface Shape {\n  sides: number\n}\n')
   writeFileSync(join(root, 'src', 'use.ts'), "import { size } from 'dep'\nimport type { Shape } from './shape'\nexport const square: Shape = { sides: 4 + size }\n")
   writeFileSync(join(root, 'src', 'alone.ts'), 'export const alone = 1\n')
@@ -52,19 +50,23 @@ function check(p: { root: string; place: Place }): { code: number; out: string }
   return { code, out }
 }
 
-/** The files tsc would check again, given the build info the checkout holds: none when the build info covers the tree. */
+/**
+ * The files tsc checks again, given the build info the checkout holds, as its own trace names them: none when the
+ * build info covers the tree. It runs on a copy beside the build info (the paths in it count from its folder), so the
+ * checkout's own is left as it was.
+ */
 function checkedAgain(p: { root: string; place: Place }): string[] {
-  const parsed = ts.getParsedCommandLineOfConfigFile(join(p.root, 'tsconfig.json'), { noEmit: true, incremental: true, tsBuildInfoFile: join(p.place.infoDir, 'web.tsbuildinfo') }, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} })!
-  const host = ts.createIncrementalCompilerHost(parsed.options)
-  const before = ts.readBuilderProgram(parsed.options, host)
-  const program = ts.createEmitAndSemanticDiagnosticsBuilderProgram(parsed.fileNames, parsed.options, host, before)
-  const names: string[] = []
-  for (let next = program.getSemanticDiagnosticsOfNextAffectedFile(); next; next = program.getSemanticDiagnosticsOfNextAffectedFile()) {
-    const file = next.affected as TS.SourceFile
-    // By path from the real root: lib files or a link's other name show up whole, never cut to a wrong name.
-    if (file.fileName) names.push(relative(realpathSync(p.root), file.fileName).split('\\').join('/'))
-  }
-  return names.sort()
+  const probe = `${p.place.infoDir}-probe`
+  const trace = join(scratch, 'trace')
+  for (const dir of [probe, trace]) rmSync(dir, { recursive: true, force: true })
+  mkdirSync(probe, { recursive: true })
+  const info = join(p.place.infoDir, 'web.tsbuildinfo')
+  if (existsSync(info)) cpSync(info, join(probe, 'web.tsbuildinfo'))
+  spawnSync(process.execPath, [tscBin, '--noEmit', '-p', 'tsconfig.json', '--incremental', '--tsBuildInfoFile', join(probe, 'web.tsbuildinfo'), '--generateTrace', trace], { cwd: p.root, encoding: 'utf8' })
+  const events = JSON.parse(readFileSync(join(trace, 'trace.json'), 'utf8')) as { name: string; args?: { path?: string } }[]
+  // By path from the real root: lib files or a link's other name show up whole, never cut to a wrong name.
+  const names = events.flatMap((e) => (e.name === 'checkSourceFile' && e.args?.path ? [relative(realpathSync(p.root), e.args.path).split('\\').join('/')] : []))
+  return [...new Set(names)].sort()
 }
 
 describe('a build info moved to another checkout', () => {
@@ -100,6 +102,23 @@ describe('a build info moved to another checkout', () => {
     expect(moved.version).toBe('5.9.3')
   })
 
+  it("moves every path the native compiler writes and leaves its own lib files' bare names", () => {
+    const from = {
+      version: '7.1.2',
+      fileNames: ['lib.es5.d.ts', '../../src/a.ts'],
+      packageJsons: ['../../node_modules/a/package.json'],
+      missingPackageJsons: ['../../src/package.json', '../../node_modules/a/lib/package.json'],
+      options: { paths: { '@shared/*': ['./src/shared/*'] }, pathsBasePath: '../..' }
+    }
+    expect(JSON.parse(moveBuildInfo(JSON.stringify(from), main, tree)!)).toEqual({
+      version: '7.1.2',
+      fileNames: ['lib.es5.d.ts', '../../../../.claude/worktrees/x/src/a.ts'],
+      packageJsons: ['../../../../node_modules/a/package.json'],
+      missingPackageJsons: ['../../../../.claude/worktrees/x/src/package.json', '../../../../node_modules/a/lib/package.json'],
+      options: { paths: { '@shared/*': ['./src/shared/*'] }, pathsBasePath: '../../../../.claude/worktrees/x' }
+    })
+  })
+
   it('answers null for text that is no build info', () => {
     expect(moveBuildInfo('{"fileNames": [', main, tree)).toBeNull()
     expect(moveBuildInfo('{"version":"5.9.3"}', main, tree)).toBeNull()
@@ -133,7 +152,7 @@ describe('a seed warms another checkout and passes nothing that checkout fails',
   it('fails the warm check when a type changed in an imported file', () => {
     const changed = project('changed')
     writeFileSync(join(changed.root, 'src', 'shape.ts'), 'export interface Shape {\n  sides: string\n}\n')
-    plantSeed(findSeed(common, [TREE_A], ts.version)!, changed.place)
+    plantSeed(findSeed(common, [TREE_A], version)!, changed.place)
     // use.ts is as it was when the seed passed it; the file it reads is not.
     expect(checkedAgain(changed)).toEqual(['src/shape.ts', 'src/use.ts'])
     const run = check(changed)
@@ -144,7 +163,7 @@ describe('a seed warms another checkout and passes nothing that checkout fails',
   it('fails the warm check when a package in node_modules changed its types', () => {
     const changed = project('changed-dep')
     writeFileSync(join(changed.root, 'node_modules', 'dep', 'index.d.ts'), 'export declare const size: string\n')
-    plantSeed(findSeed(common, [TREE_A], ts.version)!, changed.place)
+    plantSeed(findSeed(common, [TREE_A], version)!, changed.place)
     const run = check(changed)
     expect(run.code).not.toBe(0)
     expect(run.out).toMatch(/src\/use\.ts\(3,\d+\): error TS2322/)
@@ -153,7 +172,7 @@ describe('a seed warms another checkout and passes nothing that checkout fails',
   it('fails the warm check when a file the seed never saw has an error', () => {
     const added = project('added')
     writeFileSync(join(added.root, 'src', 'new.ts'), "export const wrong: number = 'text'\n")
-    plantSeed(findSeed(common, [TREE_A], ts.version)!, added.place)
+    plantSeed(findSeed(common, [TREE_A], version)!, added.place)
     expect(checkedAgain(added)).toEqual(['src/new.ts'])
     expect(check(added).code).not.toBe(0)
   })
@@ -161,7 +180,7 @@ describe('a seed warms another checkout and passes nothing that checkout fails',
   it('keeps failing on the next run: the failure is not forgotten once written', () => {
     const changed = project('changed-twice')
     writeFileSync(join(changed.root, 'src', 'shape.ts'), 'export interface Shape {\n  sides: string\n}\n')
-    plantSeed(findSeed(common, [TREE_A], ts.version)!, changed.place)
+    plantSeed(findSeed(common, [TREE_A], version)!, changed.place)
     expect(check(changed).code).not.toBe(0)
     expect(check(changed).code).not.toBe(0)
   })
@@ -170,7 +189,7 @@ describe('a seed warms another checkout and passes nothing that checkout fails',
     const own = project('own')
     expect(check(own).code).toBe(0)
     const before = readFileSync(join(own.place.infoDir, 'web.tsbuildinfo'), 'utf8')
-    expect(plantSeed(findSeed(common, [TREE_A], ts.version)!, own.place)).toEqual([])
+    expect(plantSeed(findSeed(common, [TREE_A], version)!, own.place)).toEqual([])
     expect(readFileSync(join(own.place.infoDir, 'web.tsbuildinfo'), 'utf8')).toBe(before)
   })
 
@@ -181,7 +200,7 @@ describe('a seed warms another checkout and passes nothing that checkout fails',
     writeFileSync(join(dir, 'web.tsbuildinfo'), readFileSync(join(dir, 'web.tsbuildinfo'), 'utf8').slice(0, 200))
     const target = project('cut')
     writeFileSync(join(target.root, 'src', 'shape.ts'), 'export interface Shape {\n  sides: string\n}\n')
-    expect(plantSeed(findSeed(broken, [TREE_A], ts.version)!, target.place)).toEqual(['node'])
+    expect(plantSeed(findSeed(broken, [TREE_A], version)!, target.place)).toEqual(['node'])
     expect(existsSync(join(target.place.infoDir, 'web.tsbuildinfo'))).toBe(false)
     expect(check(target).code).not.toBe(0)
   })
@@ -194,14 +213,46 @@ describe('the store of seeds', () => {
   it('finds the nearest commit behind HEAD that has a seed, and says how far back', () => {
     check(from)
     saveSeed({ commonDir: common, tree: TREE_B, place: from.place, now: 1_000_000 })
-    expect(findSeed(common, ['c'.repeat(40), 'd'.repeat(40), TREE_B], ts.version)?.back).toBe(2)
-    expect(findSeed(common, [TREE_B], ts.version)?.back).toBe(0)
-    expect(findSeed(common, ['c'.repeat(40)], ts.version)).toBeNull()
+    expect(findSeed(common, ['c'.repeat(40), 'd'.repeat(40), TREE_B], version)?.back).toBe(2)
+    expect(findSeed(common, [TREE_B], version)?.back).toBe(0)
+    expect(findSeed(common, ['c'.repeat(40)], version)).toBeNull()
   })
 
   it("passes over another TypeScript's seed", () => {
     expect(findSeed(common, [TREE_B], '0.0.1')).toBeNull()
     expect(findSeed(common, [TREE_B], null)).toBeNull()
+  })
+
+  it("never reads another compiler's seed, whose stamp names its own version", () => {
+    const old = join(scratch, 'old-common')
+    cpSync(seedsDirOf(common), seedsDirOf(old), { recursive: true })
+    const stamp = join(seedsDirOf(old), TREE_B, 'seed.json')
+    writeFileSync(stamp, JSON.stringify({ ...JSON.parse(readFileSync(stamp, 'utf8')), typescript: '5.8.0' }))
+    expect(findSeed(old, [TREE_B], typescriptOf(from.place.modules))).toBeNull()
+  })
+
+  it('checks with the native compiler where it is installed, with 5.x where it is not yet, and with nothing else', () => {
+    const modules = join(scratch, 'which')
+    const install = (name: string, version: string): void => {
+      mkdirSync(join(modules, name), { recursive: true })
+      writeFileSync(join(modules, name, 'package.json'), JSON.stringify({ name: 'typescript', version }))
+    }
+    expect(compilerOf(modules)).toBeNull()
+    expect(typescriptOf(modules)).toBeNull()
+    install('typescript', '5.9.3')
+    expect(compilerOf(modules)).toEqual({ name: 'typescript', version: '5.9.3' })
+    install(NATIVE, '7.1.2')
+    expect(compilerOf(modules)).toEqual({ name: NATIVE, version: '7.1.2' })
+    expect(typescriptOf(modules)).toBe('7.1.2')
+  })
+
+  it("reads nothing from a checkout's own build info that another compiler wrote", () => {
+    const p = project('own-old')
+    expect(check(p).code).toBe(0)
+    const file = join(p.place.infoDir, 'web.tsbuildinfo')
+    expect(checkedAgain(p)).toEqual([])
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), version: '5.8.0' }))
+    expect(checkedAgain(p).filter((f) => f.startsWith('src/'))).toEqual(['src/alone.ts', 'src/shape.ts', 'src/use.ts'])
   })
 
   it('refuses a name that is no tree, and a checkout with no build info', () => {
@@ -337,7 +388,7 @@ describe('one store, many checkouts at once', () => {
         import { join } from 'node:path'
         const place = placeOf(${JSON.stringify(p.root)}, ${JSON.stringify(p.place.infoDir)})
         for (let round = 0; round < 3; round++) {
-          const seed = findSeed(${JSON.stringify(common)}, [${JSON.stringify(TREE_A)}], ${JSON.stringify(ts.version)})
+          const seed = findSeed(${JSON.stringify(common)}, [${JSON.stringify(TREE_A)}], ${JSON.stringify(version)})
           if (!seed) throw new Error('no seed')
           plantSeed(seed, place)
           for (const name of ['node', 'web']) {
@@ -370,7 +421,7 @@ describe('one store, many checkouts at once', () => {
     // And a new checkout warmed from it still fails what is wrong.
     const after = project('together-after')
     writeFileSync(join(after.root, 'src', 'shape.ts'), 'export interface Shape {\n  sides: string\n}\n')
-    plantSeed(findSeed(common, [TREE_A], ts.version)!, after.place)
+    plantSeed(findSeed(common, [TREE_A], version)!, after.place)
     expect(check(after).code).not.toBe(0)
   }, 120_000)
 })

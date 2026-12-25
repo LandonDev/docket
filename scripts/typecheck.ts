@@ -2,12 +2,18 @@
 /**
  * `bun run typecheck`: tsc for the main process and for the renderer at
  * once, then nothing else to wait for but the two Swift checks, which run
- * beside them. Each tsc is incremental, its build info kept per checkout in
+ * beside them. Each command's output is printed whole, in list order, once
+ * all have ended.
+ *
+ * tsc here is TypeScript 7, the native compiler, installed as
+ * `typescript-native`. The 5.x `typescript` stays beside it for what needs
+ * its API (eslint, the guard tests, scripts that parse source), and
+ * `bunx tsc` is still that one: docs/agents/releases.md "The compiler". A
+ * node_modules with no native compiler yet is checked with 5.x, and says so.
+ *
+ * Each tsc is incremental, its build info kept per checkout in
  * <git-dir>/temp-code-tsc (node_modules/.cache/temp-code-tsc outside git), so
- * a second run reads only the files that changed: on the box the two ran
- * 128 s and 74 s cold one after the other, and 12 s each with nothing
- * changed (docs/release-gate.md "Measured times"). Each command's output is
- * printed whole, in list order, once all have ended.
+ * a second run checks only the files that changed and those that read them.
  *
  * `bun run typecheck:node` and `typecheck:web` (`bun scripts/typecheck.ts
  * node|web`) run one tsc alone on the same build info, and no Swift check.
@@ -25,13 +31,18 @@ import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { BUILD_HEAP_MB } from './lib/buildHeap'
-import { keepCheckoutSeed, SEED_PROJECTS, warmCheckout, type SeedProject } from './lib/tscSeed'
+import { compilerOf, keepCheckoutSeed, NATIVE, SEED_PROJECTS, warmCheckout, type Compiler, type SeedProject } from './lib/tscSeed'
+
+/** What starts each compiler. The native one by path: both packages have a `tsc`, and `bunx tsc` finds the 5.x one. */
+const START: Record<Compiler['name'], string[]> = {
+  [NATIVE]: ['bun', `node_modules/${NATIVE}/bin/tsc`],
+  typescript: ['bunx', 'tsc']
+}
 
 /** The four commands, run at once; with `only`, the tsc of those projects alone. */
-export function typecheckCommands(infoDir: string, only: readonly SeedProject[] = []): string[][] {
+export function typecheckCommands(infoDir: string, only: readonly SeedProject[] = [], compiler: Compiler['name'] = NATIVE): string[][] {
   const tsc = (name: SeedProject): string[] => [
-    'bunx',
-    'tsc',
+    ...START[compiler],
     '--noEmit',
     '-p',
     `tsconfig.${name}.json`,
@@ -63,10 +74,8 @@ export function infoDirOf(gitDir: string | null, cwd: string): string {
 }
 
 /**
- * A tsc's environment: node's heap at the build's size. Cold, the node project took 4.8 GB on 2026-12-07 (6,543 files,
- * 1.48 million types), past node's default of about 4 GB, so every typecheck with no warm build info (a fresh
- * checkout, merge_branch's queue) died "heap out of memory"; warm, it stays under. A NODE_OPTIONS heap already set
- * is kept.
+ * A 5.x tsc's environment: node's heap at the build's size, since the main process's check needs 4.8 GB cold, past
+ * node's default. The native compiler has no such limit. A NODE_OPTIONS heap already set is kept.
  */
 export function tscEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const options = env.NODE_OPTIONS ?? ''
@@ -77,8 +86,7 @@ export function tscEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 function run(cmd: string[]): Promise<{ cmd: string[]; code: number; out: string }> {
   return new Promise((done) => {
     let out = ''
-    const env = cmd[1] === 'tsc' ? tscEnv(process.env) : process.env
-    const child = spawn(cmd[0], cmd.slice(1), { stdio: ['ignore', 'pipe', 'pipe'], env })
+    const child = spawn(cmd[0], cmd.slice(1), { stdio: ['ignore', 'pipe', 'pipe'], env: cmd[1] === 'tsc' ? tscEnv(process.env) : process.env })
     child.stdout.on('data', (d) => (out += d))
     child.stderr.on('data', (d) => (out += d))
     child.on('error', (err) => done({ cmd, code: 1, out: out + String(err) }))
@@ -94,6 +102,12 @@ if (import.meta.main) {
     console.error((err as Error).message)
     process.exit(64)
   }
+  const compiler = compilerOf('node_modules')
+  if (!compiler) {
+    console.error('typecheck: no TypeScript in node_modules here, so nothing was checked: run `bun run ready`')
+    process.exit(1)
+  }
+  if (compiler.name !== NATIVE) console.log(`typecheck: the native compiler is not installed here (\`bun install\` in the main checkout adds it): checking with TypeScript ${compiler.version}, which takes longer`)
   const git = spawnSync('git', ['rev-parse', '--absolute-git-dir'], { encoding: 'utf8' })
   const infoDir = infoDirOf(git.status === 0 ? git.stdout.trim() : null, process.cwd())
   mkdirSync(infoDir, { recursive: true })
@@ -103,7 +117,7 @@ if (import.meta.main) {
   } catch {
     /* no seed: the check runs cold */
   }
-  const results = await Promise.all(typecheckCommands(infoDir, only).map(run))
+  const results = await Promise.all(typecheckCommands(infoDir, only, compiler.name).map(run))
   for (const r of results) {
     if (r.out.trim()) process.stdout.write(`$ ${r.cmd.join(' ')}\n${r.out}${r.out.endsWith('\n') ? '' : '\n'}`)
   }

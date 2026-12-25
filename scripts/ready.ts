@@ -30,7 +30,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync,
 import { dirname, join } from 'node:path'
 import { lockDrift } from './lib/buildParts'
 import { electronWhole, installEnv, linkTree, modulesState, planDeps, unshare, type DepsPlan } from './lib/readyDeps'
-import { warmCheckout } from './lib/tscSeed'
+import { compilerOf, warmCheckout } from './lib/tscSeed'
 import { infoDirOf } from './typecheck'
 
 /** The main checkout's node_modules, as git finds it from here. */
@@ -184,7 +184,7 @@ if (import.meta.main) {
     } else for (const name of copy) if (unshare(join(root, 'node_modules'), name)) say(`packages: ${name} is real copies now; editing it leaves the main checkout's alone`)
   }
 
-  if (existsSync(join(root, 'node_modules/typescript'))) {
+  if (compilerOf(join(root, 'node_modules'))) {
     const infoDir = infoDirOf(gitDir, root)
     const warmed = warmCheckout(root, infoDir)
     if (warmed) say(`typecheck: the first check starts from the check of ${warmed.tree.slice(0, 10)}${warmed.back ? `, ${warmed.back} commit${warmed.back === 1 ? '' : 's'} back` : ", this commit's own tree"}; it reads what changed since`)

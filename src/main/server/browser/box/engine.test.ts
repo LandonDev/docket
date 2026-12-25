@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { encodeAck, encodeFrame, encodeInput, parseInput } from '@shared/video/nsl1'
 import type { VideoCloseReason } from '@shared/contract-video'
 import { BoxEngines, BROWSER_TUNE, ENGINE_MAX, engineArgs, freePort, type EngineLease } from './engine'
-import { EngineFeed, type NeverSent, engineUrl } from './engineFeed'
+import { EngineFeed, type EngineSocket, type NeverSent, engineUrl } from './engineFeed'
 import type { VideoTools } from './videoSetting'
 
 let root: string
@@ -263,7 +263,7 @@ describe('EngineFeed', () => {
     const lease: EngineLease = { port: 4100, token: 'f'.repeat(64), pid: null, onExit: (fn) => void exits.push(fn), release: () => void released++ }
     let socket!: FakeEngineSocket
     const told = { input: 0, close: 0 }
-    const feed = new EngineFeed(lease, drive, (url, protocols) => (socket = new FakeEngineSocket(url, protocols)) as unknown as WebSocket, { input: () => void told.input++, close: () => void told.close++ }, rules)
+    const feed = new EngineFeed(lease, drive, (url, protocols) => (socket = new FakeEngineSocket(url, protocols)) as unknown as EngineSocket, { input: () => void told.input++, close: () => void told.close++ }, rules)
     const frames: Uint8Array[] = []
     const ends: VideoCloseReason[] = []
     feed.start({ frame: (b) => frames.push(b), end: (r) => ends.push(r) })

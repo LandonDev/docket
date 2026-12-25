@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { Socket } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocketServer } from 'ws'
-import { EngineFeed } from './engineFeed'
+import { EngineFeed, type EngineSocket } from './engineFeed'
 import type { EngineLease } from './engine'
 
 class FakeSocket {
@@ -61,7 +61,7 @@ describe('EngineFeed.close', () => {
     const onClose = vi.fn()
     const ws = new FakeSocket()
     ws.readyState = 3
-    const feed = new EngineFeed(lease, true, () => ws as unknown as WebSocket, { close: onClose })
+    const feed = new EngineFeed(lease, true, () => ws as unknown as EngineSocket, { close: onClose })
     feed.start({ frame: () => {}, end: () => {} })
 
     feed.close()
@@ -76,7 +76,7 @@ describe('EngineFeed.close', () => {
     const { lease, release } = makeLease()
     const onClose = vi.fn()
     const ws = new FakeSocket()
-    const feed = new EngineFeed(lease, true, () => ws as unknown as WebSocket, { close: onClose })
+    const feed = new EngineFeed(lease, true, () => ws as unknown as EngineSocket, { close: onClose })
     feed.start({ frame: () => {}, end: () => {} })
 
     feed.close()
@@ -100,7 +100,7 @@ describe('EngineFeed.close', () => {
     const { lease, release } = makeLease()
     const onClose = vi.fn()
     const ws = new FakeSocket()
-    const feed = new EngineFeed(lease, true, () => ws as unknown as WebSocket, { close: onClose })
+    const feed = new EngineFeed(lease, true, () => ws as unknown as EngineSocket, { close: onClose })
     feed.start({ frame: () => {}, end: () => {} })
 
     feed.close()
