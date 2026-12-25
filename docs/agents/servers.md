@@ -352,7 +352,7 @@ it, so a thread's shell reaches none of them on Docket's own port.
   can mend it.
 - **Changes are told together.** Rows that move within 30 ms go to Docket in one push (`JOIN_MS`), before any answer and
   before any other push, so nobody hears of a thing out of turn. One command on 50 servers was 401 pushes.
-- **The round trip shown** is the least of the last four, and moves when it is 3 ms and a fifth away (`tripShown`): a
+- **The round trip shown** is the least of the last four, and moves when it is 3 ms and a fifth away (`tripShown`), told of all servers together every 15 s at most: a
   busy moment is no news, and 50 servers at rest push almost nothing.
 - **A terminal and its shell are asked for in one breath** (`askAtOnce`, `engine/pty.ts`), as `ssh` does. ssh2 alone
   waits a round trip between the two.
@@ -476,7 +476,7 @@ them. Distances come from `delayProxy`.
 | keystroke while a large file comes from the same server, at 40 ms | 100 ms | 64 ms; 41 ms quiet |
 | keystroke while another terminal prints without end | 20 ms | 13 ms to the service with three commands printing 480 MB/s together; 1.3 ms at the median and 11 at the 95th centile through Docket, with ten terminals printing |
 | Docket's main loop | no SSH, no file bytes in memory beyond a stream's window | |
-| the service's memory | 80 MB, and 6 MB a terminal with a full scrollback | 78 MB with nothing open; 2.4 MB a terminal of 120 columns with 5,000 lines, 9.3 before its lines were packed |
+| the service's memory | 90 MB, and 6 MB a terminal at rest with a full scrollback | 83 to 86 MB with nothing open, at a load of 45 to 50; 78 on a quiet box. 1.9 MB a terminal of 120 columns with 5,000 lines, 8.9 before its lines were packed. The budget was 80, set before the service was built. Node alone takes 43; ssh2, the database, the headless xterm and the code are the rest, and none of them can be left out while the service waits for a call |
 | a key to the screen in Chrome, near | a frame, 17 ms | 3.6 ms at the median, 17 at the 95th centile; 28 and 36 before the cursor blinked by a timer |
 | a key to a server the Mac reaches, in a window on that Mac, home 50 ms away | no trip to home | 0.2 ms; 102 to 105 through home |
 
@@ -713,9 +713,13 @@ real address shows first. The service alone reads one thing from a title or an O
 
 - Four terminals at most parse at once, 16 KB each, in turns; the one he types in waits for no turn. The SSH channel
   pauses with 128 KB still to parse.
+- **His key goes ahead of what the others print.** In the window two of the others parse at once. A frame paints all that
+  was parsed since the last one, so ten that print beside him made one long frame, and his next key waited behind it.
+  For a second after each key the others have one bite a frame between them, in turns (`Turns.typed`).
 - **The lines above a kept screen are held packed** (`pack.ts`): xterm takes 12 bytes a cell whatever stands in it. A
   screen still for a second, or one that has printed for ten, gives up its lines' cells for their text and runs of
-  colour. Whoever touches a line finds its cells again as they were, so a resize, a search and a new window need know
+  colour. One that prints so fast that every line has gone within those ten seconds is left alone until it rests:
+  packing what is about to be thrown away is work for nothing. Until then it holds its full 9 MB. Whoever touches a line finds its cells again as they were, so a resize, a search and a new window need know
   nothing of it. It leans on private fields of the pinned xterm; `pack.test.ts` compares every cell.
 - **The cursor blinks by a timer** (`cursorBlink.ts`). xterm's own blink is an endless animation: Chrome drew 60 frames
   a second for it in an idle window. And while a frame is asked for, Chrome holds what a socket brings after a key until

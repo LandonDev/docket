@@ -62,7 +62,7 @@ export interface EngineOptions {
   log?: (line: string) => void
   /** the parts it runs; a test names its own */
   parts?: readonly ServicePart[]
-  limits?: Pick<ConnectionsNeeds, 'idleMs' | 'openMost' | 'keepaliveMs' | 'askMs' | 'apart'> & { graceMs?: number }
+  limits?: Pick<ConnectionsNeeds, 'idleMs' | 'openMost' | 'keepaliveMs' | 'tripsMs' | 'askMs' | 'apart'> & { graceMs?: number }
 }
 
 export class ServersEngine implements ServersService {

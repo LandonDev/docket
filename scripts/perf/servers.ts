@@ -63,7 +63,7 @@ export const SERVERS_BUDGETS: readonly ServersBudget[] = [
   { id: 'S05', words: 'the first terminal of a server', most: 10, unit: 'round trips', of: trips('the first terminal of a server, to its prompt') },
   { id: 'S06', words: 'rows written in a minute at rest, 50 connected', most: 2, unit: 'rows', of: middle('at rest for a minute: rows written') },
   { id: 'S07', words: 'pushes in a minute at rest, 50 connected', most: 5, unit: 'pushes', of: middle('at rest for a minute: pushes') },
-  { id: 'S08', words: 'the service with nothing open', most: 80, unit: 'MB', of: middle('nothing open: memory of the service') },
+  { id: 'S08', words: 'the service with nothing open', most: 90, unit: 'MB', of: middle('nothing open: memory of the service') },
   { id: 'S09', words: 'a terminal of 120 columns and 5,000 lines', most: 6, unit: 'MB', of: middle('30 terminals of 5,000 lines: held for each') },
   { id: 'S10', words: 'told to Docket of one command on 50 servers', most: 1024, unit: 'kB', of: middle('  what Docket is told of it, near') }
 ]

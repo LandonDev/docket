@@ -454,6 +454,21 @@ describe.skipIf(!hasSshd)('connections', () => {
     await until(() => bulk()[0].spare)
   }, 60_000)
 
+  it('tell the round trips of all of them together, now and then', async () => {
+    const [r, s] = [rig({ limits: { tripsMs: 300, keepaliveMs: 60_000 } }), await sshd()]
+    const ids = [(await r.add('a', s)).id, (await r.add('b', s)).id]
+    for (const id of ids) await run(r, id, 'true')
+    await until(() => ids.every((id) => typeof live(r, id)?.latencyMs === 'number'))
+    r.state()
+    r.said.length = 0
+    // far off, as after a move: more than the last few it is the least of
+    for (let i = 0; i < 5; i++) for (const id of ids) r.engine['connections']['latency'](id, 500 + i)
+    expect(ids.map((id) => live(r, id)!.latencyMs! < 400)).toEqual([true, true])
+    await until(() => ids.every((id) => live(r, id)!.latencyMs! >= 500))
+    r.state()
+    expect(r.said.filter((p) => p.push === 'servers')).toHaveLength(1)
+  }, 60_000)
+
   it('go through another server, and end with it', async () => {
     const [r, hop, far] = [rig(), await sshd(), await sshd()]
     const h = await r.add('hop', hop)

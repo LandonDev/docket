@@ -34,6 +34,8 @@ export const restAfter = (fails: number, code?: ServersErrorCode): number => (fa
 /** Waits between tries of something that wants its server back (`reconnect`): soon, then up to a minute, spread out. */
 export const retryAfter = (tries: number, spread = Math.random()): number => Math.round(Math.min(60_000, 1000 * 2 ** tries) * (0.75 + spread / 2))
 
+/** Round trips that changed are told this often, all together: each is a push of every open server to every window. */
+const TRIPS_MS = 15_000
 /** The round trip shown is the least of this many: one slow answer is a busy moment, not a longer road. */
 const TRIPS = 4
 /** The round trip to show after a new one, given the ones before it; what is shown already when it is no news. */
@@ -58,6 +60,7 @@ export interface ConnectionsNeeds {
   idleMs?: number
   openMost?: number
   keepaliveMs?: number
+  tripsMs?: number
   askMs?: number
   /** a process a channel, as Windows' ssh needs it: a test's way to run that here */
   apart?: boolean
@@ -80,6 +83,9 @@ export class Connections {
   private readonly seats = new Map<string, Seat>()
   private readonly identities = new Map<string, Map<string, Buffer>>()
   private readonly sweep: NodeJS.Timeout
+  /** round trips measured since the last were told */
+  private readonly trips = new Map<string, number>()
+  private tellTrips: NodeJS.Timeout | null = null
   /** sign-ins that wait for him, by server */
   private readonly asking = new Map<string, { id: string; answer(said: string | null): void }>()
   private readonly system: OpensshNeeds
@@ -192,6 +198,7 @@ export class Connections {
 
   closeAll(): void {
     clearInterval(this.sweep)
+    if (this.tellTrips) clearTimeout(this.tellTrips)
     for (const id of [...this.seats.keys()]) {
       const seat = this.seats.get(id)!
       seat.stop?.abort(new ServersError('ended'))
@@ -438,10 +445,20 @@ export class Connections {
     const live = this.needs.svc.state().live.find((l) => l.serverId === serverId)
     if (live?.state !== 'ready') return
     const latencyMs = tripShown(live.latencyMs, this.seat(serverId).trips, ms)
-    if (latencyMs !== live.latencyMs) this.put({ ...live, latencyMs })
+    if (live.latencyMs === null) return this.put({ ...live, latencyMs })
+    this.trips.set(serverId, latencyMs)
+    this.tellTrips ??= setTimeout(() => this.showTrips(), this.needs.tripsMs ?? TRIPS_MS).unref()
+  }
+  private showTrips(): void {
+    const { live } = this.needs.svc.state()
+    const moved = (l: ServerLive): boolean => l.state === 'ready' && l.latencyMs !== null && this.trips.has(l.serverId) && this.trips.get(l.serverId) !== l.latencyMs
+    if (live.some(moved)) this.needs.svc.change({ live: live.map((l) => (moved(l) ? { ...l, latencyMs: this.trips.get(l.serverId)! } : l)) })
+    this.trips.clear()
+    this.tellTrips = null
   }
   private live(serverId: string, o: { state: ServerLive['state']; error?: ServersError }): void {
     if (!this.needs.svc.state().servers.some((s) => s.id === serverId)) return
+    this.trips.delete(serverId)
     this.put({ serverId, state: o.state, error: o.error ? { code: o.error.code, words: o.error.words.slice(0, 500) } : null, latencyMs: null, since: this.needs.svc.now() })
   }
   private put(row: ServerLive): void {
