@@ -530,7 +530,7 @@ Otherwise the store says that what it kept no longer opens, and takes new keys b
   Rows go only to his own computers (giver, own or admin): a given or managed one fails its servers with the reason.
 - **A call that was out when the link dropped** says `dropped`: "What this did there is not known." It is not retried.
 - **An act that waits** marks its thread's row (`agentAsks`: the batch's board and the menu bar's masters read it) and
-  sends one notice to his phone and hub. The window's rail and the card read `waits` (6, 7 and 9). Away never meets it:
+  sends one notice to his phone and hub. `serverAsks` beside it says the ask is a server's, and the card reads `waits` (7). Away never meets it:
   it is no approval card, and only `servers.waits.decide` answers it. A wait older than this Docket's start rings nothing.
 - **Its outcome** is one line to the thread by `deliverAgentReport`, which starts its next turn. For a thread of a
   computer that is away it waits in memory for that computer's link, so a restart of home before then loses the line.
@@ -732,8 +732,41 @@ they land.
 
 ### 7. Keys, access and links screens
 
-Files: `parts/Keys.tsx`, `parts/Access.tsx`, `parts/Pairs.tsx`, `parts/Record.tsx`, and files beside them named for
-each. The wait's card (what would run, on which server, for which thread) is here too: `WaitCard.tsx`, drawn by 6 and 9.
+**Built (2026-12-25)**, all in `src/renderer/src/surfaces/servers/`. The page (6) seats each body; none needs a host.
+
+- **Keys** (`parts/Keys.tsx`, `KeyDialogs.tsx`, `installs.tsx`): every key, or with a `serverId` the keys on that server.
+  New key makes or imports one and puts it on the servers he ticks, four at a time, a row and an answer for each. A
+  server signs in with an installed key from then on unless he unticks it. Only servers reached from the computer that
+  holds a key are offered. The private text is a field's alone and goes with the dialog.
+- **Replace** says for each server whether it has the new key. Where one failed, both keys stay: the old one is renamed
+  "<name> (old)", and Retry passes `with`, the id of the new key, so a second try makes no third.
+- **Delete** of a last way in is refused by the service, and its words stand in the question he pressed Delete in. No call
+  takes one key off one server.
+- **Access** (`parts/Access.tsx`, `AccessChoice.tsx`): Off, Ask, Run freely or as the group has it, the jobs that see it,
+  and the threads that need not ask, each with End. With no `serverId`, every group and each server set on its own.
+  `GroupAccess` is a group's as a dialog. What Run freely means is said beside that choice and nowhere else.
+- **An act that waits** is one card, `WaitCard.tsx`: where, exactly what, Allow once, Allow for this thread, Deny. The text
+  is whole; what would not show, or reads as another letter, is drawn as its name (`src/shared/servers/oddText.ts`).
+  Allow for this thread is a pass on that server for every act there, until its access is set again or he ends it. The
+  card stands in five places:
+  - over the thread's composer, in a scroll with the presses after the text (`ThreadWaits.tsx`, `threadChat.tsx`);
+  - under its row on a master's board (`MasterRow.tsx`) and in Overview's Needs you (`overview/Need.tsx`);
+  - over whatever the Servers page shows (`parts/Waits.tsx`), with the thread's name, which opens it.
+
+  The first three mount only while the thread's row says `serverAsks` (SessionMeta, beside `agentAsks`), so a window asks
+  home for his servers only then. A row says "Asks to use a server"; Clear does not put it away.
+- **A changed host key** (`ChangedKey.tsx`): both fingerprints, what it may mean, the command that prints the server's own,
+  and Trust the new key. `ChangedKey` stands in a terminal's place, `ChangedKeyDialog` anywhere else.
+- **The record** (`parts/Record.tsx`, `src/shared/servers/recordWords.ts`): each computer writes down what ran from it, so
+  the screen reads home's and each `reachFrom`'s and merges them by time. One out of reach is named. Found by server,
+  thread or word; the thread list holds the threads met so far.
+- **Setup** (`ServiceSetup.tsx`): one line and one act for each state of the service but `ready`. On the box the act is
+  root's, so it is the command to copy. `ServiceUpdate` is the line of an update that waits, with what it would end.
+- **Links** (`parts/Pairs.tsx`): the screen alone. Its calls answer once 11 is built.
+
+`scripts/e2e-servers-screens.ts` runs these screens in a browser on a real service and four real sshds, and checks each
+act on the server itself: `--shots <dir>` for pictures. Its needs for 6: take "stub" off `keys`, `access`, `pairs`,
+`record` and `waits`, and draw `ChangedKey` and `ServiceSetup` where the page has faces of its own for those two.
 
 ### 8. Files screen
 

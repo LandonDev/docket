@@ -1629,6 +1629,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
     public let failure: Failure?
     public let treeCanContinue: Bool?
     public let agentAsks: Bool?
+    public let serverAsks: Bool?
     public let treeHasLiveWork: Bool?
     public let landing: Bool?
     public let treeHasPaused: Bool?
@@ -1656,7 +1657,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
     public let createdAt: Int
     public let updatedAt: Int
 
-    public init(id: String, parentId: String?, projectId: String?, workspaceId: String?, threadType: ThreadType?, planPath: String?, provider: ProviderId, model: String, reasoning: Reasoning, agentType: AgentType, title: String, cwd: String, status: SessionStatus, pinned: Bool, archived: Bool, permission: PermissionPolicy, fast: Bool, ultrafast: Bool, context1m: Bool, busySince: Int?, pausedAt: Int?, frozenActiveElapsed: Int?, nativeId: String?, account: String? = nil, activity: String? = nil, statusDetail: String? = nil, activityKind: ActivityKind? = nil, background: Background? = nil, busyWith: BusyWith? = nil, awaiting: [String]? = nil, lastEventAt: Int? = nil, tasks: Tasks? = nil, goal: Goal? = nil, context: Context? = nil, canContinue: Bool? = nil, failure: Failure? = nil, treeCanContinue: Bool? = nil, agentAsks: Bool? = nil, treeHasLiveWork: Bool? = nil, landing: Bool? = nil, treeHasPaused: Bool? = nil, treeFrozenActiveElapsed: Int? = nil, threadRules: JSONValue? = nil, planCompletedAt: Int? = nil, implementationId: String? = nil, planThreadId: String? = nil, startedBy: String? = nil, isMaster: Bool? = nil, masterId: String? = nil, after: String? = nil, readAt: Int? = nil, unreadVersion: Int? = nil, unreported: Bool? = nil, clearedNeed: ClearedNeed? = nil, scope: SessionScope? = nil, routineRunId: String? = nil, projectPress: Bool? = nil, openedRepo: OpenedRepo? = nil, farStarter: FarStarter? = nil, linkFrom: LinkFrom? = nil, workOutcome: WorkOutcome? = nil, working: Working? = nil, createdAt: Int, updatedAt: Int) {
+    public init(id: String, parentId: String?, projectId: String?, workspaceId: String?, threadType: ThreadType?, planPath: String?, provider: ProviderId, model: String, reasoning: Reasoning, agentType: AgentType, title: String, cwd: String, status: SessionStatus, pinned: Bool, archived: Bool, permission: PermissionPolicy, fast: Bool, ultrafast: Bool, context1m: Bool, busySince: Int?, pausedAt: Int?, frozenActiveElapsed: Int?, nativeId: String?, account: String? = nil, activity: String? = nil, statusDetail: String? = nil, activityKind: ActivityKind? = nil, background: Background? = nil, busyWith: BusyWith? = nil, awaiting: [String]? = nil, lastEventAt: Int? = nil, tasks: Tasks? = nil, goal: Goal? = nil, context: Context? = nil, canContinue: Bool? = nil, failure: Failure? = nil, treeCanContinue: Bool? = nil, agentAsks: Bool? = nil, serverAsks: Bool? = nil, treeHasLiveWork: Bool? = nil, landing: Bool? = nil, treeHasPaused: Bool? = nil, treeFrozenActiveElapsed: Int? = nil, threadRules: JSONValue? = nil, planCompletedAt: Int? = nil, implementationId: String? = nil, planThreadId: String? = nil, startedBy: String? = nil, isMaster: Bool? = nil, masterId: String? = nil, after: String? = nil, readAt: Int? = nil, unreadVersion: Int? = nil, unreported: Bool? = nil, clearedNeed: ClearedNeed? = nil, scope: SessionScope? = nil, routineRunId: String? = nil, projectPress: Bool? = nil, openedRepo: OpenedRepo? = nil, farStarter: FarStarter? = nil, linkFrom: LinkFrom? = nil, workOutcome: WorkOutcome? = nil, working: Working? = nil, createdAt: Int, updatedAt: Int) {
         self.id = id
         self.parentId = parentId
         self.projectId = projectId
@@ -1695,6 +1696,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
         self.failure = failure
         self.treeCanContinue = treeCanContinue
         self.agentAsks = agentAsks
+        self.serverAsks = serverAsks
         self.treeHasLiveWork = treeHasLiveWork
         self.landing = landing
         self.treeHasPaused = treeHasPaused
@@ -1724,7 +1726,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, parentId, projectId, workspaceId, threadType, planPath, provider, model, reasoning, agentType, title, cwd, status, pinned, archived, permission, fast, ultrafast, context1m, busySince, pausedAt, frozenActiveElapsed, nativeId, account, activity, statusDetail, activityKind, background, busyWith, awaiting, lastEventAt, tasks, goal, context, canContinue, failure, treeCanContinue, agentAsks, treeHasLiveWork, landing, treeHasPaused, treeFrozenActiveElapsed, threadRules, planCompletedAt, implementationId, planThreadId, startedBy, isMaster, masterId, after, readAt, unreadVersion, unreported, clearedNeed, scope, routineRunId, projectPress, openedRepo, farStarter, linkFrom, workOutcome, working, createdAt, updatedAt
+        case id, parentId, projectId, workspaceId, threadType, planPath, provider, model, reasoning, agentType, title, cwd, status, pinned, archived, permission, fast, ultrafast, context1m, busySince, pausedAt, frozenActiveElapsed, nativeId, account, activity, statusDetail, activityKind, background, busyWith, awaiting, lastEventAt, tasks, goal, context, canContinue, failure, treeCanContinue, agentAsks, serverAsks, treeHasLiveWork, landing, treeHasPaused, treeFrozenActiveElapsed, threadRules, planCompletedAt, implementationId, planThreadId, startedBy, isMaster, masterId, after, readAt, unreadVersion, unreported, clearedNeed, scope, routineRunId, projectPress, openedRepo, farStarter, linkFrom, workOutcome, working, createdAt, updatedAt
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -1767,6 +1769,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
         try container.encodeIfPresent(failure, forKey: .failure)
         try container.encodeIfPresent(treeCanContinue, forKey: .treeCanContinue)
         try container.encodeIfPresent(agentAsks, forKey: .agentAsks)
+        try container.encodeIfPresent(serverAsks, forKey: .serverAsks)
         try container.encodeIfPresent(treeHasLiveWork, forKey: .treeHasLiveWork)
         try container.encodeIfPresent(landing, forKey: .landing)
         try container.encodeIfPresent(treeHasPaused, forKey: .treeHasPaused)
