@@ -1,3 +1,5 @@
+import type { ServerAct } from '../contract-servers'
+
 /**
  * What went wrong, in plain words (docs/agents/servers.md "Errors"). The service and the host throw a `ServersError`;
  * on the JSON socket it is one line, `servers/<code>: <words>`, which `serversErrorOf` reads back, so a screen can
@@ -35,6 +37,9 @@ export const SERVERS_ERROR_CODES = [
 ] as const
 export type ServersErrorCode = (typeof SERVERS_ERROR_CODES)[number]
 const CODES: ReadonlySet<string> = new Set(SERVERS_ERROR_CODES)
+
+/** What an agent's act does, before the names of the servers it touches: "Run on web-1". */
+export const ACT_VERB: Record<ServerAct, string> = { look: 'Look at', run: 'Run on', type: 'Type on', read: 'Read from', write: 'Change files on', transfer: 'Copy with', key: 'Install a key on', link: 'Link', web: 'Open a web app on' }
 
 /** `on`: the server's name; `what`: the thing asked for; `detail`: the far side's own words. */
 export interface ErrorFacts {

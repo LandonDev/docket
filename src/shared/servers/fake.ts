@@ -627,9 +627,9 @@ export class FakeServers implements ServersService {
       if (use) this.change<Server>('servers', serverId, { auth: { by: 'key', keyId: id } })
       return this.change<ServerKey>('keys', id, { installs: [...key.installs.filter((i) => i.serverId !== serverId), { serverId, user: server.user, at: this.now() }] })
     },
-    'servers.keys.replace': ({ id }, by) => {
+    'servers.keys.replace': ({ id, with: other }, by) => {
       const old = this.key(id)
-      const made = this.newKey({ name: old.name, kind: old.kind === 'rsa' ? 'rsa' : 'ed25519', heldAt: old.heldAt }, 'made', by)
+      const made = other ? this.key(other) : this.newKey({ name: old.name, kind: old.kind === 'rsa' ? 'rsa' : 'ed25519', heldAt: old.heldAt }, 'made', by)
       const places = old.installs.map((i) => {
         try {
           this.connect(i.serverId)
@@ -639,10 +639,10 @@ export class FakeServers implements ServersService {
         }
       })
       const moved = new Set(places.filter((p) => p.ok).map((p) => p.serverId))
-      const key = this.change<ServerKey>('keys', made.id, { installs: old.installs.filter((i) => moved.has(i.serverId)) })
+      const key = this.change<ServerKey>('keys', made.id, { installs: [...made.installs, ...old.installs.filter((i) => moved.has(i.serverId))] })
       const left = old.installs.filter((i) => !moved.has(i.serverId))
       this.put({
-        keys: left.length ? this.rows.keys.map((k) => (k.id === id ? { ...k, installs: left } : k)) : this.rows.keys.filter((k) => k.id !== id),
+        keys: left.length ? this.rows.keys.map((k) => (k.id === id ? { ...k, name: `${k.name.replace(/ \(old\)$/, '')} (old)`, installs: left } : k)) : this.rows.keys.filter((k) => k.id !== id),
         servers: this.rows.servers.map((s) => (moved.has(s.id) && s.auth.by === 'key' && s.auth.keyId === id ? { ...s, auth: { by: 'key', keyId: made.id } } : s))
       })
       return { key, places }

@@ -1,5 +1,5 @@
-import type { ServerAct, ServersState, ServerTerminal, ServerWait } from '@shared/contract-servers'
-import { plainDetail, serversErrorOf } from '@shared/servers/words'
+import type { ServersState, ServerTerminal, ServerWait } from '@shared/contract-servers'
+import { ACT_VERB, plainDetail, serversErrorOf } from '@shared/servers/words'
 
 /**
  * An agent's act that waits for his press, where he sees asks (docs/agents/servers.md "An act that waits"): the
@@ -7,8 +7,6 @@ import { plainDetail, serversErrorOf } from '@shared/servers/words'
  * phone and hub. Nothing here answers one: only `servers.waits.decide` does, with his proved press, so Away, which
  * allows a thread's other cards, never meets it.
  */
-const VERB: Record<ServerAct, string> = { look: 'Look at', run: 'Run on', type: 'Type on', read: 'Read from', write: 'Change files on', transfer: 'Copy with', key: 'Install a key on', link: 'Link', web: 'Open a web app on' }
-
 const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 /** One line of a command or a path: no control character, no tag. */
 const plain = (text: string, max: number): string => cut(text.replace(/[\p{Cc}\s<>]+/gu, ' ').trim(), max)
@@ -18,7 +16,7 @@ const on = (wait: ServerWait, state: Pick<ServersState, 'servers'>): string => {
 }
 
 /** The notice: "Run on web-1: systemctl restart nginx". The card in the thread shows it whole. */
-export const askLine = (wait: ServerWait, state: Pick<ServersState, 'servers'>): string => `${VERB[wait.act]} ${on(wait, state)}: ${plain(wait.exactly, 150)}`
+export const askLine = (wait: ServerWait, state: Pick<ServersState, 'servers'>): string => `${ACT_VERB[wait.act]} ${on(wait, state)}: ${plain(wait.exactly, 150)}`
 
 /** How it ended, one line for the thread that asked. A server's own words in it are cut to one line. */
 export function outcomeLine(push: { wait: ServerWait; allowed: boolean; error: string | null; result: unknown }, state: Pick<ServersState, 'servers'>): string {

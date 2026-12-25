@@ -472,8 +472,8 @@ export const ServersRequestSchemas = [
   request('servers.keys.rename', z.object({ id, name })),
   /** → ServerKey: adds its public line to the login's authorized_keys, over the way the server is signed in to now, then signs in with it */
   request('servers.keys.install', z.object({ id, serverId: id, use: z.boolean().optional() })),
-  /** → KeyReplaceAnswer: a new key, installed and proved everywhere the old one was, before the old one is taken off; one that fails keeps the old */
-  request('servers.keys.replace', z.object({ id })),
+  /** → KeyReplaceAnswer: a new key, installed and proved everywhere the old one was, before the old one is taken off; one that fails keeps the old. `with`: a key there is already, so the ones that failed can be tried again with the same new key */
+  request('servers.keys.replace', z.object({ id, with: id.optional() })),
   /** → null: gone from the service, and from each server it can still take it off. His press */
   request('servers.keys.remove', z.object({ id })),
 

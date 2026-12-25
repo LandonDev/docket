@@ -207,7 +207,7 @@ export function exactly(method: ServersMethod, params: unknown, state: ServersSt
     case 'servers.keys.install':
       return `Install the key ${nameOf(state.keys, p.id)}`
     case 'servers.keys.replace':
-      return `Replace the key ${nameOf(state.keys, p.id)} everywhere it is installed`
+      return `Replace the key ${nameOf(state.keys, p.id)} everywhere it is installed${p.with ? `, with ${nameOf(state.keys, p.with)}` : ''}`
     case 'servers.pairs.add':
       return `Let ${nameOf(state.servers, p.fromId)} sign in to ${nameOf(state.servers, p.toId)}${p.mode === 'lend' ? ' while a session is open' : ' with a key of its own'}`
     case 'servers.pairs.remove': {

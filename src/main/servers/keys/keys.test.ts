@@ -430,8 +430,14 @@ describe.skipIf(!hasSshd)('on a real sshd', () => {
     expect(none).toMatchObject({ key: { id: old.id }, places: [{ serverId: b.id, ok: false }] })
     expect(svc.rows.keys.map((k) => k.id).sort()).toEqual([his.id, old.id, first.key.id].sort())
 
+    // both are in his list until the last server has the new one, so their names tell them apart
+    expect([svc.key(old.id).name, svc.key(first.key.id).name]).toEqual(['main (old)', 'main'])
+    expect(svc.rows.keys).toHaveLength(3)
+
     far.heal()
-    const last = await svc.call('servers.keys.replace', { id: old.id })
+    const last = await svc.call('servers.keys.replace', { id: old.id, with: first.key.id })
+    expect(last.key.id).toBe(first.key.id)
+    expect(svc.server(b.id).auth).toEqual({ by: 'key', keyId: first.key.id })
     expect(last.places).toEqual([{ serverId: b.id, ok: true, error: null }])
     expect(two.list()).not.toContain(old.publicKey)
     expect(svc.key(old.id)).toBeUndefined()

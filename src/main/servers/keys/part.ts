@@ -132,10 +132,14 @@ async function takeOff(svc: ServiceCtx, key: ServerKey, server: Server, prove: (
   setInstalled(svc, key.id, server.id, null)
 }
 
-async function replace(svc: ServiceCtx, id: string, call: PartCall): Promise<ServersAnswer<'servers.keys.replace'>> {
+/** What the old key is called while it still opens a server the new one does not. */
+const OLD = ' (old)'
+
+async function replace(svc: ServiceCtx, id: string, other: string | undefined, call: PartCall): Promise<ServersAnswer<'servers.keys.replace'>> {
   const old = keyOf(svc, id)
+  if (other === id) throw new ServersError('bad-request', { detail: 'a key cannot take its own place' })
   const at = placesOfKey(id, svc.state())
-  const made = await make(svc, { name: old.name, kind: old.kind === 'rsa' ? 'rsa' : 'ed25519', heldAt: old.heldAt }, call.by)
+  const made = other ? keyOf(svc, other) : await make(svc, { name: old.name.endsWith(OLD) ? old.name.slice(0, -OLD.length) : old.name, kind: old.kind === 'rsa' ? 'rsa' : 'ed25519', heldAt: old.heldAt }, call.by)
   const places: ServersAnswer<'servers.keys.replace'>['places'] = []
   const done = new Set<string>()
   for (const serverId of at) {
@@ -164,11 +168,12 @@ async function replace(svc: ServiceCtx, id: string, call: PartCall): Promise<Ser
     }
   }
   // nowhere took the new one: the old one stays, and no key of no use is left behind
-  if (at.length && !keyOf(svc, made.id).installs.length) {
+  if (!other && at.length && !keyOf(svc, made.id).installs.length) {
     forget(svc, made.id)
     return { key: keyOf(svc, id), places }
   }
-  if (!keyOf(svc, id).installs.length && !svc.state().servers.some((s) => usesKey(s, id))) forget(svc, id)
+  if (!placesOfKey(id, svc.state()).length) forget(svc, id)
+  else if (!old.name.endsWith(OLD)) renameRow(svc, id, `${old.name.slice(0, 80 - OLD.length)}${OLD}`)
   return { key: keyOf(svc, made.id), places }
 }
 
@@ -267,7 +272,7 @@ export const keysPart: ServicePart = {
         if (use) setServer(svc, serverId, { auth: { by: 'key', keyId: id } })
         return keyOf(svc, id)
       }),
-    'servers.keys.replace': ({ id }, call, svc) => replace(svc, id, call),
+    'servers.keys.replace': (p, call, svc) => replace(svc, p.id, p.with, call),
     'servers.keys.remove': ({ id }, call, svc) => remove(svc, id, call)
   },
   start(svc) {
