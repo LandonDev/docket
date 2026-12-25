@@ -65,7 +65,7 @@ import { isReviewSeat } from '../reviews/seats'
 import { expandSlashRefs } from '../slash'
 import { claudeExecutable, resolveClaude, threadCaps, withoutHostKeys } from './binaries'
 import { clampReasoning, isMetaModel, isModeRung, type ProviderId, type Reasoning } from '@shared/catalog'
-import { claudeCompactWindow, claudeWindow, clampCompactWindow } from '@shared/compaction'
+import { claudeCompactCeiling, claudeCompactWindow, claudeWindow, clampCompactWindow, type ThreadOrigin } from '@shared/compaction'
 import { routedEndpointFor } from '../endpoint'
 import { gateway } from '../gateway'
 import { spawnOrAdoptClaude } from './claudeWarm'
@@ -581,7 +581,8 @@ export function cacheNote(usage: { input_tokens?: number | null; cache_creation_
  * window shared/compaction.ts names: the CLI compacts at autoCompactWindow −
  * 33k, so the setting is the thread's compaction point + 33k. Standard (200k,
  * also under the 2x long-context pricing) compacts at 157k, 11k under the
- * API's wall at 200k − max_tokens; a 1M thread at 850k. Until 2026-12 a 1M
+ * API's wall at 200k − max_tokens; a 1M thread at 400k, a 1M chat he opened
+ * himself at 850k (`claudeCompactCeiling`). Until 2026-12 a 1M
  * thread ran with auto-compaction off to use its whole window, and every
  * long one ended on "Prompt is too long": the switch also turns off the
  * CLI's own compact-and-retry when the API refuses a request.
@@ -676,7 +677,7 @@ export const SKILL_LISTING_DESC_CHARS = 1_460
  * named in `deniedMcpServers` before it spawns anything, and the file itself is never written.
  */
 export function claudeExtraArgs(
-  session: { model: string; context1m?: boolean; fast?: boolean; scope?: 'code' | 'work'; linkFrom?: { by: string } },
+  session: { model: string; context1m?: boolean; fast?: boolean; scope?: 'code' | 'work'; linkFrom?: { by: string } } & ThreadOrigin,
   held: readonly string[] = []
 ): Record<string, string> {
   return {
@@ -684,7 +685,7 @@ export function claudeExtraArgs(
     settings: JSON.stringify({
       ...(claudeFastFor(session, session.model) ? { fastMode: true } : {}),
       autoCompactEnabled: true,
-      autoCompactWindow: AUTO_COMPACT_WINDOW_OVERRIDE ? clampCompactWindow(AUTO_COMPACT_WINDOW_OVERRIDE) : claudeCompactWindow(claudeWindow(session)),
+      autoCompactWindow: AUTO_COMPACT_WINDOW_OVERRIDE ? clampCompactWindow(AUTO_COMPACT_WINDOW_OVERRIDE) : claudeCompactWindow(claudeWindow(session), claudeCompactCeiling(session)),
       skillListingMaxDescChars: SKILL_LISTING_DESC_CHARS,
       // A Work thread never mounts the account's claude.ai connectors (fenceWorkOptions).
       // And no settings file it reads may switch hooks off: the fence and his hold on sends are hooks, and a job's thread
@@ -2420,6 +2421,8 @@ export const claudeDriver: HarnessDriver = {
     }
     // COMPUTER_MECHANICS for a thread with no typed prompt; a typed one reads it through mechanicsFor
     const computer = computerMechanicsFor(session)
+    // A sister's row reads as a chat he opened: her compaction point is a master's.
+    const origin = { ...session, sister: !!sisterHooks.current?.masterOf(session.id) }
     const options: Options = {
       abortController: abort,
       ...(claudeExecutable(claudeCli) ? { pathToClaudeCodeExecutable: claudeExecutable(claudeCli) } : {}),
@@ -2486,7 +2489,7 @@ export const claudeDriver: HarnessDriver = {
         // Session crons only surface here (see stopHookFor).
         Stop: [{ hooks: [stopHookFor(watchedCtx, state)] }]
       },
-      extraArgs: claudeExtraArgs(session),
+      extraArgs: claudeExtraArgs(origin),
       ...(session.nativeId ? { resume: session.nativeId } : {}),
       // App tools (docs/PLAN-2.md M10): every claude session can list/read
       // sibling threads and start new ones. Orchestrators additionally get
@@ -2575,7 +2578,7 @@ export const claudeDriver: HarnessDriver = {
     // A fenced thread loads none of his at all (fenceWorkOptions): there is nothing to hold back.
     if (!fencedSession(session) && !isFenced(session.id)) {
       const held = userServersHeldBack('claude', session).filter((name) => !Object.hasOwn(options.mcpServers ?? {}, name))
-      if (held.length) options.extraArgs = claudeExtraArgs(session, held)
+      if (held.length) options.extraArgs = claudeExtraArgs(origin, held)
     }
     // A project thread born the one kind reads its repo's CLAUDE.md, which the fence's user-only tier never loads
     // (work/oneKind.ts). Before the fence, so the standing rule stays last. A job's thread that reads the repo's own

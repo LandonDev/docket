@@ -1230,7 +1230,8 @@ fill shows: a 24px ghost `Button` in the row under the box holding a 14px
 ring (a 25% track and the filled arc in the current colour) and the percent
 in 12px `tabular-nums` (a Work thread's row: the tokens of the window, "312K
 of 1M"), muted until 90% of the way to the thread's compaction point
-(src/shared/compaction.ts: a 1M window compacts at 850K, a 200k one at 157K)
+(src/shared/compaction.ts: a 1M window compacts at 850K, a 200k one at 157K,
+a Claude thread that is no chat of his own at 400K at the latest)
 and amber from there, amber on hover too (`contextTone` in
 lib/contextUsage.ts; never red), the ring a 14px `Spinner` while the harness compacts, the two crossing over in one 14px box through `SwapIcon`. It draws
 only for an existing thread once the harness has reported both the level

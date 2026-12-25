@@ -216,6 +216,10 @@ it("draws her meter from the host's numbers, and none where the host sent none",
 it("turns amber near her compaction point, as a thread's meter does", () => {
   drawMeter({ ...METER, usage: { used: 150_000, window: 200_000 } });
   expect(screen.getByRole("button", { name: "Context 75% full" }).getAttribute("data-tone")).toBe("warning");
+  // On a 1M window she compacts at 400k, as her master does.
+  cleanup();
+  drawMeter({ ...METER, usage: { used: 370_000, window: 1_000_000 } });
+  expect(screen.getByRole("button", { name: "Context 37% full" }).getAttribute("data-tone")).toBe("warning");
 });
 
 it("beside Compact, Answers only gives way to its lock where the percent does, before the model's name is cut", () => {

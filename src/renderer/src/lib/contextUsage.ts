@@ -60,11 +60,12 @@ export function compactState(s: { busy: boolean; queued: boolean; canNow: boolea
 export const NO_AUTO_COMPACT: ReadonlySet<string> = new Set(["antigravity"]);
 
 /** The context meter's ink: muted, then amber from 90% of the way to the
- *  compaction point (a 1M window at 765K, a 200k one at 141K); always muted
+ *  compaction point (a 1M window at 765K, a 200k one at 141K, a Claude thread
+ *  held to 400K by its `ceiling` at 360K: `claudeCompactCeiling`); always muted
  *  for a harness that never compacts by itself (`NO_AUTO_COMPACT`). */
-export function contextTone(used: number, window: number, harness?: string): "text-muted-foreground" | "text-warning" {
+export function contextTone(used: number, window: number, harness?: string, ceiling?: number): "text-muted-foreground" | "text-warning" {
   if (harness && NO_AUTO_COMPACT.has(harness)) return "text-muted-foreground";
-  return used >= compactionPoint(window) * CONTEXT_WARN_RATIO ? "text-warning" : "text-muted-foreground";
+  return used >= compactionPoint(window, ceiling) * CONTEXT_WARN_RATIO ? "text-warning" : "text-muted-foreground";
 }
 
 /** When the thread last compacted, of the rows folded: the fold's `thread.compactedAt`; null when none. */

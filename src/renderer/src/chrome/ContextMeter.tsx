@@ -39,6 +39,7 @@ export function ContextMeter({
   tokens = false,
   compactedAt = null,
   harness,
+  ceiling,
   cache,
   roomy = false,
 }: {
@@ -57,6 +58,8 @@ export function ContextMeter({
   compactedAt?: number | null;
   /** The thread's harness: one that never compacts by itself keeps the plain fill (`contextTone`). */
   harness?: string;
+  /** The most tokens the thread holds before it compacts, when that is under its window's own point. */
+  ceiling?: number;
   /** Where the breakdown is read from when it is no thread's `session.context` (the sister's, by her master). */
   cache?: ContextCache;
   /** The row has room for the words in a narrow box (the sister's: fixed words stand in the mode's seat and give way
@@ -69,7 +72,7 @@ export function ContextMeter({
   const ratio = contextRatio(usage);
   if (!usage?.window || ratio === null) return null;
   const percent = contextPercent(usage);
-  const tone = contextTone(usage.used, usage.window, harness);
+  const tone = contextTone(usage.used, usage.window, harness, ceiling);
   const ofWindow = `${formatTokens(usage.used)} of ${formatTokens(usage.window)}`;
   const ago = compactedAt ? timeAgo(compactedAt) : null;
   const warn = tone === "text-warning";
@@ -135,7 +138,7 @@ export type CompactOffer = { state: CompactState; press: () => Promise<unknown> 
  * to the meter's spinner while the harness compacts, and after a "Compact" press until the harness starts or the
  * level moves. Its width changes move nothing: the right-hand controls hang from the row's end and it is the first.
  */
-export function CompactNow({ usage, compacting = false, offer }: { usage?: ContextUsage; compacting?: boolean; offer?: CompactOffer | null }) {
+export function CompactNow({ usage, compacting = false, offer, ceiling }: { usage?: ContextUsage; compacting?: boolean; offer?: CompactOffer | null; ceiling?: number }) {
   // The level a "Compact" press was made at: it holds the button away until the harness compacts or the level moves.
   const [pressedAt, setPressedAt] = useState<number | null>(null);
   if (pressedAt !== null && (compacting || usage?.used !== pressedAt)) setPressedAt(null);
@@ -144,7 +147,7 @@ export function CompactNow({ usage, compacting = false, offer }: { usage?: Conte
   if (offer.state !== "queued" && percent <= COMPACT_OFFER_PERCENT) return null;
   const state = offer.state;
   const words = COMPACT_WORDS[state];
-  const warn = contextTone(usage.used, usage.window) === "text-warning";
+  const warn = contextTone(usage.used, usage.window, undefined, ceiling) === "text-warning";
   const press = () => {
     if (offer.state === "now") {
       setPressedAt(usage.used);

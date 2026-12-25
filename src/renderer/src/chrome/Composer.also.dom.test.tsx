@@ -142,6 +142,22 @@ describe("Also send to", () => {
   });
 });
 
+describe("the context meter", () => {
+  it("nears its amber by the thread's own compaction point: a master at 400K, a chat he opened at 850K", () => {
+    const claude = { provider: "claude", threadType: "chat" as const };
+    sessionStore.adopt({ ...meta("long-master", "Long master"), ...claude } as SessionMeta);
+    sessionStore.adopt({ ...meta("long-chat", "Long chat", false), ...claude } as SessionMeta);
+    const tone = (sessionId: string) => {
+      const view = mount({ sessionId, context: { used: 370_000, window: 1_000_000 } });
+      const at = view.container.querySelector("[data-context-meter]")!.getAttribute("data-tone");
+      view.unmount();
+      return at;
+    };
+    expect(tone("long-master")).toBe("warning");
+    expect(tone("long-chat")).toBe("muted");
+  });
+});
+
 describe("alsoNames", () => {
   it("names the picked masters in one comma run, and counts them when the window knows none by name", () => {
     expect(alsoNames("Unification Master\u0000LifeOS Master", 2)).toBe("Unification Master, LifeOS Master");
