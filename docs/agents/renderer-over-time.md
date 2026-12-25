@@ -245,7 +245,9 @@
     store.remote.test.ts "keeps raw rows only while…").
 - A push re-renders only what it changed, and these keep it so: an equal
   `session` push schedules no flush (store `mergeMeta` returns whether it
-  changed anything); a thread row keeps its object while it reads the same
+  changed anything); a workspace, project or defaults answer that says what
+  is held tells no listener, and an icon tells its own readers alone
+  (workspaces.ts `merge`, `subscribeIcons`); a thread row keeps its object while it reads the same
   (workspaceSessions `cachedRow`/`sameRow`), so do the rail's marks
   (`useWorkspaceMarks` computes outside React and shares mark by mark),
   the focused tree, the title bar's strip model and shelf

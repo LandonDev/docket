@@ -9,6 +9,7 @@ import { BUILT_IN_SCOPE, modelSeed, parseDefaultsScope, type DefaultsScope } fro
 import { modeForPolicy } from "./access";
 import { setNewThreadAccess, setNewThreadModel } from "../session";
 import { useRecheckWhileOffline } from "../settingsHome";
+import { sameData } from "../keptValue";
 
 /**
  * The server's workspace and project lists, beside `sessionStore`. Both
@@ -20,6 +21,8 @@ import { useRecheckWhileOffline } from "../settingsHome";
 export type WorkspaceCatalog = {
   workspaces: WorkspaceMeta[];
   projects: ProjectMeta[];
+  /** One map for the window's life, filled in place: an icon that lands leaves the catalog as it was and is heard
+   *  through `subscribeIcons` alone (`useWorkspaceIcon`). */
   icons: ReadonlyMap<string, WorkspaceIcon>;
   /** Thread defaults per workspace id ("" = global): the set in force there
    *  and whether the scope stores its own. Absent until loaded. */
@@ -184,8 +187,10 @@ export function workspaceIdOf(
 // ── store ──────────────────────────────────────────────────────────────
 
 class WorkspaceStore {
-  private state: WorkspaceCatalog = EMPTY;
+  private icons = new Map<string, WorkspaceIcon>();
+  private state: WorkspaceCatalog = { ...EMPTY, icons: this.icons };
   private listeners = new Set<() => void>();
+  private iconListeners = new Set<() => void>();
   private links = new Map<string, { link: Link; detach: (() => void)[] }>();
   /** Hosts with a re-read out, each with the workspaces of a push that came meanwhile (null: none came). */
   private rereads = new Map<string, string[] | null>();
@@ -224,15 +229,15 @@ class WorkspaceStore {
     for (const off of current.detach) off();
     this.links.delete(environmentId);
     const gone = new Set(this.state.workspaces.filter((w) => w.environmentId === environmentId).map((w) => w.id));
-    const icons = new Map([...this.state.icons].filter(([id]) => !gone.has(id)));
+    for (const id of gone) this.icons.delete(id);
     const defaults = new Map([...this.state.defaults].filter(([key]) => !key.startsWith(`${environmentId}|`)));
     this.set({
       ...this.state,
       workspaces: this.state.workspaces.filter((w) => w.environmentId !== environmentId),
       projects: this.state.projects.filter((p) => p.environmentId !== environmentId),
-      icons,
       defaults,
     });
+    this.tellIcons();
   }
 
   linkOf(environmentId: string): Link | undefined {
@@ -254,13 +259,24 @@ class WorkspaceStore {
     this.iconRequests.clear();
     this.defaultsWrites.clear();
     this.rereads.clear();
-    this.set(EMPTY);
+    this.icons.clear();
+    this.set({ ...EMPTY, icons: this.icons });
+    this.tellIcons();
   }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  };
+
+  /** Hears an icon that lands or goes, which the catalog's own listeners do not: each asks for its own, so an account of
+   *  many workspaces would draw the whole window once an icon. */
+  subscribeIcons = (listener: () => void): (() => void) => {
+    this.iconListeners.add(listener);
+    return () => {
+      this.iconListeners.delete(listener);
     };
   };
 
@@ -322,6 +338,8 @@ class WorkspaceStore {
       workspaces.map((w) => ({ ...w, environmentId })),
       projects.map((p) => ({ ...p, environmentId })),
     );
+    // Its copies can be asked for their icons now, whether or not its lists moved.
+    this.tellIcons();
     await this.readDefaults(link, workspaces.map((w) => w.id));
   }
 
@@ -379,7 +397,8 @@ class WorkspaceStore {
     await Promise.all(missing.map((id) => this.loadDefaults(environmentId, id)));
   }
 
-  /** Replace one environment's slice of the lists; the other hosts' rows stay. */
+  /** Replace one environment's slice of the lists; the other hosts' rows stay. An answer that says what is held (each
+   *  return of a link brings one) keeps the catalog, so nobody draws for it. */
   private merge(environmentId: string, workspaces?: WorkspaceMeta[], projects?: ProjectMeta[]): void {
     // Path lookups take the first match. Refresh unchanged addresses in place
     // so another computer at the same path cannot take over on a list push.
@@ -399,14 +418,22 @@ class WorkspaceStore {
       }
       return next.concat([...remaining.values()]);
     }
+    // A computer's projects keep their place in the list, whichever computer answers last.
+    function inPlace(before: ProjectMeta[], fresh: ProjectMeta[]) {
+      const at = before.findIndex(row => row.environmentId === environmentId);
+      const rest = before.filter(row => row.environmentId !== environmentId);
+      return at < 0 ? [...rest, ...fresh] : [...rest.slice(0, at), ...fresh, ...rest.slice(at)];
+    }
+    const held = this.state;
+    const nextWorkspaces = workspaces ? replace(held.workspaces, workspaces) : held.workspaces;
+    const nextProjects = projects ? inPlace(held.projects, projects) : held.projects;
+    const sameWorkspaces = sameData(held.workspaces, nextWorkspaces);
+    const sameProjects = sameData(held.projects, nextProjects);
+    if (held.loaded && sameWorkspaces && sameProjects) return;
     this.set({
-      ...this.state,
-      ...(workspaces
-        ? { workspaces: replace(this.state.workspaces, workspaces) }
-        : {}),
-      ...(projects
-        ? { projects: [...this.state.projects.filter(row => row.environmentId !== environmentId), ...projects] }
-        : {}),
+      ...held,
+      workspaces: sameWorkspaces ? held.workspaces : nextWorkspaces,
+      projects: sameProjects ? held.projects : nextProjects,
       loaded: true,
     });
   }
@@ -515,8 +542,10 @@ class WorkspaceStore {
   }
 
   private setDefaults(changes: ReadonlyMap<string, DefaultsScope>): void {
+    const moved = [...changes].filter(([id, scope]) => !sameData(this.state.defaults.get(id), scope));
+    if (moved.length === 0) return;
     const defaults = new Map(this.state.defaults);
-    for (const [id, scope] of changes) defaults.set(id, scope);
+    for (const [id, scope] of moved) defaults.set(id, scope);
     this.set({ ...this.state, defaults });
   }
 
@@ -529,9 +558,8 @@ class WorkspaceStore {
     link
       .request<WorkspaceIcon>("workspace.icon", { workspaceId })
       .then((icon) => {
-        const icons = new Map(this.state.icons);
-        icons.set(workspaceId, icon);
-        this.set({ ...this.state, icons });
+        this.icons.set(workspaceId, icon);
+        this.tellIcons();
       })
       .catch(() => this.iconRequests.delete(workspaceId));
     return undefined;
@@ -546,6 +574,10 @@ class WorkspaceStore {
     } else if (push.push === "projects") {
       this.merge(environmentId, undefined, push.projects.map((p) => ({ ...p, environmentId })));
     }
+  }
+
+  private tellIcons(): void {
+    for (const l of this.iconListeners) l();
   }
 
   private set(next: WorkspaceCatalog): void {
@@ -581,11 +613,12 @@ export function useProjects(): ProjectMeta[] {
 }
 
 export function useWorkspaceIcon(workspaceId: string | null | undefined): WorkspaceIcon | undefined {
-  const { icons } = useWorkspaceCatalog();
+  const read = (): WorkspaceIcon | undefined => (workspaceId ? workspaceStore.getSnapshot().icons.get(workspaceId) : undefined);
+  const icon = useSyncExternalStore(workspaceStore.subscribeIcons, read, read);
   useEffect(() => {
     if (workspaceId) workspaceStore.icon(workspaceId);
   }, [workspaceId]);
-  return workspaceId ? icons.get(workspaceId) : undefined;
+  return icon;
 }
 
 /** A scope's thread defaults on one environment, loading them the first
