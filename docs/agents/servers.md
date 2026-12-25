@@ -1181,7 +1181,14 @@ three on a security key need `DOCKET_SK_DUMMY`, a built OpenSSH source folder (`
 `SSH_SK_ERR_PIN_REQUIRED` without the PIN 1234, a line added for the PIN's test. `bun scripts/e2e-servers-openssh.ts` is
 the import, a terminal on each server and the card, in the built app.
 
-RESULTS_HERE
+**Proved 2026-12-25** on Linux with OpenSSH 9.6 and on a Mac with its own, 10.6: everything over one shared `ssh`, the way of
+a process a channel, a certificate, algorithms ssh2 lacks, a jump, a changed host key, more sessions than one connection
+has, a passphrase, and on OpenSSH's software security key the touch, its limit, his no and the PIN. On Linux alone: a
+lent key and a lasting link, and the walk in the built app.
+
+**Only a Mac can show:** a real USB key with Homebrew's `ssh`, a key in the Secure Enclave, the Keychain's saved
+passphrases, macOS's own ssh-agent, and an import between a real Mac and the box (two services in one process stand for
+them). **Only Windows:** its own `ssh`. A smart card was never tried.
 
 **Not built:** the phone shows no sign-in card. Installing a key proves it by ssh2 alone (`keys/prove.ts`), so on a
 server ssh2 cannot speak to it fails and is undone.
