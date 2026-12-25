@@ -335,10 +335,10 @@ one contract:
 
 | row | lane | host | boots | `--gate` leaves out | box | Mac | cap |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| e2e-addons | `e2e` | both | two paired headless instances, fake MCP servers | leg 4, the real claude-haiku-5-5 thread on this user's HOME | 22 s, 20 s, 22 s | 23 s, 22 s, 22 s | 12 min |
-| e2e-addon-grants | `e2e` | both | two paired headless instances, scripts/lib/fakeOAuthServer.ts | nothing (no model) | 133 s, 134 s, 134 s | 134 s, 134 s, 134 s | 17 min |
-| e2e-skills-store | `e2e` | both | two paired headless instances | nothing (no model) | 13 s, 15 s, 15 s | 13 s, 13 s, 13 s | 11 min |
-| e2e-skills-drivers | `e2e` | both | one headless instance, the real CLIs against scripts/lib/spikeFakes.ts | the real-model legs (`--host box\|mac`) | 10 s, 10 s, 10 s | 29 s, 28 s, 29 s | 12 min |
+| e2e-addons | its own | both | two paired headless instances, fake MCP servers | leg 4, the real claude-haiku-5-5 thread on this user's HOME | 33 to 43 s | 23 s, 22 s, 22 s | 12 min |
+| e2e-addon-grants | its own | both | two paired headless instances, scripts/lib/fakeOAuthServer.ts | nothing (no model) | 66 to 83 s | 134 s, 134 s, 134 s | 17 min |
+| e2e-skills-store | its own | both | two paired headless instances | nothing (no model) | 15 to 20 s | 13 s, 13 s, 13 s | 11 min |
+| e2e-skills-drivers | its own | both | one headless instance, the real CLIs against scripts/lib/spikeFakes.ts | the real-model legs (`--host box\|mac`) | 10 to 17 s | 29 s, 28 s, 29 s | 12 min |
 | e2e-tc-computer | `computer` | Mac | the service, TC Probe (five instances: plain, `--windows`, `--fallbacks`, `--active`, `--fewer`) and scratch Chrome for Testing (`webLeg`) | the TextEdit legs and the paste | n/a | 19 s, 19 s, 19 s, measured before the fallbacks leg (docs/computer-protocol.md §24.11), the web leg (§25.11), the active leg (§26.15), the fewer leg (§27.15) and the stealer (§23.9). At d24b29c7b the whole row ran 91 s and failed fallbacks 3, the web page wait and active 1 (.temp-code/findings/computer-gate-proofs-2026-11-10.md). On 2026-11-11, with the person at the Mac: the base steps, the window leg (16.3 s), the fallbacks leg (28.6 s), the fewer leg (14.9 s) and the web leg (27.3 s) passed whole. Later that day, with the fewer leg's probe under the person's front window, the fewer leg (7 steps, 14.4 to 18.6 s) and the stealer (6 steps, 7.2 to 8.0 s) passed whole in five of six runs; the sixth failed the stealer's launch at a 642 ms restore while another agent's scratch TC Probe activated (computer-protocol.md §23.9, §27.15); the active leg passed whole, 20 of 20 in about 70 s (§26.15: `save_as` confirms Go to Folder at `session`, Finder's rename commits through its own editor; every front hold 94–477 ms, restored). By hand: `TC_PROOF_UNGATED=1 TC_PROOF_LEGS=<leg> bun run script:e2e-tc-computer -- --gate` ("The unattended proof modes") The final check (2026-11-11, 387f2be8 with three fixes: the web scroll's effect, Chrome's late front after the launch, ScreenCaptureKit's unanswered window list): the whole row passed twice in a row, 193 to 201 s (base 19.8 s, windows 17.0, fallbacks 26.7, web 33.3, active 69.8, fewer 14.3, stealer 8.7 s), the TextEdit legs skipped as hand runs. Under load (2026-11-11, 55351169, the first build of its InputEngine change, on a scratch clone, with `yes` holding the 1-minute load at about 20 to 25 to match v1.0.339's publish, which failed active Finder 2 at load 17 to 32): three runs in a row passed whole, 83 passed and 10 hand-run skips each, 200 s, 202 s and 209 s, load 18.9 to 45.0 (a 30 s overshoot as the first run began), 19.9 to 24.7 and 20.2 to 25.5; active Finder 2 took 1987, 2286 and 2281 ms. | 11 min |
 | e2e-computer-bridge | `computer` | Mac | two headless instances (the box half seamed linux), the service, TC Probe | the SSH pair | n/a | 95 s original timing run; 96 s for 60/60 before the schema rebase; 90 s for 59/60 after it (one stale note check, since corrected); 90 s for 60/60 at 652f9dac with the gate-r2 fixes (2026-11-11); under load at 55351169 (2026-11-11), 60/60 in 293 s, load 18.2 to 40.1 (21.2 at the start, 18.5 at the end): the two instances' start lifted the load past 32, so the product's load admission (twice the 16 cores) held its threads six times; added p50/p90 4/24 ms observe, -9/23 ms observe-shot, 8/35 ms set-value, within the gate bound | 12 min |
 | e2e-computer-preview | `computer` | Mac | the service and TC Probe | leg 4, the Escape tap, which takes the person's Escape | n/a | 24 s, 23 s, 23 s; 24.7 s for 17/17 at 7e6d5588 with the ScreenWatch import fixed (2026-11-11; computer-protocol.md "The live proofs on the Mac"); under load at 55351169 (2026-11-11), 17/17 in 27 s, load 20.6 to 23.3 | 12 min |
@@ -357,12 +357,58 @@ passed 60/60 in 90 s at 652f9dac with the gate-r2 fixes.
 [computer-protocol.md §18](computer-protocol.md#18-the-bridge) lists every
 run, timing table and evidence folder.
 
-The four store rows run one at a time in the `e2e` lane after the fence;
-the three Mac rows run before `computer-bench` in its lane, so a cheap
+The fence and the four store rows each have a lane of their own, so they run
+side by side: the fence at once, since it reads no `out/`, the store rows as
+soon as the build is done. Until 2026-12-25 they shared the lane `e2e`, one
+after another. On the box (2026-12-25, load 22 to 40, the build already done)
+the five took 232 to 240 s that way in four runs, and 66 to 84 s side by side
+in fourteen, ten of them in a row; add-on grants, the longest, sets the time.
+The box times in the table are those fourteen; the Mac's are from 2026-11-09,
+and the Mac has not run them side by side. They share nothing:
+
+- **Folders.** Each makes its own root with `mkdtemp`, and its instances'
+  HOME, userData, vault, work root and TMPDIR lie in it. The fence runs the
+  server in its own process, so it takes a scratch HOME, empty but for a git
+  identity, before anything loads (scripts/lib/scratchHome.ts).
+- **Ports.** A port an instance or a sign-in listens on later comes from
+  `proofPort` (scripts/lib/proofPort.ts): below every host's ephemeral range,
+  eight to a process by its pid. A port asked of the kernel, closed and used
+  seconds later could go to another proof's `listen(0)` first. The fake
+  servers listen on port 0 and keep the port.
+- **Processes.** Other threads run instances on the same computer. A scan
+  asks only for a proof's own root (a random name) or its own add-on's id,
+  and each app's process guard for its own instance mark. A child leaves
+  `proofCleanup`'s list once it is gone, so the finish never signals a pid
+  that another program has since been given.
+- **The environment.** `proofEnv` (scripts/lib/proofEnv.ts) leaves out every
+  key of the app and of the model providers, every XDG_* and CODEX_* folder,
+  and any token or key of the run.
+- **Load.** e2e-addons times the codex first-turn gate with and without
+  add-ons turn about, so a load that comes or goes falls on both.
+
+A proof ends an instance with `proofCleanup`'s `end`: SIGTERM to its group,
+then SIGKILL after 1.5 s (scripts/lib/endGroup.ts), and it goes on as soon as
+the group is gone.
+
+e2e-addon-grants was mostly waits: 31 s for the box to be allowed a second
+forced refresh, and 15 s for each of five rotations of a 20 s token. It now
+does other steps in those waits, and its tokens live 8 s once step 4, whose
+15 s bound rests on the longer life, is done. The fake takes an 8 s token for
+3 s past its end, so a host that follows a rotation has the 5 s it always had.
+Tokens may only get shorter where the new one still ends later: a copy that
+ends before the one on file is not taken (aliax-core sync.ts `fresher`).
+
+e2e-addons waited too: a send's line in stalls.log is written at the model's
+first words or 15 s on, and with a dead provider each of its six codex runs
+waited those 15 s in turn (since 2026-11-26; 22 s became 111 s on the box). The
+runs still start one after another; their lines are now read together at the end.
+
+The three Mac rows run before `computer-bench` in its lane, so a cheap
 failure stops the gate before the models run. A row's cap is the build wait
 plus three times its slower host's time, rounded up to the minute
 (`proofCap`, `STORE_MEASURED_MS` and `COMPUTER_MEASURED_MS` in
-scripts/gate.ts).
+scripts/gate.ts). The caps still rest on the 2026-11-09 times: running side by
+side raised none.
 
 The drivers row judges the store's skill reaching each CLI and a rewrite
 reaching the next turn, and that Claude and Codex never list a home skill.
@@ -387,10 +433,10 @@ passed spawnSync's 1 MiB buffer, so e2e-addons failed, and the thrown error
 carried every process's environment into the step's log. scripts/lib/procScan.ts
 now allows 64 MiB and fails with the error code alone; e2e-addons then passed
 three times on the Mac (22 to 23 s). The whole tier was not run again, and so
-the soak check (a soak failing its CPU bound beside the `e2e` lane) is not
+the soak check (a soak failing its CPU bound beside the store rows) is not
 measured: the board soak was stopped, not judged, and the Mac then locked
-with the person away. The `e2e` lane stays beside the soaks, the layout the
-person chose; if a soak breaks its CPU bound beside it at a publish, the
+with the person away. The store rows stay beside the soaks, the layout the
+person chose; if a soak breaks its CPU bound beside them at a publish, the
 store rows move behind the soaks in the build lane.
 
 ## Hand runs
@@ -620,7 +666,7 @@ bun run gate [--tier commit|publish|all] [--since <ref>] [--full]
 - Steps in one lane run in array order, one at a time; lanes run at once.
   `commit` has three lanes (typecheck, build, guards), so the three run together, and
   vitest's lane beside them under `--full`; the bundle-size check (scripts/check-bundle-size.ts, which
-  reads `out/`) follows the build in its lane. `publish` runs the fence, the hub, the three Swift packages and the
+  reads `out/`) follows the build in its lane. `publish` runs the fence, each store proof, the hub, the three Swift packages and the
   computer bench in parallel lanes; `ios`, `ios-client` and `computer-swift`
   share the `swift` lane, one after another (the client package depends on
   the contract package), and `computer-bench` has the `computer` lane alone.
@@ -757,7 +803,7 @@ these ran, so its numbers moved by up to 40 % between runs.
 | bundle-size | | | under 0.1 s | | reads out/bundle-map.json after the build |
 | computer-win | | | 9 s warm, about 70 s cold (2026-12-08) | 10 min | cargo test, 153 tests; skipped when native/tc-computer-win/** did not change |
 | sheet-typing | | | 11 s | 3 min | builds its page from the pinned work-kit, then types in headless Chromium |
-| e2e-remote-fence | not measured (link dropped) | | 2.4 s | | node, not Electron: boots the server in-process |
+| e2e-remote-fence | not measured (link dropped) | | 2.4 s; 7 to 15 s beside the store rows (2026-12-25) | | node, not Electron: boots the server in-process |
 | hub | not measured (link dropped) | | n/a | | infra/hub's npm install writes nothing on the box; Mac only |
 | ios | 12 s (earlier note in release.ts) | 2 s (same note) | n/a | | SwiftPM, Mac only |
 | ios-client | not measured (link dropped) | | n/a | | SwiftPM plus a live test server, Mac only |
@@ -765,16 +811,16 @@ these ran, so its numbers moved by up to 40 % between runs.
 | renderer-soak-chat | about 63 s (2026-11-02, by hand) | | 62 s by hand | 12 min | Mac only; the same window, after the board scene |
 | renderer-soak-typing | 47.8 s, 55.4 s (2026-11-05, a fresh clone) | | 62 s (2026-11-05, load 34) | 12 min | Mac only; its phases, after the chat scene |
 | renderer-soak-scroll | not measured (no Mac linked) | | about 40 s (2026-11-05, load 86) | 12 min | Mac only; four surfaces, after the typing scene |
-| e2e-addons | 22 s (2026-11-09, three runs) | | 20 to 22 s alone; 55 to 60 s in the gate, the build wait included | 12 min | the `e2e` lane after the fence; the real-Claude leg skipped |
-| e2e-addon-grants | 134 s (three runs) | | 133 s | 17 min | the same lane, after e2e-addons |
-| e2e-skills-store | 13 s (three runs) | | 12 to 15 s | 11 min | the same lane |
-| e2e-skills-drivers | 28 to 29 s (three runs) | | 10 s | 12 min | the same lane, last; the real CLIs against fakes |
+| e2e-addons | 22 s (2026-11-09, three runs) | | 33 to 43 s beside the others (2026-12-25) | 12 min | its own lane; the real-Claude leg skipped |
+| e2e-addon-grants | 134 s (three runs, before its waits were cut) | | 66 to 83 s beside the others | 17 min | its own lane |
+| e2e-skills-store | 13 s (three runs) | | 15 to 20 s beside the others | 11 min | its own lane |
+| e2e-skills-drivers | 28 to 29 s (three runs) | | 10 to 17 s beside the others | 12 min | its own lane; the real CLIs against fakes |
 | e2e-tc-computer | 19 s (three runs) | | n/a | 11 min | Mac only; the `computer` lane, before the bench; whole row 200, 202 and 209 s under load 19 to 25 (2026-11-11) |
 | e2e-computer-bridge | 96 s, 60/60 before the schema rebase; 90 s, 59/60 after it (stale check since corrected); final commit not run: the Mac was locked; 293 s for 60/60 under load 18 to 40 at 55351169 (2026-11-11) | | n/a | 12 min | Mac only; both halves on the Mac; proof record in §18 |
 | e2e-computer-preview | 23 to 24 s (three runs); 24.7 s on 2026-11-11; 27 s under load 21 to 23 | | n/a | 12 min | Mac only; the Escape leg skipped |
 | computer-bench | 511 s, one run (2026-11-09, ungated, before the codex route fix; failed: see "The bench's hand run"); `--gate` passed twice on 2026-11-11 after the rig fix, 219 s and 167 s: Opus 5/5, GPT-6.1 Sol 5/5, took the front 0, Muse skipped by its preflight, baseline unchanged; on 2026-11-11 at 55351169 it failed GPT-6.1 Sol chrome-form's host ms per call twice, 1636 of 1134 at load 19.9 to 51.3 (165 s) and 1634 of 1134 at load 5.1 to 6.9 (166 s), every end state passing: the model's two-call shape, not load; with the cell made per task and per step, `--gate` passed twice in a row at a6c07ccaf, 179 s and 192 s at load 4.5 to 9.3 ("The computer bench") | | n/a | 15 min | Mac only; three model lanes in its own lane, beside the build |
 
-The box's share of the publish tier with the store rows (2026-11-09,
+The box's share of the publish tier with the store rows in one lane (2026-11-09,
 `bun run gate --tier all --skip typecheck,vitest`, three runs: 205 s, 218 s
 and 218 s): the build (41 s) and bundle-size beside the `e2e` lane, whose
 store rows waited on `build.done` and then took about 3.5 minutes one after

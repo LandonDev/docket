@@ -1,12 +1,13 @@
 /** Last-resort cleanup, installed before a proof can start any child. */
 import type { ChildProcess } from 'node:child_process'
+import { endGroup } from './endGroup'
 import { createProcScan, hasEnv } from './procScan'
 
 export function proofCleanup(
   root: string,
   options: {
     events?: Pick<NodeJS.Process, 'on'>
-    kill?: (pid: number, signal: NodeJS.Signals) => void
+    kill?: (pid: number, signal: NodeJS.Signals | 0) => void
     scan?: ReturnType<typeof createProcScan>
     exit?: (code: number) => never | void
     error?: (error: unknown) => void
@@ -17,7 +18,19 @@ export function proofCleanup(
   const scan = options.scan ?? createProcScan()
   const exit = options.exit ?? process.exit
   const error = options.error ?? console.error
-  const children: { pid: number; group: boolean }[] = []
+  /** What may still run. A child leaves the list once it is gone: its pid can be another program's by the time the proof ends. */
+  let children: { pid: number; group: boolean }[] = []
+  const drop = (pid: number): void => {
+    children = children.filter((c) => c.pid !== pid)
+  }
+  const groupLives = (pid: number): boolean => {
+    try {
+      kill(-pid, 0)
+      return true
+    } catch (err) {
+      return (err as NodeJS.ErrnoException).code !== 'ESRCH'
+    }
+  }
   const stop = (): void => {
     for (const child of children) {
       try {
@@ -66,8 +79,22 @@ export function proofCleanup(
   return {
     stop,
     track(child: ChildProcess, group = false): void {
-      if (child.pid) children.push({ pid: child.pid, group })
+      const { pid } = child
+      if (pid) {
+        children.push({ pid, group })
+        // A group can outlive its leader: it stays listed until `end` or `stop` sees to it.
+        child.once('exit', () => {
+          if (!group || !groupLives(pid)) drop(pid)
+        })
+      }
       child.on('error', fatal)
+    },
+    /** Ends a tracked group (endGroup) and forgets it; nothing for one already gone. */
+    async end(child: Pick<ChildProcess, 'pid'> | undefined): Promise<void> {
+      const pid = child?.pid
+      if (!pid || !children.some((c) => c.pid === pid)) return
+      await endGroup({ pid }, { kill })
+      drop(pid)
     }
   }
 }

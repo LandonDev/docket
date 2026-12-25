@@ -51,7 +51,6 @@ import { ownerEnv } from './lib/ownerKey'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -59,6 +58,8 @@ import { execFileSync } from 'node:child_process'
 import { waitForGateBuild } from './lib/gateBuild'
 import { hostCli } from './lib/gateCli'
 import { proofCleanup } from './lib/proofCleanup'
+import { proofEnv } from './lib/proofEnv'
+import { proofPort } from './lib/proofPort'
 import { createProcScan, hasEnv, commandMatches } from './lib/procScan'
 import { E2E_APP_TOKEN_SEED, appTokenFor, withAppToken } from './lib/appToken'
 
@@ -88,15 +89,6 @@ if (!existsSync(join(REPO, 'out', 'main', 'index.js')) || !existsSync(join(REPO,
   console.error('out/main is missing or has no addonHost.js: run electron-vite build first')
   process.exit(2)
 }
-const freePort = (): Promise<number> =>
-  new Promise((ok) => {
-    const s = createServer()
-    s.listen(0, '127.0.0.1', () => {
-      const { port } = s.address() as { port: number }
-      s.close(() => ok(port))
-    })
-  })
-
 const root = (() => {
   const d = mkdtempSync(join(tmpdir(), 'tc-addons-e2e-'))
   return realpathSync(d)
@@ -119,16 +111,15 @@ const mk = async (name: string, realHome = false): Promise<Inst> => {
     data: join(root, `${name}-data`),
     tmp: join(root, `${name}-tmp`),
     work: join(root, `${name}-work`),
-    remote: await freePort(),
+    remote: await proofPort(),
     log: join(root, `${name}.log`)
   }
   for (const d of [inst.data, inst.tmp, inst.work, ...(realHome ? [] : [inst.home])]) mkdirSync(d, { recursive: true })
   return inst
 }
 
-/** This shell's environment less every TEMP_CODE_* and CLAUDE* key: the box service's hub token and this thread's marks stay out of a proof instance. */
 const baseEnv = (): Record<string, string> => {
-  const env = Object.fromEntries(Object.entries(process.env as Record<string, string>).filter(([k]) => !k.startsWith('TEMP_CODE_') && !k.startsWith('CLAUDE') && k !== 'ANTHROPIC_BASE_URL'))
+  const env = proofEnv()
   // The gate's children inherit a sparse PATH: codex's own dir leads it, so the instances spawn the codex leg 8 found.
   if (CODEX) env.PATH = [dirname(CODEX), env.PATH].filter(Boolean).join(':')
   return env
@@ -295,23 +286,7 @@ function bridge(inst: Inst, sessionId: string, addons: boolean) {
   }
 }
 
-function kill(inst: Inst): void {
-  if (!inst.proc?.pid) return
-  try {
-    process.kill(-inst.proc.pid, 'SIGTERM')
-  } catch {
-    /* gone */
-  }
-}
-async function down(inst: Inst): Promise<void> {
-  kill(inst)
-  await sleep(1500)
-  try {
-    if (inst.proc?.pid) process.kill(-inst.proc.pid, 'SIGKILL')
-  } catch {
-    /* gone */
-  }
-}
+const down = (inst: Inst): Promise<void> => owned.end(inst.proc)
 
 // ── the fake http servers ───────────────────────────────────────────────
 const http = spawn(BUN, [FAKE, '--http', '0', '--sse', '0', '--require', 'X-Api-Key=right-value', '--log', CALLS], { stdio: ['ignore', 'pipe', 'inherit'] })
@@ -323,9 +298,7 @@ const mac = await mk('mac')
 const box = await mk('box')
 const instances: Inst[] = [mac, box]
 const cleanup = async (): Promise<void> => {
-  for (const inst of instances) kill(inst)
-  await sleep(1500)
-  for (const inst of instances) await down(inst)
+  await Promise.all(instances.map(down))
   http.kill()
   owned.stop()
   for (const pid of fakeProcesses()) {
@@ -527,7 +500,7 @@ try {
     const start = async (projectId: string): Promise<string> =>
       (await rpc<Meta>(mac, 'session.create', { provider: 'codex', projectId, threadType: 'chat', permission: 'auto', firstMessage: 'hi' })).id
     timed = { withAddons: [], without: [] }
-    // Turn about, so a load that comes or goes meanwhile falls on both sides.
+    // Turn about, so a load that comes or goes meanwhile (the other proofs run beside this one) falls on both sides.
     for (let i = 0; i < 3; i++) {
       timed.withAddons.push(await start(macProject.id))
       timed.without.push(await start(bareProject.id))
@@ -566,8 +539,7 @@ try {
     check(`the gate grows by at most ${GATE_BUDGET_MS} ms with add-ons in scope`, withAddons.length === 3 && without.length === 3 && median(withAddons) - median(without) <= GATE_BUDGET_MS)
   }
 
-  await down(mac)
-  await down(box)
+  await Promise.all([down(mac), down(box)])
 
   // ── 4. the Claude lane, on this user's HOME, unpaired ─────────────────
   if (GATE) console.log('SKIP  leg 4: real claude-haiku-5-5 turn on the real HOME')

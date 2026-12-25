@@ -31,6 +31,8 @@ import {
 } from './configDirSpike'
 import { preferredProofBun, runProofBun } from './proofBun'
 import { waitForGateBuild } from './gateBuild'
+import { ownerEnv } from './ownerKey'
+import { proofEnv } from './proofEnv'
 import { FakeAnthropic, FakeResponses, skillCall, sleep } from './spikeFakes'
 import { proxyPeerPid } from './skillsDriversPeers'
 import {
@@ -370,13 +372,15 @@ export async function runSkillsDriversGate(repo: string): Promise<number> {
           /* gone */
         }
       }
-      for (const pid of new Set([...owned, ...instanceProcesses(data).map((p) => p.pid)])) {
+      for (const { pid } of instanceProcesses(data)) {
         try {
           process.kill(pid, 'SIGKILL')
         } catch {
           /* gone */
         }
       }
+      // Gone: the exit's last resort must not signal a pid that may be another program's by then.
+      app = undefined
       anthropic.close()
       responses.close()
       close(router)
@@ -578,7 +582,8 @@ export async function runSkillsDriversGate(repo: string): Promise<number> {
     )
     put(join(home, '.bash_profile'), `export PATH=${shellWord(childPath)}\n`)
     const env: Record<string, string> = {
-      ...(process.env as Record<string, string>),
+      ...proofEnv(),
+      ...ownerEnv(),
       PATH: childPath,
       HOME: home,
       TMPDIR: tmp,

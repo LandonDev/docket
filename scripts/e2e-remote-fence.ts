@@ -22,6 +22,7 @@
  *          lists; his window is still refused the app's database.
  * Run: bun run script:e2e-remote-fence
  */
+import './lib/scratchHome'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'

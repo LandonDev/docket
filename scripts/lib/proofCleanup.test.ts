@@ -64,4 +64,37 @@ describe('proof cleanup', () => {
     r.cleanup.stop()
     expect(r.kill).toHaveBeenCalledTimes(4)
   })
+  it('never signals a child that is gone: its pid may be another program’s by then', async () => {
+    const r = rig()
+    const gone = (): never => {
+      throw Object.assign(new Error('no such process'), { code: 'ESRCH' })
+    }
+    // The group is asked for as its leader goes, and once more by end().
+    r.kill.mockImplementation((pid: number) => (pid === -22 ? gone() : undefined))
+    r.child.emit('exit', 0, null)
+    expect(r.kill.mock.calls).toEqual([[-22, 0]])
+    r.kill.mockClear()
+    await r.cleanup.end(r.child)
+    expect(r.kill).not.toHaveBeenCalled()
+    r.cleanup.stop()
+    expect(r.kill.mock.calls.map(([pid]) => pid)).toEqual([23, 24, 25])
+  })
+  it('still ends a group whose leader went first', () => {
+    const r = rig()
+    r.child.emit('exit', 0, null)
+    r.kill.mockClear()
+    r.cleanup.stop()
+    expect(r.kill.mock.calls[0]).toEqual([-22, 'SIGKILL'])
+  })
+  it('ends a group once, and not again at the finish', async () => {
+    const r = rig()
+    r.kill.mockImplementation((_pid: number, signal: unknown) => {
+      if (signal === 0) throw Object.assign(new Error('no such process'), { code: 'ESRCH' })
+    })
+    await r.cleanup.end(r.child)
+    expect(r.kill.mock.calls).toEqual([[-22, 'SIGTERM'], [-22, 0]])
+    r.kill.mockClear()
+    r.cleanup.stop()
+    expect(r.kill.mock.calls.map(([pid]) => pid)).toEqual([23, 24, 25])
+  })
 })

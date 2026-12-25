@@ -173,7 +173,7 @@ const SOAK_PATHS = [
   'scripts/lib/slowLink.ts',
   ...BUILD_WAIT_LIBS
 ]
-const STORE_LIBS = [...BUILD_WAIT_LIBS, 'scripts/lib/appToken.ts', 'scripts/lib/procScan.ts', 'scripts/lib/proofCleanup.ts', 'scripts/lib/proofElectron.ts', 'scripts/lib/gateCli.ts', 'scripts/lib/fake*.ts']
+const STORE_LIBS = [...BUILD_WAIT_LIBS, 'scripts/lib/appToken.ts', 'scripts/lib/procScan.ts', 'scripts/lib/proofCleanup.ts', 'scripts/lib/proofElectron.ts', 'scripts/lib/proofEnv.ts', 'scripts/lib/proofPort.ts', 'scripts/lib/endGroup.ts', 'scripts/lib/gateCli.ts', 'scripts/lib/fake*.ts']
 const ADDON_PATHS = [
   'src/main/server/addons/**',
   'src/main/server/addonStore.ts',
@@ -490,18 +490,19 @@ export const STEPS: Step[] = [
     tier: 'publish',
     cmd: 'bun',
     args: ['run', 'script:e2e-remote-fence'],
-    lane: 'e2e',
+    lane: 'e2e-remote-fence',
     why: "the remote fence, pairing, webhook and hello rules, and his paired window's Work verbs, against a real server (boots an instance)",
-    paths: ['src/main/server/remote/**', 'scripts/e2e-remote-fence.ts', 'scripts/lib/workSourceAsks.ts', 'scripts/lib/pairedWindow.ts', 'src/shared/work/asks.ts', ...OWNER_LIBS, ...CONTRACT_PATHS, ...RUNNERS]
+    paths: ['src/main/server/remote/**', 'scripts/e2e-remote-fence.ts', 'scripts/lib/scratchHome.ts', 'scripts/lib/proofEnv.ts', 'scripts/lib/workSourceAsks.ts', 'scripts/lib/pairedWindow.ts', 'src/shared/work/asks.ts', ...OWNER_LIBS, ...CONTRACT_PATHS, ...RUNNERS]
   },
-  // The store proofs: one at a time in the e2e lane after the fence, two
-  // headless instances each at most, each waiting for the build (build.done).
+  // The store proofs, each in a lane of its own: two headless instances at most, each waiting for the build
+  // (build.done). They share nothing: a scratch root, HOME, userData and vault each (mkdtemp), their own fake
+  // servers, ports no other proof tries (scripts/lib/proofPort.ts), and process scans that ask for their own root.
   {
     name: 'e2e-addons',
     tier: 'publish',
     cmd: 'bun',
     args: ['run', 'script:e2e-addons', '--', '--gate'],
-    lane: 'e2e',
+    lane: 'e2e-addons',
     capMs: STORE_CAP_MS['e2e-addons'],
     why: 'the add-on host, grants, exposure and the codex bridge against fake MCP servers on two paired headless instances; the real-Claude leg skipped (scripts/e2e-addons.ts --gate)',
     paths: ADDON_PATHS
@@ -511,7 +512,7 @@ export const STEPS: Step[] = [
     tier: 'publish',
     cmd: 'bun',
     args: ['run', 'script:e2e-addon-grants', '--', '--gate'],
-    lane: 'e2e',
+    lane: 'e2e-addon-grants',
     capMs: STORE_CAP_MS['e2e-addon-grants'],
     why: 'add-on grants signed in on the "mac", handed to and refreshed on the "box", against a fake OAuth server on two paired headless instances (scripts/e2e-addon-grants.ts --gate)',
     paths: ADDON_PATHS
@@ -521,7 +522,7 @@ export const STEPS: Step[] = [
     tier: 'publish',
     cmd: 'bun',
     args: ['run', 'script:e2e-skills-store', '--', '--gate'],
-    lane: 'e2e',
+    lane: 'e2e-skills-store',
     capMs: STORE_CAP_MS['e2e-skills-store'],
     why: 'the skills store on two paired headless instances: the import, the seed, the views and their path text, a rewrite under a reader, the card, the slash menu, a removal, a restart (scripts/e2e-skills-store.ts --gate)',
     paths: SKILL_PATHS
@@ -531,7 +532,7 @@ export const STEPS: Step[] = [
     tier: 'publish',
     cmd: 'bun',
     args: ['run', 'script:e2e-skills-drivers', '--', '--gate'],
-    lane: 'e2e',
+    lane: 'e2e-skills-drivers',
     capMs: STORE_CAP_MS['e2e-skills-drivers'],
     why: "the real Claude, Codex and Muse CLIs of one headless instance against the config-dir spike's fake providers: each reads the store's skill and never a home one, a rewrite reaches the next turn (scripts/e2e-skills-drivers.ts --gate)",
     paths: [...SKILL_PATHS, 'src/main/server/drivers/**']

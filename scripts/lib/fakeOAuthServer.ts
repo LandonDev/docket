@@ -37,6 +37,8 @@ export interface FakeOAuthOptions {
   port?: number
   /** access token lifetime in seconds (default 3600) */
   lifetimeSec?: number
+  /** seconds an access token still works past the end its answer names (default 0): a proof can rotate often and still give a follower the time a longer token would */
+  graceSec?: number
   /** list S256 in code_challenge_methods_supported (default true) */
   s256?: boolean
   /** offer a registration_endpoint (default true) */
@@ -140,6 +142,7 @@ function mcpServer(whoami: string): Server {
 export async function startFakeOAuthServer(initial: FakeOAuthOptions = {}): Promise<FakeOAuth> {
   const opts: Required<Omit<FakeOAuthOptions, 'apiKey' | 'logFile' | 'port' | 'clients'>> & Pick<FakeOAuthOptions, 'apiKey' | 'logFile'> = {
     lifetimeSec: 3600,
+    graceSec: 0,
     exchangeError: false,
     oneGrantPerClient: false,
     s256: true,
@@ -177,7 +180,7 @@ export async function startFakeOAuthServer(initial: FakeOAuthOptions = {}): Prom
   const issueTokens = (clientId: string, scope: string | null, resource: string | null): Record<string, unknown> => {
     const at = token('at')
     secrets.add(at)
-    access.set(at, { until: Date.now() + opts.lifetimeSec * 1000, revoked: false })
+    access.set(at, { until: Date.now() + (opts.lifetimeSec + opts.graceSec) * 1000, revoked: false })
     accessOrder.push(at)
     const out: Record<string, unknown> = { access_token: opts.emptyAccessToken ? '' : at, token_type: 'Bearer', expires_in: opts.lifetimeSec, ...(scope ? { scope } : {}) }
     if (opts.refreshTokens) {

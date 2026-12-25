@@ -18,7 +18,8 @@
  *   4. the box refreshes ahead of the end and writes the new token; mac
  *      follows by the push, never presenting a refresh token; both answer
  *      it within 15 s
- *   5. a revoked token: the box refreshes on its own 401; mac's 401 asks the box
+ *   5. a revoked token: the box refreshes on its own 401
+ *  5b. mac's 401 asks the box
  *   6. three more rotations: mac follows each within 5 s, whoami never fails
  *   7. a sign-in again reuses the client and port; the port taken is named
  *   8. values: refused by the probe, saved static, landing on mac; mac's
@@ -31,6 +32,10 @@
  *      with a preset client, and calls addon_sign_in; the box asks mac over
  *      the peer link, mac mints with the preset client, the grant is handed
  *      to the box, and the thread's tool call goes through it
+ *  The order it runs in, for time alone: 1, 2, 3, 5; then 4, 8 and 10b at
+ *  once, since 4 waits for a keeper and the others have add-ons of their
+ *  own; 6; 5b, by then past the 30 s in which the box forces no second
+ *  refresh; 7, 9, 10, 11, 12. Tokens live 20 s up to step 4 and 8 s after.
  *  11. no token, code or key either fake saw in any log
  *  12. cleanup (a failed run keeps its temp dir, and TC_GRANTS_KEEP=1 any)
  *
@@ -57,6 +62,8 @@ import { startFakeOAuthServer } from './lib/fakeOAuthServer'
 import { proofElectron } from './lib/proofElectron'
 import { waitForGateBuild } from './lib/gateBuild'
 import { proofCleanup } from './lib/proofCleanup'
+import { proofEnv } from './lib/proofEnv'
+import { proofPort } from './lib/proofPort'
 import { E2E_APP_TOKEN_SEED, withAppToken } from './lib/appToken'
 import { PREFIX_BOUND_MS, prefixVerdict, rotatedFrom } from './lib/grantRotation'
 
@@ -64,6 +71,9 @@ const REPO = resolve(import.meta.dir, '..')
 const GATE = process.argv.includes('--gate')
 const KEEP = process.env.TC_GRANTS_KEEP === '1'
 const LIFETIME_SEC = 20
+/** For the steps that only wait for the next rotation: the keeper refreshes 6 s in, not 15, and the old token still
+ *  lapses 5 s after that refresh as a 20 s one does, so a follower has the time it always had. */
+const QUICK = { lifetimeSec: 8, graceSec: 3 }
 const out: string[] = []
 let failures = 0
 const say = (line: string): void => {
@@ -94,15 +104,6 @@ if (!existsSync(join(REPO, 'out', 'main', 'index.js')) || !existsSync(join(REPO,
   console.error('out/main is missing or has no addonHost.js: run electron-vite build first')
   process.exit(2)
 }
-const freePort = (): Promise<number> =>
-  new Promise((ok) => {
-    const s = createServer()
-    s.listen(0, '127.0.0.1', () => {
-      const { port } = s.address() as { port: number }
-      s.close(() => ok(port))
-    })
-  })
-
 const root = (() => {
   const d = mkdtempSync(join(tmpdir(), 'tc-grants-e2e-'))
   return realpathSync(d)
@@ -118,7 +119,7 @@ const mk = async (name: string, platform: 'darwin' | 'linux'): Promise<Inst> => 
     data: join(root, `${name}-data`),
     tmp: join(root, `${name}-tmp`),
     work: join(root, `${name}-work`),
-    remote: await freePort(),
+    remote: await proofPort(),
     log: join(root, `${name}.log`)
   }
   for (const d of [inst.data, inst.tmp, inst.work, inst.home]) mkdirSync(d, { recursive: true })
@@ -126,12 +127,9 @@ const mk = async (name: string, platform: 'darwin' | 'linux'): Promise<Inst> => 
 }
 const aliaxDir = (inst: Inst): string => join(inst.data, 'aliax')
 
-const baseEnv = (): Record<string, string> =>
-  Object.fromEntries(Object.entries(process.env as Record<string, string>).filter(([k]) => !k.startsWith('TEMP_CODE_') && !k.startsWith('CLAUDE') && k !== 'ANTHROPIC_BASE_URL'))
-
 function launch(inst: Inst): void {
   const env: Record<string, string> = {
-    ...baseEnv(),
+    ...proofEnv(),
     ...ownerEnv(),
     HOME: inst.home,
     TMPDIR: inst.tmp,
@@ -267,24 +265,7 @@ function vaultGrant(inst: Inst, addonId: string): VaultGrant | null {
 }
 const accessOf = (inst: Inst, id: string): string | undefined => vaultGrant(inst, id)?.blob?.oauth?.accessToken
 
-function kill(inst: Inst): void {
-  if (!inst.proc?.pid) return
-  try {
-    process.kill(-inst.proc.pid, 'SIGTERM')
-  } catch {
-    /* gone */
-  }
-}
-async function down(inst: Inst): Promise<void> {
-  kill(inst)
-  await sleep(1500)
-  try {
-    if (inst.proc?.pid) process.kill(-inst.proc.pid, 'SIGKILL')
-  } catch {
-    /* gone */
-  }
-  inst.proc = undefined
-}
+const down = (inst: Inst): Promise<void> => owned.end(inst.proc)
 const bind = (port: number): Promise<Server> =>
   new Promise((ok, fail) => {
     const s = createServer()
@@ -295,19 +276,27 @@ const bind = (port: number): Promise<Server> =>
 const fake = await startFakeOAuthServer({ lifetimeSec: LIFETIME_SEC, oneGrantPerClient: true, logFile: join(root, 'fake.log') })
 // Slack's shape for step 10b: no registration, a client made by hand whose one redirect names a fixed port.
 const SLACK_CLIENT = '1234.5678'
-const slackPort = await freePort()
+const slackPort = await proofPort()
 const slackFake = await startFakeOAuthServer({ slack: true, clients: [{ id: SLACK_CLIENT, redirectUris: [`http://localhost:${slackPort}/callback`] }], logFile: join(root, 'fake-slack.log') })
 const mac = await mk('mac', 'darwin')
 const box = await mk('box', 'linux')
 const instances = [mac, box]
 const cleanup = async (): Promise<void> => {
-  for (const inst of instances) kill(inst)
-  await sleep(1500)
-  for (const inst of instances) await down(inst)
+  clearInterval(forcedWatch)
+  await Promise.all(instances.map(down))
   await fake.close()
   await slackFake.close()
   owned.stop()
 }
+/** When the box last refreshed fakeoauth because a server had refused its token, by its log. */
+const FORCED = 'fakeoauth: refreshed now, after the server refused it'
+let forced = { count: 0, at: 0 }
+const forcedAt = (): number => {
+  const now = count(logOf(box), FORCED)
+  if (now !== forced.count) forced = { count: now, at: Date.now() }
+  return forced.at
+}
+const forcedWatch = setInterval(forcedAt, 500)
 const tokenEvents = (grantType: string) => fake.events.filter((e) => e.kind === 'token' && e.grantType === grantType && e.ok)
 const registrations = () => fake.events.filter((e) => e.kind === 'register')
 const authorizes = () => fake.events.filter((e) => e.kind === 'authorize') as { redirectUri: string }[]
@@ -402,34 +391,8 @@ try {
   const firstPrefix = fake.prefix(accessOf(box, fakeId) ?? '')
   check('whoami answers the same prefix on both hosts', (await whoami(box, boxThread.id)) === firstPrefix && (await whoami(mac, macThread.id)) === firstPrefix)
 
-  // ── 4. the box refreshes; mac follows ────────────────────────────────
-  step('4 box refreshes')
-  const refreshesBefore = tokenEvents('refresh_token').length
-  const signedInToken = accessOf(box, fakeId)
-  check('the fake logs a refresh_token grant within the token life', await until('a refresh', (LIFETIME_SEC + 10) * 1000, () => tokenEvents('refresh_token').length > refreshesBefore))
-  // The fake logs the grant before it answers it: the token to follow is the one the box's vault takes after (scripts/lib/grantRotation.ts).
-  const lineAt = Date.now()
-  check('the box writes the new token to its vault', await until('the box writes it', 10_000, () => rotatedFrom(signedInToken, accessOf(box, fakeId)) !== null, 10))
-  log(`the box wrote it ${Date.now() - lineAt} ms after the fake's line was seen`)
-  const rotated = accessOf(box, fakeId)
-  let macHeldRefresh = false
-  check('within 5 s mac holds the same access token, by the push', await until('mac follows', 5_000, () => {
-    if (vaultGrant(mac, fakeId)?.blob?.oauth?.refreshToken) macHeldRefresh = true
-    return accessOf(mac, fakeId) === rotated
-  }))
-  check('mac never held a refresh token, and never refreshed', !macHeldRefresh && !logOf(mac).includes('refreshed now'))
-  // The keeper rotates again 15 s on, so each try reads the box's token afresh; the wait runs past the bound to measure a late answer.
-  const switchFrom = Date.now()
-  const answered = await until('new prefix', 2 * PREFIX_BOUND_MS, async () => {
-    const prefix = fake.prefix(accessOf(box, fakeId) ?? '')
-    return (await whoami(box, boxThread.id)) === prefix && (await whoami(mac, macThread.id)) === prefix
-  })
-  const verdict = prefixVerdict(answered ? Date.now() - switchFrom : null)
-  check(`whoami answers the new prefix on both within ${PREFIX_BOUND_MS / 1000} s`, verdict.ok, verdict.detail)
-  log(`both answered the new prefix: ${verdict.detail}`)
-
   // ── 5. the 401 path ──────────────────────────────────────────────────
-  step('5 401 on each host')
+  step('5 401 on the box')
   const beforeBox = accessOf(box, fakeId)
   fake.revokeAccess()
   const firstBox = await whoami(box, boxThread.id)
@@ -438,22 +401,86 @@ try {
     const now = accessOf(box, fakeId)
     return !!now && now !== beforeBox && (await whoami(box, boxThread.id)) === fake.prefix(now)
   }))
-  check("the box's log says it refreshed after the refusal", logOf(box).includes('fakeoauth: refreshed now, after the server refused it'))
+  check("the box's log says it refreshed after the refusal", logOf(box).includes(FORCED))
   check('its status is ready again', (await statusOf(box, 'fakeoauth'))?.state === 'ready')
-  const forcedAt = Date.now()
-  await sleep(Math.max(0, 31_000 - (Date.now() - forcedAt)))
-  const forcedBefore = count(logOf(box), 'fakeoauth: refreshed now, after the server refused it')
-  const beforeMac = accessOf(mac, fakeId)
-  fake.revokeAccess()
-  const firstMac = await whoami(mac, macThread.id)
-  log(`mac's call after the revoke: ${firstMac.startsWith('error') ? 'refused' : firstMac}`)
-  check('mac asks the box, the box refreshes, and mac answers again with the new token', await until('mac recovers', 30_000, async () => {
-    const now = accessOf(mac, fakeId)
-    return !!now && now !== beforeMac && (await whoami(mac, macThread.id)) === fake.prefix(now)
-  }))
-  // The keeper may rotate first and mac answer on that token; the box still does what mac asked, a moment later.
-  const asked = () => logOf(mac).includes('fakeoauth: the server refused its copy; asking box to refresh it') && count(logOf(box), 'fakeoauth: refreshed now, after the server refused it') > forcedBefore
-  check("mac's log names the ask and the box's names the refresh", await until('the forced refresh', 5_000, asked))
+
+  // Steps 4, 8 and 10b run at once: 4 waits 15 s for the box's keeper, and the other two each have an add-on of their own.
+  // ── 4. the box refreshes; mac follows ────────────────────────────────
+  const boxRefreshes = async () => {
+    const refreshesBefore = tokenEvents('refresh_token').length
+    const signedInToken = accessOf(box, fakeId)
+    check('the fake logs a refresh_token grant within the token life', await until('a refresh', (LIFETIME_SEC + 10) * 1000, () => tokenEvents('refresh_token').length > refreshesBefore))
+    // The fake logs the grant before it answers it: the token to follow is the one the box's vault takes after (scripts/lib/grantRotation.ts).
+    const lineAt = Date.now()
+    check('the box writes the new token to its vault', await until('the box writes it', 10_000, () => rotatedFrom(signedInToken, accessOf(box, fakeId)) !== null, 10))
+    log(`the box wrote it ${Date.now() - lineAt} ms after the fake's line was seen`)
+    const rotated = accessOf(box, fakeId)
+    let macHeldRefresh = false
+    check('within 5 s mac holds the same access token, by the push', await until('mac follows', 5_000, () => {
+      if (vaultGrant(mac, fakeId)?.blob?.oauth?.refreshToken) macHeldRefresh = true
+      return accessOf(mac, fakeId) === rotated
+    }))
+    check('mac never held a refresh token, and never refreshed', !macHeldRefresh && !logOf(mac).includes('refreshed now'))
+    // The keeper rotates again 15 s on, so each try reads the box's token afresh; the wait runs past the bound to measure a late answer.
+    const switchFrom = Date.now()
+    const answered = await until('new prefix', 2 * PREFIX_BOUND_MS, async () => {
+      const prefix = fake.prefix(accessOf(box, fakeId) ?? '')
+      return (await whoami(box, boxThread.id)) === prefix && (await whoami(mac, macThread.id)) === prefix
+    })
+    const verdict = prefixVerdict(answered ? Date.now() - switchFrom : null)
+    check(`whoami answers the new prefix on both within ${PREFIX_BOUND_MS / 1000} s`, verdict.ok, verdict.detail)
+    log(`both answered the new prefix: ${verdict.detail}`)
+  }
+
+  // ── 8. values ────────────────────────────────────────────────────────
+  const values = async () => {
+    fake.set({ apiKey: 'grant-e2e-key-one' })
+    const keyed = await rpc<{ addon: { id: string } }>(box, 'addons.set', { addon: { name: 'fakekey', workspaceId: boxWs.id, spec: { transport: 'http', url: fake.keyedUrl, headers: ['X-Api-Key'], auth: 'fields' } } })
+    const keyId = keyed.addon.id
+    await until('mac follows fakekey', 30_000, async () => (await list(mac)).addons.some((a) => a.id === keyId))
+    check('a wrong value is refused by the probe and nothing is saved', (await refusal(rpc(box, 'addons.grant.setFields', { id: keyId, fields: { 'X-Api-Key': 'grant-e2e-wrong-key' } }))) === 'The server refused these values' && vaultGrant(box, keyId) === null)
+    await rpc(box, 'addons.grant.setFields', { id: keyId, fields: { 'X-Api-Key': 'grant-e2e-key-one' } })
+    check('the right value saves a static grant on the box', vaultGrant(box, keyId)?.static === true)
+    check('mac lands it and both read ready', await until('values on mac', 30_000, async () => vaultGrant(mac, keyId)?.blob?.fields['X-Api-Key'] === 'grant-e2e-key-one' && (await statusOf(mac, 'fakekey'))?.state === 'ready' && (await statusOf(box, 'fakekey'))?.state === 'ready'))
+    fake.set({ apiKey: 'grant-e2e-key-two' })
+    const savedOnBox = count(logOf(box), 'fakekey: values X-Api-Key saved')
+    const savedOnMac = count(logOf(mac), 'fakekey: values X-Api-Key saved')
+    await rpc(mac, 'addons.grant.setFields', { id: keyId, fields: { 'X-Api-Key': 'grant-e2e-key-two' } })
+    check("mac's write ran on the box, not here", count(logOf(box), 'fakekey: values X-Api-Key saved') === savedOnBox + 1 && count(logOf(mac), 'fakekey: values X-Api-Key saved') === savedOnMac)
+    check('the new value reaches mac', await until('key two on mac', 15_000, () => vaultGrant(mac, keyId)?.blob?.fields['X-Api-Key'] === 'grant-e2e-key-two'))
+    return keyId
+  }
+
+  // ── 10b. a thread sets one up ────────────────────────────────────────
+  const threadSetsUp = async () => {
+    const recipe = await rpc<string>(box, 'app.addonRecipe', { sessionId: boxThread.id, name: 'slack' })
+    check('the Slack recipe names the server and the sign-in', recipe.includes('https://mcp.slack.com/mcp') && recipe.includes('addon_sign_in'))
+    const addAnswer = await withAddonApproval(rpc, box, 'app.addonAdd', {
+      sessionId: boxThread.id, name: 'fakeslack', transport: 'http', url: slackFake.mcpUrl, auth: 'oauth', clientId: SLACK_CLIENT, clientPort: slackPort
+    })
+    const slackId = (await list(box)).addons.find((a) => a.name === 'fakeslack')?.id
+    check("a box thread's addon_add with a preset client adds the row; mac follows", !!slackId && !addAnswer.startsWith('refused') && (await until('mac follows fakeslack', 30_000, async () => (await list(mac)).addons.some((a) => a.id === slackId))), addAnswer)
+    const signedInAnswer = await withAddonApproval(rpc, box, 'app.addonSignIn', { sessionId: boxThread.id, name: 'fakeslack' }, async () => {
+      check('sign-in waits for the owner before opening the page', !slackFake.events.some(e => e.kind === 'authorize'))
+    })
+    check("the box thread's addon_sign_in answers signed in with the tool count", /^Signed in to fakeslack\. .*1 tool/.test(signedInAnswer), signedInAnswer)
+    const slackAuthorizes = slackFake.events.filter((e) => e.kind === 'authorize') as { clientId: string; redirectUri: string }[]
+    check('mac signed in with the preset client on its fixed port, and registered nothing', slackAuthorizes.length === 1 && slackAuthorizes[0]!.clientId === SLACK_CLIENT && slackAuthorizes[0]!.redirectUri === `http://localhost:${slackPort}/callback` && !slackFake.events.some((e) => e.kind === 'register'))
+    check('the grant was handed to the box', await until('the slack handoff', 15_000, () => logOf(box).includes(`addon ${slackId}: handoff from ${macId} landed`)))
+    check('a second addon_sign_in opens no second page', (await rpc<string>(box, 'app.addonSignIn', { sessionId: boxThread.id, name: 'fakeslack' })).startsWith('fakeslack is already signed in') && slackFake.events.filter((e) => e.kind === 'authorize').length === 1)
+    check("the box thread's tool call goes through it", await until('fakeslack answers', 30_000, async () => (await whoami(box, boxThread.id, 'fakeslack__whoami')) === slackFake.prefix(accessOf(box, slackId!) ?? '')))
+    check("addon_list shows it ready with no value in it", await (async () => {
+      const listed = await rpc<string>(box, 'app.addonList', { sessionId: boxThread.id })
+      return /fakeslack/.test(listed) && !slackFake.issued().some((v) => v.length >= 8 && listed.includes(v))
+    })())
+    await rpc(box, 'addons.remove', { id: slackId }).catch(() => {})
+  }
+
+  step('4 box refreshes, beside 8 values and 10b a thread sets it up')
+  const [, keyId] = await Promise.all([boxRefreshes(), values(), threadSetsUp()])
+
+  // From here on, tokens that rotate every 6 s. Never sooner: a copy that ends before the one on file is not taken (aliax-core sync.ts `fresher`).
+  fake.set(QUICK)
 
   // ── 6. mac follows the box ───────────────────────────────────────────
   step('6 three rotations')
@@ -461,7 +488,7 @@ try {
   let callFailures = 0
   let lastBox = accessOf(box, fakeId)
   const lags: number[] = []
-  const end = Date.now() + (3 * LIFETIME_SEC + 20) * 1000
+  const end = Date.now() + 80_000
   while (followed < 3 && Date.now() < end) {
     const now = accessOf(box, fakeId)
     if (now && now !== lastBox) {
@@ -480,6 +507,23 @@ try {
   check("whoami on mac never failed meanwhile", callFailures === 0, `${callFailures} failures`)
   log(`mac followed in ${lags.map((l) => `${l} ms`).join(', ')}`)
 
+  // ── 5b. mac's own 401 ────────────────────────────────────────────────
+  step('5b 401 on mac')
+  // The box forces one refresh of a grant in 30 s and holds a later ask until then: past step 5's, or a later one's.
+  await until('the box may force a refresh again', 120_000, () => Date.now() - forcedAt() >= 31_000)
+  const forcedBefore = count(logOf(box), FORCED)
+  const beforeMac = accessOf(mac, fakeId)
+  fake.revokeAccess()
+  const firstMac = await whoami(mac, macThread.id)
+  log(`mac's call after the revoke: ${firstMac.startsWith('error') ? 'refused' : firstMac}`)
+  check('mac asks the box, the box refreshes, and mac answers again with the new token', await until('mac recovers', 30_000, async () => {
+    const now = accessOf(mac, fakeId)
+    return !!now && now !== beforeMac && (await whoami(mac, macThread.id)) === fake.prefix(now)
+  }))
+  // The keeper may rotate first and mac answer on that token; the box still does what mac asked, a moment later.
+  const asked = () => logOf(mac).includes('fakeoauth: the server refused its copy; asking box to refresh it') && count(logOf(box), FORCED) > forcedBefore
+  check("mac's log names the ask and the box's names the refresh", await until('the forced refresh', 5_000, asked))
+
   // ── 7. sign in again ─────────────────────────────────────────────────
   step('7 sign in again')
   const releasedBefore = count(logOf(box), `addon ${fakeId}: ${macId} released it; refreshed here now`)
@@ -493,23 +537,6 @@ try {
   holder.close()
   const takenLine = `Port ${port} is in use on this Mac; close what holds it, then sign in again`
   check('the port held: the sign-in names it, and nothing registers', taken === takenLine && takenView?.signIn?.error === takenLine && registrations().length === 1, `${taken} / ${JSON.stringify(takenView?.signIn)}`)
-
-  // ── 8. values ────────────────────────────────────────────────────────
-  step('8 values')
-  fake.set({ apiKey: 'grant-e2e-key-one' })
-  const keyed = await rpc<{ addon: { id: string } }>(box, 'addons.set', { addon: { name: 'fakekey', workspaceId: boxWs.id, spec: { transport: 'http', url: fake.keyedUrl, headers: ['X-Api-Key'], auth: 'fields' } } })
-  const keyId = keyed.addon.id
-  await until('mac follows fakekey', 30_000, async () => (await list(mac)).addons.some((a) => a.id === keyId))
-  check('a wrong value is refused by the probe and nothing is saved', (await refusal(rpc(box, 'addons.grant.setFields', { id: keyId, fields: { 'X-Api-Key': 'grant-e2e-wrong-key' } }))) === 'The server refused these values' && vaultGrant(box, keyId) === null)
-  await rpc(box, 'addons.grant.setFields', { id: keyId, fields: { 'X-Api-Key': 'grant-e2e-key-one' } })
-  check('the right value saves a static grant on the box', vaultGrant(box, keyId)?.static === true)
-  check('mac lands it and both read ready', await until('values on mac', 30_000, async () => vaultGrant(mac, keyId)?.blob?.fields['X-Api-Key'] === 'grant-e2e-key-one' && (await statusOf(mac, 'fakekey'))?.state === 'ready' && (await statusOf(box, 'fakekey'))?.state === 'ready'))
-  fake.set({ apiKey: 'grant-e2e-key-two' })
-  const savedOnBox = count(logOf(box), 'fakekey: values X-Api-Key saved')
-  const savedOnMac = count(logOf(mac), 'fakekey: values X-Api-Key saved')
-  await rpc(mac, 'addons.grant.setFields', { id: keyId, fields: { 'X-Api-Key': 'grant-e2e-key-two' } })
-  check("mac's write ran on the box, not here", count(logOf(box), 'fakekey: values X-Api-Key saved') === savedOnBox + 1 && count(logOf(mac), 'fakekey: values X-Api-Key saved') === savedOnMac)
-  check('the new value reaches mac', await until('key two on mac', 15_000, () => vaultGrant(mac, keyId)?.blob?.fields['X-Api-Key'] === 'grant-e2e-key-two'))
 
   // ── 9. the box offline at a sign-in ──────────────────────────────────
   step('9 box offline')
@@ -536,30 +563,6 @@ try {
   check('the removed add-on takes its grant from the box at once', await until('grant gone on the box', 5_000, () => vaultGrant(box, fakeId) === null))
   check('and from mac', await until('grant gone on mac', 30_000, () => vaultGrant(mac, fakeId) === null))
   check('neither add-on host runs it', await until('gone from both', 30_000, async () => !(await list(mac)).addons.some((a) => a.id === fakeId) && !(await list(box)).addons.some((a) => a.id === fakeId)))
-
-  // ── 10b. a thread sets one up ────────────────────────────────────────
-  step('10b a thread sets it up')
-  const recipe = await rpc<string>(box, 'app.addonRecipe', { sessionId: boxThread.id, name: 'slack' })
-  check('the Slack recipe names the server and the sign-in', recipe.includes('https://mcp.slack.com/mcp') && recipe.includes('addon_sign_in'))
-  const addAnswer = await withAddonApproval(rpc, box, 'app.addonAdd', {
-    sessionId: boxThread.id, name: 'fakeslack', transport: 'http', url: slackFake.mcpUrl, auth: 'oauth', clientId: SLACK_CLIENT, clientPort: slackPort
-  })
-  const slackId = (await list(box)).addons.find((a) => a.name === 'fakeslack')?.id
-  check("a box thread's addon_add with a preset client adds the row; mac follows", !!slackId && !addAnswer.startsWith('refused') && (await until('mac follows fakeslack', 30_000, async () => (await list(mac)).addons.some((a) => a.id === slackId))), addAnswer)
-  const signedInAnswer = await withAddonApproval(rpc, box, 'app.addonSignIn', { sessionId: boxThread.id, name: 'fakeslack' }, async () => {
-    check('sign-in waits for the owner before opening the page', !slackFake.events.some(e => e.kind === 'authorize'))
-  })
-  check("the box thread's addon_sign_in answers signed in with the tool count", /^Signed in to fakeslack\. .*1 tool/.test(signedInAnswer), signedInAnswer)
-  const slackAuthorizes = slackFake.events.filter((e) => e.kind === 'authorize') as { clientId: string; redirectUri: string }[]
-  check('mac signed in with the preset client on its fixed port, and registered nothing', slackAuthorizes.length === 1 && slackAuthorizes[0]!.clientId === SLACK_CLIENT && slackAuthorizes[0]!.redirectUri === `http://localhost:${slackPort}/callback` && !slackFake.events.some((e) => e.kind === 'register'))
-  check('the grant was handed to the box', await until('the slack handoff', 15_000, () => logOf(box).includes(`addon ${slackId}: handoff from ${macId} landed`)))
-  check('a second addon_sign_in opens no second page', (await rpc<string>(box, 'app.addonSignIn', { sessionId: boxThread.id, name: 'fakeslack' })).startsWith('fakeslack is already signed in') && slackFake.events.filter((e) => e.kind === 'authorize').length === 1)
-  check("the box thread's tool call goes through it", await until('fakeslack answers', 30_000, async () => (await whoami(box, boxThread.id, 'fakeslack__whoami')) === slackFake.prefix(accessOf(box, slackId!) ?? '')))
-  check("addon_list shows it ready with no value in it", await (async () => {
-    const listed = await rpc<string>(box, 'app.addonList', { sessionId: boxThread.id })
-    return /fakeslack/.test(listed) && !slackFake.issued().some((v) => v.length >= 8 && listed.includes(v))
-  })())
-  await rpc(box, 'addons.remove', { id: slackId }).catch(() => {})
 
   // ── 11. no value in any log ──────────────────────────────────────────
   step('11 logs')

@@ -30,13 +30,15 @@
 import './lib/asOwner'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { proofElectron } from './lib/proofElectron'
 import { waitForGateBuild } from './lib/gateBuild'
 import { proofCleanup } from './lib/proofCleanup'
+import { ownerEnv } from './lib/ownerKey'
+import { proofEnv } from './lib/proofEnv'
+import { proofPort } from './lib/proofPort'
 import { E2E_APP_TOKEN_SEED, withAppToken } from './lib/appToken'
 
 const REPO = resolve(import.meta.dir, '..')
@@ -57,15 +59,6 @@ if (!existsSync(join(REPO, 'out', 'main', 'index.js'))) {
   console.error('out/main is missing: run electron-vite build first')
   process.exit(2)
 }
-const freePort = (): Promise<number> =>
-  new Promise((ok) => {
-    const s = createServer()
-    s.listen(0, '127.0.0.1', () => {
-      const { port } = s.address() as { port: number }
-      s.close(() => ok(port))
-    })
-  })
-
 const root = (() => {
   const d = mkdtempSync(join(tmpdir(), 'tc-skills-store-e2e-'))
   return realpathSync(d)
@@ -79,7 +72,7 @@ const mk = async (name: string): Promise<Inst> => {
     data: join(root, `${name}-data`),
     tmp: join(root, `${name}-tmp`),
     work: join(root, `${name}-home`, 'work'),
-    remote: await freePort(),
+    remote: await proofPort(),
     log: join(root, `${name}.log`)
   }
   for (const d of [inst.home, inst.data, inst.tmp, inst.work]) mkdirSync(d, { recursive: true })
@@ -113,7 +106,8 @@ put('.config/muse/skills/mu/SKILL.md', md('mu'))
 
 function launch(inst: Inst): void {
   const env: Record<string, string> = {
-    ...(process.env as Record<string, string>),
+    ...proofEnv(),
+    ...ownerEnv(),
     HOME: inst.home,
     TMPDIR: inst.tmp,
     WINVM_DIR: `${inst.data}/no-vm`,
@@ -132,7 +126,6 @@ function launch(inst: Inst): void {
     SHELL: '/bin/bash'
   }
   delete env.ELECTRON_RUN_AS_NODE
-  delete env.TEMP_CODE_DEBUG_PORT
   const electron = proofElectron(REPO)
   const argv =
     process.platform === 'linux'
@@ -223,25 +216,9 @@ const cardOn = async (inst: Inst, sessionId: string, title: string, seen: Set<st
   return rows.map((r) => r.event).find((e) => e.type === 'approval-request' && e.title === title && !seen.has(String(e.requestId))) ?? null
 }
 
-function kill(inst: Inst): void {
-  if (!inst.proc?.pid) return
-  try {
-    process.kill(-inst.proc.pid, 'SIGTERM')
-  } catch {
-    /* gone */
-  }
-}
-const killHard = async (inst: Inst): Promise<void> => {
-  kill(inst)
-  await sleep(1500)
-  try {
-    if (inst.proc?.pid) process.kill(-inst.proc.pid, 'SIGKILL')
-  } catch {
-    /* gone */
-  }
-}
+const down = (inst: Inst): Promise<void> => owned.end(inst.proc)
 const cleanup = async (): Promise<void> => {
-  await Promise.all([killHard(mac), killHard(box)])
+  await Promise.all([down(mac), down(box)])
   owned.stop()
   if (!KEEP && failures === 0) rmSync(root, { recursive: true, force: true })
   else log(`left for inspection: ${root}`)
@@ -373,7 +350,7 @@ try {
   // ── 9. mac restarted ──────────────────────────────────────────────────
   const rowsBefore = fingerprint(await listOf(mac))
   const gens = ['claude', 'codex', 'muse'].map((p) => viewOf(mac, p)).map((v) => ({ gen: v.gen, mtime: v.dir ? statSync(v.dir).mtimeMs : 0 }))
-  await killHard(mac)
+  await down(mac)
   rmSync(join(mac.data, 'server.json'), { force: true })
   launch(mac)
   const back = await upOf(mac)

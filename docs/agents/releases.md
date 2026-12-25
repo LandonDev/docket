@@ -46,8 +46,9 @@ for an older release shows “No release notes for this version”.
     other; Mac only), e2e-remote-fence, hub:test, ios:test, ios:test:client,
     computer:test (native/tc-computer, the computer-use service's package),
     the store proofs e2e-addons, e2e-addon-grants, e2e-skills-store and
-    e2e-skills-drivers (the `e2e` lane after the fence, one at a time, two
-    headless instances each, both hosts), and in the `computer` lane (Mac
+    e2e-skills-drivers (a lane each, side by side: they share no folder,
+    port or environment, docs/release-gate.md; two headless instances at
+    most each, both hosts), and in the `computer` lane (Mac
     only) e2e-tc-computer, e2e-computer-bridge and e2e-computer-preview on
     TC Probe, then computer-bench (the computer task benchmark,
     `onlyAtPublish`: never when changed paths alone pulled the tier into a
