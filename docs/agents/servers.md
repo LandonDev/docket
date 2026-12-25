@@ -7,8 +7,8 @@ threads work on them while he watches. The name is **Servers**: "Computers" are 
 private protocol (`src/shared/servers/`), the socket both ends speak over (`src/main/servers/door.ts`,
 `src/main/server/servers/client.ts`), a fake service, a test SSH server, and mounted stubs at every shared file.
 The keys (section 2) are built too: kept, made, installed, replaced. So are the service itself (section 1: the engine,
-its process, and the box's stage, which root has not run yet), Docket's host side (section 3) and
-terminals, from the shell to the window (section 4).
+its process, and the box's stage, which root has not run yet), Docket's host side (section 3),
+terminals, from the shell to the window (section 4), and files and copies (section 5).
 **Not built:** everything a person can see or use. `servers.state` answers `absent`, every other call is refused with
 "Servers is not set up on this computer.", threads are listed no tool, and no page is reachable.
 
@@ -219,7 +219,7 @@ it, so a thread's shell reaches none of them on Docket's own port.
 | `servers.pairs.add`, `.remove` | one server signing in to another |
 | `servers.terminal.open`, `.attach`, `.drive`, `.rename`, `.text`, `.type`, `.close` | terminals |
 | `servers.run`, `.run.output`, `.run.stop`, `servers.waits.decide` | commands, and his answer to one that waits |
-| `servers.files.list`, `.read`, `.write`, `.change`, `servers.transfers.start`, `.act` | files |
+| `servers.files.list`, `.stat`, `.find`, `.space`, `.read`, `.write`, `.change`, `servers.transfers.start`, `.act` | files |
 | `servers.web.open`, `.close` | a web app on a server |
 | `servers.import.read`, `.take`, `servers.record` | hosts of an ssh config; who did what |
 | `app.serverTools`, `app.server` | the bridge's |
@@ -309,11 +309,7 @@ it, so a thread's shell reaches none of them on Docket's own port.
 - **System OpenSSH** (`auth: {by: 'openssh'}`) is for what ssh2 lacks: hardware keys and certificates. One shared
   master connection a server. It answers the same `ServerConnection`, so no other part knows.
 
-**Files.** A folder moves as one `tar` stream when both ends have `tar` (`facts.tar`), else file by file, 32 at a time.
-Measured at a 40 ms round trip, 500 small files: 0.16 s as one stream, 2.9 s one by one. Between two servers: direct
-when a pair exists and they reach each other, else streamed through the service, never stored on the way. A transfer
-keeps its place in the service's database, resumes a file by offset after a check of its size and time, and needs no
-window. One with an end on a computer that runs Docket needs that Docket, and pauses while it restarts.
+**Files.** Section 5 has them: how a copy goes, what it leaves when it is cut, and why it is fast.
 
 ## The tables
 
@@ -331,7 +327,7 @@ again after a restart with no table of their own: a part needs one only for what
 | `record` | who, what, where, how it ended; added to, never edited; 100,000 rows | engine |
 | `keys`, `key_installs`, `secrets` | public halves; where each is installed, and whether Docket wrote the line; sealed bytes by ref | keys |
 | `terminals` | what was open, for tmux and for the list after a restart | terminals |
-| `transfer_files` | how far each file of a transfer is | files |
+| `transfer_files` | of each thing copied: its name there, how far its part is, and which machines the copy was for | files |
 
 The box's nightly backup takes them: `restic-backup.sh` copies the database and the `seal-*.key` files, as the service's
 own user, into `/var/lib/docket-servers/backup`, and only that copy goes up ("If the box is lost", under section 2).
@@ -369,14 +365,15 @@ them. Distances come from `delayProxy`.
 | first connection to a command's first byte, at 40 ms | 1 s | 0.35 to 0.40 s; 0.07 s near |
 | second terminal, at 40 ms | 150 ms | |
 | an open terminal, from press to its screen | 100 ms | 35 ms |
-| list 500 files, at 40 ms | 500 ms | 394 ms |
-| 500 small files as a folder, at 40 ms | 500 ms | 160 ms |
-| one large file, at 40 ms | 14 MB/s | 14–19 MB/s |
+| list 500 files, at 40 ms | 500 ms | 254 ms; 18 ms near |
+| 500 small files as a folder, checked and in place, at 40 ms | 500 ms | 302 ms from there, 542 ms to there; 80 ms near |
+| one large file, at 40 ms | 14 MB/s | 120–179 MB/s down, 76–78 MB/s up with its check (OpenSSH: 43 and 44) |
+| keystroke while a large file comes from the same server, at 40 ms | 100 ms | 64 ms; 41 ms quiet |
 | keystroke while another terminal prints without end | 20 ms | 13 ms to the service with three commands printing 480 MB/s together; 1.3 ms at the median and 11 at the 95th centile through Docket, with ten terminals printing |
 | Docket's main loop | no SSH, no file bytes in memory beyond a stream's window | |
 | the service's memory | 80 MB, and 6 MB a terminal with a full scrollback | 84 MB with nothing open; 8.9 MB a terminal of 120 columns with 5,000 lines (over: xterm holds 12 bytes a cell) |
 
-`scripts/measure-servers-engine.ts` measured the engine's rows. 25 more servers were connected, and a command run on
+`scripts/measure-servers-engine.ts` measured the engine's rows, `scripts/measure-servers-files.ts` those of files. 25 more servers were connected, and a command run on
 each, in 0.35 s together. Under a flood the service held 250 MB, and no more as it went on.
 
 ## The fake
@@ -531,8 +528,7 @@ Otherwise the store says that what it kept no longer opens, and takes new keys b
   computer that is away it waits in memory for that computer's link, so a restart of home before then loses the line.
 - **A copy's files here** are judged when the copy starts, by who asked, and again when the service asks for each: a
   copy that has not ended must name the file. A key, a sign-in and the app's data are refused to everyone. A thread
-  copies from its own folders and, outside a job, the managed ones. A file is written beside its place
-  (`.<name>.docket-part`) and renamed at its end; the next try goes on from the part.
+  copies from its own folders and, outside a job, the managed ones. Everything in a folder is judged by itself too.
 - **A service of other code** is ended when nothing is open and no call is on its way, and started from the file this
   Docket carries; one that comes back the same is not ended again. On the box Docket ends none by itself: the service
   goes when root has put other code in its file. When it dies, Docket has it back in under half a second (the fake).
@@ -542,9 +538,6 @@ Otherwise the store says that what it kept no longer opens, and takes new keys b
 
 **For the parts after it:**
 
-- **5**: a copy between a server and a computer other than the one it is reached from is refused `not-built`: its bytes
-  need the far leg, which is built (section 4, "The far leg"). That is his Mac's files to a server the box reaches, so
-  it matters. Only files are piped, not folders: the push has no way to list one.
 - **12**: `ServersHost.openStream({kind: 'tcp', webId})`.
 
 ### 4. Terminal stream
@@ -640,9 +633,84 @@ home on the stream sockets' own path, with a one-use ticket the call carried (`u
 
 ### 5. Files engine
 
-Files: `src/main/servers/files/`.
-SFTP, listing, whole-file writes beside and renamed, `tar` streams, transfers that resume. Paths are quoted for a shell
-in one place, `quote.ts` in its folder, with tests that try to break out.
+**Built (2026-12-24)**, on real sshds near and far, with cuts at random points and a hash of every file after.
+`src/main/servers/files/`:
+
+| File | Does |
+|---|---|
+| `far.ts` `Far`, `sftp.ts` | one server's files: its paths, SFTP as promises, and a script for its own `sh` with every path one quoted word (`engine/quote.ts`) |
+| `browse.ts`, `edit.ts`, `change.ts` | the `servers.files.*` calls |
+| `queue.ts`, `copy.ts`, `plans.ts` | copies: which run, how one goes, what is kept of it |
+| `side.ts` `Side`; `serverSide.ts`, `computerSide.ts` | the two kinds of end a copy has |
+| `tar.ts` | tar, read and written here, and `guard` |
+| `pace.ts` | how much is on its way at once |
+
+The host's end, in `src/main/server/servers/`: `files.ts` (one file), `folders.ts` (a folder), `pipes.ts`.
+
+**Looking.** `list` with `pages: true` answers with the first rows as soon as they are there and a `next` for the rest;
+without it, whole, up to 10,000. Hidden files are listed: the screen decides. `find` runs the server's own, for 30 s at
+most, and never into `/proc` or `/sys`. Several `readdir`s are asked at once, which halved a long listing.
+
+**Editing.** A read with no `offset` opens a file to edit: refused past 8 MB, and every later piece is of that same
+reading. A version is a hash of the bytes, since SFTP tells time in whole seconds. `write` reads the file again, refuses
+with `changed-since` when it is another, writes beside it and swaps it in, with its mode and owner; a link stays a link.
+Where the login may write the file but not the folder, or could not keep its owner, a script on the server puts the
+whole new file there first and then writes over the old, with a copy to put back. Bytes are saved as given: a screen
+and a tool use `textOf` and `bytesOf` (`src/shared/servers/text.ts`), which keep Windows' line ends. Between the last
+look and the swap is one round trip in which another's change would be lost.
+
+**A copy.** Each thing is written to a part beside its place, `.<tag>.docket-part`, checked by size and SHA-256, and
+renamed. So nothing half done ever has the real name.
+
+- Eight copies run at once, three on one server. They are found again after a restart of the service, and go on.
+- **After a cut** a file goes on from what is surely there: writes come back out of order, so the part's size says too
+  much and the kept count is used. It starts over when the source changed or the hash of the whole is not the same.
+  A folder goes on with what is missing or not the same.
+- A copy waits for a server or a Docket that went away: two minutes when nothing had moved yet, a day when something
+  had. Meanwhile it is `running` with the reason in `error`. A `disconnect` of his pauses it.
+- **A name that is taken**: `ask` stops at `clash`; `replace` joins folders, file by file, and keeps what else is there;
+  `both` counts up. Nothing is written through a link that stands in the target. A name taken while the copy ran is
+  settled the same way, with nothing sent again.
+- **On one server** its own `cp` runs, and no byte comes here. A server without our shell (Windows) goes through here.
+- **Between two servers** the bytes stream through the service, never kept. `ServicePart.straight` is the seam for one
+  server to hand them to the other itself (11): the copy then runs there and is checked like any other. It is used in a
+  test with a stand-in, and no part offers it yet. What goes straight does not pass `guard`: the first server holds a
+  way into the second just then in any case.
+- What cannot be carried (a socket, a device, a name that is no UTF-8, one Windows forbids, a key of his computer's) is
+  left out, and a copy that is `done` says so in `error`.
+- A copy never goes to a machine its server's row came to mean later, nor on for a thread on a server set to Off since.
+
+**A folder** is one tar stream where both ends have `tar`, else file by file, 32 at a time. It is never handed on as it
+came: every entry is read, judged (`guard`) and written anew. A path out of the folder ends the copy, no entry keeps the
+right to run as another user, and links come last, so nothing is written through one. A part that is written to again
+loses its links first, for the same reason.
+
+**Fast.** ssh2 lets a server send 2 MB, and says it may send more only when half is used: over 40 ms that is 25 MB/s
+however wide the link is, and OpenSSH's own 2 MB gives 43. `widen` gives the server more room, and `Pace` asks for twice
+what the link holds, from 2 up to 32 MB. An upload is held by the server's window, 2 MB a channel, so a large one is
+spread over four. Copies have an SSH connection of their own (`exec({bulk})`, `bulkSftp`), so a keystroke does not wait
+behind them; it falls alone, and the shared one is used where a server gives no second.
+
+**His computers.** The service asks the host for a file or a folder by the `file` push, and the host judges, reads and
+writes it. Done, and proved with two hosts, two real services and a real sshd in one test
+(`files.server.test.ts`):
+
+- files and whole folders, both ways, between a server and the computer that reaches it;
+- the same with another computer: his Mac's files to a server the box reaches, and home's to one the Mac reaches. Home
+  passes it on over the far leg (`servers.far` and `peer.servers`, `op: 'file'`), and the computer with the file judges
+  the path by its own fence;
+- going on after the line, the far computer or Docket itself went away.
+
+**Left**, for the thread after this one:
+
+- none of it has run between two real computers, or on a real Mac's or PC's disk;
+- two computers that are neither of them home (a server the one reaches, a file of the other) go through home by the
+  same code, untried;
+- drag from Finder or Explorer and the save dialog are the screen's (8): it names `{at: 'computer', env, file}` with the
+  window's own computer. A phone, or a browser with no Docket under it, has no such end;
+- Windows servers were not tried on Windows: a test holds a Linux one to SFTP alone, which is what they get. No
+  symlinks are made there, and `cp`, `find`, hashes and a change of owner are not used;
+- a folder a computer had half taken goes on by names and hashes, which reads what it has once.
 
 ### 6. Servers page
 

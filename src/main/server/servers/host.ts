@@ -24,7 +24,7 @@ import type { Press } from '../hisPress'
 import { answerLost, PeerOfflineError } from '../remote/peerCalls'
 import type { ServersClient } from './client'
 import { askLine, handedLine, outcomeLine, ServerAsks, type Ask } from './asks'
-import { copyOf, pipeFile, realFile, type FileBy } from './files'
+import { copyOf, pipeFile, realFile, type FileAsk, type FileBy } from './files'
 import { agentView, joinList, joinLists, LISTS, placesHere, rowsFor, whereOf, type FarView, type Lists, type ListName } from './join'
 import { ServiceLink, type ServiceRuntime } from './link'
 import { joinStreams, type ServerStreams } from './streams'
@@ -107,6 +107,16 @@ interface Far extends FarView {
   sent: string | null
   busy: Promise<void> | null
   again: boolean
+}
+
+type FileOf = Omit<FileAsk, 'push' | 'ask'>
+const askOf = ({ push: _push, ask: _ask, ...of }: FileAsk): FileOf => of
+/** The service is told why; what a computer that is away cannot give is asked for again. */
+function refuseFile(stream: ServerStream, err: unknown): void {
+  const e = asServersError(err)
+  const away = ['unreachable', 'timed-out', 'dropped', 'service-away', 'ended'].includes(e.code)
+  stream.send({ type: 'end', end: { code: null, error: away ? 'service-away' : e.code, words: e.words } })
+  stream.close()
 }
 
 export class ServersHost {
@@ -243,8 +253,12 @@ export class ServersHost {
   private async here<M extends ServersMethod>(method: M, params: ServersParams<M>, by: ServerActor, wide = true): Promise<ServiceAnswer<M>> {
     if (method === 'servers.transfers.start') {
       const p = params as ServersParams<'servers.transfers.start'>
-      if ([...p.from, p.to].some((x) => x.at === 'computer' && x.env !== this.deps.env))
-        throw new ServersError('not-built', { what: 'copy between a server and a computer other than the one it is reached from' })
+      // another computer judges the path when it is asked for the file; here it is only said whose copy it is
+      for (const x of [...p.from, p.to]) {
+        if (x.at !== 'computer' || x.env === this.deps.env) continue
+        const may = by.who === 'agent' ? (threadPlace(by.sessionId).env ?? this.homeEnv()) === x.env : wide
+        if (!may) throw new ServersError('no-permission', { what: 'a file of another computer', on: this.nameOf(x.env) })
+      }
       for (const { file, write } of placesHere(p, this.deps.env)) this.judge(realFile(file), by, wide, write)
     }
     return this.ask(method, params, by)
@@ -260,20 +274,48 @@ export class ServersHost {
   }
 
   private serveFile(push: Extract<ServicePush, { push: 'file' }>, c: ServersClient): void {
-    const judge = (): string => {
-      if (push.env && push.env !== this.deps.env) throw new ServersError('not-built', { what: 'reach a file of another computer' })
-      const copy = copyOf(push, this.deps.env, c.state())
-      if (!copy) throw new ServersError('no-permission', { what: 'a file no copy names', on: 'this computer' })
-      const real = realFile(push.file)
-      // his own was judged by the device he asked from when it began
-      this.judge(real, copy.by, true, push.write)
-      return real
-    }
+    const env = push.env ?? this.deps.env
     void c
       .stream({ kind: 'file', ask: push.ask })
       .then((g) => c.joinStream(g))
-      .then((stream) => pipeFile(push, stream, judge))
+      .then(async (stream) => {
+        const copy = copyOf(push, env, c.state())
+        try {
+          if (!copy) throw new ServersError('no-permission', { what: 'a file no copy names', on: this.nameOf(env) })
+          const ask = askOf(push)
+          const home = this.deps.home()
+          if (env === this.deps.env || !home) return await this.fileFor(env, ask, copy.by, stream)
+          // another computer's, for a server reached from here: home knows the way
+          if (!home.request) throw new ServersError('unreachable', { on: home.name, detail: 'its link is down' })
+          const { up } = (await home.request('peer.servers', { op: 'file', ask })) as { up: UpStream }
+          joinStreams(stream, await this.legHome(up, 'file'))
+        } catch (err) {
+          refuseFile(stream, err)
+        }
+      })
       .catch((err: unknown) => this.log(`a file was not given: ${asServersError(err).code}`))
+  }
+  /** A file of this computer, or at home of another one, on a stream: `by` began the copy. */
+  private async fileFor(env: string, ask: FileOf, by: ServerActor, stream: ServerStream): Promise<void> {
+    if (env === this.deps.env)
+      // his own was judged by the device he asked from when it began
+      return pipeFile({ push: 'file', ask: '', ...ask }, stream, {
+        root: () => {
+          const real = realFile(ask.file)
+          this.judge(real, by, true, ask.write)
+          return real
+        },
+        entry: (real) => this.judge(real, by, true, ask.write)
+      })
+    const leg = await this.farLeg(env, 'file', (up) => this.askFar(env, { op: 'file', ask, by, up }, FAR_ROWS_MS))
+    joinStreams(stream, await leg.stream)
+  }
+  private homeEnv(): string {
+    return this.deps.home()?.env ?? this.deps.env
+  }
+  private nameOf(env: string): string {
+    const home = this.deps.home()
+    return env === this.deps.env ? 'this computer' : home ? (env === home.env ? home.name : 'that computer') : this.deps.far.name(env)
   }
 
   // ── a window, the phone ─────────────────────────────────────────────────
@@ -551,8 +593,16 @@ export class ServersHost {
       const read = requestOf(params.method, params.params)
       return this.asAgent(farThread(from, params.sessionId), read.method, read.params as never)
     }
-    const push = params.push as ServicePush | { push: 'again' }
     const view = this.far.get(from)
+    if (params.op === 'file') {
+      const env = params.ask.env ?? this.deps.env
+      const copy = view?.state && copyOf(params.ask, env, view.state)
+      if (!copy) throw new ServersError('no-permission', { what: 'a file no copy names', on: this.nameOf(env) })
+      const { up, stream } = this.deps.streams.expect(from, 'file')
+      void stream.then((s) => this.fileFor(env, params.ask, copy.by, s).catch((err) => refuseFile(s, err))).catch((err: unknown) => this.log(`a file was not given: ${asServersError(err).code}`))
+      return { up }
+    }
+    const push = params.push as ServicePush | { push: 'again' }
     if (push.push === 'settled') this.settled(push)
     else if (push.push === 'again' && view) void this.sendRows(from, true)
     else if (push.push === 'servers' && view?.state) {
@@ -594,6 +644,12 @@ export class ServersHost {
         return null
       case 'tell':
         this.deps.threads.wake(args.sessionId, args.line)
+        return null
+      case 'file':
+        // home's word on whose copy it is; the path is judged here, as every one is
+        void this.legHome(args.up, 'file')
+          .then((s) => this.fileFor(this.deps.env, args.ask, args.by, s).catch((err) => refuseFile(s, err)))
+          .catch((err: unknown) => this.log(`a file did not reach home: ${asServersError(err).code}`))
         return null
       case 'rows': {
         // a computer that serves nothing starts nothing for it

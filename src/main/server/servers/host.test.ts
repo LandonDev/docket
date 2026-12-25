@@ -290,7 +290,11 @@ describe('a server another computer reaches', () => {
     const id = await onMac('free')
     await expect(me(box, 'servers.pairs.add', { fromId: id, toId: 'server_a', mode: 'lend' })).rejects.toThrow('reached from different computers')
     await expect(me(box, 'servers.save', { id, patch: { via: 'server_a' } })).rejects.toThrow('reached from the same computer')
-    await expect(me(box, 'servers.transfers.start', { from: [{ at: 'computer', env: MAC, file: '/x' }], to: { at: 'server', serverId: 'server_a', file: '~' } })).rejects.toMatchObject({ code: 'not-built' })
+    // a file of another computer is for his own desktop, or a thread that runs there
+    const mine = { from: [{ at: 'computer' as const, env: MAC, file: '/x' }], to: { at: 'server' as const, serverId: 'server_c', file: '~' } }
+    await expect(box.host.call('servers.transfers.start', mine, caller({ wide: () => false }))).rejects.toMatchObject({ code: 'no-permission' })
+    await expect(box.host.agent('t1', 'servers.transfers.start', mine)).rejects.toMatchObject({ code: 'no-permission' })
+    expect(await mac.host.agent('m1', 'servers.transfers.start', mine)).toMatchObject({ done: { by: { who: 'agent', sessionId: `${MAC}:m1` } } })
   })
 })
 
@@ -331,7 +335,7 @@ describe('a file of this computer', () => {
     const ok = await ask({ file: at('job1', 'a.txt'), offset: 6 })
     await until(ok.closed)
     expect(ok.frames).toEqual([{ type: 'data', offset: 6, bytes: new TextEncoder().encode('file') }, { type: 'end', end: { code: 0, error: null, words: null } }])
-    for (const [o, code] of [[{ file: at('other', 'b.txt') }, 'no-permission'], [{ file: at('job1', 'link.txt') }, 'no-permission'], [{ file: at('job1', 'secret.key') }, 'no-permission'], [{ file: at('job1', 'none') }, 'no-file'], [{ file: at('job1') }, 'failed'], [{ file: at('job1', 'a.txt'), env: MAC }, 'not-built']] as const) {
+    for (const [o, code] of [[{ file: at('other', 'b.txt') }, 'no-permission'], [{ file: at('job1', 'link.txt') }, 'no-permission'], [{ file: at('job1', 'secret.key') }, 'no-permission'], [{ file: at('job1', 'none') }, 'no-file'], [{ file: at('job1') }, 'failed'], [{ file: at('job1', 'a.txt'), env: MAC }, 'no-permission']] as const) {
       const no = await ask(o)
       await until(no.closed)
       expect(no.frames, JSON.stringify(o)).toEqual([{ type: 'end', end: expect.objectContaining({ error: code }) }])

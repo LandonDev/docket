@@ -24,7 +24,9 @@ const ownList = (svc: ServiceCtx): void => {
 /** What a patch may name: rows that are there, and no way round in a ring. */
 function checkPatch(svc: ServiceCtx, id: string | null, patch: ServerPatch): void {
   if (patch.groupId) groupOf(svc, patch.groupId)
-  if (patch.auth?.by === 'key') {
+  // a key of a server that another computer reaches is held there, and that service knows it
+  const reachFrom = patch.reachFrom === undefined ? (id ? serverOf(svc, id).reachFrom : null) : patch.reachFrom
+  if (patch.auth?.by === 'key' && reachFrom === null) {
     const { keyId } = patch.auth
     if (!svc.state().keys.some((k) => k.id === keyId)) throw new ServersError('not-found', { what: 'such key' })
   }

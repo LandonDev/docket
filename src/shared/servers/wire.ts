@@ -36,6 +36,20 @@ export interface StreamEnd {
   /** words.ts `ServersErrorCode` when it failed */
   error: string | null
   words: string | null
+  /**
+   * A `file` stream alone. From the end that sends, at its end: the SHA-256 the whole file must have, which the other
+   * checks before it puts the file in place, and in `found` the rights and the time it gets. From the host, `look`: what
+   * it found, with its hash when that was asked.
+   */
+  hash?: string | null
+  found?: FileSeen | null
+}
+/** A file or a folder of a computer, as its host sees it. */
+export interface FileSeen {
+  kind: 'file' | 'folder' | 'other'
+  size: number
+  modifiedAt: number
+  mode: number
 }
 export type StreamFrame =
   /** the whole screen with what is above it, as terminal codes to write to an empty terminal of this size */

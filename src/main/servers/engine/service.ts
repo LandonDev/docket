@@ -28,6 +28,9 @@ const NOT_NOTED: ReadonlySet<ServersMethod> = new Set([
   'servers.terminal.drive',
   'servers.terminal.text',
   'servers.files.list',
+  'servers.files.stat',
+  'servers.files.find',
+  'servers.files.space',
   // written with what he decided on (`decide`)
   'servers.waits.decide'
 ])
@@ -91,6 +94,7 @@ export class ServersEngine implements ServersService {
       secrets: o.secrets({ db: this.store.db, dir: o.dir }),
       connect: (serverId, signal) => this.connections.connect(serverId, signal),
       reconnect: (serverId, signal) => this.connections.reconnect(serverId, signal),
+      straight: async (fromId, toId) => (await this.parts.find((p) => p.straight)?.straight?.(fromId, toId, this.svc)) ?? null,
       grant: (kind, open) => this.grant(kind, open)
     }
     this.connections = new Connections({ svc: this.svc, parts: this.parts, mirrored: () => this.isMirror, ...o.limits })

@@ -10,12 +10,16 @@ import { ping } from './ssh'
  * keepalive of its own that measures the round trip. A server gives a connection only so many sessions (sshd's
  * `MaxSessions` is 10 as shipped): past that a further SSH connection is opened to the same server by itself, up to
  * `WIRES_MOST`, and closes when nothing is on it. They stand and fall together: one that drops ends them all.
+ *
+ * Bytes in bulk (a transfer) have one more connection of their own, since a keystroke on the same one would wait behind
+ * megabytes. That one falls alone: the transfer goes on over the next, and no terminal ends.
  */
 
 export const KEEPALIVE_MS = 15_000
 export const KEEPALIVE_MISSES = 3
 const WIRES_MOST = 4
 const SPARE_WIRE_MS = 60_000
+const BULK_AGAIN_MS = 5 * 60_000
 /** How long a closed channel may still say how its command ended. */
 const CLOSE_MS = 250
 /** After a sleep the first answer is wanted sooner than three quiet keepalives. */
@@ -33,6 +37,10 @@ interface Wire {
   sessions: number
   /** the server refused a further session on it: not asked again until one ends */
   full: boolean
+  /** for bytes in bulk alone */
+  bulk: boolean
+  /** keepalives of a bulk one with no answer */
+  missed: number
   spare?: NodeJS.Timeout
 }
 
@@ -61,6 +69,9 @@ export class Connection implements ServerConnection {
   about: Promise<FarFacts> | null = null
   private readonly wires: Wire[]
   private growing: Promise<void> | null = null
+  private growingBulk: Promise<Wire> | null = null
+  /** the server gave no second connection: bulk goes over the shared one until this passes */
+  private noBulkUntil = 0
   private files: Promise<SFTPWrapper> | null = null
   private filesOpen: SFTPWrapper | null = null
   private readonly listeners = new Set<(why: ServersError | null) => void>()
@@ -102,8 +113,13 @@ export class Connection implements ServerConnection {
   /** One round trip, told to whoever shows it; null when the connection ended first. */
   async measure(): Promise<number | null> {
     this.missed++
+    for (const w of this.wires) {
+      if (!w.bulk) continue
+      if (w.missed >= KEEPALIVE_MISSES) w.client.destroy()
+      else void (w.missed++, ping(w.client).then(() => (w.missed = 0), () => {}))
+    }
     try {
-      const all = await Promise.all(this.wires.map((w) => ping(w.client)))
+      const all = await Promise.all(this.wires.filter((w) => !w.bulk).map((w) => ping(w.client)))
       this.missed = 0
       const ms = Math.max(0, Math.round(all[0]))
       if (!this.over) this.needs.onLatency(ms)
@@ -125,7 +141,8 @@ export class Connection implements ServerConnection {
           const more = { ...(o.env ? { env: o.env } : {}), ...(o.lend ? { agentForward: true } : {}) }
           if (o.command === undefined) client.shell(pty ?? false, more as never, back)
           else client.exec(o.command, { ...(pty ? { pty } : {}), ...more } as never, back)
-        })
+        }),
+      o.bulk
     )
     const held = this.hold(wire, channel)
     if (o.signal?.aborted) {
@@ -157,6 +174,21 @@ export class Connection implements ServerConnection {
       }
     )
     return (this.files = opening)
+  }
+
+  async bulkSftp(): Promise<SFTPWrapper> {
+    const { wire, channel } = await this.counted((client) => new Promise<SFTPWrapper>((resolve, reject) => client.sftp((err, sftp) => (err ? reject(err) : resolve(sftp)))), true).catch((err) => {
+      throw err instanceof ServersError && err.code !== 'failed' ? err : new ServersError('no-sftp', { on: this.needs.on })
+    })
+    let on = true
+    const gone = (): void => {
+      if (!on) return
+      on = false
+      this.carried--
+      this.leave(wire)
+    }
+    channel.once('close', gone).on('error', gone)
+    return channel
   }
 
   async dial(host: string, port: number, signal?: AbortSignal): Promise<Duplex> {
@@ -232,19 +264,22 @@ export class Connection implements ServerConnection {
     for (const w of this.wires) w.client.destroy()
   }
 
-  private take(client: Client): Wire {
-    const wire: Wire = { client, sessions: 0, full: false }
+  private take(client: Client, bulk = false): Wire {
+    const wire: Wire = { client, sessions: 0, full: false, bulk, missed: 0 }
     client.once('close', () => {
-      if (this.wires.includes(wire)) this.drop()
+      const at = this.wires.indexOf(wire)
+      if (at < 0) return
+      if (bulk) this.wires.splice(at, 1)
+      else this.drop()
     })
     return wire
   }
 
   /** A session that keeps the connection from closing for want of use, from before it is open. */
-  private async counted<T>(open: (client: Client) => Promise<T>): Promise<{ wire: Wire; channel: T }> {
+  private async counted<T>(open: (client: Client) => Promise<T>, bulk = false): Promise<{ wire: Wire; channel: T }> {
     this.carried++
     try {
-      return await this.session(open)
+      return await this.session(open, bulk)
     } catch (err) {
       this.carried--
       throw err
@@ -252,11 +287,11 @@ export class Connection implements ServerConnection {
   }
 
   /** Opens a session on the first wire that has room, with a further wire when none has. */
-  private async session<T>(open: (client: Client) => Promise<T>): Promise<{ wire: Wire; channel: T }> {
+  private async session<T>(open: (client: Client) => Promise<T>, bulk = false): Promise<{ wire: Wire; channel: T }> {
     this.lastUse = Date.now()
     for (;;) {
       if (this.over) throw this.why()
-      const wire = this.wires.find((w) => !w.full)
+      const wire = (bulk ? await this.bulkWire() : undefined) ?? this.wires.find((w) => !w.full && !w.bulk)
       if (!wire) {
         await this.grow()
         continue
@@ -269,6 +304,8 @@ export class Connection implements ServerConnection {
       } catch (err) {
         this.leave(wire, false)
         if (this.over) throw this.why()
+        // the line went while it was opened: ssh2 says that of a channel in the words of a refusal, before it says it closed
+        if ((wire.client as unknown as { _sock?: { destroyed?: boolean; writable?: boolean } })._sock?.writable !== true || !this.wires.includes(wire)) throw new ServersError('dropped', { on: this.needs.on })
         // the first session of a wire refused is no matter of how many
         if (!refusedSession(err) || first) throw new ServersError('failed', { what: `A session on ${this.needs.on}`, detail: (err as Error).message.replace(/^\(SSH\) /, '') })
         wire.full = wire.sessions > 0
@@ -283,16 +320,42 @@ export class Connection implements ServerConnection {
     if (wire.sessions > 0 || wire === this.wires[0] || this.over) return
     clearTimeout(wire.spare)
     wire.spare = setTimeout(() => {
-      this.wires.splice(this.wires.indexOf(wire), 1)
+      const at = this.wires.indexOf(wire)
+      if (at >= 0) this.wires.splice(at, 1)
       wire.client.end()
     }, SPARE_WIRE_MS)
     wire.spare.unref()
   }
 
+  /** The connection for bytes in bulk, made at its first use; undefined where the server gives none, or no more on it. */
+  private async bulkWire(): Promise<Wire | undefined> {
+    const have = this.wires.find((w) => w.bulk)
+    if (have) return have.full ? undefined : have
+    if (Date.now() < this.noBulkUntil) return undefined
+    this.growingBulk ??= this.needs
+      .again()
+      .then((client) => {
+        const wire = this.take(client, true)
+        if (this.over) client.destroy()
+        else this.wires.push(wire)
+        return wire
+      })
+      .finally(() => (this.growingBulk = null))
+    try {
+      const wire = await this.growingBulk
+      if (this.over) throw this.why()
+      return wire
+    } catch {
+      if (this.over) throw this.why()
+      this.noBulkUntil = Date.now() + BULK_AGAIN_MS
+      return undefined
+    }
+  }
+
   private grow(): Promise<void> {
     return (this.growing ??= (async () => {
       const full = new ServersError('failed', { what: `A session on ${this.needs.on}`, detail: 'the server allows no more at once' })
-      if (this.wires.length >= WIRES_MOST) throw full
+      if (this.wires.filter((w) => !w.bulk).length >= WIRES_MOST) throw full
       const client = await this.needs.again().catch(() => {
         throw full
       })

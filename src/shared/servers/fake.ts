@@ -48,6 +48,9 @@ interface FakeFile {
   bytes: Uint8Array
   mode: number
   modifiedAt: number
+  /** a link, and where it points */
+  target?: string
+  owner?: string
 }
 type Disk = Map<string, FakeFile>
 
@@ -339,6 +342,9 @@ export class FakeServers implements ServersService {
     const file = disk.get(real)
     if (!file || (kind && file.kind !== kind)) throw new ServersError('no-file', { what: real })
     return { disk, path: real, file }
+  }
+  private entry(serverId: string, path: string, f: FakeFile): ServerFile {
+    return { name: nameOf(path) || '/', kind: f.target === undefined ? f.kind : 'link', leadsTo: f.target === undefined ? null : 'other', target: f.target ?? null, size: f.bytes.length, modifiedAt: f.modifiedAt, mode: f.mode, owner: f.owner ?? this.server(serverId).user, group: null }
   }
   private under(disk: Disk, path: string): string[] {
     return [...disk.keys()].filter((p) => p === path || p.startsWith(path === '/' ? '/' : `${path}/`))
@@ -755,11 +761,25 @@ export class FakeServers implements ServersService {
       const { disk, path } = this.at(serverId, folder, 'folder')
       const files = this.under(disk, path)
         .filter((p) => p !== path && parentOf(p) === path)
-        .map((p): ServerFile => {
-          const f = disk.get(p)!
-          return { name: nameOf(p), kind: f.kind, leadsTo: null, size: f.bytes.length, modifiedAt: f.modifiedAt, mode: f.mode, owner: this.server(serverId).user, group: null }
-        })
-      return { folder: path, files, more: false }
+        .map((p) => this.entry(serverId, p, disk.get(p)!))
+      return { folder: path, files, more: false, next: null }
+    },
+    'servers.files.stat': ({ serverId, file }) => {
+      this.connect(serverId)
+      const { path, file: f } = this.at(serverId, file)
+      return { file: path, entry: this.entry(serverId, path, f) }
+    },
+    'servers.files.find': ({ serverId, folder, name, limit }) => {
+      this.connect(serverId)
+      const { disk, path } = this.at(serverId, folder, 'folder')
+      const all = this.under(disk, path).filter((p) => p !== path && nameOf(p).toLowerCase().includes(name.toLowerCase()))
+      const most = limit ?? 200
+      return { folder: path, files: all.slice(0, most).map((p) => ({ ...this.entry(serverId, p, disk.get(p)!), file: p })), more: all.length > most }
+    },
+    'servers.files.space': ({ serverId, folder }) => {
+      this.connect(serverId)
+      this.at(serverId, folder, 'folder')
+      return { freeBytes: 30e9, totalBytes: 80e9 }
     },
     'servers.files.read': ({ serverId, file, offset, length }) => {
       this.connect(serverId)
@@ -793,6 +813,13 @@ export class FakeServers implements ServersService {
           disk.set(to + p.slice(path.length), disk.get(p)!)
           disk.delete(p)
         }
+      } else if (change.op === 'link') {
+        const at = realPath(change.at)
+        if (disk.has(at)) throw new ServersError('exists', { what: at })
+        disk.set(at, { kind: 'file', bytes: new Uint8Array(0), mode: 0o777, modifiedAt: this.now(), target: change.to })
+      } else if (change.op === 'owner') {
+        const { path } = this.at(serverId, change.at)
+        for (const p of change.all ? this.under(disk, path) : [path]) disk.set(p, { ...disk.get(p)!, ...(change.owner ? { owner: change.owner } : {}) })
       } else if (change.op === 'mode') {
         const { path, file } = this.at(serverId, change.at)
         for (const p of change.all ? this.under(disk, path) : [path]) disk.set(p, { ...(p === path ? file : disk.get(p)!), mode: change.mode })

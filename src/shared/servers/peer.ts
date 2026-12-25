@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ServerActorSchema, SERVERS_METHODS, ServerWaitSchema, type ServersMethod } from '../contract-servers'
+import { FileAskSchema, ServerActorSchema, SERVERS_METHODS, ServerWaitSchema, type ServersMethod } from '../contract-servers'
 import { MirrorRowsSchema } from './service'
 
 /**
@@ -20,6 +20,8 @@ export const FarArgsSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('state') }),
   /** → ServiceAnswer: one call, judged again there. `by` is home's word on who asked, as a relayed press is the box's. `up` goes with one whose answer is a stream */
   z.object({ op: z.literal('call'), call: z.object({ method: z.enum(SERVERS_METHODS as [ServersMethod, ...ServersMethod[]]), params: z.unknown(), by: ServerActorSchema }), up: UpStreamSchema.optional() }),
+  /** → null: a copy between a server and a file of that computer. It dials home (`up`) and pipes the file there. `by` is who began the copy */
+  z.object({ op: z.literal('file'), ask: FileAskSchema, by: ServerActorSchema, up: UpStreamSchema }),
   /** → null: every act of that computer's own threads that waits for him, whole */
   z.object({ op: z.literal('asks'), asks: z.array(z.object({ wait: ServerWaitSchema, line: z.string().max(300) })).max(1000) }),
   /** → null: how such an act ended, one line for the thread */

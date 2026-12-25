@@ -240,6 +240,8 @@ export const ServerFileSchema = z.object({
   kind: z.enum(['file', 'folder', 'link', 'other']),
   /** a link's own kind is `link`; this is what it leads to, null when broken */
   leadsTo: z.enum(['file', 'folder', 'other']).nullable(),
+  /** where a link points, as it is written there */
+  target: z.string().max(4096).nullable().optional(),
   size: count,
   modifiedAt: at,
   /** the permission bits: 0o755 */
@@ -278,6 +280,7 @@ export const ServerTransferSchema = z.object({
   /** the file on its way */
   now: z.string().max(4096).nullable(),
   bytesPerSecond: count.nullable(),
+  /** why it failed; while it runs, what it waits for (a line that dropped, a Docket that is away); on a copy that is done, what was left out */
   error: line.nullable(),
   by: ServerActorSchema,
   startedAt: at,
@@ -384,6 +387,8 @@ export const SERVERS_PIECE_BYTES = 1024 * 1024
 export const SERVERS_EDIT_MAX_BYTES = 8 * 1024 * 1024
 /** Entries one listing answers; past it `more` is true. */
 export const SERVERS_LIST_MAX = 10_000
+/** Names one search answers. */
+export const SERVERS_FIND_MAX = 1000
 
 // ── the methods ──────────────────────────────────────────────────────────
 
@@ -402,6 +407,14 @@ const ServerPatchSchema = z.object({
 })
 export type ServerPatch = z.infer<typeof ServerPatchSchema>
 
+/** What a computer's Docket is asked of one of its files, for a copy (servers/service.ts `ServicePush`). */
+export const FileAskSchema = z.object({
+  file: z.string().max(4096), write: z.boolean(), offset: z.number().int().nonnegative(), env: z.string().max(200).optional(), replace: z.boolean().optional(),
+  part: z.string().regex(/^[\w-]{1,40}$/).optional(), what: z.enum(['look', 'list', 'tar', 'drop']).optional(), hash: z.boolean().optional(), only: z.boolean().optional()
+})
+
+/** A user or a group of a server, by name or number, as `chown` takes it: no option, no colon. */
+export const ServerOwnerSchema = z.string().regex(/^[A-Za-z0-9_.][A-Za-z0-9_.@\\-]{0,99}\$?$/, 'a user or a group')
 const piece = z.string().max(Math.ceil((SERVERS_PIECE_BYTES * 4) / 3) + 4)
 const sessionId = z.string().min(1).max(200)
 
@@ -482,8 +495,18 @@ export const ServersRequestSchemas = [
 
   // files
   /** → FileList, the folder's real path with it */
-  request('servers.files.list', z.object({ serverId: id, folder: ServerPathSchema })),
-  /** → FilePiece */
+  request(
+    'servers.files.list',
+    /** `pages`: answers with the first rows as soon as they are here, and a `next` to ask for the rest with; rows come in the server's own order */
+    z.object({ serverId: id, folder: ServerPathSchema, pages: z.boolean().optional(), next: id.optional() })
+  ),
+  /** → FileStat: one entry, a link as itself */
+  request('servers.files.stat', z.object({ serverId: id, file: ServerPathSchema })),
+  /** → FileFound: names under a folder that hold these letters, in any case; links are not followed */
+  request('servers.files.find', z.object({ serverId: id, folder: ServerPathSchema, name: z.string().trim().min(1).max(200), limit: z.number().int().min(1).max(SERVERS_FIND_MAX).optional() })),
+  /** → FileSpace: of the disk the folder is on */
+  request('servers.files.space', z.object({ serverId: id, folder: ServerPathSchema })),
+  /** → FilePiece: of one version of the whole file. With no `offset` it is opened to edit, and one past SERVERS_EDIT_MAX_BYTES is refused `too-large` */
   request('servers.files.read', z.object({ serverId: id, file: ServerPathSchema, offset: count.optional(), length: z.number().int().min(1).max(SERVERS_PIECE_BYTES).optional() })),
   /** → FileWritten: the whole file, written beside it and renamed into place. `base` is the version read; null for a new file; another version there is refused */
   request('servers.files.write', z.object({ serverId: id, file: ServerPathSchema, data: z.string().max(Math.ceil((SERVERS_EDIT_MAX_BYTES * 4) / 3) + 4), base: z.string().max(100).nullable() })),
@@ -497,11 +520,16 @@ export const ServersRequestSchemas = [
         z.object({ op: z.literal('move'), from: ServerPathSchema, to: ServerPathSchema }),
         /** a folder with all in it: `all` says he was told */
         z.object({ op: z.literal('delete'), at: z.array(ServerPathSchema).min(1).max(1000), all: z.boolean() }),
-        z.object({ op: z.literal('mode'), at: ServerPathSchema, mode: z.number().int().min(0).max(0o7777), all: z.boolean() })
+        /** `all`: the files in it too, and its folders with the right to enter wherever there is one to read */
+        z.object({ op: z.literal('mode'), at: ServerPathSchema, mode: z.number().int().min(0).max(0o7777), all: z.boolean() }),
+        /** by name, or by number */
+        z.object({ op: z.literal('owner'), at: ServerPathSchema, owner: ServerOwnerSchema.optional(), group: ServerOwnerSchema.optional(), all: z.boolean() }),
+        /** a link at `at` that points to `to`, kept as it is written: a relative one is read from the link's own folder */
+        z.object({ op: z.literal('link'), at: ServerPathSchema, to: ServerPathSchema })
       ])
     })
   ),
-  /** → ServerTransfer */
+  /** → ServerTransfer: copies files and folders into a folder. Both ends on one server: that server copies */
   request('servers.transfers.start', z.object({ from: z.array(TransferPlaceSchema).min(1).max(1000), to: TransferPlaceSchema, clash: z.enum(TRANSFER_CLASHES).optional(), sessionId: sessionId.optional() })),
   /** → ServerTransfer, or null once cleared; `answer` settles a `clash` */
   request('servers.transfers.act', z.object({ id, act: z.enum(['pause', 'resume', 'stop', 'clear', 'answer']), clash: z.enum(['replace', 'skip', 'both']).optional() })),
@@ -530,6 +558,8 @@ export const ServersRequestSchemas = [
     z.discriminatedUnion('op', [
       /** → null: a push of the service there, for the lists home joins */
       z.object({ op: z.literal('said'), push: z.unknown() }),
+      /** → { up }: a copy of the service there needs a file of home's, or of another computer: it dials home, and has the file on that stream */
+      z.object({ op: z.literal('file'), ask: FileAskSchema }),
       /** → ServiceAnswer: a thread of that computer asks home, as that thread. No press travels this way */
       z.object({ op: z.literal('call'), method: z.string().max(60), params: z.unknown(), sessionId: z.string().min(1).max(100) })
     ])
@@ -577,6 +607,9 @@ export const SERVERS_CAPS = {
   'servers.run.stop': 'approve',
   'servers.waits.decide': 'approve',
   'servers.files.list': 'approve',
+  'servers.files.stat': 'approve',
+  'servers.files.find': 'approve',
+  'servers.files.space': 'approve',
   'servers.files.read': 'approve',
   'servers.files.write': 'approve',
   'servers.files.change': 'approve',
@@ -647,8 +680,18 @@ export type TerminalText = z.infer<typeof TerminalTextSchema>
 /** `next` is where the next ask starts; `dropped` bytes before `after` are gone. */
 export const RunOutputSchema = z.object({ text: z.string(), next: count, dropped: count, run: ServerRunSchema })
 export type RunOutput = z.infer<typeof RunOutputSchema>
-export const FileListSchema = z.object({ folder: ServerPathSchema, files: z.array(ServerFileSchema).max(SERVERS_LIST_MAX), more: z.boolean() })
+/** `next`: there is more, or may be: ask again with it. It lasts a minute after it was last asked. */
+export const FileListSchema = z.object({ folder: ServerPathSchema, files: z.array(ServerFileSchema).max(SERVERS_LIST_MAX), more: z.boolean(), next: id.nullable().optional() })
 export type FileList = z.infer<typeof FileListSchema>
+/** `file`: its whole path, every link in the folders above it followed. */
+export const FileStatSchema = z.object({ file: ServerPathSchema, entry: ServerFileSchema })
+export type FileStat = z.infer<typeof FileStatSchema>
+/** `more`: there were others, or the search took too long to end. */
+export const FileFoundSchema = z.object({ folder: ServerPathSchema, files: z.array(ServerFileSchema.extend({ file: ServerPathSchema })).max(SERVERS_FIND_MAX), more: z.boolean() })
+export type FileFound = z.infer<typeof FileFoundSchema>
+/** What this login may still fill, and the disk's whole size; null where the server does not say. */
+export const FileSpaceSchema = z.object({ freeBytes: count.nullable(), totalBytes: count.nullable() })
+export type FileSpace = z.infer<typeof FileSpaceSchema>
 export const FilePieceSchema = z.object({ data: piece, offset: count, size: count, modifiedAt: at, version: z.string().max(100) })
 export type FilePiece = z.infer<typeof FilePieceSchema>
 export const FileWrittenSchema = z.object({ size: count, version: z.string().max(100) })
@@ -695,6 +738,9 @@ export const SERVERS_ANSWERS = {
   'servers.run.stop': ServerRunSchema,
   'servers.waits.decide': nothing,
   'servers.files.list': FileListSchema,
+  'servers.files.stat': FileStatSchema,
+  'servers.files.find': FileFoundSchema,
+  'servers.files.space': FileSpaceSchema,
   'servers.files.read': FilePieceSchema,
   'servers.files.write': FileWrittenSchema,
   'servers.files.change': nothing,

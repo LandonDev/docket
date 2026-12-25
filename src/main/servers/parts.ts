@@ -41,7 +41,19 @@ export interface ServicePart {
   stream?(ask: ServiceStreamAsk, svc: ServiceCtx): ((stream: string) => ServerStream) | null
   /** Answers for keys to a server's sessions opened with `lend` (ssh2's agent); null when nothing is lent there. Asked at each sign-in. */
   lend?(serverId: string, svc: ServiceCtx): import('ssh2').BaseAgent | null
+  /** A way for one server to hand bytes straight to another, for one copy; null where there is none, and they go through the service. */
+  straight?(fromId: string, toId: string, svc: ServiceCtx): Promise<StraightWay | null>
 }
+
+/** The first server signs in to the second by itself, with a key lent for this alone (pairs), until `done`. */
+export interface StraightWay {
+  /** what the first one's shell runs to have `command` run on the second, its input and output joined to it */
+  ssh(command: string): string
+  /** the command that uses it needs the lent key: `exec({lend})` */
+  lend: boolean
+  done(): void
+}
+
 
 /** What the engine gives the parts. A test makes one of its own over `scripts/lib/testSshd.ts`. */
 export interface ServiceCtx {
@@ -63,6 +75,8 @@ export interface ServiceCtx {
   connect(serverId: string, signal?: AbortSignal): Promise<ServerConnection>
   /** the same, tried again and again with longer waits until the server answers: for what comes back by itself (a shell in tmux, a transfer). Rejects when only he can mend it. The engine always gives it; a test's stand-in may not */
   reconnect?(serverId: string, signal: AbortSignal): Promise<ServerConnection>
+  /** a way for the first server to reach the second by itself, from whichever part lends one; null for none */
+  straight?(fromId: string, toId: string): Promise<StraightWay | null>
   /** a one-use ticket for a stream; `open` runs when its socket joins, and gives back the end this service holds */
   grant(kind: StreamKind, open: (stream: string) => ServerStream): StreamGrant
 }
@@ -80,9 +94,11 @@ export interface SecretStore {
 export interface ServerConnection {
   readonly serverId: string
   /** a command, or a shell when `command` is absent; `pty` gives it a terminal of that size */
-  exec(o: { command?: string; pty?: { cols: number; rows: number }; env?: Record<string, string>; signal?: AbortSignal; /** answers for the key while this lives (a pair that lends) */ lend?: boolean }): Promise<ServerChannel>
+  exec(o: { /** on the connection for bytes in bulk, so no keystroke waits behind them */ bulk?: boolean; command?: string; pty?: { cols: number; rows: number }; env?: Record<string, string>; signal?: AbortSignal; /** answers for the key while this lives (a pair that lends) */ lend?: boolean }): Promise<ServerChannel>
   /** the shared SFTP channel: ssh2's `SFTPWrapper`, or the fallback's stand-in for the same calls */
   sftp(): Promise<import('ssh2').SFTPWrapper>
+  /** an SFTP channel of the caller's own, to end when done, on the connection for bytes in bulk; the shared connection where a server gives no second */
+  bulkSftp?(): Promise<import('ssh2').SFTPWrapper>
   /** a TCP connection made from the server */
   dial(host: string, port: number, signal?: AbortSignal): Promise<Duplex>
   onClose(fn: (why: ServersError | null) => void): () => void

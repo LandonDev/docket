@@ -72,6 +72,9 @@ export const METHOD_ACT: Record<ServersMethod, ServerAct | 'setup' | 'own'> = {
   'servers.run.stop': 'look',
   'servers.waits.decide': 'own',
   'servers.files.list': 'look',
+  'servers.files.stat': 'look',
+  'servers.files.find': 'look',
+  'servers.files.space': 'look',
   'servers.files.read': 'read',
   'servers.files.write': 'write',
   'servers.files.change': 'write',
@@ -171,11 +174,13 @@ export function exactly(method: ServersMethod, params: unknown, state: ServersSt
       const c = p.change as ServersParams<'servers.files.change'>['change']
       if (c.op === 'folder') return `Make the folder ${c.at}`
       if (c.op === 'move') return `Move ${c.from} to ${c.to}`
+      if (c.op === 'link') return `Make ${c.at} a link to ${c.to}`
+      if (c.op === 'owner') return `Give ${c.at} to ${c.owner ?? ''}${c.group ? `:${c.group}` : ''}${c.all ? ', with all in it' : ''}`
       if (c.op === 'mode') return `Set ${c.at} to ${c.mode.toString(8)}${c.all ? ', with all in it' : ''}`
       return `Delete ${c.at.join('\n')}${c.all ? '\nwith all in it' : ''}`
     }
     case 'servers.transfers.start':
-      return `Copy ${(p.from as TransferPlace[]).map(place).join('\n')}\nto ${place(p.to)}`
+      return `Copy ${(p.from as TransferPlace[]).map(place).join('\n')}\nto ${place(p.to)}${p.clash === 'replace' ? '\nreplacing what is there' : ''}`
     case 'servers.keys.install':
       return `Install the key ${nameOf(state.keys, p.id)}`
     case 'servers.keys.replace':

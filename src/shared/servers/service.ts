@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { SERVERS_METHODS, ServerActorSchema, ServerWaitSchema, ServersStateSchema, type ServerActor, type ServersAnswer, type ServersMethod, type ServersParams, type ServersPush, type ServersState, type ServerWait } from '../contract-servers'
+import { FileAskSchema, SERVERS_METHODS, ServerActorSchema, ServerWaitSchema, ServersStateSchema, type ServerActor, type ServersAnswer, type ServersMethod, type ServersParams, type ServersPush, type ServersState, type ServerWait } from '../contract-servers'
 import { STREAM_KINDS, type StreamFrame, type StreamKind } from './wire'
 
 /**
@@ -113,13 +113,39 @@ export type ServicePush =
    * its fence, opens it as its own user, and pipes it on a `file` stream for `ask`. `write`: the host takes the bytes.
    * `env`: the computer that has the file, absent for the one the service runs on. `replace`: a file already there may
    * be written over; without it the stream ends with `exists`.
+   * `part`: written to `partOf(file, part)` beside it, and renamed when the stream ends well; it stays when it does not.
+   * `what`, absent for the bytes of one file:
+   *   look  no bytes: the stream ends with `found`: what stands there, a link's far end, or with `write` the part a cut
+   *         copy left; `hash` adds the file's SHA-256
+   *   list  every entry under a folder, or with `write` of the part, a JSON line each (`FarEntry`); `hash` adds SHA-256
+   *   tar   a folder as one tar stream. Written into the part, over what is there, and put in place when it ends well:
+   *         renamed, or with `replace` joined into the folder that stands there, whose other files stay. `only`: read, the
+   *         service first says which entries it wants, NUL between them, and ends with an `end`
+   *   drop  removes the part
    */
-  | { push: 'file'; ask: string; file: string; write: boolean; offset: number; env?: string; replace?: boolean }
+  | { push: 'file'; ask: string; file: string; write: boolean; offset: number; env?: string; replace?: boolean; part?: string; what?: 'look' | 'list' | 'tar' | 'drop'; hash?: boolean; only?: boolean }
+/** One entry under a folder, by its path from there. `size` and `modifiedAt` (ms) are a file's. */
+export interface FarEntry {
+  path: string
+  kind: 'file' | 'folder' | 'link' | 'other'
+  size: number
+  modifiedAt: number
+  mode: number
+  target?: string
+  hash?: string | null
+  /** of one that is not given: why */
+  why?: string
+}
+/**
+ * What a copy writes until it is whole: beside the file, on the same disk, hidden, and named for the copy alone, so it
+ * stays the same part when the file gets another name.
+ */
+export const partOf = (file: string, part: string): string => `${file.slice(0, Math.max(file.lastIndexOf('/'), /^[A-Za-z]:|^\\\\/.test(file) ? file.lastIndexOf('\\') : -1) + 1)}.${part}.docket-part`
 /** Read loosely: a push this build does not know is skipped. */
 export const ServicePushSchema = z.union([
   z.object({ push: z.literal('servers'), rev: z.number().int(), change: ServersStateSchema.omit({ rev: true }).partial() }),
   z.object({ push: z.literal('settled'), wait: ServerWaitSchema, allowed: z.boolean(), error: z.string().nullable(), result: z.unknown() }),
-  z.object({ push: z.literal('file'), ask: z.string(), file: z.string(), write: z.boolean(), offset: z.number().int().nonnegative(), env: z.string().max(200).optional(), replace: z.boolean().optional() })
+  FileAskSchema.extend({ push: z.literal('file'), ask: z.string() })
 ])
 
 export type ServiceReply = { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string }
