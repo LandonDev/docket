@@ -15,11 +15,13 @@ export type PinLevel = 'project' | 'workspace'
  *  its sticky account (only a warm prompt cache still holds it there);
  *  `load` is the live load when the caller already read it; `avoid` names
  *  accounts the pick must leave (one a limit just stopped, before the
- *  snapshot shows it full). */
+ *  snapshot shows it full); `rescore` weighs the accounts even for a thread
+ *  whose large context is still cached (his own "Route automatically"). */
 export interface RouteOptions {
   fresh?: boolean
   load?: Record<string, number>
   avoid?: string[]
+  rescore?: boolean
 }
 
 export interface ResolvedPin {
@@ -73,6 +75,8 @@ export interface ChooseInput {
   lastActiveAt?: number | null
   /** See RouteOptions.fresh. */
   fresh?: boolean
+  /** The thread's large context is still cached on `current` (accountScore.ts `holdsCache`): it stays there while that account is usable. */
+  cached?: boolean
   /**
    * The thread keeps its account (shared/accounts.ts `isHeldProvider`, with the
    * host's switch off): the pin, else the account it has whether or not it has
@@ -154,7 +158,7 @@ export function eligible(name: string, { serviceId, out = [], reports, headroom,
  * win every pick. It has no room here, so a pinned thread expects the
  * fallback, a sticky thread leaves it, and a first spawn never lands on it.
  */
-export function chooseAccount({ pin, current: given, stored = null, model, provider: given_provider, snapshot, load = {}, out = [], headroom, lastActiveAt, fresh = false, hold = false, now = Date.now() }: ChooseInput): Choice {
+export function chooseAccount({ pin, current: given, stored = null, model, provider: given_provider, snapshot, load = {}, out = [], headroom, lastActiveAt, fresh = false, cached = false, hold = false, now = Date.now() }: ChooseInput): Choice {
   const provider = pickedProviderOf(given_provider, model)
   if (!provider) return { route: null, current: null }
   const snap = snapshot.providers[provider]
@@ -174,7 +178,7 @@ export function chooseAccount({ pin, current: given, stored = null, model, provi
   const effectiveLoad = snap.pinned ? { ...load, [snap.pinned]: (load[snap.pinned] ?? 0) + 1 } : load
   if (hold && known(pin)) return { route: { account: pin, pin: true }, current: pin }
   if (hold && known(given)) return withVanished({ route: { account: given, pin: false }, current: given })
-  if (headroom) return withVanished(withService(chooseScored({ pin, current: given, model, serviceId, snap, known, room, load: effectiveLoad, headroom, lastActiveAt, fresh, now })))
+  if (headroom) return withVanished(withService(chooseScored({ pin, current: given, model, serviceId, snap, known, room, load: effectiveLoad, headroom, lastActiveAt, fresh, cached, now })))
   const pick = (tried: string[]): string | null =>
     pickFromCache({ serviceId, model, scoped: true, profiles: snap.profiles.filter((p) => room(p.name)), reports: planReports(serviceId, snap.reports), tried: [...tried, ...out], load: effectiveLoad, cap: DEFAULT_THREAD_CAP, now })
 
@@ -209,6 +213,7 @@ interface ScoredInput {
   headroom: Record<string, AccountHeadroom>
   lastActiveAt: number | null | undefined
   fresh: boolean
+  cached: boolean
   now: number
 }
 
@@ -216,12 +221,13 @@ interface ScoredInput {
  * The scored pick (accountScore.ts): every known account with room that is
  * not out and not inside a 429's cooldown is scored for the model; the best
  * wins a first spawn, and a sticky thread moves only when the best leads
- * its own account by more than the sticky tolerance (cache warmth and all).
+ * its own account by more than the sticky tolerance (cache warmth and all),
+ * and not at all while a large context is cached there (`cached`).
  * A pin is the route no matter what; its expected account follows the same
  * order as the older pick: the pin while usable, else the sticky account
  * while usable, else the best of the rest, else the pin.
  */
-function chooseScored({ pin, current, model, serviceId, snap, known, room, load, headroom, lastActiveAt, fresh, now }: ScoredInput): Choice {
+function chooseScored({ pin, current, model, serviceId, snap, known, room, load, headroom, lastActiveAt, fresh, cached, now }: ScoredInput): Choice {
   const usable = (name: string | null): name is string => known(name) && room(name)
   const ranked = (except: string[]) =>
     rankAccounts({ serviceId, model, names: snap.profiles.map((p) => p.name).filter((n) => usable(n) && !except.includes(n)), reports: planReports(serviceId, snap.reports), headroom, load, now })
@@ -231,7 +237,7 @@ function chooseScored({ pin, current, model, serviceId, snap, known, room, load,
   }
   const list = ranked([])
   if (usable(current)) {
-    const kept = keepOrMove(current, list, stickyTolerance(cacheWarmth(lastActiveAt, now), fresh))
+    const kept = cached ? current : keepOrMove(current, list, stickyTolerance(cacheWarmth(lastActiveAt, now), fresh))
     return { route: { account: kept, pin: false }, current: kept }
   }
   const picked = list[0]?.name ?? (known(current) ? current : null)

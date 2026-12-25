@@ -1180,9 +1180,11 @@ A pinned account is routed regardless.
   against 30 a minute, plus 0.15 for an Opus thread on an account whose
   Fable window is spent. A thread stays on its account unless the best other
   one leads by more than 0.10 plus 0.25 × cache warmth, where warmth is 1
-  right after the thread's last answer and 0 after the 5-minute prompt cache
-  TTL: a thread mid-conversation moves only for far more room, an idle one
-  moves for a little.
+  right after the thread's last answer and 0 after the prompt cache's hour:
+  a thread mid-conversation moves only for far more room, an idle one
+  moves for a little. Past 100k tokens of context a thread inside that hour
+  stays while its account is usable
+  (docs/agents/provider-traffic.md "Routing by headroom").
 - **Both hosts, one picture.** The box and the Mac each observe only their
   own gateway. The link holder (the Mac's main process) pushes its own
   entries to the box every 30 s and within a second of a 429

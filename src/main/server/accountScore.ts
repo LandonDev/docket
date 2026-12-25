@@ -40,11 +40,15 @@ import type { AccountHeadroom } from '@shared/accounts'
  * with far more room, and a thread idle most of an hour moves for a little. A `fresh` pick (the
  * thread has no process and its model or sticky account changed) drops the
  * base and keeps only the cache term.
+ *
+ * Past STICKY.holdTokens no lead is enough: a move writes the whole context
+ * again at the new account, so a thread whose last answer is still cached
+ * stays while its account is usable (`holdsCache`).
  */
 export const WEIGHTS = { window: 0.45, limit: 0.3, load: 0.15, rate: 0.1 } as const
 export const RATE_FULL_PER_MIN = 30
 export const SPEND_FIRST_BONUS = 0.15
-export const STICKY = { base: 0.1, cache: 0.25, cacheTtlMs: 60 * 60_000 } as const
+export const STICKY = { base: 0.1, cache: 0.25, cacheTtlMs: 60 * 60_000, holdTokens: 100_000 } as const
 
 export interface ScoreInput {
   serviceId: ServiceId
@@ -118,6 +122,19 @@ export function rankAccounts({ serviceId, model, names, reports, headroom, load,
 export function cacheWarmth(lastActiveAt: number | null | undefined, now: number): number {
   if (lastActiveAt === null || lastActiveAt === undefined) return 0
   return clamp01(1 - (now - lastActiveAt) / STICKY.cacheTtlMs)
+}
+
+/** What a thread's last answer was cached under: the provider keeps a prompt cache per account and per model. */
+export interface LastAnswer {
+  at: number
+  model: string | null
+  account: string | null
+}
+
+/** Whether a large context is still cached where the thread's next request would go: same account, same model, inside the TTL. */
+export function holdsCache(answer: LastAnswer | null, next: { account: string | null; model: string | null; tokens: number; now: number }): boolean {
+  return answer !== null && next.tokens > STICKY.holdTokens && next.account !== null &&
+    answer.account === next.account && answer.model === next.model && next.now - answer.at < STICKY.cacheTtlMs
 }
 
 /** How far the best account must lead the current one before the thread moves. */

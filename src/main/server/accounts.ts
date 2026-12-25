@@ -43,6 +43,7 @@ import { CATALOG, type ProviderId } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
 import { chooseAccount, eligible, planReport, planReports, type ResolvedPin, type RouteOptions } from './accountRouting'
 import { agyProfileViews, chargeAgyLimit } from './antigravityUsage'
+import { STICKY, holdsCache, type LastAnswer } from './accountScore'
 import type { HeadroomStore } from './headroom'
 import type { UsageWindow } from 'aliax-core'
 import type { HeldRoute, HeldThread } from './gatewayWire'
@@ -73,6 +74,8 @@ export interface AccountsDeps {
   observeWindows: (id: ServiceId, name: string, windows: UsageWindow[]) => void
   /** Live threads per account for a provider, from the session registry. */
   load: (provider: AccountProvider) => Record<string, number>
+  /** What a thread's last answer was cached under, from its row; null when none is on file. */
+  lastAnswer: (sessionId: string) => LastAnswer | null
   /** Per provider, the environment new sign-ins are handed to (remote/accountSync.ts). */
   homes: () => Partial<Record<AccountProvider, string>>
   /** The account-sync links to other hosts, by environment id. */
@@ -341,6 +344,7 @@ const defaults = (): AccountsDeps => ({
   observeLimit: (id, name, limit) => void accounts.observeLimit(id, name, limit),
   observeWindows: (id, name, windows) => void accounts.observeWindows(id, name, windows),
   load: () => ({}),
+  lastAnswer: () => null,
   homes: () => ({}),
   peers: () => ({}),
   headroom: () => null,
@@ -628,6 +632,7 @@ export class AccountsService {
       hold: holds && !(this.deps.agySwitch?.() ?? false),
       // The row's last change is the thread's last answer or status: the prompt-cache clock.
       lastActiveAt: meta.updatedAt,
+      cached: !opts?.rescore && this.cacheHeld(meta),
       model: meta.model ?? null,
       provider: meta.provider,
       snapshot: this.snap,
@@ -640,6 +645,13 @@ export class AccountsService {
     // No gateway moves a Muse request: the driver opens the route's own account, so the row names that one, a pin
     // that is out included. A row on another account would judge room where the turn never spends.
     return picked === 'muse' && choice.route ? { ...choice, current: choice.route.account } : choice
+  }
+
+  /** The row's time moves with every status, its own send included, so a hold reads the last answer itself. */
+  private cacheHeld(meta: SessionMeta): boolean {
+    const tokens = meta.context?.tokens ?? 0
+    if (tokens <= STICKY.holdTokens) return false
+    return holdsCache(this.deps.lastAnswer(meta.id), { account: meta.account ?? null, model: meta.model ?? null, tokens, now: this.deps.now() })
   }
 
   /** The gateway's picture of a provider's accounts for a pick, read live (the snapshot's copy is for the rows); undefined routes the older way (no store). */
