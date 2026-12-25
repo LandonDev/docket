@@ -33,8 +33,9 @@ import TempCodeContract
         #expect(PushCategories.runSkip.hiddenPreview == "Waiting for the Mac")
         #expect(PushCategories.runSkip.choices == .runSkip)
         #expect(PushCategories.serverAsk.id == "tc.server-ask")
-        #expect(PushCategories.serverAsk.actions.map(\.title) == ["Allow", "Deny"])
-        for category in [PushCategories.approval, PushCategories.runSkip, PushCategories.serverAsk] {
+        // a server act is allowed on its card alone: a notice can hide its words
+        #expect(PushCategories.serverAsk.actions == [.init(id: PushCategories.denyAction, title: "Deny", option: .destructive)])
+        for category in [PushCategories.approval, PushCategories.runSkip] {
             #expect(category.actions.map(\.id) == [PushCategories.approveAction, PushCategories.denyAction], "one pair of identifiers")
             #expect(category.actions.map(\.option) == [.authenticationRequired, .destructive])
         }

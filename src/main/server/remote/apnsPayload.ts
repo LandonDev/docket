@@ -36,7 +36,7 @@ export interface ApnsNotice {
   held?: HeldRef
   /** A master's needs-you item: `tc.need`, the board row the phone's tap opens at. */
   need?: string
-  /** An agent's act on a server that waits: `tc.serverAsk`, its wait, under the phone's Allow and Deny. */
+  /** An agent's act on a server that waits: `tc.serverAsk`, its wait, under the phone's Deny. */
   serverAsk?: string
   /** A notice of Work's with no thread: `tc.work`, what the phone's tap opens (the digest, or a tell's target). */
   work?: NoticeWork

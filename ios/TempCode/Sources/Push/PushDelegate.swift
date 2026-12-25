@@ -54,8 +54,9 @@ extension PushHandler {
         do {
             if target.serverAsk == nil {
                 try await client.approve(target.sessionId, requestId: decision.requestId, allow: decision.allow, choices: decision.choices)
-            } else {
-                try await client.servers.decide(decision.requestId, decision.allow ? .once : .deny)
+            } else if !decision.allow {
+                // a server act is allowed on its card alone (`PushCategories.serverAsk`)
+                try await client.servers.decide(decision.requestId, .deny)
             }
         } catch {
             PushDelegate.explain(decision, target.serverAsk == nil ? ActionError.wrap(error).message : ServersError.line(error))

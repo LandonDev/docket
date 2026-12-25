@@ -24,7 +24,7 @@ export const askLine = (wait: ServerWait, state: Pick<ServersState, 'servers'>):
 /** Words a notice shows, at most (remote/notifier.ts). */
 const NOTICE_CHARS = 200
 /**
- * The wait a phone may answer from the notice alone: only one whose words the notice shows whole, as they are. A longer
+ * The wait a phone may deny from the notice alone: only one whose words the notice shows whole, as they are. A longer
  * one, one of several lines, one with a character that hides, and a password to type open the card.
  */
 export const askOf = (a: Ask): string | undefined => {

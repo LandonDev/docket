@@ -67,7 +67,7 @@ export interface Notice {
   held?: { at: 'host'; id: string } | { at: 'lifeos'; table: 'outbox' | 'calendarOps'; id: string }
   /** A master's needs-you item (batch.ts `needs_you`): its id, so the phone's tap opens the board at that row (`tc.need`). */
   need?: string
-  /** An agent's act on a server that waits (docs/agents/servers.md "An act that waits"): its wait, which the phone's Allow and Deny answer (`tc.server-ask`). */
+  /** An agent's act on a server that waits (docs/agents/servers.md "An act that waits"): its wait, which the phone's Deny answers (`tc.server-ask`; Allow is on the card alone). */
   serverAsk?: string
   /**
    * A notice of Work's with no thread (docs/agents/work-digest.md): the

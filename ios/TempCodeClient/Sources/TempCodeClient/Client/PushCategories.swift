@@ -35,8 +35,9 @@ public enum PushCategories {
 
     public static let approval = decides("tc.approval", allow: "Approve", choices: nil, hiddenPreview: "Needs approval")
     public static let runSkip = decides("tc.run-skip", allow: CardDecision.allow(.runSkip).title, choices: .runSkip, hiddenPreview: "Waiting for the Mac")
-    /// An agent's act on a server that waits: answered to the computer that keeps the servers.
-    public static let serverAsk = decides("tc.server-ask", allow: "Allow", choices: nil, hiddenPreview: "Needs approval")
+    /// An agent's act on a server that waits: Deny alone, answered to the computer that keeps the servers. A phone that
+    /// hides its previews would offer an Allow for words he has not seen, so what allows it is the card.
+    public static let serverAsk = PushCategory(id: "tc.server-ask", actions: [deny(nil)], hiddenPreview: "Needs approval", choices: nil)
     public static let thread = PushCategory(id: "tc.thread", actions: [], hiddenPreview: "Thread update", choices: nil)
 
     public static let all: [PushCategory] = [approval, runSkip, serverAsk, thread]
@@ -58,7 +59,11 @@ public enum PushCategories {
     private static func decides(_ id: String, allow: String, choices: ApprovalRequestEvent.Choices?, hiddenPreview: String) -> PushCategory {
         PushCategory(id: id, actions: [
             .init(id: approveAction, title: allow, option: .authenticationRequired),
-            .init(id: denyAction, title: CardDecision.deny(choices).title, option: .destructive)
+            deny(choices)
         ], hiddenPreview: hiddenPreview, choices: choices)
+    }
+
+    private static func deny(_ choices: ApprovalRequestEvent.Choices?) -> PushCategory.Action {
+        .init(id: denyAction, title: CardDecision.deny(choices).title, option: .destructive)
     }
 }

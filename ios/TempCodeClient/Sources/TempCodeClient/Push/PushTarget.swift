@@ -34,7 +34,7 @@ public struct PushTarget: Sendable, Hashable {
     /// update it tells of is the head. A notice is not a look: the board marks nothing seen for it.
     public var board = false
 
-    /// An agent's act on a server that waits (`tc.serverAsk`): the wait Allow and Deny answer, to the computer that
+    /// An agent's act on a server that waits (`tc.serverAsk`): the wait Deny answers, to the computer that
     /// keeps the servers. The tap opens the thread, where the card is.
     public var serverAsk: String?
 

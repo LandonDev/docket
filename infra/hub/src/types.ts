@@ -29,7 +29,7 @@ export interface Notice {
   held?: HeldRef
   /** A master's needs-you item: `tc.need`, the board row the phone's tap opens at. */
   need?: string
-  /** An agent's act on a server that waits: `tc.serverAsk`, its wait, under the phone's Allow and Deny. */
+  /** An agent's act on a server that waits: `tc.serverAsk`, its wait, under the phone's Deny. */
   serverAsk?: string
   /** What a tap on a Work notice opens, as in src/shared/work/tell.ts. */
   work?: NoticeWork

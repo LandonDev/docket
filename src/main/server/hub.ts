@@ -21,7 +21,7 @@ export interface HubEvent {
   held?: import('../../shared/work/acts').HeldRef
   /** A master's needs-you item: the phone's tap opens the board at that row (`tc.need`). */
   need?: string
-  /** An agent's act on a server that waits: the wait the phone's Allow and Deny answer (`tc.serverAsk`). */
+  /** An agent's act on a server that waits: the wait the phone's Deny answers (`tc.serverAsk`). */
   serverAsk?: string
   /** A notice of Work's with no thread (`tc.work`): the hub of today drops it, and its tap opens the app alone. */
   work?: import('../../shared/work/tell').NoticeWork

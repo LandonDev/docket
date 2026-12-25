@@ -438,7 +438,7 @@ final class ServersTests: XCTestCase {
         check("answered there, it goes", until { !asks() })
     }
 
-    /// The same act answered from its notice, with the app in the background.
+    /// The same act denied from its notice, with the app in the background: a notice never offers Allow.
     @MainActor
     private func walkNotice() {
         guard wants("notice"), let device = env["TC_SERVERS_DEVICE"], let db = ids["db-1"] else { return }
@@ -467,11 +467,12 @@ final class ServersTests: XCTestCase {
         shot("44-notice", settle: 0.2)
         guard notice.exists else { return }
         notice.press(forDuration: 1.2)
-        let allow = springboard.buttons["Allow"].firstMatch
-        check("it has Allow and Deny", allow.waitForExistence(timeout: 15) && springboard.buttons["Deny"].firstMatch.exists)
+        let deny = springboard.buttons["Deny"].firstMatch
+        check("it has Deny alone", deny.waitForExistence(timeout: 15) && !springboard.buttons["Allow"].firstMatch.exists)
         shot("45-notice-open")
-        if allow.exists { allow.tap() }
-        check("Allow on the notice runs it", until(15) { self.rows("waits").isEmpty && self.rows("runs").contains { $0["command"] as? String == "df -h" } }, rows("waits"))
+        let ran = rows("runs").count
+        if deny.exists { deny.tap() }
+        check("Deny on the notice ends the wait, and nothing ran", until(15) { self.rows("waits").isEmpty } && rows("runs").count == ran, rows("waits"))
     }
 
     /// His files there: a folder, an edit, one that changed under him, a picture, a log that grows, and the copies.

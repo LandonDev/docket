@@ -1162,8 +1162,8 @@
   the approval by the notifier, the hub body, the box's APNs and the relay;
   Run now and Skip under the same two actions, a refusal "Not run: …"; the
   phone's table is the client package's `PushCategories`), `tc.server-ask` (a
-  thread's act on one of his servers, its wait's id in `tc.serverAsk`: Allow and
-  Deny through `servers.waits.decide`; servers.md section 14) or `tc.thread`,
+  thread's act on one of his servers, its wait's id in `tc.serverAsk`: Deny
+  alone, through `servers.waits.decide`; Allow is on the card; servers.md section 14) or `tc.thread`,
   `mutable-content: 1` and `tc.host` (the host's name): the
   TempCodeNotificationService extension (ios/TempCode/NotificationService)
   appends it to the subtitle only when the phone pairs with two or more
@@ -2600,7 +2600,7 @@ The rules every press below keeps (fix round 2):
 | Add N Tasks on a meeting's page (the same) | `work.prep.decide {taskIds, decision: 'accept'}` | approve | none | files in LifeOS, sends to no one; each task's key `prep:<page>:<task>` files it once |
 | Approve or Deny, Run now or Skip (Thread/CardActions.swift; Thread/AgentDetailScreen.swift) | `session.approve` | approve | none | the host's `requestId` answers once; `deciding` holds a second tap |
 | The same from a notice (Push/PushDelegate.swift; `tc.approval`, `tc.run-skip`) | `session.approve` | approve | none | as above; Approve and Run now ask the passcode (`.authenticationRequired`), Deny and Skip do not. A held act's notice (`tc.held`) has no Send |
-| Allow, Allow for this thread or Deny a thread's act on a server, on its card and from its notice (Servers/ServerWaitCard.swift; Push/PushDelegate.swift, `tc.server-ask`) | `servers.waits.decide {id, answer}` to Servers' home | approve; never on a relayed lane | approve | the wait answers once; a second answer says it is gone. Allow from a notice asks the passcode |
+| Allow, Allow for this thread or Deny a thread's act on a server on its card, and Deny from its notice (Servers/ServerWaitCard.swift; Push/PushDelegate.swift, `tc.server-ask`) | `servers.waits.decide {id, answer}` to Servers' home | approve; never on a relayed lane | approve | the wait answers once; a second answer says it is gone |
 | A password or passphrase a thread asked for, typed on its card (Servers/ServerWaitCard.swift) | `servers.secret.set {of, secret, keep}` | approve; never on a relayed lane | approve | sets a value; the phone keeps none of it |
 | A terminal on a server: New Terminal, what he types, Take Over, Hand Back, End (Servers/TerminalPage.swift) | `servers.terminal.open`, `attach`, `drive`, `close`; keys on the stream's own socket | approve; never on a relayed lane | approve | the service takes keys from the one who drives alone; what he typed while the link was down goes when it is back, up to 5 s old |
 | A sign-in that waits: what he types, or Cancel (Servers/ServerSignInCard.swift) | `servers.signIn.answer {ask}` | approve; never on a relayed lane | approve | the question's own id: one answered elsewhere, or out of time, is no error |
