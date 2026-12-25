@@ -668,24 +668,76 @@ press, all arrive in order; the PC offline catches up, Codex waiting for its thr
 a failed release held, then installed on a second press; the wants outlive the box's restart and go at Remove). A run on
 built isolated instances is still to do.
 
-## The build's heap
+## The build's processes
 
-`electron-vite build` runs main, preload and the renderer in one node
-process, and the renderer needs 4.4 GB of heap at its peak (measured
-2026-11-23 on master, 8,877 modules; 5.6 GB of RSS), past node's default
-limit of about 4 GB: the release gate died "JavaScript heap out of memory".
-The limit lives in electron.vite.config.ts, the one file every caller loads
-(`bun run build`, the gate's `build` step, release.ts through the gate,
+`electron-vite build` builds main, preload and the renderer in one node
+process. Here each has a process of its own, one after another. The rule
+lives in electron.vite.config.ts, the one file every caller loads (`bun run
+build`, the gate's `build` step, release.ts through the gate,
 release-publish.sh, the box's box-update lib, the Windows build, the
-proofs): its export asks `buildHeapHold` (scripts/lib/buildHeap.ts) first,
-and a build under a smaller heap runs the same command again in a child
-node with `--max-old-space-size=8192` (BUILD_HEAP_MB), marked
-TEMP_CODE_BUILD_HEAP so it never runs a third, on any OS. The small parent
-then builds the hosted pages, after the renderer's process has exited:
-beside it they came to 7.9 of the 8 GiB a tool call may hold (docs/box.md
-"The memory cap"). A caller that already gives node 8 GB or more (through
-NODE_OPTIONS) builds in place, as before. scripts/lib/buildHeap.test.ts
-holds the export line and the callers.
+proofs): its export asks `buildHold` (scripts/lib/buildHeap.ts) first, and
+the process the caller started becomes a small parent that runs the same
+command again for each part, then the hosted pages' build.
+
+- **Room.** The renderer needs more heap than node gives by default (measured
+  2026-11-23: 4.4 GB at its peak, past the limit of about 4 GB, and the
+  release gate died "JavaScript heap out of memory"), so each child runs with
+  `--max-old-space-size=8192` (BUILD_HEAP_MB), or the caller's own limit when
+  that is larger. In a process of its own it does not start in the heap main
+  has filled.
+- **Never two at once.** Main beside the renderer held 7.9 GB 97 s in, with
+  both still short of their peaks (main's process 5.8 GB, the renderer's 6.9;
+  the box, 2026-12-24). A thread's tool call may hold 8 GiB (docs/box.md
+  "The memory cap"), and nothing keeps two builds of one host apart.
+- **Whole all the same.** The parent leaves with 0 only when every part and
+  the hosted pages ended well; a failure gives its own status and nothing
+  starts after it. A child's part comes in `TEMP_CODE_BUILD_ONE=<part>@<the
+  parent's pid>`, which holds only for a process that parent started: one
+  left in a shell is passed over, and that build is whole.
+- The last line names each part's time.
+
+scripts/lib/buildHeap.test.ts loads the config as a build does and holds what
+it starts, and runs stand-ins for the parts.
+
+### The React Compiler's work, kept
+
+Babel, with babel-plugin-react-compiler, gives the same text for the same
+file every time, so scripts/lib/compilerCache.ts keeps it: `reactCompiled()` in
+electron.vite.config.ts wraps the plugin's Babel step in a build (never in
+the dev server), and Babel runs only for a file whose key it has not seen.
+Vite still reads, resolves, shakes, chunks and minifies every module.
+
+- **The key** is the file's text and its path from the root, the versions of
+  every package Babel and the compiler load as they are installed, the bytes
+  of @vitejs/plugin-react, @babel/core and babel-plugin-react-compiler
+  themselves, the options, the mode, NODE_ENV and node's version. A package
+  it cannot find turns the cache off for that build.
+- **An entry** carries the digest of its own bytes. One cut short or changed
+  is passed over and written again. It is written beside its place and
+  renamed in, so builds at once never read half of one.
+- **Where.** `~/Library/Caches/docket-react-compiler` on a Mac,
+  `$XDG_CACHE_HOME` or `~/.cache` on Linux, `%LOCALAPPDATA%` on Windows:
+  outside the tree, since a publish and a deploy build a fresh clone. A
+  file's path in the key is from the root, so every checkout of one user on
+  one computer shares it: on the box the gate, a release, a deploy of master
+  (its unit runs as the same user with the same HOME), the Windows publish
+  and the threads' own builds; on a Mac its publish and its threads. No
+  computer reads another's. A deploy of a release takes the built `out/` and
+  builds nothing.
+- **What clears it.** A build that added an entry removes those no build has
+  read for 14 days, then the longest unread past 512 MB (one tree's 2,535
+  entries are 54 MB). A new compiler, Babel or node leaves the old entries to
+  age out. Deleting the folder is safe at any time: the next build runs Babel
+  for every file.
+- `TEMP_CODE_COMPILER_CACHE=0` turns it off; an absolute path moves it.
+
+Measured on the box on 2026-12-25, old and new at one commit, one build at a
+time, two pairs: after a change to one file a build took 302 s where the old
+one took 550 (419 s of CPU against 721), then 298 s against 455 (447 against
+643): about 36% less CPU. With nothing kept, one run: 429 s, 608 of CPU, about
+as before. Each file Babel must run for adds about 0.07 s of CPU.
+
+### The typecheck's heap
 
 The typecheck's native compiler has no node heap. Where 5.x stands in for it
 (below), scripts/typecheck.ts `tscEnv` gives that the same 8 GB: cold, the
@@ -909,5 +961,5 @@ the parts `TEMP_CODE_BUILD_PARTS` names (all when unset).
   and the box's deploy script unset them before they build.
 
 The gate, a release, a publish, a packaged build and box-update never run
-build:changed: they run `electron-vite build`, which builds everything as
-before.
+build:changed: they run `electron-vite build`, which builds everything
+(above).

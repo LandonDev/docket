@@ -78,8 +78,11 @@ Read the file a task touches before changing that subject.
   release-shipit.sh `installed_apps`; macPublish.ts `canSign`, `SigningWatch`); release.ts's line says what a release
   takes to reach him, quick or Publish, and the box's Update (scripts/lib/releaseReach.ts); both are
   buttons in Settings (a computer's Update…, Publish), pressed by him. The build runs
-  itself again with an 8 GB heap (scripts/lib/buildHeap.ts, from
-  electron.vite.config.ts). The app's node_modules is
+  main, preload and the renderer in turn, each in a process with an 8 GB
+  heap (scripts/lib/buildHeap.ts `buildHold`, `runInTurn`, from
+  electron.vite.config.ts), and keeps the React
+  Compiler's work on each file between builds (scripts/lib/compilerCache.ts,
+  `TEMP_CODE_COMPILER_CACHE=0` for none). The app's node_modules is
   `dependencies` alone, the packages out/main and out/preload load;
   everything else is a devDependency compiled into out/
   (scripts/shippedDeps.test.ts). No AI attribution trailers in commits.
