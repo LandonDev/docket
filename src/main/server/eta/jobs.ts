@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { DatabaseSync, StatementSync } from 'node:sqlite'
 import { landsBranch, type LandFacts } from '@shared/openedRepos'
 import { workedAt, type Track } from './track'
 import { whoOf } from './kinds'
@@ -294,6 +294,8 @@ export class Jobs {
   private closedListeners = new Set<(job: JobRow) => void>()
   private inserts = 0
   private readonly registry: boolean
+  /** `latest` runs at every look at a thread's job: compiled once, and gone with this store's database. */
+  private readonly latestJob: StatementSync
   constructor(
     private db: DatabaseSync,
     private now = Date.now
@@ -307,6 +309,7 @@ export class Jobs {
       recent INTEGER NOT NULL, contribution INTEGER NOT NULL, completed INTEGER, UNIQUE(session_id, started_at));
       CREATE INDEX IF NOT EXISTS eta_jobs_end ON eta_jobs(ended_at);
       CREATE INDEX IF NOT EXISTS eta_jobs_master ON eta_jobs(master_id,closed);`)
+    this.latestJob = db.prepare('SELECT * FROM eta_jobs WHERE session_id=? ORDER BY started_at DESC LIMIT 1')
     this.registry = hasTable(db, 'sessions')
     if (this.registry && hasTable(db, 'eta_runs')) this.backfill()
   }
@@ -391,7 +394,7 @@ export class Jobs {
   }
 
   private latest(id: string): Stored | undefined {
-    return this.db.prepare('SELECT * FROM eta_jobs WHERE session_id=? ORDER BY started_at DESC LIMIT 1').get(id) as unknown as Stored | undefined
+    return this.latestJob.get(id) as unknown as Stored | undefined
   }
 
   /** Only the live host owns writes. A CLI reading a snapshot never gets a store. */
