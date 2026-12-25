@@ -256,14 +256,14 @@ describe.skipIf(!hasSshd)('the terminals of before a restart', () => {
       const real = rig.engine as unknown as { svc: { connect(id: string): Promise<unknown>; reconnect(id: string, s: AbortSignal): Promise<unknown>; state(): unknown } }
       const through = (conn: unknown): unknown => {
         const c = conn as { exec(o: { command?: string }): unknown; onClose: unknown }
-        return { ...c, onClose: (fn: never) => (c.onClose as (f: never) => unknown).call(c, fn), exec: (o: { command?: string }) => c.exec({ ...o, command: o.command?.replaceAll('tmux ', `${tmux} `) }) }
+        // what the server has is read through it too, not kept from the plain one
+        return { ...c, about: null, onClose: (fn: never) => (c.onClose as (f: never) => unknown).call(c, fn), exec: (o: { command?: string }) => c.exec({ ...o, command: o.command?.replaceAll('tmux ', `${tmux} `) }) }
       }
       const { connect, reconnect } = real.svc
       real.svc.connect = async (id) => through(await connect.call(real.svc, id))
       real.svc.reconnect = async (id, s) => through(await reconnect.call(real.svc, id, s))
-      await rig.call('servers.test', { id: web.id })
-      const servers = rig.state().servers.map((s) => ({ ...s, facts: { os: 'Linux', tar: true, tmux: true, readAt: 1 } }))
-      ;(real.svc as unknown as { change(p: unknown): void }).change({ servers })
+      // its first connection: whether it has tmux is asked before the shell opens
+      expect(web.facts).toBeNull()
       const t = await rig.call('servers.terminal.open', { serverId: web.id, cols: 80, rows: 24, tmux: true })
       expect(t.tmux).toBe(true)
       const a = await rig.call('servers.terminal.attach', { terminalId: t.id, drive: true })

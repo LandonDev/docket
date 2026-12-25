@@ -2,6 +2,7 @@ import { TERMINAL_SCROLLBACK, type ServerActor, type ServersParams, type ServerT
 import { joined, Turns } from '@shared/servers/turns'
 import { STREAM_TICKET_MS, type StreamEnd } from '@shared/servers/wire'
 import { ServersError } from '@shared/servers/words'
+import { insideOf } from '../engine/inside'
 import { lendTo } from '../pairs/lend'
 import type { ServerChannel, ServerConnection, ServiceCtx } from '../parts'
 import { KeptScreen } from './screen'
@@ -96,12 +97,15 @@ export class Terminals {
       openedAt: this.svc.now()
     }
     const conn = await this.svc.connect(server.id, signal)
-    // what the server has was read as it connected
+    const folder = p.folder ?? server.startIn
+    // a first connection is still reading what the server is: Windows takes no folder, and tmux may have come or gone since
+    const known = this.svc.state().servers.find((s) => s.id === server.id)?.facts ?? null
+    const facts = p.tmux || (folder && !known) ? await insideOf(this.svc).connections.facts(conn as never).then((f) => f.facts, () => known) : known
     // a session of tmux outlives its connection, and a lent key may not
-    row.tmux = !!p.tmux && !p.lend && this.svc.state().servers.find((s) => s.id === server.id)?.facts?.tmux === true
+    row.tmux = !!p.tmux && !p.lend && facts?.tmux === true
     // without the call's signal: the shell outlives the call that opened it
     const lent = p.lend ? await lendTo(this.svc, server.id, p.lend, by, signal) : null
-    const channel = await conn.exec({ command: startCommand(server, row, false, p.folder ?? server.startIn), pty: { cols: row.cols, rows: row.rows }, lend: lent?.agent }).catch((err) => (lent?.done(), Promise.reject(err)))
+    const channel = await conn.exec({ command: startCommand({ ...server, facts }, row, false, folder), pty: { cols: row.cols, rows: row.rows }, lend: lent?.agent }).catch((err) => (lent?.done(), Promise.reject(err)))
     if (lent) void channel.ended.then(lent.done)
     if (this.stopped || signal.aborted) {
       channel.close()
