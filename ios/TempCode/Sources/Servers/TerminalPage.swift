@@ -308,6 +308,8 @@ private struct TerminalKeyRow: View {
             .accessibilityIdentifier("key-keyboard")
         }
         .padding(.horizontal, Layout.washInset)
+        // as the keyboard's own keys: past this size its words would touch
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .background(Surface.sidebar)
         .overlay(alignment: .top) { Edge.border.frame(height: Hairline.thickness(scale: scale)) }
         .accessibilityElement(children: .contain)

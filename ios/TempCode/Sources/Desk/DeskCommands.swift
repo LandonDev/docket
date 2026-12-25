@@ -878,13 +878,14 @@ private struct DeskListKeys: View {
     let board: DeskKeyBoard
 
     var body: some View {
-        let on = board.listKeysOn
         ZStack {
-            Button("Previous Row") { board.listKey(.step(.up)) }.keyboardShortcut(.upArrow, modifiers: [])
-            Button("Next Row") { board.listKey(.step(.down)) }.keyboardShortcut(.downArrow, modifiers: [])
-            Button("Open Row") { board.listKey(.open) }.keyboardShortcut(.return, modifiers: [])
+            // gone, not disabled: a disabled one may still keep the key from the view that is typed in
+            if board.listKeysOn {
+                Button("Previous Row") { board.listKey(.step(.up)) }.keyboardShortcut(.upArrow, modifiers: [])
+                Button("Next Row") { board.listKey(.step(.down)) }.keyboardShortcut(.downArrow, modifiers: [])
+                Button("Open Row") { board.listKey(.open) }.keyboardShortcut(.return, modifiers: [])
+            }
         }
-        .disabled(!on)
         .frame(width: 0, height: 0)
         .opacity(0)
         .accessibilityHidden(true)

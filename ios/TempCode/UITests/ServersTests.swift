@@ -460,9 +460,10 @@ final class ServersTests: XCTestCase {
         guard until(10, { !self.rows("waits").isEmpty }), let waiting = rows("waits").first?["id"] as? String else { return check("one more waits", false) }
         XCUIDevice.shared.press(.home)
         wait(1)
-        ask("/notice", ["device": device, "thread": "backup", "wait": waiting, "body": "Run on db-1: df -h"])
+        let sent = ask("/notice", ["device": device, "thread": "backup", "wait": waiting, "body": "Run on db-1: df -h"])
+        shot("44-sent", settle: 1.5)
         let notice = springboard.otherElements["NotificationShortLookView"].firstMatch
-        check("the notice comes", notice.waitForExistence(timeout: 10), springboard.debugDescription.prefix(4000))
+        check("the notice comes", notice.waitForExistence(timeout: 10), "\(sent ?? "refused") \(springboard.debugDescription.prefix(4000))")
         shot("44-notice", settle: 0.2)
         guard notice.exists else { return }
         notice.press(forDuration: 1.2)
