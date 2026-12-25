@@ -228,6 +228,16 @@ it('Undo knows what HEAD holds: a submodule stays, a file marked for adding goes
   expect(existsSync(join(base, 'dir', 'new.txt'))).toBe(false)
 })
 
+it('a file the agent renamed with git: Undo runs, and gives the old name back', async () => {
+  const t = setup()
+  const store = t.open()
+  await store.ensure('s1', t.repo)
+  execFileSync(real, ['-C', t.repo, 'mv', 'a.txt', 'renamed.txt'])
+  await store.sync('s1', t.repo)
+  await store.undo('s1', t.repo)
+  expect([t.read('a.txt'), t.read('renamed.txt')]).toEqual(['committed\n', null])
+})
+
 /** A worktree's `.git` file, spoiled as a full table of open files, a permission or a slow disk would. */
 const SPOILED = {
   'may not be read': (path: string) => {

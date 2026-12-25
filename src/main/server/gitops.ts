@@ -390,7 +390,7 @@ export async function gitHeadFiles(cwd: string, files: readonly string[]): Promi
   }
   const rest = files.filter((file) => !held.has(file))
   // A HEAD with no commit has no tree to ask; that it has none is the status's word.
-  if (!rest.length || wholeStatus(await text(cwd, ['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=no'])).startsWith('# branch.oid (initial)\0')) return held
+  if (!rest.length || wholeStatus(await text(cwd, ['status', '--porcelain=v2', '-z', '--branch', '--no-renames', '--untracked-files=no'])).startsWith('# branch.oid (initial)\0')) return held
   for (const name of (await text(cwd, ['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', ...rest])).split('\0')) if (rest.includes(name)) held.add(name)
   return held
 }
