@@ -10,7 +10,7 @@ import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { MacCannotSign, PublishWaits, MacWentOffline } from '@shared/contract-publish'
 import type { ReleaseState } from '@shared/releaseFeed'
 import { setPlainFolders } from './plainFolder'
-import { Batches, RELEASE_NOTES_MAX, batchTally, canLand, farFacts, boundNotes, freshRow, handleBatch, releaseOutcome, releaseReach, releaseTag, spawnShellStep, type BatchesDeps, type PublishRun } from './batch'
+import { Batches, RELEASE_NOTES_MAX, SIDE_BY_SIDE_SETTING, batchTally, canLand, farFacts, boundNotes, freshRow, handleBatch, releaseOutcome, releaseReach, releaseTag, spawnShellStep, type BatchesDeps, type PublishRun } from './batch'
 import { BoardDigests, type BoardPush } from './boardDigest'
 import { BoardWatch } from './boardWatch'
 import { FocusSet } from './focus'
@@ -37,6 +37,8 @@ const S = {
   deploy: { id: 'deploy', name: 'Deploy', kind: 'deploy' } as const
 }
 const FIVE = [S.land, S.gate, S.release, S.publish, S.deploy]
+/** The publish and the deploy one after the other, as a list with a step between them runs them: the deploy then takes the published tag. */
+const oneByOne = (w: { store: BatchesDeps['store'] }): void => w.store.setSetting(SIDE_BY_SIDE_SETTING, 'off')
 
 /** A fake deploy trigger: the files as a status, the log as pushes. */
 function fakeDeploy() {
@@ -1803,9 +1805,313 @@ describe('Batches: the end of the batch', () => {
 
 })
 
+describe('Batches: the publish and the deploy side by side', () => {
+  const quick = { publishPollMs: 5, feedRereadMs: 1 }
+  const LIVE = 'phase ✓ total 4m12s 1.0.277'
+  const saved = (w: ReturnType<typeof world>) => JSON.parse(w.store.getSetting('batch:m')!)
+  /** An end whose gate and release passed, with both out. `smoke`: a step he wrote after the two. */
+  const bothOut = async (opts: { steps?: BatchState['rules']['steps']; deps?: Partial<BatchesDeps> } = {}) => {
+    const w = world()
+    const feed = fakeFeed()
+    const shells: string[] = []
+    const deps: Partial<BatchesDeps> = {
+      ...quick,
+      releaseState: feed.releaseState,
+      shell: (run) => (shells.push(run), { done: Promise.resolve({ code: 0 }), stop: () => {} }) as unknown as ReturnType<NonNullable<BatchesDeps['shell']>>,
+      ...opts.deps
+    }
+    const b = w.make(deps)
+    b.setRules('m', { steps: opts.steps ?? [...FIVE, shell('smoke', 'smoke')] })
+    w.set('b', { status: 'idle' })
+    b.landed(w.landed('a'))
+    void b.review('m')
+    await until(() => w.publish.calls.length === 1 && w.deploy.requested.length === 1)
+    return { w, b, feed, shells, deps }
+  }
+  /** The deploy's restart: this engine closes, and a new one looks at the rows. */
+  const restart = async (at: Awaited<ReturnType<typeof bothOut>>, extra: Partial<BatchesDeps> = {}): Promise<Batches> => {
+    at.b.dispose()
+    const b = at.w.make({ ...at.deps, version: '1.0.277', ...extra })
+    b.holdForBoot()
+    await b.resumeAfterBoot()
+    return b
+  }
+
+  it.each([
+    ['publish, deploy', [S.publish, S.deploy]],
+    ['deploy, publish', [S.deploy, S.publish]]
+  ])('%s: both start on the released commit once the release is green, the board and the status line show both, and the end waits for both', async (_order, two) => {
+    const { w, b, shells } = await bothOut({ steps: [S.land, S.gate, S.release, ...two, shell('smoke', 'smoke')] })
+    expect(w.publish.calls[0]!.args.sha).toBe('c0ffee0000000000000000000000000000000000')
+    expect(w.deploy.requested).toEqual(['master'])
+    expect(saved(w).deployCommit).toBe('c0ffee0000000000000000000000000000000000')
+    expect(steps(b.get('m'))).toMatchObject({ publish: ['running', 'v1.0.277 on the Mac'], deploy: ['running', 'master requested'], smoke: ['pending', ''] })
+    expect(b.reasonOf('m').running).toMatchObject({ name: two.map((s) => s.name).join(' and ') })
+    expect(b.beside('m')).toBe(two[1].id)
+    // The publish holds the deploy's restart (updateDrain.ts); the deploy, being the update, never does.
+    expect(b.heldSteps()).toEqual([{ kind: 'publish', of: 'T m' }])
+    w.tick(240_000)
+    w.publish.line(LIVE)
+    w.publish.finish({ ok: true, exit: 0, version: '1.0.277', text: 'Published 1.0.277' })
+    await until(() => steps(b.get('m')).publish[0] === 'passed')
+    await flush()
+    expect(shells).toEqual([])
+    expect(b.get('m').finishedAt).toBeNull()
+    w.tick(60_000)
+    w.deploy.exit(0)
+    await until(() => b.get('m').finishedAt !== null)
+    expect(shells).toEqual(['smoke'])
+    expect([w.publish.calls.length, w.deploy.requested.length]).toEqual([1, 1])
+    // Side by side: five minutes for the two, not nine.
+    expect(b.get('m').finishedAt).toBe(301_000)
+    expect(w.reports.at(-1)?.text).toContain('v1.0.277 published in 4m00s')
+    expect(w.reports.at(-1)?.text).toContain('master deployed in 5m00s')
+  })
+
+  it('a red publish is told at once and the deploy goes on to its end; nothing after the two runs', async () => {
+    const { w, b, shells } = await bothOut()
+    w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'notarization failed' })
+    await until(() => steps(b.get('m')).publish[0] === 'failed')
+    expect(w.reports.at(-1)).toMatchObject({ status: 'failed', text: expect.stringContaining('notarization failed') })
+    expect(w.reports.at(-1)?.text).toContain('The step "Deploy" runs beside it and goes on to its own end, which you are told; no step after the two runs.')
+    expect(steps(b.get('m')).deploy[0]).toBe('running')
+    expect(saved(w).phase.pair).toEqual({ publish: 'red', deploy: 'owed' })
+    w.deploy.exit(0)
+    await until(() => !b.open('m'))
+    expect(steps(b.get('m')).deploy[0]).toBe('passed')
+    expect(w.reports.at(-1)?.text).toContain('The step "Deploy", which ran beside "Publish", passed: master deployed in 0s. "Publish" failed, so the batch\'s end stopped there.')
+    expect(shells).toEqual([])
+    expect(b.get('m').finishedAt).toBeNull()
+    expect(saved(w).phase).toBeUndefined()
+  })
+
+  it('a red deploy is told at once and the publish goes on to its end; nothing after the two runs', async () => {
+    const { w, b, shells } = await bothOut()
+    w.deploy.exit(1)
+    await until(() => steps(b.get('m')).deploy[0] === 'failed')
+    expect(w.reports.at(-1)?.text).toContain('The box deploy of master FAILED (exit 1)')
+    expect(w.reports.at(-1)?.text).toContain('The step "Publish" runs beside it')
+    expect(steps(b.get('m')).publish[0]).toBe('running')
+    w.publish.line(LIVE)
+    w.publish.finish({ ok: true, exit: 0, version: '1.0.277', text: 'Published 1.0.277' })
+    await until(() => !b.open('m'))
+    expect(steps(b.get('m')).publish[0]).toBe('passed')
+    expect(w.reports.at(-1)?.text).toContain('The step "Publish", which ran beside "Deploy", passed')
+    expect(shells).toEqual([])
+    expect(b.get('m').finishedAt).toBeNull()
+  })
+
+  it('both red: each is told, and the end is over once', async () => {
+    const { w, b } = await bothOut()
+    w.deploy.exit(1)
+    w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'notarization failed' })
+    await until(() => !b.open('m'))
+    expect(w.reports.map((r) => r.status)).toEqual(['failed', 'failed'])
+    expect(saved(w).phase).toBeUndefined()
+  })
+
+  it('his Stop of the publish stops the publish alone; a deploy has no Stop, and asking for one touches neither', async () => {
+    const { w, b } = await bothOut()
+    expect(await b.stopStep('m', 'deploy')).toEqual({ stopped: false })
+    expect([steps(b.get('m')).publish[0], steps(b.get('m')).deploy[0]]).toEqual(['running', 'running'])
+    expect(await b.stopStep('m', 'publish')).toEqual({ stopped: true })
+    expect(w.publish.stops).toEqual(['m'])
+    w.publish.finish({ ok: false, exit: null, version: '1.0.277', text: 'stopped' })
+    await until(() => steps(b.get('m')).publish[0] === 'failed')
+    expect(steps(b.get('m')).deploy[0]).toBe('running')
+    w.deploy.exit(0)
+    await until(() => !b.open('m'))
+    expect(steps(b.get('m')).deploy[0]).toBe('passed')
+  })
+
+  it("the deploy's restart after the publish passed: the deploy is followed, neither is asked for again, and the steps after run once", async () => {
+    const at = await bothOut()
+    at.w.publish.line(LIVE)
+    at.w.publish.finish({ ok: true, exit: 0, version: '1.0.277', text: 'Published 1.0.277' })
+    await until(() => steps(at.b.get('m')).publish[0] === 'passed')
+    expect(saved(at.w).phase.pair).toEqual({ publish: 'passed', deploy: 'owed' })
+    const b = await restart(at)
+    await flush()
+    expect(b.get('m').steps[4]!.log).toContain('== host restarted; following the deploy of master')
+    expect(at.shells).toEqual([])
+    at.w.deploy.exit(0)
+    await until(() => b.get('m').finishedAt !== null)
+    expect([at.w.publish.calls.length, at.w.deploy.requested.length, at.shells]).toEqual([1, 1, ['smoke']])
+    expect(at.w.reports.at(-1)?.text).toContain('v1.0.277 published in 0s')
+  })
+
+  it('a restart that cuts both: the version this host came up as is no word on the publish; the feed is, and the end goes on once both have ended', async () => {
+    const at = await bothOut()
+    const b = await restart(at)
+    at.w.deploy.exit(0)
+    await until(() => steps(b.get('m')).deploy[0] === 'passed')
+    // This host runs 1.0.277, which its own deploy put here: the publish is still out.
+    expect(steps(b.get('m')).publish[0]).toBe('running')
+    expect(at.shells).toEqual([])
+    at.feed.live()
+    await until(() => b.get('m').finishedAt !== null)
+    expect(steps(b.get('m')).publish).toEqual(['passed', 'v1.0.277 is live, Mac and Windows'])
+    expect([at.w.publish.calls.length, at.w.deploy.requested.length, at.shells]).toEqual([1, 1, ['smoke']])
+  })
+
+  it("the publish holds the deploy's restart to the end of its step: the Mac half live, the Windows files still being built here", async () => {
+    let built!: (r: { ok: boolean; text: string }) => void
+    const windowsHalf: BatchesDeps['windowsHalf'] = { build: () => ({ done: new Promise((resolve) => (built = resolve)), stop: () => {} }) }
+    const { w, b, feed } = await bothOut({ deps: { windowsHalf } })
+    feed.live('1.0.277', 'absent')
+    w.publish.line(LIVE)
+    w.publish.finish({ ok: true, exit: 0, version: '1.0.277', text: 'Published 1.0.277' })
+    await until(() => !!built)
+    expect(steps(b.get('m')).publish).toEqual(['running', 'v1.0.277 is live for the Mac; its Windows files next'])
+    expect(b.heldSteps()).toEqual([{ kind: 'publish', of: 'T m' }])
+    // His Stop ends the step's wait, not the build: that still holds the restart.
+    await b.stopStep('m', 'publish')
+    await until(() => steps(b.get('m')).publish[0] === 'passed')
+    expect(b.heldSteps()).toEqual([{ kind: 'publish' }])
+    feed.set({ windows: 'live' })
+    built({ ok: true, text: 'done' })
+    await until(() => b.heldSteps().length === 0)
+    w.deploy.exit(0)
+    await until(() => b.get('m').finishedAt !== null)
+  })
+
+  it('a review that goes on with the two before boot’s look is the one run: the look starts no second', async () => {
+    const at = await bothOut()
+    at.b.dispose()
+    // Turned off meanwhile: two already out stay a pair.
+    oneByOne(at.w)
+    const b = at.w.make({ ...at.deps, version: '1.0.277' })
+    void b.review('m')
+    await flush()
+    await b.resumeAfterBoot()
+    at.feed.live()
+    at.w.deploy.exit(0)
+    await until(() => b.get('m').finishedAt !== null)
+    expect([at.w.publish.calls.length, at.w.deploy.requested.length, at.shells]).toEqual([1, 1, ['smoke']])
+    expect(b.get('m').steps[4]!.log.filter((l) => l.includes('following the deploy'))).toHaveLength(1)
+  })
+
+  it('a restart after the publish went red: the deploy is followed to its end, and nothing after it runs', async () => {
+    const at = await bothOut()
+    at.w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'notarization failed' })
+    await until(() => steps(at.b.get('m')).publish[0] === 'failed')
+    const b = await restart(at)
+    at.w.deploy.exit(0)
+    await until(() => !b.open('m'))
+    expect(steps(b.get('m'))).toMatchObject({ publish: ['failed', expect.any(String)], deploy: ['passed', expect.any(String)], smoke: ['pending', ''] })
+    expect([at.w.publish.calls.length, at.shells]).toEqual([1, []])
+    expect(at.w.reports.at(-1)?.text).toContain('which ran beside "Publish", passed')
+  })
+
+  it('a restart while the publish waits for its Mac: it holds no restart, waits on after it, and is asked for once', async () => {
+    const w = world()
+    const feed = fakeFeed()
+    const deps = { ...quick, releaseState: feed.releaseState }
+    const b = w.make(deps)
+    b.setRules('m', { steps: FIVE })
+    w.publish.waitFor('MacBook Pro', 'it is asleep')
+    w.set('b', { status: 'idle' })
+    b.landed(w.landed('a'))
+    void b.review('m')
+    await until(() => w.deploy.requested.length === 1 && !!saved(w).publishWait)
+    expect(b.heldSteps()).toEqual([])
+    const since = b.get('m').steps[3]!.startedAt
+    b.dispose()
+    w.tick(600_000)
+    const b2 = w.make({ ...deps, version: '1.0.277' })
+    await b2.resumeAfterBoot()
+    await until(() => steps(b2.get('m')).publish[1] === 'waiting for MacBook Pro: it is asleep')
+    await flush()
+    // The same wait, counted from its own start ten minutes ago, not from the restart.
+    expect(b2.get('m').steps[3]!.startedAt).toBe(since)
+    expect(saved(w).publishWait).toMatchObject({ version: '1.0.277', mac: 'MacBook Pro', since })
+    expect(b2.get('m').steps[0]!.log.join()).not.toContain('the master is back')
+    w.deploy.exit(0)
+    await until(() => steps(b2.get('m')).deploy[0] === 'passed')
+    expect(steps(b2.get('m')).publish[0]).toBe('running')
+    w.publish.macBack()
+    await until(() => w.publish.calls.length === 1)
+    w.publish.line(LIVE)
+    w.publish.finish({ ok: true, exit: 0, version: '1.0.277', text: 'Published 1.0.277' })
+    await until(() => b2.get('m').finishedAt !== null)
+    expect(w.deploy.requested).toEqual(['master'])
+  })
+
+  it('a step he put between the two keeps his order: the deploy starts after it, on the published tag', async () => {
+    const w = world()
+    const b = w.make(quick)
+    b.setRules('m', { steps: [S.land, S.gate, S.release, S.publish, shell('smoke', 'true'), S.deploy] })
+    expect(b.beside('m')).toBeNull()
+    w.set('b', { status: 'idle' })
+    b.landed(w.landed('a'))
+    void b.review('m')
+    await until(() => w.publish.calls.length === 1)
+    await flush()
+    expect(w.deploy.requested).toEqual([])
+    w.publish.line(LIVE)
+    await until(() => w.deploy.requested.length === 1)
+    expect(steps(b.get('m')).smoke[0]).toBe('passed')
+    expect(w.deploy.requested).toEqual(['v1.0.277'])
+    b.dispose()
+  })
+
+  it('a branch that moved behind the release sends the gate and the release round before either starts', async () => {
+    let head = 'c0ffee0000000000000000000000000000000000'
+    const w = world()
+    let moved = false
+    w.setOutcome((o) => {
+      if (o.step === 'release' && !moved) {
+        moved = true
+        const was = head
+        head = 'beef000000000000000000000000000000000000'
+        return { log: `pushed master at ${was} and release-277 to origin\nreleased v277 (tag release-277, package.json 1.0.277)` }
+      }
+      return {}
+    })
+    const b = w.make({ ...quick, revParse: async () => head })
+    b.setRules('m', { steps: FIVE })
+    w.set('b', { status: 'idle' })
+    b.landed(w.landed('a'))
+    void b.review('m')
+    await until(() => w.publish.calls.length === 1 && w.deploy.requested.length === 1)
+    expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release', 'gate', 'release'])
+    expect(w.publish.calls[0]!.args.sha).toBe(head)
+    expect(saved(w).deployCommit).toBe(head)
+    b.dispose()
+  })
+
+  it('a landing while the publish waits for a Mac takes the end’s place; the deploy already out is followed to its end, across a restart too', async () => {
+    const w = world()
+    const feed = fakeFeed()
+    const deps = { ...quick, releaseState: feed.releaseState }
+    const b = w.make(deps)
+    b.setRules('m', { steps: FIVE })
+    w.publish.waitFor('MacBook Pro', 'it is asleep')
+    w.set('b', { status: 'idle' })
+    b.landed(w.landed('a'))
+    void b.review('m')
+    await until(() => w.deploy.requested.length === 1 && !!saved(w).publishWait)
+    b.landed(w.landed('b'))
+    await until(() => saved(w).phase === undefined)
+    // The deploy holds the batch: no new cycle starts under it.
+    expect(w.runs).toHaveLength(2)
+    b.dispose()
+    const b2 = w.make({ ...deps, version: '1.0.277' })
+    await b2.resumeAfterBoot()
+    expect(steps(b2.get('m')).deploy[0]).toBe('running')
+    w.deploy.exit(0)
+    // The landing's own cycle: the gate and the release again, then the two.
+    await until(() => w.runs.length === 4)
+    await until(() => w.deploy.requested.length === 2)
+    expect(w.publish.calls).toEqual([])
+    b2.dispose()
+  })
+})
+
 describe('Batches: publish and deploy', () => {
   it("publish runs the Mac's job for the released commit, streams its lines, and passes; deploy then takes v1.0.N", async () => {
     const w = world()
+    oneByOne(w)
     const b = w.make()
     b.setRules('m', { steps: FIVE })
     w.set('b', { status: 'idle' })
@@ -1871,6 +2177,7 @@ describe('Batches: publish and deploy', () => {
 
   it('a deploy of what the box already runs passes at once: no request, no restart', async () => {
     const w = world()
+    oneByOne(w)
     const b = w.make()
     b.setRules('m', { steps: FIVE })
     w.set('b', { status: 'idle' })
@@ -1889,6 +2196,7 @@ describe('Batches: publish and deploy', () => {
 
   it('a deploy step that finds the same deploy running joins it, follows it by its id and takes its outcome', async () => {
     const w = world()
+    oneByOne(w)
     // The trigger joins a second ask for the running deploy, and answers with that run (hostJobs.ts `sameAsRunning`).
     const b = w.make({ deploy: { ...w.deploy, deploy: async () => w.deploy.status() } as BatchesDeps['deploy'] })
     b.setRules('m', { steps: FIVE })
@@ -1911,6 +2219,7 @@ describe('Batches: publish and deploy', () => {
 
   it('a deploy step that finds another deploy running waits for it to end, then asks for its own', async () => {
     const w = world()
+    oneByOne(w)
     const b = w.make()
     b.deployPollMs = 5
     b.setRules('m', { steps: FIVE })
@@ -5487,6 +5796,7 @@ describe('Batches: a deploy of the branch names the commit the batch released (R
 
   it('a tag names its commit already: a deploy of v1.0.N carries none', async () => {
     const w = world()
+    oneByOne(w)
     const asked: (string | undefined)[] = []
     const b = w.make({ deploy: { ...w.deploy, deploy: (ref: string, id?: string, commit?: string) => (asked.push(commit), w.deploy.deploy(ref, id)) } })
     b.setRules('m', { steps: FIVE })
@@ -9598,6 +9908,7 @@ describe('Batches: a publish that checks before it says failed', () => {
       }
     }
     const w = world()
+    oneByOne(w)
     // The Mac's own pass would get twelve minutes of grace: its line ends the wait at once.
     const b = w.make({ ...quick, releaseState: feed.releaseState, windowsHalf })
     b.setRules('m', { steps: [S.land, S.gate, S.release, S.publish, S.deploy] })
@@ -9772,6 +10083,7 @@ describe("Batches: the end's guard after a restart (the fault of release 547)", 
    *  process over the same store, with the box's update still in its last seconds. */
   const restartedInDeploy = async (boot: 'held' | 'plain') => {
     const w = world()
+    oneByOne(w)
     const feed = fakeFeed()
     const b = w.make({ ...quick, releaseState: feed.releaseState })
     b.setRules('m', { steps: DEPLOY_FIRST })

@@ -32,7 +32,11 @@ import { DRAIN_RELEASE_MS, drainLine, isWaitCall, minutesLeft, underLimit, type 
  *     a watcher (14% of those end in the next five minutes), and a monitor
  *     or a cron never ends: none of these is waited for (`waitedFor`);
  *  4. holds the restart for a gate, a release, a landing or a publish on this
- *     host (`holds`) until it ends, up to the ceiling, then goes and says so;
+ *     host (`holds`) until it ends, up to the ceiling, then goes and says so.
+ *     While publishes alone hold it, new turns start as ever (`publishOnly`):
+ *     a batch's deploy asks beside its own publish at every release, and a
+ *     publish (a Mac's work, and here at most the Windows files' build) needs
+ *     no thread to stop for it. The door closes once the last one ends, and the window runs from then;
  *  5. says go (`ready`), and expects the restart. Nothing here outlives the
  *     process, so a crash mid-drain boots a host that drains nothing; and a
  *     host that said go and saw no restart within DRAIN_RELEASE_MS, or whose
@@ -163,6 +167,8 @@ export class UpdateDrain {
   private timer: ReturnType<typeof setInterval> | null = null
   private releaseTimer: ReturnType<typeof setTimeout> | null = null
   private lastFact = ''
+  /** Whether the host starts no new turns now, as `closeAdmission` was last told. */
+  private closed = false
 
   constructor(private readonly deps: DrainDeps) {}
 
@@ -206,13 +212,25 @@ export class UpdateDrain {
     this.atCallEnd.clear()
     this.forced = false
     this.releaseMs = opts.releaseMs ?? this.deps.releaseMs ?? DRAIN_RELEASE_MS
-    this.deps.closeAdmission(true)
-    this.deps.log?.(`[drain] begun${target ? ` for ${target}` : ''}: no new turns; running turns get ${Math.round(windowMs / 1000)} s to reach a stopping point`)
+    const later = this.publishOnly(this.deps.holds(), now)
+    if (!later) this.close(true)
+    this.deps.log?.(`[drain] begun${target ? ` for ${target}` : ''}: ${later ? 'a publish holds it, and turns start until that ends; then' : 'no new turns;'} running turns get ${Math.round(windowMs / 1000)} s to reach a stopping point`)
     const promise = new Promise<DrainOutcome>((resolve) => this.waiters.push(resolve))
     this.timer = setInterval(() => this.tick(), this.deps.tickMs ?? 1000)
     this.timer.unref?.()
     this.tick()
     return promise
+  }
+
+  private close(closed: boolean): void {
+    if (closed === this.closed) return
+    this.closed = closed
+    this.deps.closeAdmission(closed)
+  }
+
+  /** Publishes and nothing else hold the restart, with the ceiling more than a window away: turns still start. */
+  private publishOnly(holds: readonly DrainHold[], now: number): boolean {
+    return holds.length > 0 && holds.every((h) => h.kind === 'publish') && this.ceilingAt - now > this.windowMs
   }
 
   /**
@@ -222,6 +240,7 @@ export class UpdateDrain {
   goNow(why: string): boolean {
     if (this.phase !== 'draining') return false
     this.deps.log?.(`[drain] go now (${why})`)
+    this.close(true)
     const threads = this.deps.threads()
     const cut: string[] = []
     for (const t of threads) {
@@ -249,7 +268,10 @@ export class UpdateDrain {
     if (this.phase !== 'draining') return
     const now = this.now()
     const holds = this.deps.holds()
-    // A gate, a release, a landing or a publish holds the restart: the threads work on (no new turn starts), and are
+    // One way: once shut, a publish that begins later opens nothing (threads may be parked by then).
+    if (!this.publishOnly(holds, now)) this.close(true)
+    // A gate, a release, a landing or a publish holds the restart: the threads work on (no new turn starts, but while
+    // publishes alone hold it), and are
     // parked only once nothing holds it or the ceiling is a window away, so a long hold never idles the whole host.
     if (holds.length && this.ceilingAt - now > this.windowMs) {
       this.deferred = true
@@ -365,7 +387,7 @@ export class UpdateDrain {
     this.outcome = null
     this.parked.clear()
     this.atCallEnd.clear()
-    this.deps.closeAdmission(false)
+    this.close(false)
     this.deps.log?.(`[drain] released (${why}): turns start again${parked.length ? `, ${parked.length} parked ${parked.length === 1 ? 'thread goes' : 'threads go'} on` : ''}`)
     this.say(null)
     for (const resolve of waiters) resolve(outcome)
@@ -471,7 +493,11 @@ export const sameDir = (a: string, b: string): boolean => realOf(a) === realOf(b
  * writes none, and the updater goes on after a few seconds), says where it stands in `drain.state` (the line, which
  * the updater copies into the deploy log) and writes `drain.done` when the restart may come. The updater taking
  * `drain` away before that takes the ask back. Any other Docket on the machine (a proof's instance, a thread's dev
- * build) reads the same folder and answers nothing: its data folder is another. The updater clears the files; the
+ * build) reads the same folder and answers nothing: its data folder is another. An ask this user may not read is the
+ * box's updater's, for the box's service: until 2026-12-24 box-update wrote it under its umask of 077, so the host saw
+ * the file, could not open it and said nothing, and every update restarted it after ten seconds ("the running host did
+ * not answer in 10s"). The installed box-update changes only as root, so the host answers such an ask as it stands. The
+ * updater clears the files; the
  * app removes none. A `drain` file found at boot is the ask the restart answered: it is left alone until it changes.
  */
 export class DrainDoor {
@@ -485,7 +511,7 @@ export class DrainDoor {
     /** This host's data folder: only an ask that names it is this host's. */
     private readonly dataDir: string,
     private readonly drain: Pick<UpdateDrain, 'begin' | 'release' | 'active'>,
-    private readonly opts: { pollMs?: number; log?: (line: string) => void } = {}
+    private readonly opts: { pollMs?: number; log?: (line: string) => void; boxDataDir?: string } = {}
   ) {
     this.seen = this.askAt()
   }
@@ -493,6 +519,15 @@ export class DrainDoor {
   private askAt(): number | null {
     try {
       return statSync(join(this.dir, 'drain')).mtimeMs
+    } catch {
+      return null
+    }
+  }
+
+  /** What the deploy trigger's folder says is being deployed (its `ref` file), for an ask that cannot be read. */
+  private refAsked(): string | null {
+    try {
+      return readFileSync(join(this.dir, 'ref'), 'utf8').trim().slice(0, 120) || null
     } catch {
       return null
     }
@@ -540,8 +575,13 @@ export class DrainDoor {
       target = lines[0]?.trim().slice(0, 120) || null
       data = lines[1]?.trim() ?? ''
       limitS = Number(lines[2]?.trim() || Number.NaN)
-    } catch {
-      return
+    } catch (err) {
+      // Gone since it was seen: the next look says so.
+      if ((err as NodeJS.ErrnoException).code !== 'EACCES') return
+      // Root's, unreadable here: box-update names the box's own data folder in it, and no other.
+      data = this.opts.boxDataDir ?? BOX_DATA_DIR
+      target = this.refAsked()
+      this.opts.log?.('[drain] the ask is there and may not be read (written under umask 077): taken as the box\'s own update')
     }
     // Another Docket's update (or an ask that names none): not this host's to answer.
     if (!data || !sameDir(data, this.dataDir)) return

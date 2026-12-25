@@ -202,6 +202,8 @@ export interface EtasDeps {
   steps?(masterId: string): readonly BatchStep[]
   /** The ids of its steps that run after each landing, not at the batch's end (batch.ts `eachLanding`). */
   eachLanding?(masterId: string): readonly string[]
+  /** The id of the step that starts with the one before it, not after it (batch.ts `beside`: the publish and the deploy). */
+  beside?(masterId: string): string | null
   /**
    * Whether a thread of a batch here has its result, as the batch's own end reads it (batch.ts `threadDone`): a
    * completed turn, no failure, no subagent still at work, no landing in flight, a sub-master's own batch closed.
@@ -2530,6 +2532,7 @@ export class Etas {
     // Whatever the land step last says: one that passed opens again at the next hold (a thread sent back after the pass).
     const merge = !this.landPass.has(masterId) && toMerge ? batchSteps.find((s) => s.kind === 'land') : undefined
     const each = this.gateEach()
+    const beside = this.deps.beside?.(masterId) ?? null
     const steps = batchSteps
       .filter((s) => (s.kind === 'land' ? (s === land && this.landPass.has(masterId)) || s === merge : s.status === 'pending' || s.status === 'running'))
       .map((s) => {
@@ -2545,6 +2548,7 @@ export class Etas {
           ...(s.status === 'running' && s !== merge && startedAt ? { startedAt } : {}),
           ...(queue && 'ahead' in queue ? { wait: queue.ahead * each } : {}),
           ...(eachLanding.has(s.id) ? { each: true } : {}),
+          ...(s.id === beside ? { beside: true } : {}),
           usual
         }
       })

@@ -65,6 +65,48 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('the drain before an update', () => {
+  it('a publish alone holds the restart and turns still start; once it ends the door shuts and the threads get their window', async () => {
+    const h = host()
+    h.holds.push({ kind: 'publish' })
+    h.thread('a', { calls: 1 })
+    const p = h.drain.begin('master')
+    await vi.advanceTimersByTimeAsync(400_000)
+    expect(await settled(p)).toBeNull()
+    expect([h.closed(), h.parked]).toEqual([false, []])
+    expect(h.lines.at(-1)).toBe('Updating after 1 thread reaches a stopping point and a publish ends, within 14 minutes')
+    h.holds.length = 0
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(h.closed()).toBe(true)
+    expect(await settled(p)).toBeNull()
+    h.threads.get('a')!.calls = 0
+    h.drain.callEnded('a')
+    expect(await settled(p)).toMatchObject({ why: 'clear', parked: ['a'], heldPast: [] })
+  })
+
+  it('a publish that outlasts the ceiling: the door shuts a window before it, and the update says what it cuts', async () => {
+    const h = host()
+    h.holds.push({ kind: 'publish', of: 'Batch' })
+    const p = h.drain.begin('master')
+    await vi.advanceTimersByTimeAsync(CEILING - WINDOW - 1000)
+    expect(h.closed()).toBe(false)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(h.closed()).toBe(true)
+    await vi.advanceTimersByTimeAsync(WINDOW)
+    expect(await settled(p)).toMatchObject({ why: 'ceiling', heldPast: [{ kind: 'publish', of: 'Batch' }] })
+  })
+
+  it('a gate beside the publish shuts the door, and it stays shut when the gate ends first; a drain called off opens it', async () => {
+    const h = host()
+    h.holds.push({ kind: 'gate' }, { kind: 'publish' })
+    void h.drain.begin('master')
+    expect(h.closed()).toBe(true)
+    h.holds.shift()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(h.closed()).toBe(true)
+    await h.drain.release('called off')
+    expect(h.closed()).toBe(false)
+  })
+
   it('says go at once with nothing running, and has closed the door to new turns', async () => {
     const h = host()
     const out = await settled(h.drain.begin('v1.0.541'))

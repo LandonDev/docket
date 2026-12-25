@@ -1045,7 +1045,9 @@ fresh batches before drawing conclusions about a model or effort.
   until it is due; two waiting on one sibling get its slot once, and a
   thread on another host frees none here; with no slot in sight it has no
   time); the threads the
-  master said it will start; then the batch's own steps, one after another,
+  master said it will start; then the batch's own steps, one after another
+  (a publish and a deploy written next to each other start together, and the
+  later of the two counts: `OutlookStep.beside`, from batch.ts `beside`),
   each by its own runs under `bstep/<kind>/<workspace>/<name>`. With few
   runs, `stepUsual` gives more weight to the kind. For a step that ran on
   the gate queue the host uses the length the queue reports (`onRun`

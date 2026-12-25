@@ -1,4 +1,4 @@
-import type { BatchStepKind, BatchStepSpec } from './contract-batch'
+import type { BatchStep, BatchStepKind, BatchStepSpec } from './contract-batch'
 
 /** The staleness window for a master's written status after the batch moves (`contract-batch.ts`). */
 export const STATUS_STALE_MS = 10 * 60_000
@@ -9,6 +9,16 @@ export function statusStale(at: number, movedAt: number | null, now: number): bo
 }
 
 export const BATCH_STEP_KINDS = ['land', 'gate', 'release', 'publish', 'deploy', 'shell'] as const
+
+/** The step a line names as running: the first, or the publish and the deploy that run side by side as one,
+ *  "Publish and Deploy", since the earlier of the two began. */
+export function runningStep(steps: readonly Pick<BatchStep, 'name' | 'kind' | 'status' | 'startedAt' | 'at'>[]): Pick<BatchStep, 'name' | 'startedAt' | 'at'> | null {
+  const running = steps.filter((s) => s.status === 'running')
+  const ships = running.filter((s) => s.kind === 'publish' || s.kind === 'deploy')
+  if (ships.length < 2 || !ships.includes(running[0]!)) return running[0] ?? null
+  const first = ships.reduce((a, b) => ((b.startedAt ?? Infinity) < (a.startedAt ?? Infinity) ? b : a))
+  return { ...first, name: ships.map((s) => s.name).join(' and ') }
+}
 
 export const isBatchStepKind = (id: string): id is BatchStepKind =>
   (BATCH_STEP_KINDS as readonly string[]).includes(id)

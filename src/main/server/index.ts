@@ -530,6 +530,7 @@ import { hisZone, sayZone, workDeskZone } from './zone'
 import { StatusSummaries } from './statusSummary'
 import { mastersBrief } from './mastersBrief'
 import { MastersWatch } from './mastersWatch'
+import { runningStep } from '@shared/batchStatus'
 import type { MasterBriefs } from '@shared/contract-batch'
 import type { EtaBoardResult, ThreadEta } from '@shared/contract-eta'
 import { hostBatchTimeline } from './batchTimeline'
@@ -4312,6 +4313,7 @@ export async function startServer(
     passFloor: (masterId) => batchRuns.passFloor(masterId),
     done: (meta) => batchRuns.threadDone(meta),
     eachLanding: (masterId) => batchRuns.eachLanding(masterId),
+    beside: (masterId) => batchRuns.beside(masterId),
     readRows: (sessionId) => store.readRows(sessionId, { afterSeq: 0, limit: TRACK_ROWS_MAX, whereSql: TRACK_ROWS_SQL, payloadSql: TRACK_PAYLOAD_SQL }),
     onEvent: (listener) => registry.onEvent(listener),
     onMeta: (listener) => registry.onMeta((meta) => {
@@ -9670,7 +9672,7 @@ export async function startServer(
     batch: (id) => {
       const kids = batchChildren(registry, id)
       if (!kids.length) return null
-      const running = batchRuns.get(id).steps.find((s) => s.status === 'running')
+      const running = runningStep(batchRuns.get(id).steps)
       const status = boardDigests.statusNow(id)
       // Not read on this host yet (no board has asked): read its stored line, then the card says it.
       if (status === undefined && !cardLineReads.has(id)) {
