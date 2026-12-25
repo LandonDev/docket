@@ -3374,12 +3374,12 @@ describe('the start, and a thread own minutes on the host', () => {
     const first = (meta: SessionMeta): string => r.etas.jobBrief(meta).split('\n')[0]
     // The seed holds batch builds, review rounds and landings by the hundred: the stages are said, as past ranges.
     const line = first(build)
-    expect(line).toMatch(/^Keeping your expected time true is part of this job\. Jobs like it on your model: \d+ min of work before review \(\d+ to \d+ for 8 in 10\)/)
-    const [, middle, low, high] = /(\d+) min of work before review \((\d+) to (\d+)/.exec(line)!.map(Number)
+    expect(line).toMatch(/^Keeping your expected time true is part of this job\. Jobs like it on your model: \d+ min of work \(\d+ to \d+ for 8 in 10\)/)
+    const [, middle, low, high] = /(\d+) min of work \((\d+) to (\d+)/.exec(line)!.map(Number)
     expect(low).toBeLessThan(middle)
     expect(high).toBeGreaterThan(middle)
-    expect(r.etas.jobBrief(build).split('\n')[1]).toContain('"Review round 1 (10m)"')
-    expect(Buffer.byteLength(r.etas.jobBrief(build))).toBeLessThanOrEqual(640)
+    expect(r.etas.jobBrief(build).split('\n')[1]).toContain('If a review was asked for, list its rounds before it: "Review round 1 (10m)"')
+    expect(Buffer.byteLength(r.etas.jobBrief(build))).toBeLessThanOrEqual(680)
     // The job seed supplies read and fix samples from completed rounds.
     const fix = r.etas.model.read('job-fix/own/r1/implementation/opus')!
     expect(fix.n).toBeGreaterThanOrEqual(5)
@@ -3394,7 +3394,7 @@ describe('the start, and a thread own minutes on the host', () => {
     // A thread outside a batch lists the landing alone and is told of no round.
     const solo = r.etas.jobBrief(r.meta('s', {} as Partial<SessionMeta>))
     expect(solo.split('\n')[1]).toBe('After your build tasks, list the landing as a task with its minutes, as in "Land (4m)".')
-    expect(solo).not.toContain('review round')
+    expect(solo).not.toMatch(/review/i)
     // So is one whose batch rule allows no review, once the host is given the rule.
     const ruled = rig({ reviewRule: () => ({ rounds: 0 }) } as never)
     expect(ruled.etas.jobBrief(ruled.meta('a', { masterId: 'm' } as Partial<SessionMeta>)).split('\n')[1]).toContain('list the landing as a task')
@@ -3408,7 +3408,7 @@ describe('the start, and a thread own minutes on the host', () => {
     const m = r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
     const answer = r.etas.planThreads(m, { threads: [{ title: 'Sync engine', minutes: 300 }, { title: 'A look', type: 'research' }] })
     expect(answer).toMatch(/\nFor your minutes: research threads in a batch here have worked .+ in the middle \(.+ to .+ for 8 in 10\)\./)
-    expect(answer).toMatch(/\nA review round \(the read and its fixes\) is about .+; a review runs 2 to 3 rounds in the middle, 6 at the long end\. Give each thread the whole job's minutes, rounds and landing in them\. Call again the moment a thread is added, sent back or dropped, and say why in your status\.$/)
+    expect(answer).toMatch(/\nWhere he asked for a review, a round \(the read and its fixes\) is about .+; a review runs 2 to 3 rounds in the middle, 6 at the long end\. Give each thread the whole job's minutes, landing and any review he asked for in them\. Call again the moment a thread is added, sent back or dropped, and say why in your status\.$/)
     // An empty plan is given nothing to set minutes beside.
     expect(r.etas.planThreads(m, { threads: [] })).not.toContain('For your minutes')
     // How its own minutes have run is said once three are judged, whether or not the type has a class to name.
@@ -4893,7 +4893,7 @@ describe('minutes kept true on the host', () => {
     r.etas.tick()
     await flush()
     expect(said.map((s) => s.id).sort()).toEqual(['batch', 'solo'])
-    expect(said.find((s) => s.id === 'batch')!.line).toContain('Your tasks name no review round and no landing.')
+    expect(said.find((s) => s.id === 'batch')!.line).toContain('and a review\'s rounds only where one was asked for')
     expect(said.find((s) => s.id === 'solo')!.line).toContain('Your tasks do not name the landing.')
     r.clock.now = T0 + 40 * MIN
     r.etas.tick()

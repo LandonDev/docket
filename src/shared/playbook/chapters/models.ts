@@ -11,7 +11,7 @@ Where his choice lives. His standing rules carry a recipe: a model, an effort an
 When he named none, pick from what you are offered (the spawnable list, his routing rows, and the app's model card or runbook where it gives you one), by the kind of work:
 - the bulk of building: the strong all-rounder this workspace has used most;
 - hard or new design, and screens he will judge: the smartest model;
-- research and reviews: a careful reader;
+- research, and a review he asked for: a careful reader;
 - computer use and work on a Mac: the model his rules name for it.
 One untried model for every role is how a batch went worst; try a new model on a few threads first.
 

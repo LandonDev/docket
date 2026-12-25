@@ -2,6 +2,24 @@
 
 A review is an object the host keeps beside the thread it reviews, on the computer that runs that thread. The plan is `.temp-code/plans/r7-reviews.md` (round seven, part V); this page says what is built. Slice 2 built the object, the tool a thread calls, and the engine that runs Council. Hand reviews by skill still work, and the guessed rounds (`eta/rounds.ts`) still count them.
 
+## None unless asked
+
+No thread runs a review by default, whatever its type or provider. One sentence says so, `NO_REVIEW`
+(src/shared/standingRules.ts): "Reviews (/council, /sol-loop), review_request and reviewer agents: none unless the
+person, a standing rule, your brief, another thread or a skill you follow asks for one."
+
+- **Each thread reads it once.** A batch thread reads it at the head of its rules' review line, with the bar for a review
+  that was asked for after it. Any other reads it from `noReviewFor` (orchestration.ts): Claude in its system prompt,
+  the rest in their first message, and a Work thread too, whose batch rules say nothing of reviews. A top master whose
+  playbook page sets reviews reads the page's line alone. A plain subagent has no such text: `review_request`'s own
+  words say it is for a review that was asked for.
+- **`rounds: 0` is stronger**: no review, even where a brief asks.
+- **A bar is not an ask.** The scores, the cap and the kind say how a review goes. The review in a run plan's row
+  shows on the card and reaches no thread: a master that wants one says so in the brief.
+- **`review.start: rest` is kept and starts nothing yet**: no code reads it.
+- Review before merge is apart: a switch of his on the project, off until he sets it.
+- src/main/server/noReview.test.ts reads the whole text each type of thread gets, on five providers, in and out of a batch.
+
 ## The shapes
 
 - `src/shared/reviewRecipe.ts`: `Recipe` (seats with provider, model, effort, 1M or not, and pass mark; the pass rule; what a reviewer is given; the ask; the second look; a seat's minutes; a rounds cap, none by default; scored or not). Built in: `COUNCIL` (Opus 5.6, GPT-6.3 Astra, Muse Wonder Full, Gemini 4 Neon, each high at 200k; passes on any that ran) and `SCREENS` (Opus alone at 9, with the pictures). `recipeProblems` refuses effort below high. `roundVerdict` is the one pass rule: a round passes when at least `pass.ranAtLeast` seats scored, each that scored reached its mark, and no MUST is open. A skipped or failed seat never fails a round and never passes one.
@@ -213,8 +231,8 @@ and `start` (`rest` or `asked`, read by the no-waiting slice). Where a master up
 (`MasterRules.ownReviewOf`), its three numbers lay over whatever kind applies (`forEngine(recipe, rule)`): `opus` is
 the mark of Claude's seats, `sol` of the others, `rounds` the cap, and `rounds: 0` refuses the request. A batch on the
 defaults keeps his kinds' own marks.
-A thread's line keeps its opening words and names the kind: "Reviews (/council, /sol-loop), when your brief asks for
-one: the kind of review is Screens; pass when …".
+A thread's line keeps its opening words and names the kind: "Reviews (/council, /sol-loop), … asks for one. If so:
+the kind of review is Screens; pass when …".
 
 **Kept on the box.** One setting, `reviewRecipes`, read with `reviewRecipes.get` and written whole with
 `reviewRecipes.set`. It syncs through `remote/rulesSync.ts` as the `recipes` kind (`rulesSync.recipes`), homed on the

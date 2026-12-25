@@ -16,7 +16,7 @@ Start, the Outbox's press).
 `SUB_MASTER_MECHANICS` after it as before. It says, in this order: what a master is; real work goes to real
 threads (`app_start_thread`), `spawn_agent` is for its own errands, and the supervision tools reach every batch
 thread by its id; open with the plan (`plan_threads` takes a title, type, minutes and what a thread waits for; the
-models, computers and reviews go to him in words until the run plan lands); let reports wake it, a question is not a
+models and computers go to him in words until the run plan lands; no review is ordered unless he asks); let reports wake it, a question is not a
 go; what is its own (no code while a thread is live, archive never delete, its tools before his hands, the end steps
 through `batch_rules`, never the gate or release from here or by a thread); what he likes (the batch spread over all
 his computers, `move_thread` with the branch pushed first; threads run only the tests they touched, since each
@@ -31,7 +31,7 @@ a thread.
 - **The list comes from the table** (`chaptersFor`), so the core and the chapters cannot drift. A master whose batch
   came from a job (`fencedSession`) is listed the `work` chapter too.
 - **Budget.** `playbook.core` (src/shared/promptBudget.ts) holds the core and Away's line to the 3,293 bytes of the
-  block it replaced; it is 3,199 (3,266 with a job's chapter listed).
+  block it replaced; it is 3,287.
 
 ## The chapters
 
@@ -46,7 +46,7 @@ hand in its place.
 | `show` | before a build that changes what he sees: a look round, pictures on his data before a release |
 | `models` | before naming a model, and when one is limited |
 | `computers` | before work goes to a Mac or PC, and when one drops: the app places build threads by load, `list_hosts`, `needs`, `restart_elsewhere` |
-| `reviews` | before ordering or judging a review |
+| `reviews` | before ordering or judging a review: none by default, and never one added to a brief unasked |
 | `trouble` | a limit, an error, a stalled thread, a failed step: each `<batch-report>` and the next move |
 | `ending` | before `batch_rules`, and at the last landing: steps by kind of project, what done means |
 | `talking` | status, Needs you, Away, a night run, his questions |

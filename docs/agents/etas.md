@@ -809,10 +809,10 @@ fresh batches before drawing conclusions about a model or effort.
   `ESTIMATE_WORDS_VERSION`). Since 2026-12-17 the brief of
   [etas-briefs.md](etas-briefs.md) stands in its place (version 4): that
   keeping its expected time true is part of the job, what jobs like it
-  took by stage, a list that names each review round, its fixes and the
-  landing, and when to say the minutes left again and why. The level of
+  took by stage, a list that names the landing (and a review's rounds,
+  where one was asked for), and when to say the minutes left again and why. The level of
   version 4 starts from version 3's (`LEVEL_SEED`) and is learned apart.
-  **Bytes**: a Codex build's first message is 5,126 of 5,632 with the
+  **Bytes**: a Codex build's first message is 5,328 of 5,632 with the
   brief at its fullest (src/shared/promptBudget.ts).
   **The carrier** is the list it already keeps: a task's name may say
   that its minutes are what is left ("Fix the parser (4m left)", "(10

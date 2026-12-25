@@ -9,7 +9,7 @@ import { designSystemPointer, designSystemWords, type DesignSystem } from '@shar
 import { mirrorRelPath } from './mirror'
 import { inPlainFolder } from './plainFolder'
 import { computerMechanicsFor, reachesAppTools } from './apptools'
-import { quietAway, awayNow, isMasterSession, masterMechanicsFor, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels } from './orchestration'
+import { quietAway, awayNow, isMasterSession, masterMechanicsFor, noReviewFor, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels } from './orchestration'
 import { awayMechanics } from './awayPrompts'
 import { PARENT_LINE } from './eta/brief'
 import { jobBrief } from './eta/like'
@@ -172,8 +172,11 @@ export function systemPromptMechanics(session: SessionMeta): string | null {
  *  bridge (muse mounts it on session/start), agy over loopback HTTP, cursor
  *  not yet (cursor-agent has no per-run MCP config). */
 function appToolsNote(session: SessionMeta): string {
+  // Claude reads it in its system prompt, as any orchestrator does in its own (orchestration.ts mechanicsFor).
+  const line = session.provider === 'claude' || session.threadType === 'orchestration' ? '' : noReviewFor(session)
+  const review = line && `\n${line}`
   if (!reachesAppTools(session.provider)) {
-    return `You run inside the temp-code app, but its app tools (listing/reading/starting threads) do not reach this harness — for a handoff to another thread, ask the user to start it. ${QUESTION_RULE}`
+    return `You run inside the temp-code app, but its app tools (listing/reading/starting threads) do not reach this harness — for a handoff to another thread, ask the user to start it. ${QUESTION_RULE}${review}`
   }
   // claude's and agy's system prompts already carry the notes mechanics
   // (so a compaction never drops them); codex and Muse learn them here, in
@@ -184,7 +187,7 @@ function appToolsNote(session: SessionMeta): string {
       ? ' plan_complete marks this thread\'s plan as finished (planning threads only).'
       : ''
   return `You run inside the temp-code app and can operate it: app_list_threads lists this project's threads (allProjects: true for every project), app_read_thread returns a readable digest of any thread, and app_start_thread creates a new thread and sends its first message (threadType, provider/model/reasoning, optional planPath and seedThreadIds — this thread's id is ${session.id}).${planning} Start a thread ONLY when the user asked for it or agreed to the handoff; every new thread appears in the UI immediately. A planning thread you start reports back to you here when its plan is complete (and whether a build started), the way a subagent's settle does.
-${SHOWING_VISUALS}${notes}`
+${SHOWING_VISUALS}${review}${notes}`
 }
 
 /** A code chat's handoffs: plan, implement, research or prototype, and the one question when no type is named; a small fix it makes itself. */
@@ -261,8 +264,8 @@ ${app}`
  *
  * What follows the asking sentence is the brief (2026-12-17, eta/brief.ts `jobBrief`, filled by the host through
  * eta/like.ts): that keeping its expected time true is part of the job, what jobs like it took by stage on its
- * model, a list that names each review round, its fixes and the landing with minutes, and when to say the minutes
- * left again and why. It replaced the habit sentence of 2026-12-08 and the one line of how long threads like it
+ * model, a list that names the landing (and a review's rounds, where one was asked for) with minutes, and when to say
+ * the minutes left again and why. It replaced the habit sentence of 2026-12-08 and the one line of how long threads like it
  * took. The asking sentence is the tried one word for word; the words are version 4 (eta/track.ts
  * ESTIMATE_WORDS_VERSION) so their level is learned apart, and the host asks at an event where a thread goes
  * quiet on it (eta/restate.ts). Before the estimator is up the brief carries no number.
@@ -389,7 +392,6 @@ Build several looks (the number the brief names, else three to five) that differ
 A look is a live page first and a picture second. Where the repo has a dev server or a preview command (a \`ui:preview\` script, Storybook), run it from the worktree, give each look an address of its own, and leave it running when you stop; take a picture of each look too. Where it has none, pictures alone: a screenshot file, or the page itself as pin_look's html.
 Pin each look with pin_look; a look you did not pin was not shown. When he asks for another round ("round 2 mocks"), pass round: 2 with each of its looks.
 Then stop: say in a line or two how the looks differ and which you would pick. Never merge, push or open a PR from here. When he picks a look ("build B"), call build_look with it; do not build the pick here, and do not ask what to do next.
-Run a review (/sol-loop, /council) only when the brief or the master's rules ask for one.
 Ask a question only when the brief does not say what to prototype. ${questions}
 ${spawnNote(session)}
 ${app}`

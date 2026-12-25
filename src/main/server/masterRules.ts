@@ -174,6 +174,11 @@ export class MasterRules {
     return masterId ? this.effectiveOf(masterId) : null
   }
 
+  /** Whether the rules a thread hears hold a line on reviews: a batch thread's do, a Work thread's never (`standingSentences`). */
+  saysReviews(session: Pick<SessionMeta, 'id' | 'parentId' | 'masterId' | 'isMaster' | 'scope' | 'openedRepo'>): boolean {
+    return !isWork(session) && this.masterOf(session) !== null
+  }
+
   /** The recipe row a thread started under this master takes. */
   pickFor(masterId: string, role: RuleRole | null): RolePick | undefined {
     return role ? this.effectiveOf(masterId).recipe[role] : undefined
