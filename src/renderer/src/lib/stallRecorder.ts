@@ -12,15 +12,19 @@
  * connection/frameRing.ts), else `cause=none`.
  * At most LINES_PER_SECOND lines a second; nothing allocates per push.
  * A wake writes one line, `wake asleep=<s> box=<how>:<ms> far=…` (connection/wake.ts).
- * It also writes the first-paint histogram's line once an hour (firstPaint.ts).
+ * It also writes the first-paint histogram's line once an hour (firstPaint.ts), and the names nothing asked for
+ * (tcserver/unaskedNames.ts), an hour apart at least.
  */
 import { LIVE_STATUSES } from "@shared/session-lifecycle";
 import { onPerfMark } from "./perfMarks";
 import { registry } from "./connection";
 import { frameRing } from "./connection/frameRing";
 import { FIRST_PAINT_HIST_MS, firstPaintHistogram } from "./firstPaint";
+import type { WorkspaceTab } from "./layout";
 import { pulseWords } from "./native";
+import { projectDraftsStore } from "./projectDrafts";
 import { sessionStore } from "./tcserver/store";
+import { unaskedNames } from "./tcserver/unaskedNames";
 import { workspaceTabsStore } from "../stores/workspace";
 
 export const STALL_MS = 150;
@@ -152,6 +156,9 @@ export function liveStallContext(): StallContext {
   };
 }
 
+/** A new chat not sent yet is no thread anywhere. One whose first send was cut may be: that one a host is asked for. */
+const unsentDraft = (id: string): boolean => Object.values(projectDraftsStore.getState().records).some((record) => record.id === id && !record.sending);
+
 /** Once per window: the longtask observer, the switch timer, the first-paint histogram's hour and the reporter. */
 export function installStallRecorder(): () => void {
   const report = (line: string): void => void registry.primary().request("stall.report", { line }).catch(() => {});
@@ -163,6 +170,14 @@ export function installStallRecorder(): () => void {
   pulseWords(() => recorder.words());
   // How each link came through a wake (connection/wake.ts), told over this machine's own link.
   const offWake = registry.onWakeLine(report);
+  // A pane of files or terminals sits among a tab's chats under an id of its own, no thread's; one closed since too.
+  const filePanes = new Set<string>();
+  const keepPanes = (tabs: readonly WorkspaceTab[]): void => {
+    for (const tab of tabs) for (const pane of [...tab.editorPanes, ...(tab.terminalPanes ?? [])]) filePanes.add(pane.id);
+  };
+  keepPanes(workspaceTabsStore.getState().tabs);
+  const offPanes = workspaceTabsStore.subscribe((s) => s.tabs, keepPanes);
+  const offUnasked = unaskedNames.install({ settled: (id) => sessionStore.heldOrAskedFor(id) || filePanes.has(id) || unsentDraft(id), listed: () => !sessionStore.unlisted().reached, off: () => sessionStore.unlisted().off, report });
   const timer = setInterval(() => recorder.tick(), 1000);
   const hourly = setInterval(() => {
     const line = firstPaintHistogram.flush();
@@ -182,6 +197,8 @@ export function installStallRecorder(): () => void {
   return () => {
     offMark();
     offWake();
+    offUnasked();
+    offPanes();
     clearInterval(timer);
     clearInterval(hourly);
     observer?.disconnect();
