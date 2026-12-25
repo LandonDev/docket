@@ -42,7 +42,8 @@ it is from (since F1, 2026-11-19):
   checks them against its own schemas.
 
 - **The server tools** (`server_*`, docs/agents/servers.md) are listed from `app.serverTools`, once, when the thread
-  was spawned with `TEMP_CODE_SERVERS=1`: a server was open to it then. `app.server {tool, args}` makes one call, held
+  was spawned with `TEMP_CODE_SERVERS=1`: a server was open to it then. One opened later
+  puts the thread on a fresh harness, and so a fresh list, at its next turn (`serversCameTo`). `app.server {tool, args}` makes one call, held
   to the listed schema here and to the tool's own shape in the app, which also has the lengths left out of the list.
 
 The `mac.*`, `app.computer*` and `app.work*` calls keep their own per-thread
