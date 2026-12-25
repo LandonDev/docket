@@ -668,7 +668,7 @@ the document’s preview source.
   stay behind", "Named styles stay behind", "Paragraph spacing stays behind".
   Only Markdown says them. The Word export is what LibreOffice converts.
 
-  The live fixture in `formats/previewLosses.live.test.ts` measured the
+  A live run through LibreOffice on 2026-11-23 measured the
   conversions back through Word. OpenDocument kept the reply linked to its
   comment and kept the theme colour linked. Rich Text kept both comment
   texts as separate comments and set the theme text colour to its RGB

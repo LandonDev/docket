@@ -395,8 +395,8 @@ cannot enforce that fence, run the browsers under a separate Unix user.
   on a local test site, each frame through the wire's zod, each observation
   through the grammar's parser); `hold.test.ts` drives that site through the
   host's computer sessions (a Work thread's submit and a Return beside Send
-  held, the press submits once, a code thread's click runs); `outbox.test.ts`
-  holds the submit in the real Outbox, through Away, and presses it with
+  held, the press submits once, a code thread's click runs); `pages.test.ts`
+  keeps a submit in the real Outbox, through Away, and presses it with
   `work.outbox.send`; `logins.test.ts` decrypts Chrome's values and imports
   into the profile; `chromium.test.ts` the launcher, the idle stop and the
   cap.

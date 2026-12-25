@@ -405,8 +405,7 @@ and the sign-in need moved into the shared `threadNeed.tsx`), then the second lo
    refused. A page whose filled field kept its value tells the thread nothing until it loads another page. The scrub
    dots out any run of six characters of a kept value of eight or more. Tests: `signIn.test.ts` "empties every
    field…", `signIn.engine.test.ts` "leaves a thread no way to read the password back…" (the review's attack: the
-   page stays, show-password, End, Backspace, read: no six-character piece of the password in the answer),
-   "tells the thread nothing of a page whose filled field kept its value", `scrub.test.ts` "dots out a long piece".
+   page stays, show-password, End, Backspace, read: no six-character piece of the password in the answer), `scrub.test.ts` "dots out a long piece".
    Headless Chromium: a form that stays after its submit, with a show-password control, is left empty.
 2. **The press wall.** Gone. Allow once and For an hour wait for `systemPreferences.promptTouchID("sign in to <site>
    with “<item>”")` in main, after the window check. Where `canPromptTouchID()` is false nothing is allowed

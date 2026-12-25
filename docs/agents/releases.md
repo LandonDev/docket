@@ -9,7 +9,7 @@ The repo is `LandonDev/docket`, renamed on 2026-11-25 from `LandonDev/temp-code`
 A release made since says `repo: docket` in its `app-update.yml`; an installed
 copy that still says `temp-code` reaches the same feed through the redirect.
 Every place that publishes, reads the feed or fetches `release.json` names the
-new slug (scripts/repoSlug.test.ts), and the linker takes both slugs as one
+new slug, and the linker takes both slugs as one
 repo (src/shared/repoKey.ts).
 
 What's New and the release notes tab take the running version's notes

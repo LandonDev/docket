@@ -422,5 +422,4 @@ page's parts (answer), the markdown, Tell the master with its wall (tell), his q
 and no jump, a failure that keeps his words), her words' reveal and the settle (Exchange.reveal.dom), her reads'
 fold (WorkHistory.dom) and the page's glide (footGlide.dom); a selection that her words do not clear, Add to chat
 and what her field refuses (SisterFace.interact.dom, field), her answer's menu, Copy and thread link
-(Exchange.menu.dom), what a copy takes (copy), select all kept to her page (hooks/useSelectAllWithin.dom);
-sister/prompt.test.ts (the forms named).
+(Exchange.menu.dom), what a copy takes (copy), select all kept to her page (hooks/useSelectAllWithin.dom).

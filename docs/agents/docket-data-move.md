@@ -171,7 +171,7 @@ tree (`DOCKET_MOVE_REHEARSAL`).
 
 ## Proofs
 
-- `NODE_ENV=test bunx vitest run src/main/dataMove.test.ts src/main/dataMoveBoot.test.ts scripts/box/docketMove.test.ts src/main/server/buildDir.test.ts scripts/mac/splitDataDir.test.ts`:
+- `NODE_ENV=test bunx vitest run src/main/dataMove.test.ts scripts/box/docketMove.test.ts src/main/server/buildDir.test.ts scripts/mac/splitDataDir.test.ts`:
   real temp folders and real SQLite with a WAL, a crash after every step,
   a refused rename, a refused link, a live holder, two launches at once, two
   folders, two databases, Windows junctions by the seam.
