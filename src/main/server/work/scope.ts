@@ -879,6 +879,20 @@ export interface Stamp {
   linkFrom?: LinkFrom
 }
 
+/** A job with no LifeOS sector, on the computer that keeps it. It has no LifeOS key, no claim on the box and no stand-in
+ *  elsewhere: this computer's own row and links are the whole of it. */
+export const sectorless = (w: WorkspaceMeta): boolean => workspaceKindOf(w) === 'work' && !w.sector && !w.home
+
+/** Said wherever another computer asks for such a job. */
+export const homeOnly = (job: string): string => `${job} has no LifeOS sector, so its threads start only on the computer that keeps it.`
+
+/** The job a repo's thread carries when it has no sector, as its mark names it; null for every other thread. */
+export function bareMark(facts: ScopeFacts, session: SessionMeta): LinkFrom | null {
+  const from = session.linkFrom
+  if (!from || !marked(session) || projectThread(session) || from.host !== hostOf(facts)) return null
+  return facts.workspaces().some((w) => w.id === from.workspaceId && sectorless(w)) ? from : null
+}
+
 /** Only the job's own row can supply its tools. A code workspace's key may span several jobs.
  * Check the live link, sector and custom sector owner at birth and on every use. */
 function linkedJob(facts: ScopeFacts, from: Pick<LinkFrom, 'host' | 'workspaceId'>, code: WorkspaceMeta): WorkspaceMeta | null {
@@ -1165,8 +1179,12 @@ function scopeAtBirth(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp |
     if (!namedIsCode || asked.startedBy != null || asked.parentId != null)
       throw new WorkRefused("A job's thread in a repo needs the job and its linked repo.")
     const job = linkedJob(facts, from, named)
-    if (!job?.sector) throw new WorkRefused('This computer cannot confirm the job and its link to this repo.')
-    return { scope: 'code', linkFrom: { host: from.host, workspaceId: job.id, by: 'thread', projectSector: job.sector } }
+    if (job?.sector) return { scope: 'code', linkFrom: { host: from.host, workspaceId: job.id, by: 'thread', projectSector: job.sector } }
+    // A job with no LifeOS sector has nothing for a project thread to carry: its repo's thread is the older marked one,
+    // inside the same fence with the code tools alone, on the job's own computer and its live link.
+    const bare = from.host === hostOf(facts) ? facts.workspaces().find((w) => w.id === from.workspaceId && sectorless(w)) : undefined
+    if (!bare || !workspacesLinked(facts, sideOf(facts, bare), sideOf(facts, named))) throw new WorkRefused('This computer cannot confirm the job and its link to this repo.')
+    return { scope: 'code', linkFrom: { host: from.host, workspaceId: bare.id, by: 'thread' } }
   }
   if (markedUp && projectThread(markedUp)) {
     const job = projectJob(facts, markedUp)

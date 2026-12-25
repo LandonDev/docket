@@ -117,7 +117,7 @@ import { servePeerCall, type LinkRequest } from './peerCalls'
 import { materialLineOf } from '@shared/forward'
 import { builtInSector } from '@shared/work/sectors'
 import { LINE_PREFIX, type KeptLine } from '../fleet/keptJobs'
-import { writerNeedsPress, workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, checkLinked, opensNow, readAnswer, readRefusal, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, wireJobOf, type Reach, type Reader } from '../work/scope'
+import { homeOnly, writerNeedsPress, workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, checkLinked, opensNow, readAnswer, readRefusal, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, wireJobOf, type Reach, type Reader } from '../work/scope'
 import { briefAllowed, jobLaterWords, LOST_JOB, noJobWords, taskChip, notItsProjectWords, notLinkedWords, unaskedWords, whyOf, type LinkSide } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 import { CHECK_WORDS_MAX, cutWords, REPORT_WORDS_MAX } from '../replyCut'
@@ -162,6 +162,8 @@ import { CHECK_WORDS_MAX, cutWords, REPORT_WORDS_MAX } from '../replyCut'
  *    joins no batch on another host.
  */
 
+/** Why this computer cannot take a thread of a job another one named: it has no such job, or the job has no sector to match it by. */
+const noHomeWords = (job: WorkHome): string => (!job.sector && job.workspaceName ? homeOnly(job.workspaceName) : `this computer has no workspace for ${job.sector ?? 'that job'}`)
 /** What a settle's reply carries at most (CrossHostSettledSchema): the reply's words, then a prototype's looks. */
 const SETTLE_REPLY_MAX = 2_000
 export const OWNER_PREFIX = 'crossHost.owner.'
@@ -1613,7 +1615,7 @@ export class CrossHostThreads {
     if (!workEnabled(this.deps.store)) return { work: { enabled: false, home: false, why: WORK_OFF } }
     try {
       const found = await this.workHome(home, from)
-      if (!found) throw new Error(`this computer has no workspace for ${home.sector ?? home.workspaceName ?? 'that job'}`)
+      if (!found) throw new Error(noHomeWords(home))
       const supports = this.deps.registry.projectMovePeer?.(from)?.allowed
       return { work: { enabled: true, home: true, ...(supports ? { projectMove: 1 as const } : {}) } }
     } catch (err) {
@@ -1654,7 +1656,7 @@ export class CrossHostThreads {
     const home = job ? { chat: false as const, workspace: job } : await this.workHome(work, from)
     const origin = across?.from ?? work.mark
     const starter = caller.projectPress ? { projectPress: true as const, noRoutine: undefined } : work.starter
-    if (!home) throw new Error(`this computer has no workspace for ${work.sector ?? work.workspaceName ?? 'that job'}`)
+    if (!home) throw new Error(noHomeWords(work))
     const thread = await this.startOwned(caller, id, (id) => this.deps.registry.startWith(
       {
         id,
@@ -1921,7 +1923,7 @@ export class CrossHostThreads {
     if (!caller.fenced) throw new Error("refused: only a job's thread can start a thread in that job on another computer.")
     if (!workEnabled(this.deps.store)) throw new Error(WORK_OFF)
     const home = await this.workHome(work, from)
-    if (!home) throw new Error(`this computer has no workspace for ${work.sector ?? work.workspaceName ?? 'that job'}`)
+    if (!home) throw new Error(noHomeWords(work))
     const child = await this.startOwned(caller, undefined, (id) => this.deps.registry.startWith(
       {
         id,

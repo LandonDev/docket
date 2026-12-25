@@ -58,6 +58,8 @@ removes a link. No start, message, wait or job tool reaches a workspace that is 
   paragraph saying a code thread of that workspace started it.
 - His own create with `fromJob` alone keeps `by: 'owner'`. It appears with the job and loads his own servers.
 - A create in the same repo with both `fromJob` and `scope: 'work'` starts a project thread. See below.
+  In a job with no LifeOS sector the same create makes a marked thread: see
+  [A job with no sector](#a-job-with-no-sector).
 - The mark follows a marked thread's subagents and starts, and a plan's build from the planner itself
   (planFlow.ts). `linkPlanHandoff` binds a marked build only to a marked planner. Once marked, always marked.
 - A marked thread starts only in a code workspace its own job is linked to: a `projectId` of any other is refused
@@ -177,6 +179,24 @@ main checkout’s too: replace it. Nothing is shared when that checkout has no
 packages, when git would not ignore the folder, across two disks, or on
 Windows. A thread whose lockfile differs still runs the repo’s own install. A
 folder the thread made first stays.
+
+### A job with no sector
+
+A job needs no LifeOS sector. Such a job is the row and the links of the one
+computer that keeps it (`sectorless`, work/scope.ts): no LifeOS key, no claim
+on the box and no stand-in. Its threads, and those in its linked repos, start
+there as every type, Master too, with LifeOS signed out and the box offline.
+
+- A repo's thread is the marked one (`by: 'thread'`, no `projectSector`): the
+  same fence, its own private checkout, the code tools, and the reads a link
+  grants from that job alone (`bareMark`), never from another job of the repo.
+  It gets no `repo_open`: what a thread opens is kept by the job's sector.
+- `StandIns.projectJob` and `repoLinks` answer from this computer's own rows
+  and ask no one. They still want his own computer, Work on and his live link.
+- Another computer cannot match the job, so a start from there is refused at
+  once: “<job> has no LifeOS sector, so its threads start only on the computer
+  that keeps it.” (`homeOnly`).
+- A job that has a sector passes every check it did.
 
 ## Moving a project thread
 

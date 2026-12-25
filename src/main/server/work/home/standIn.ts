@@ -20,7 +20,7 @@ import { bindingMatches, ownerTag, saveBinding } from '../lifeos/bindings'
 import { lifeosHostOf } from '../lifeos/ctx'
 import { allLinks } from '../links/rows'
 import type { WorkCtx } from '../modules'
-import { jobHereOf, scopeFactsOf, WORK_OFF, workFoldersRoot } from '../scope'
+import { homeOnly, jobHereOf, scopeFactsOf, sectorless, WORK_OFF, workFoldersRoot } from '../scope'
 import type { WorkHomes } from './index'
 import { sameJob } from './rule'
 import { JobNotReady, lifeosWait } from './jobWait'
@@ -135,9 +135,13 @@ export class StandIns {
     return this.deps.registry.listWorkspaces().find(w => w.kind === 'work' && w.sector === sector)
   }
 
-  private ready(): void {
+  private open(): void {
     if (!this.route.ownHost?.()) throw new Error(denied)
     if (!this.ctx.enabled()) throw new Error(WORK_OFF)
+  }
+
+  private ready(): void {
+    this.open()
     const wait = lifeosWait(this.ctx.lifeos)
     if (wait) throw wait
   }
@@ -318,6 +322,11 @@ export class StandIns {
 
   /** A private checkout needs the live home even on a computer with its own job row. */
   async repoLinks(row: WorkspaceMeta): Promise<WorkspaceLink[]> {
+    // Nothing outside this computer knows a job with no sector: its links are the rows here, and LifeOS is not asked.
+    if (sectorless(row)) {
+      this.open()
+      return allLinks(this.ctx.db).filter(l => l.workHost === this.ctx.host && l.workWorkspaceId === row.id && !l.workSector)
+    }
     await this.up()
     const job = this.checkLocal(row)
     const { claim, links } = await this.ask({ job, read: 'links' })
@@ -343,10 +352,21 @@ export class StandIns {
   /** Resolve the job id from the home’s own links. A list of homes only
    * narrows the search. A cached link on the code computer grants nothing. */
   async projectJob(from: LinkSide, matches: (link: WorkspaceLink) => boolean): Promise<WorkspaceMeta> {
+    const here = () => from.host === this.ctx.host
+      ? this.deps.registry.listWorkspaces().find(w => w.kind === 'work' && w.id === from.workspaceId) : undefined
+    const bare = here()
+    if (bare && sectorless(bare)) {
+      this.open()
+      return bare
+    }
+    // This computer's copy of the link words the refusal alone: a home elsewhere is never asked about a job no sector names.
+    const far = from.host === this.ctx.host ? undefined
+      : allLinks(this.ctx.db).find(l => l.workHost === from.host && l.workWorkspaceId === from.workspaceId && matches(l))
+    if (far && !far.workSector) throw new Error(homeOnly(far.workName))
     await this.up()
     this.ready()
     if (from.host === this.ctx.host) {
-      const row = this.deps.registry.listWorkspaces().find(w => w.kind === 'work' && w.id === from.workspaceId)
+      const row = here()
       if (!row) throw new Error(wrong)
       return row
     }

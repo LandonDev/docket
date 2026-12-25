@@ -69,7 +69,7 @@ import { resultsPart } from './outbox/results'
 import { peerPart } from './peer'
 import { mirrorsPart, openMirror } from './projects/mirrors'
 import { ensureWorkTables } from './schema'
-import { actingJob, asJob, carriesAnyJob, knownDesktops, plainJobNow, plainJobsOf, scopeFactsOf, scopePart, sharedBySource, nameDesktops, unlimitedDesktops, workspaceOfSession } from './scope'
+import { actingJob, asJob, bareMark, carriesAnyJob, knownDesktops, plainJobNow, plainJobsOf, scopeFactsOf, scopePart, sharedBySource, nameDesktops, unlimitedDesktops, workspaceOfSession } from './scope'
 import { LINK_READ_TOOLS, linkJobsOf, linkToolCtx, linkTools, type LinkJob } from './links/reach'
 import { jobsNamed, pickChoice, withJob, type JobChoice } from './links/several'
 import { allLinks, onLinksChange } from './links/store'
@@ -525,7 +525,9 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
    */
   const linkMount = (row: SessionMeta): MountedTools | null => {
     const code = codeSideOf(row)
-    const jobs = code ? linkJobsOf(allLinks(deps.db), code) : []
+    // A repo's thread of a job with no sector reads that job alone, never another job its repo is also linked to.
+    const bare = bareMark(scopeFactsOf(deps.registry), row)
+    const jobs = (code ? linkJobsOf(allLinks(deps.db), code) : []).filter((j) => !bare || (j.host === bare.host && j.workspaceId === bare.workspaceId))
     return code && jobs.length ? linkReads(row, code, jobs) : null
   }
   /** The repo of a thread outside every job, as a link names it. */

@@ -374,6 +374,17 @@ describe('a Work thread starts a thread on another host', () => {
     expect(mac.registry.list()[0]).toMatchObject({ scope: 'work', workspaceId: null, startedBy: caller.id })
   })
 
+  it('refused in plain words for a job with no sector, which no other computer can match', async () => {
+    const box = makeHost(BOX, [])
+    const mac = makeHost(MAC, [])
+    actAs(box)
+    mkdirSync(join(root, 'harbor'))
+    const { id } = await box.registry.createWorkspace(join(root, 'harbor'), 'Harbor', { kind: 'work', sector: null })
+    const caller = await box.registry.startWith({ threadType: 'chat', workspaceId: id }, 'go')
+    expect(await start(box, caller)).toContain('Harbor has no LifeOS sector, so its threads start only on the computer that keeps it.')
+    expect(mac.registry.list()).toHaveLength(0)
+  })
+
   it('refused, with nothing started, by a host with Work off and with no workspace for the job', async () => {
     const box = makeHost(BOX, [])
     const mac = makeHost(MAC, [])

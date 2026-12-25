@@ -102,7 +102,8 @@ off; nothing new of Work is made. A code create gets `null` from
   If the box needs an update, the window says so. After the reply the host
   checks the switch, account and local rows again. If creation fails before
   the row exists, the host tries to return the claim. A lost reply can leave
-  a claim behind. The same computer can retry. A job without a sector needs no claim.
+  a claim behind. The same computer can retry. A job without a sector needs no claim
+  and runs on that computer alone ([A job with no sector](workspace-links.md#a-job-with-no-sector)).
 - **Who may claim.** The box accepts `work.home.claim` and `work.home.release`
   from its own window or the registered peer socket of the giver or an
   `own` computer. The box checks the key and binding on each call. The

@@ -33,6 +33,7 @@ import type { HostKind } from '@shared/computerKind'
 import type { StandInRequest } from '@shared/contract-work-home'
 import { WORK_SETTING_KEY } from '@shared/work'
 import type { SessionMeta } from '@shared/events'
+import { fencedSession } from '@shared/work/ids'
 import { projectPressUp, reachConfirmed, scopeFactsOf } from '../scope'
 import { CrossHostAgents } from '../../crossHostAgents'
 import { openDb, Store } from '../../db'
@@ -569,6 +570,121 @@ it.each([true, false])('starts a project through its home and confirms calls aft
     await expect(peer.work.ctx.threads.resume(thread.id, 'New mail.')).rejects.toThrow(/link/)
     expect(woke).toHaveBeenCalledOnce()
     woke.mockRestore()
+  } finally { vi.unstubAllEnvs() }
+})
+
+/** A repo with no copy on another computer: a checkout with no remote, and a workspace row with no link id. */
+async function onlyOnPeer(name = 'Solo') {
+  const tree = join(root, name)
+  mkdirSync(tree)
+  localGit(tree, 'init', '-q', '-b', 'master')
+  localGit(tree, 'commit', '--allow-empty', '-qm', 'first')
+  const code = await peer.registry.createWorkspace(tree, name)
+  expect(code.linkId ?? null).toBeNull()
+  return code
+}
+const linkTo = (h: ReturnType<typeof host>, home: string, row: { id: string; name: string; sector?: string | null }, code: { id: string; name: string }) =>
+  addLink(h.db, { workHost: home, workWorkspaceId: row.id, workSector: row.sector ?? null, workName: row.name,
+    codeHost: 'peer', codeWorkspaceId: code.id, codeName: code.name, codeLinkId: null })
+/** What this rig gives a repo's thread of a job with no sector: the reads a link grants. */
+const LINK_READS = ['outbox_list', 'files_list']
+const toolNames = (t: SessionMeta) => peer.work.tools.of(t)?.tools.map(x => x.name) ?? []
+const TYPES = ['chat', 'planning', 'implementation', 'research'] as const
+
+it('a job with no sector starts its own threads and its repo threads on its own computer, with no LifeOS and no box', async () => {
+  vi.stubEnv('HOME', root)
+  try {
+    const code = await onlyOnPeer()
+    await peer.work.createWorkspace({ name: 'Harbor' }, { kind: 'local', caps: ['admin'] })
+    const harbor = peer.store.listWorkspaces().find(w => w.kind === 'work')!
+    expect(harbor.sector ?? null).toBeNull()
+    peer.work.ctx.lifeos.connected = () => false
+    ask.mockClear()
+    const make = (extra: object) => peer.registry.create({ threadType: 'chat', scope: 'work', ...extra }, { eager: false })
+    for (const threadType of TYPES) expect((await make({ workspaceId: harbor.id, threadType })).scope).toBe('work')
+    expect(await make({ workspaceId: harbor.id, master: true })).toMatchObject({ scope: 'work', isMaster: true })
+
+    const inRepo = { workspaceId: code.id, fromJob: { host: 'peer', workspaceId: harbor.id } }
+    await expect(make(inRepo)).rejects.toThrow(/link/)
+    const link = linkTo(peer, 'peer', harbor, code)
+    const mark = { host: 'peer', workspaceId: harbor.id, by: 'thread' }
+    const made: SessionMeta[] = []
+    for (const threadType of TYPES) made.push(await make({ ...inRepo, threadType }))
+    made.push(await make({ ...inRepo, master: true }))
+    expect(made.at(-1)!.isMaster).toBe(true)
+    for (const thread of made) {
+      // The same fence as any job's thread in a repo, and nothing a sector would bring: no job tools, no LifeOS scope.
+      expect(thread.linkFrom).toEqual(mark)
+      expect(fencedSession(thread)).toBe(true)
+      expect(localGit(thread.cwd, 'branch', '--show-current')).toBe('tc/link-' + thread.id)
+      expect(toolNames(thread)).toEqual(LINK_READS)
+    }
+    expect(ask).not.toHaveBeenCalled()
+
+    // The walls it still meets: his own computer, the Work switch, and his link.
+    peer.route.ownHost = () => false
+    await expect(make(inRepo)).rejects.toThrow(/own computers/)
+    peer.route.ownHost = () => true
+    peer.work.settings.set({ enabled: false })
+    await expect(make(inRepo)).rejects.toThrow(/Work is off/)
+    peer.work.settings.set({ enabled: true })
+    dropLink(peer.db, link)
+    await expect(make(inRepo)).rejects.toThrow(/link/)
+  } finally { vi.unstubAllEnvs() }
+})
+
+it('a job with a sector is checked as before, and one with no sector that names another home is refused', async () => {
+  const mine = await peer.service.ensure(job, 'box')
+  peer.work.ctx.lifeos.connected = () => false
+  expect(() => peer.service.checkLocal(mine)).toThrow(/LifeOS/)
+  peer.work.ctx.lifeos.connected = () => true
+  const bare = { ...mine, sector: null }
+  expect(() => peer.service.checkLocal(bare)).toThrow(/another LifeOS account or sector/)
+  await expect(peer.service.repoLinks(bare)).rejects.toThrow(/another LifeOS account or sector/)
+})
+
+it('a job with no sector starts nothing from another computer, and says so before it waits for LifeOS or the box', async () => {
+  const code = await onlyOnPeer()
+  await box.work.createWorkspace({ name: 'Harbor' }, { kind: 'local', caps: ['admin'] })
+  const harbor = box.store.listWorkspaces().find(w => w.name === 'Harbor')!
+  linkTo(peer, 'box', harbor, code)
+  peer.work.ctx.lifeos.connected = () => false
+  ask.mockClear()
+  await expect(peer.registry.create({ threadType: 'chat', scope: 'work', workspaceId: code.id, fromJob: { host: 'box', workspaceId: harbor.id } }, { eager: false }))
+    .rejects.toThrow('Harbor has no LifeOS sector, so its threads start only on the computer that keeps it.')
+  expect(ask).not.toHaveBeenCalled()
+  expect(peer.store.listWorkspaces().some(w => w.kind === 'work')).toBe(false)
+})
+
+it('runs a repo that only this computer has here, for a job the box keeps, and files it under the job it came from', async () => {
+  vi.stubEnv('HOME', root)
+  try {
+    const code = await onlyOnPeer()
+    const life = box.store.listWorkspaces().find(w => w.kind === 'work')!
+    await peer.work.createWorkspace({ name: 'Harbor' }, { kind: 'local', caps: ['admin'] })
+    const harbor = peer.store.listWorkspaces().find(w => w.kind === 'work')!
+    linkTo(box, 'box', life, code)
+    linkTo(peer, 'peer', harbor, code)
+    const make = (host: string, id: string, extra: object = {}) => peer.registry.create(
+      { threadType: 'chat', scope: 'work', workspaceId: code.id, fromJob: { host, workspaceId: id }, ...extra }, { eager: false })
+    const far = await make('box', life.id, { master: true })
+    const standIn = peer.store.listWorkspaces().find(w => w.kind === 'work' && w.home)!
+    expect(far.linkFrom).toEqual({ host: 'peer', workspaceId: standIn.id, by: 'thread', projectSector: 'purdue' })
+    expect(far).toMatchObject({ isMaster: true, workspaceId: code.id })
+    // The same repo, started from the other job: that job's mark, and none of the first one's reach.
+    const near = await make('peer', harbor.id)
+    expect(near.linkFrom).toEqual({ host: 'peer', workspaceId: harbor.id, by: 'thread' })
+    expect(toolNames(near)).toEqual(LINK_READS)
+    // Its reads name its own job alone, though the repo is Life's too.
+    const reads = peer.work.tools.of(near)!
+    expect(reads.scope).toMatchObject({ workspaceId: harbor.id, sector: null })
+    const files = (session: string) => peer.work.tools.call(peer.store.getSession(session)!, 'files_list', { job: life.id }, AbortSignal.timeout(5000))
+    expect(await files(near.id)).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/no linked job/) }] })
+    expect(toolNames(far).length).toBeGreaterThan(LINK_READS.length)
+    // The repo itself is left as it was: no remote, no link id, no copy at the job's home.
+    expect(localGit(code.path, 'remote')).toBe('')
+    expect(peer.store.listWorkspaces().find(w => w.id === code.id)!.linkId ?? null).toBeNull()
+    expect(box.store.listWorkspaces().some(w => w.kind !== 'work')).toBe(false)
   } finally { vi.unstubAllEnvs() }
 })
 

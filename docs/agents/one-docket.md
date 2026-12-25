@@ -261,6 +261,8 @@ window sends `session.create` with the repo’s workspace or project ID,
 job, sector and live grant. The stored code thread carries `linkFrom`
 with `by: 'thread'` and `projectSector`. Each Work call checks that job
 again. Removing the grant cuts access. The thread keeps its birth fence.
+A job with no LifeOS sector starts its repo threads too, as
+[marked threads](workspace-links.md#a-job-with-no-sector) on its own computer.
 
 A thread there starts others in the job and in any repo linked to it,
 here or on another computer, and reaches his computers by the job’s own

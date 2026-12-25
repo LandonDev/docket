@@ -219,6 +219,8 @@ export class JobRepos {
     const job = this.job(id)
     const source = this.source(id)
     if (!job && !source) return null
+    // A job with no LifeOS sector has no shelf to open from: what a thread opens is kept by the job's sector.
+    if (source && !source.link.workSector) return null
     // A plain thread's own copy of the link offers the tool, as it did before the thread had its job's others.
     if (job && !source && (job.home ? !this.linked.has(job.id) : !allLinks(this.deps.db).some(l =>
       l.workHost === this.deps.environmentId && l.workWorkspaceId === job.id && l.workSector === job.sector))) return null
