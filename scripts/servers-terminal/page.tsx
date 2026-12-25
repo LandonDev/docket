@@ -143,10 +143,11 @@ const proof = {
     addEventListener('keydown', (e) => {
       if (e.key.length !== 1) return
       typed += e.key
-      keys.push({ key: typed, at: e.timeStamp, left: null, heard: null, drawn: null })
+      const key: (typeof keys)[number] = { key: typed, at: e.timeStamp, left: null, heard: null, drawn: null }
+      keys.push(key)
+      // the key has gone out by the time its press is done with; the terminal lets none of it bubble up here
+      setTimeout(() => (key.left = left >= key.at ? left : null))
     }, { capture: true, signal: last.signal })
-    // the key has gone out by the time its press has bubbled up here
-    addEventListener('keydown', () => keys.length && queueMicrotask(() => setTimeout(() => (keys.at(-1)!.left ??= left))), { signal: last.signal })
     const watching = new MutationObserver(() => {
       const now = performance.now()
       const text = rows.textContent ?? ''
