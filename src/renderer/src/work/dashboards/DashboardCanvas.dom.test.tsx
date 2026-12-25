@@ -12,6 +12,7 @@ import type { CanvasItem } from "@shared/work";
 import { openMenus } from "../../chrome/menuRows";
 import { tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
 import { defineChunk } from "../../lib/lazyChunk";
+import { bonesGone } from "../../test/untilShown";
 import { CANVAS } from "../canvas/registry";
 import { canvasItem, fakeHost } from "../canvas/testkit";
 import type { CanvasBodyProps, CanvasKindDef } from "../canvas/kind";
@@ -551,6 +552,7 @@ describe("a dashboard read from LifeOS sheets while LifeOS is down", () => {
     expect(screen.queryByText(NOT_SIGNED_IN)).toBeNull();
     expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
     // The figures stay, read as of before.
+    await bonesGone();
     expect(document.querySelectorAll("[data-figure]")).toHaveLength(3);
     act(() => setLifeosStatus("local", st("pairing")));
     await waitFor(() => expect(document.querySelector("[data-canvas-state]")?.textContent).toContain("The LifeOS sign-in on the box waits for your approval"));

@@ -86,7 +86,7 @@ describe("DesignSystemDialog", () => {
     expect(screen.getByText(/^What prototype threads in .+ build from$/).closest("header")).toBeNull();
     expect(library().value).toBe("Kobra on Base UI");
     expect((screen.getByLabelText("Docs") as HTMLTextAreaElement).value).toBe("docs/DESIGN.md");
-    expect((screen.getByLabelText("Add-on") as HTMLInputElement).value).toBe("kobra");
+    expect((screen.getByRole("textbox", { name: "Add-on" }) as HTMLInputElement).value).toBe("kobra");
     expect((screen.getByLabelText("Preview command") as HTMLInputElement).value).toBe("bun run ui:preview");
     expect(document.querySelectorAll("[data-size-row]")).toHaveLength(2);
     expect((screen.getByLabelText("Phone width") as HTMLInputElement).value).toBe("390");
@@ -169,7 +169,7 @@ describe("DesignSystemDialog", () => {
   it("an add-on name past its cap is said under Add-on, which is marked and focused", async () => {
     open(WS(KOBRA));
     await flush();
-    const addon = screen.getByLabelText("Add-on") as HTMLInputElement;
+    const addon = screen.getByRole("textbox", { name: "Add-on" }) as HTMLInputElement;
     // 30 letters of two bytes each: inside the field's 40 characters, past the 40 bytes kept.
     fireEvent.change(addon, { target: { value: "é".repeat(30) } });
     await act(async () => {

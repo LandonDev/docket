@@ -960,7 +960,7 @@ describe("a source", () => {
     render(<View onClose={() => {}} />);
     const bones = () => [...section("money").querySelectorAll("[data-today-bone]")].filter((el) => el.closest("[data-region]")!.getAttribute("data-bones") !== "leaving");
     expect(rowTitles()).toEqual(["Northfield Parks owes 420"]);
-    expect(bones()).toHaveLength(1);
+    await waitFor(() => expect(bones()).toHaveLength(1));
     // The bone is an item of the list it stands in.
     expect(section("money").querySelector("[data-region][aria-busy]")!.parentElement!.getAttribute("role")).toBe("listitem");
     fireEvent.click(screen.getByRole("button", { name: "Northfield Parks owes 420" }));

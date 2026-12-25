@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Button } from "./button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "./dialog";
@@ -269,7 +269,10 @@ describe("Tooltip", () => {
       </>,
     );
     const warm = () => document.querySelectorAll("[data-slot=tooltip-trigger]").length;
-    const task = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+    // One timer a turn: on a busy computer two that are due run together, and the page would be counted a slice late.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const task = () => act(async () => void (await vi.advanceTimersToNextTimerAsync()));
     fireEvent.pointerEnter(document.querySelector('[aria-label="Tip 60"]')!);
     await task();
     expect(warm()).toBe(1);

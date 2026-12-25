@@ -140,13 +140,22 @@ const { StartSetRow } = await import("./parts/StartSetRow");
 
 const flush = () => act(async () => {});
 /** Past the 150 ms a hold waits before it is drawn (`useHeldLook`). */
-const pastHoldLook = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 170)));
+const pastHoldLook = () => act(async () => void (await (vi.isFakeTimers() ? vi.advanceTimersByTimeAsync(170) : new Promise((resolve) => setTimeout(resolve, 170)))));
+/** A thing by its role, once it is there, on a held clock or the real one. */
+const up = (role: string, name?: string) =>
+  vi.waitFor(
+    async () => {
+      await act(async () => {});
+      return screen.getByRole(role, name ? { name } : {});
+    },
+    { timeout: 15_000, interval: 1 },
+  );
 async function pick(field: string, option: string) {
   await act(async () => {
     fireEvent.click(screen.getByRole("combobox", { name: field }));
   });
   // The select's popup is a lazy chunk (components/lazy-select.tsx): its first import is cold, past 1 s on a loaded box.
-  const item = await screen.findByRole("option", { name: option }, { timeout: 15_000 });
+  const item = await up("option", option);
   await act(async () => {
     fireEvent.pointerDown(item, { pointerType: "mouse" });
     fireEvent.click(item);
@@ -716,6 +725,9 @@ describe("onLatest", () => {
 });
 
 describe("Two edits to one set before the first answers", () => {
+  // The clock stands still: a busy computer took more than the 150 ms of the hold over one pick, and the next was refused.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+  afterEach(() => void vi.useRealTimers());
   /** The first save waits for `answer()` (or `refuse()`); the store then holds what it sent, as `saveDefaults` does. */
   function holdFirstSave(confirm: (sent: { permission: "safe" | "edits" | "auto" } | null) => void) {
     let answer!: () => void;
@@ -791,7 +803,7 @@ describe("Two edits to one set before the first answers", () => {
     // The clear waits; once it answers the store drops the place until it is read again.
     const first = holdFirstSave(() => (state.absent = true));
     const view = render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await up("dialog");
     await act(async () => {});
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Use New threads" }));
@@ -814,7 +826,7 @@ describe("Two edits to one set before the first answers", () => {
     let decide!: (ok: boolean) => void;
     state.confirm.mockImplementation(() => new Promise<boolean>((resolve) => (decide = resolve)));
     render(<ThreadDefaultsDialog workspace={ALPHA} onClose={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await up("dialog");
     await act(async () => {});
     await act(async () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Use New threads" }));

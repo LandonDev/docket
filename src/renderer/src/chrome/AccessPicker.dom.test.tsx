@@ -21,13 +21,13 @@ describe("AccessPicker", () => {
   it("Escape leaves the focus on its trigger and the field alone", async () => {
     const onClose = vi.fn();
     render(<AccessPicker value="supervised" onChange={() => {}} onClose={onClose} />);
-    const trigger = screen.getByRole("combobox", { name: "Permission mode: Supervised" });
     await openMenu();
     await act(async () => {
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     });
     expect(onClose).not.toHaveBeenCalled();
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    // The trigger as it is now: its tooltip, waking meanwhile, draws the button again.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Permission mode: Supervised" })));
   });
 
   it("offers one mode per policy, and a thread stored as auto reads Auto-accept edits", async () => {
