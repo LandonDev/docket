@@ -289,6 +289,14 @@ function joinEta(own: ThreadEta | null, finish: Eta): ThreadEta {
   return { ...rest, at: finish.at, low: Math.max(own.low, finish.low), high: Math.max(own.high, finish.high) }
 }
 
+/** What the batches of one flush share (`flushLooks`): a thread's time does not turn on which batch asks for it. */
+class Once {
+  readonly metas = new Map<string, SessionMeta | null>()
+  readonly lengths = new Map<string, Length | null>()
+  /** `due`: the deploy the time was worked out with; `reach`: one due from here on changes nothing in it (`thread`). */
+  readonly times = new Map<string, { eta: ThreadEta | null; due: number; reach: number }>()
+}
+
 interface Planned extends PlannedThread {
   /** when the master named it */
   at: number
@@ -427,6 +435,10 @@ export class Etas {
    *  against. Never the look kept for reads, which a board opened by someone else may have made since. */
   private readonly rowsTold = new Map<string, Map<string, string>>()
   private flushing = false
+  /** What a flush has worked out, whoever asked (`flushLooks`); null outside one. */
+  private once: Once | null = null
+  /** How far ahead a deploy's restart would have met the work of the threads timed since `thread` last cleared it. */
+  private reach = 0
   private closed = false
   private readonly looks = new Map<string, { at: number; until: number; look: Look; batch: BatchEta }>()
   private readonly now: () => number
@@ -554,6 +566,7 @@ export class Etas {
   }
 
   private onMeta(meta: SessionMeta): void {
+    this.forgetShared()
     if (meta.parentId) return this.onAgentMeta(meta)
     if (meta.archived) {
       recordJob(this.deps.db, jobs => jobs.closed(meta.id, 'archive', this.now()))
@@ -731,6 +744,7 @@ export class Etas {
    * Each open batch is looked at now, and whoever follows its times is told.
    */
   waitsChanged(masterId?: string): void {
+    this.forgetShared()
     const open = masterId ? [masterId] : [...new Set([...(this.deps.openMasters?.() ?? []), ...this.planned.keys()])]
     for (const id of open) {
       try {
@@ -774,13 +788,39 @@ export class Etas {
     const dirty = [...this.dirty]
     this.dirty.clear()
     if (this.closed) return
-    for (const masterId of dirty) {
-      try {
-        this.tellTogether(masterId)
-      } catch (err) {
-        this.failed(err)
+    // Every batch marked is looked at here with no turn of the loop between them, and each asks for the threads that
+    // hold a slot and those that wait for one: each is worked out once, and nothing of it is kept past this.
+    this.once = new Once()
+    try {
+      for (const masterId of dirty) {
+        try {
+          this.tellTogether(masterId)
+        } catch (err) {
+          this.failed(err)
+        }
       }
+    } finally {
+      this.once = null
     }
+  }
+
+  /** Something a thread's time rests on moved inside a flush: what was shared of it, or of every thread, goes. */
+  private forgetShared(sessionId?: string): void {
+    if (!this.once) return
+    if (sessionId === undefined) this.once = new Once()
+    else {
+      this.once.times.delete(sessionId)
+      this.once.lengths.delete(sessionId)
+    }
+  }
+
+  /** A thread's meta, read once a flush. */
+  private metaOf(sessionId: string): SessionMeta | null {
+    const kept = this.once?.metas.get(sessionId)
+    if (kept !== undefined) return kept
+    const meta = this.deps.meta(sessionId)
+    this.once?.metas.set(sessionId, meta)
+    return meta
   }
 
   /**
@@ -861,6 +901,7 @@ export class Etas {
   }
 
   forget(sessionIds: readonly string[]): void {
+    this.forgetShared()
     this.history.forget(sessionIds)
     for (const id of sessionIds) {
       this.observations.forget(id)
@@ -968,6 +1009,7 @@ export class Etas {
   }
 
   private onRow(row: EventRow): void {
+    this.forgetShared()
     recordRound(this.deps.db, (rounds) => rounds.observe(this.deps, row))
     const e = row.event
     // A row the work wrote is a sign of life for its thread's worked clock, a subagent's for the thread above it.
@@ -1660,6 +1702,7 @@ export class Etas {
    * a moment before the oldest start kept) it is -1: not known, and the batch says so.
    */
   private noteLanding(sessionId: string, askedAt: number | undefined): void {
+    this.forgetShared(sessionId)
     recordRound(this.deps.db, (rounds) => rounds.landed(sessionId, this.now()))
     const track = this.tracks.get(sessionId)
     const turn = !track ? -1 : askedAt === undefined ? track.turn : (turnAt(track, askedAt) ?? -1)
@@ -1838,8 +1881,40 @@ export class Etas {
    * being read (it follows by `onThreads`). A thread not yet started has
    * none of its own: its time is its batch's schedule's (`look`), the one
    * forecast its row, what waits for it and the head are read from.
+   *
+   * Inside a flush it is worked out once for every batch that asks (`Once`), but for what turns on when it is asked:
+   * one that waits for a slot reads the times other threads were last shown (`limitOf`), a subagent asked after for
+   * the thread above it may be cut short (`agentsDue`), and one at rest behind a subagent lets go of its board's plan
+   * at each ask (`behindAgents`).
    */
   thread(meta: SessionMeta): ThreadEta | null {
+    const once = this.once
+    if (!once || this.dueFor.size || meta.archived || meta.failure || meta.status === 'queued') return this.timeNow(meta)
+    // A batch looked at earlier in the flush may have moved the deploy this thread's work would meet.
+    const due = this.deployDue(this.now()) ?? Infinity
+    const kept = once.times.get(meta.id)
+    if (kept && (kept.due === due || Math.min(kept.due, due) >= kept.reach)) return kept.eta
+    this.reach = 0
+    const eta = this.timeNow(meta)
+    if (!eta || meta.status !== 'idle') once.times.set(meta.id, { eta, due, reach: this.reach })
+    return eta
+  }
+
+  /** When this host is next due to restart for a deploy, by the schedules last made (a fresh look here would ask for this thread again); null where a deploy restarts nothing here. */
+  private deployDue(now: number): number | null {
+    const local = this.deps.localDeploy?.()
+    if (!local) return null
+    let due = typeof local === 'number' ? local + (this.stepUsual('deploy')?.median ?? 0) : Infinity
+    for (const { batch } of this.looks.values()) {
+      for (const step of batch.coming) {
+        if (step.kind === 'step' && (step.stepKind === 'deploy' || step.stepKind === 'release') && step.eta && step.eta.at > now)
+          due = Math.min(due, step.eta.at)
+      }
+    }
+    return due
+  }
+
+  private timeNow(meta: SessionMeta): ThreadEta | null {
     if (meta.archived) {
       // Nothing of its percent outlives it: a thread taken out of the archive starts clean.
       this.progress.delete(meta.id)
@@ -1886,18 +1961,11 @@ export class Etas {
     const gateRunning = working ? (this.deps.gateRunning?.(meta.id) ?? null) : null
     const aheadRuns = gateAhead ? (this.deps.gateAheadRuns?.(meta.id) ?? null) : null
     const gate = gateAhead || gateRunning !== null ? { ahead: gateAhead, each: this.gateEach(this.gateKindOf({ label: 'land', owner: meta.id })), ...(gateRunning !== null ? { running: gateRunning } : {}), ...(aheadRuns?.length === gateAhead ? { aheadMs: this.gateAheadMs(aheadRuns) } : {}) } : null
-    // Read the last published schedules only. Asking for a fresh batch here would re-enter thread().
     let restart: KnownWaits['restart']
-    const local = working && !gate && this.deps.localDeploy?.()
-    if (local) {
-      let due = typeof local === 'number' ? local + (this.stepUsual('deploy')?.median ?? 0) : Infinity
-      for (const { batch } of this.looks.values()) {
-        for (const step of batch.coming) {
-          if (step.kind === 'step' && (step.stepKind === 'deploy' || step.stepKind === 'release') && step.eta && step.eta.at > now)
-            due = Math.min(due, step.eta.at)
-        }
-      }
-      if (work && due >= now && due < now + work.left) {
+    if (working && !gate && work) {
+      this.reach = Math.max(this.reach, now + work.left)
+      const due = this.deployDue(now)
+      if (due !== null && due >= now && due < now + work.left) {
         try {
           // Other waits can last hours. Never borrow the parent key for a restart.
           const learned = this.model.get('wait/restart')
@@ -2383,7 +2451,7 @@ export class Etas {
       const base = { id: c.id, title: c.title, createdAt: c.createdAt }
       if (c.status === 'queued') {
         const met = !c.after || (this.deps.afterMet?.(c) ?? false)
-        const sibling = !met && c.after && !children.some((x) => x.id === c.after) ? this.deps.meta(c.after) : null
+        const sibling = !met && c.after && !children.some((x) => x.id === c.after) ? this.metaOf(c.after) : null
         if (sibling && !outside.has(sibling.id)) outside.set(sibling.id, { id: sibling.id, title: sibling.title, createdAt: sibling.createdAt, done: false, outside: true, eta: this.thread(sibling) })
         // One whose start the scheduler has reserved holds its slot already (it is among the `live`).
         return { ...base, done: false, ...owing(lands(c)), ...(live?.has(c.id) ? { holds: true } : {}), queued: { after: met ? null : (c.after ?? null), whole: this.queuedLength(c, masterId) } }
@@ -2449,7 +2517,7 @@ export class Etas {
     }
     for (const c of line?.queued ?? []) {
       if (mine.has(c.id) || !c.after || outside.has(c.after) || mine.has(c.after) || outside.get(c.id)?.queued?.after !== c.after) continue
-      const sibling = this.deps.meta(c.after)
+      const sibling = this.metaOf(c.after)
       if (sibling) outside.set(sibling.id, { id: sibling.id, title: sibling.title, createdAt: sibling.createdAt, done: false, outside: true, eta: this.thread(sibling) })
     }
     input.push(...outside.values())
@@ -2637,7 +2705,7 @@ export class Etas {
     for (const [n, id] of holders.entries()) {
       pass('look: the host\'s slots', n, holders.length)
       if (mine.has(id)) continue
-      const meta = this.deps.meta(id)
+      const meta = this.metaOf(id)
       if (!meta || meta.parentId || meta.archived || (!slots.live && !isWorking(meta.status))) continue
       const eta = this.thread(meta)
       if (eta && eta.at > now) others.push(eta.at)
@@ -2676,6 +2744,15 @@ export class Etas {
       }
       return null
     }
+    const kept = this.once?.lengths.get(meta.id)
+    if (kept !== undefined) return kept
+    const once = this.once
+    const length = this.lengthNow(meta, track)
+    once?.lengths.set(meta.id, length)
+    return length
+  }
+
+  private lengthNow(meta: SessionMeta, track: Track): Length | null {
     const now = this.now()
     const facts = this.facts(meta, track, now)
     const open = jobsFor(this.deps.db).open(meta.id)
@@ -2993,6 +3070,7 @@ export class Etas {
   private flushTimer: NodeJS.Timeout | null = null
 
   private touch(sessionIds: readonly string[]): void {
+    this.forgetShared()
     // A subagent's time is part of the time of every thread above it, and of that thread's row: each is looked at too.
     for (const id of sessionIds) for (const above of this.lineOf(id)) this.touched.add(above)
     if (this.flushTimer) return
@@ -3322,6 +3400,7 @@ export class Etas {
 
   /** A thread with no run open is given a time: its run's first, and what it looked like then (for the cause of its first move). */
   private firstSaid(masterId: string, sessionId: string, eta: Pick<Eta, 'at' | 'slip'>, glance: Glance, now: number): void {
+    this.forgetShared(sessionId)
     this.told.set(`${masterId}:${sessionId}`, { told: { at: eta.at, asOf: now, late: !!eta.slip }, glance })
     this.history.first(sessionId, now, eta.at, !!eta.slip, glance.step, saidPercent(eta, now))
   }
