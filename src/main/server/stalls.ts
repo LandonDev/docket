@@ -21,6 +21,8 @@
  *   - `work-calls`: once an hour, each `work.*` method's calls and how many
  *     passed SLOW_WORK_MS (`work.files.list:120/3`), so a slow tail has its share
  *   - `ticket`: every window ticket to a saved host, by leg (remote/windowTicket.ts)
+ *   - `launch-snapshot`: the next launch's file had no room for something (`cut bytes= rows= threads= layouts=`) or was
+ *     not written (`failed <code>`), each at most once an hour (main/launchSnapshot.ts)
  *   - `[renderer] …`: a line the renderer sent through `stall.report`
  *
  * Every server line carries the requests in flight (method + age), the
@@ -230,6 +232,11 @@ export function recordDriverNote(body: string): void {
 /** A link's first step refused (remote/linkRefusals.ts): who, the method and the reason, once per link. */
 export function recordLinkRefusal(body: string): void {
   write(`link-refused ${body}`, false)
+}
+
+/** What the launch snapshot had no room for, or why it was not written (main/launchSnapshot.ts). */
+export function recordLaunchSnapshot(body: string): void {
+  write(`launch-snapshot ${body}`, false)
 }
 
 /** A bridged computer call whose bridge legs passed their bound (computer/bridge.ts); the line carries its own legs and lag. */
