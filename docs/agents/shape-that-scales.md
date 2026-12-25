@@ -202,3 +202,30 @@ proof and the sizing rules; the pieces, by name:
   scratch workspace with N untracked files) prints click → paint, long
   tasks, React commit time, the Changes rows mounted and requests per
   click; docs/box.md "Measuring a project switch" has the table.
+
+## Naming an archived thread
+
+A window holds the live threads. A screen that names one it did not open (a mail's origin, a card's thread, a row of
+the archive, a mention) asks for it by its id, so no name costs a whole archive:
+
+- `useNamed(id)` reads and asks in one; `useWanted(ids)` asks beside a read done elsewhere; `sessionStore.named(id)`
+  waits for the answer, for code that must decide on it; `namedBy(environmentId, ids)` asks one host (Search's hits).
+- The ask is `session.list { archived: true, ids }`, 200 ids at most (`LIST_IDS_MAX`), one at a time per host with
+  100 ms between them (`NAMES_REST_MS`), so a scroll through a long list gathers its rows. The host answers each
+  thread with its family and master, and nothing the same caller's own list would not hold
+  (sessionListIds.server.test.ts). The names land once a frame, after the rows.
+- An id no host has is not asked for again until a new host joins or a host lists anew (a new link). An ask that
+  failed goes once more after 3 s.
+- A host that does not say `list.ids` in its hello is asked for no name; `named` alone falls back to its whole archive.
+- Opening a thread still lists the whole archive (`ensureMeta`).
+
+`threadReadsGuard.test.ts` (a row of the gate's guards) reads every function of the renderer that reads a thread by its
+id: it asks, or it stands in `threadReadsList.test-support.ts` with a reason. A **door** is a function in another file that
+reads a thread by an id its caller gives. The guard tells an exported one by itself ("(door)" on its line): put it in
+`CALLER_ASKS`, or see that its reason holds whoever calls it. One that is no function (an object of readers, a prop) it
+cannot tell: whoever writes such a door, or gives a door a new caller, adds it to `DOORS` and sees that the caller asks.
+The guard does not see a function that asks for one id and reads another, nor a reason that is wrong. For those, `unaskedNames.ts` counts at run time the ids read, not
+held and asked of no host, and writes one line to stalls.log, an hour apart at least, over reloads too:
+`[renderer] unasked-names n=<ids> [off=<hosts not heard>] at=<file>:<line>:<column><…*<ids>,…`. The places are in the
+built code, innermost first; read the asset of that build at that column. An unsent new chat and a pane of files or
+terminals are no threads, and are left out (`installStallRecorder`).

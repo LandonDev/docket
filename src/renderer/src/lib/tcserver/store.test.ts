@@ -1033,6 +1033,23 @@ describe("a thread the live lists lack", () => {
       expect(sessionStore.metas().map((m) => m.id).sort()).toEqual(["live", "x", "y", "z"]);
     });
 
+    it("one nothing asked for is told from one held, on its way or asked for and not there (unaskedNames.ts)", async () => {
+      link.features = ["list.ids"];
+      link.metas = [wireMeta({ id: "live" })];
+      link.archivedMetas = archive("old");
+      const asleep = new FakeLink();
+      asleep.environmentId = "asleep";
+      asleep.connected = false;
+      sessionStore.attach(asleep);
+      await boot(link);
+      expect(sessionStore.unlisted()).toEqual({ reached: 0, off: 1 });
+      expect(["live", "old", "gone"].map((id) => sessionStore.heldOrAskedFor(id))).toEqual([true, false, false]);
+      sessionStore.want(["box:old", "gone"]);
+      expect(["old", "box:gone", "other"].map((id) => sessionStore.heldOrAskedFor(id))).toEqual([true, true, false]);
+      await sessionStore.ensureMeta("nowhere");
+      expect(sessionStore.heldOrAskedFor("other")).toBe(true);
+    });
+
     it("a thread to open still lists the whole archive, of a host that takes an id and of an older one alike", async () => {
       for (const features of [["list.ids"], undefined]) {
         sessionStore.reset();

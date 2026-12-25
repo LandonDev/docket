@@ -27,6 +27,7 @@ import { HISTORY_PAGE_ROWS, LIST_IDS_MAX } from "@server/shared/wireBudgets";
 import type { ContextUsage } from "../contextUsage";
 import { emptyThread } from "./todos";
 import { CatchUpLane } from "./catchUp";
+import { unaskedNames } from "./unaskedNames";
 import { holdSecondPhase } from "./openPhase";
 import { whenDrawn } from "../perfMarks";
 import { openStamps } from "../openStamps";
@@ -991,6 +992,13 @@ class SessionStore {
   }
 
   metaOf(id: string): SessionMeta | null {
+    const entry = this.entries.get(id);
+    if (!entry && id) unaskedNames.note(id, this.metaOf);
+    return entry?.meta ?? null;
+  }
+
+  /** `metaOf` for the store's own reads, which name nothing on screen. */
+  private held(id: string): SessionMeta | null {
     return this.entries.get(id)?.meta ?? null;
   }
 
@@ -998,7 +1006,7 @@ class SessionStore {
   childrenOf = (id: string): SessionMeta[] => {
     const out: SessionMeta[] = [];
     for (const child of this.metaChildren.get(id) ?? NO_IDS) {
-      const meta = this.metaOf(child);
+      const meta = this.held(child);
       if (meta) out.push(meta);
     }
     return out;
@@ -1006,14 +1014,14 @@ class SessionStore {
 
   /** A master's batch threads this window holds, none for any other thread. */
   threadsOf(masterId: string): SessionMeta[] {
-    return [...(this.masterThreads.get(masterId) ?? NO_IDS)].flatMap((id) => this.metaOf(id) ?? []);
+    return [...(this.masterThreads.get(masterId) ?? NO_IDS)].flatMap((id) => this.held(id) ?? []);
   }
 
   /** The id itself, then its parent chain; a missing parent still names an ancestor. */
   ancestorsOf(id: string): string[] {
     const out: string[] = [];
     const seen = new Set<string>();
-    for (let at: string | null | undefined = id; at && !seen.has(at); at = this.metaOf(at)?.parentId) {
+    for (let at: string | null | undefined = id; at && !seen.has(at); at = this.held(at)?.parentId) {
       seen.add(at);
       out.push(at);
     }
@@ -1023,7 +1031,7 @@ class SessionStore {
   private indexMeta(id: string, next: SessionMeta | null): void {
     this.changedMetaIds.add(id);
     for (const ancestor of this.ancestorsOf(id)) this.affectedMetaIds.add(ancestor);
-    const was = this.metaOf(id);
+    const was = this.held(id);
     const masterWas = was?.masterId && !was.parentId ? was.masterId : undefined;
     const masterNow = next?.masterId && !next.parentId ? next.masterId : undefined;
     if (masterWas !== masterNow) {
@@ -1351,6 +1359,13 @@ class SessionStore {
     }
   }
 
+  /** The hosts of this window that have not listed their threads, and how many of them it reaches. */
+  unlisted(): { reached: number; off: number } {
+    const missing = [...this.attached].filter(([environmentId]) => !this.listedOk.has(environmentId));
+    const reached = missing.filter(([, host]) => host.link.connected).length;
+    return { reached, off: missing.length - reached };
+  }
+
   private askWanted(environmentId: string, id: string): Promise<void> | undefined {
     if (this.entries.has(id) || !this.takesIds(environmentId) || !this.attached.get(environmentId)?.link.connected) return undefined;
     return this.askIds(environmentId, id);
@@ -1362,7 +1377,7 @@ class SessionStore {
     this.want([id]);
     const asks = [...this.listedOk].map(async (environmentId) => {
       await this.askWanted(environmentId, id);
-      return this.metaOf(id) ?? Promise.reject(new Error("not there"));
+      return this.held(id) ?? Promise.reject(new Error("not there"));
     });
     const found = await Promise.any(asks).catch(() => null);
     return found ?? ([...this.listedOk].every((environmentId) => this.takesIds(environmentId)) ? null : this.ensureMeta(id, hostId));
@@ -1371,6 +1386,13 @@ class SessionStore {
   /** The threads a host's own answer named by their ids (a search's hits), asked of that host alone. */
   async namedBy(environmentId: string, ids: readonly string[]): Promise<void> {
     await Promise.all(ids.map((id) => this.askWanted(environmentId, id)));
+  }
+
+  /** Whether a thread read by its id is here, or some host was asked for it, by the id or with its whole archive
+   *  (unaskedNames.ts). */
+  heldOrAskedFor(ref: string): boolean {
+    const id = ref.slice(ref.lastIndexOf(":") + 1);
+    return this.entries.has(id) || this.wanted.has(id) || [...this.attached.keys()].some((environmentId) => this.answeredFor(environmentId, id) || this.idLoads.has(`${environmentId}|${id}`));
   }
 
   /**
@@ -1382,19 +1404,19 @@ class SessionStore {
    * stalled never holds the open.
    */
   async ensureMeta(id: string, hostId?: string): Promise<SessionMeta | null> {
-    const known = this.metaOf(id);
+    const known = this.held(id);
     if (known) return known;
     const connected = (environmentId: string): boolean => !!this.attached.get(environmentId)?.link.connected;
     const named = hostId ?? this.environmentOf(id);
     const owner = named ? this.attachedEnvironmentFor(named) : undefined;
     if (owner && connected(owner)) {
       await this.ensureArchived(owner, undefined, { retry: false });
-      const found = this.metaOf(id);
+      const found = this.held(id);
       if (found) return found;
     }
     const rest = this.environmentIds().filter((environmentId) => environmentId !== owner && connected(environmentId));
     await Promise.all(rest.map((environmentId) => this.ensureArchived(environmentId, undefined, { retry: false })));
-    return this.metaOf(id);
+    return this.held(id);
   }
 
   /**
@@ -3530,7 +3552,7 @@ class SessionStore {
    *  focuses its tab. A server-made thread goes through `noteAdded`
    *  instead and opens in the background. */
   requestOpen(id: string): void {
-    const meta = this.metaOf(id);
+    const meta = this.held(id);
     if (!meta) return;
     for (const l of this.openListeners) l(meta);
   }

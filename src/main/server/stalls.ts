@@ -28,7 +28,8 @@
  *   - `launch-snapshot`: the next launch's file had no room for something (`cut bytes= rows= threads= layouts=`) or was
  *     not written (`failed <code>`), each at most once an hour (main/launchSnapshot.ts)
  *   - `peer-wake`: how each link to a saved host came through this machine's wake, and after how many ms
- *   - `[renderer] …`: a line the renderer sent through `stall.report`
+ *   - `[renderer] …`: a line the renderer sent through `stall.report`; `unasked-names n=<ids> at=<place>*<ids>,…`,
+ *     once an hour at most, is the threads a screen read by id, does not hold and asked no host for (unaskedNames.ts)
  *   - `window-hang`, `window-back`, `window-ask`, `window-wait`, `window-reload`, `window-reload-forced`,
  *     `window-reloaded`, `window-page-gone`, `window-covered`, `window-quit`, `process-gone`: the window watch
  *     (main/windowRescue.ts); a record's own line ends with the window's last asks as `asked=`
