@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
-import { IDLE_DISPOSE_MS, IDLE_SWEEP_EVERY_MS, SessionRegistry, WATCH_PARK_MS } from './sessions'
+import { IDLE_DISPOSE_MS, IDLE_SWEEP_EVERY_MS, SessionRegistry, WATCH_PARK_MS, WORK_HOLD_MS } from './sessions'
 import type { Scan } from './threadPorts'
 import { isHeadless } from '../headless'
 import type { DriverCtx } from './drivers/types'
@@ -11,13 +11,16 @@ import type { AgentEvent } from '../../shared/events'
 
 /**
  * The idle sweep: two minutes by default, a driver's own time where it sets
- * one (Pi's 30), every 20 s, and never a harness whose tree serves a port.
+ * one (Pi's 30), every 20 s, and never a harness whose tree serves a port or
+ * that still has work under it; the queue's reclaim keeps the same ones.
  */
-const { emits, disposed, loud, fakeDriver } = vi.hoisted(() => {
+const { emits, disposed, loud, tasks, fakeDriver } = vi.hoisted(() => {
   const emits = new Map<string, (e: AgentEvent) => void>()
   const disposed: string[] = []
   // Threads whose harness still holds something of their own (DriverHandle.quiet false).
   const loud = new Set<string>()
+  // Threads whose driver still lists a task of theirs (DriverHandle.holdsHarness).
+  const tasks = new Set<string>()
   let nextPid = 1000
   const fakeDriver = (id: string, idleDisposeMs?: number) => ({
     id,
@@ -32,6 +35,7 @@ const { emits, disposed, loud, fakeDriver } = vi.hoisted(() => {
         },
         alive: () => true,
         quiet: () => !loud.has(sid),
+        holdsHarness: () => tasks.has(sid),
         interrupt: () => {},
         pid: () => pid,
         dispose: async () => {
@@ -40,7 +44,7 @@ const { emits, disposed, loud, fakeDriver } = vi.hoisted(() => {
       }
     }
   })
-  return { emits, disposed, loud, fakeDriver }
+  return { emits, disposed, loud, tasks, fakeDriver }
 })
 vi.mock('./drivers', () => ({
   BUILT_IN_DRIVERS: { claude: fakeDriver('claude'), pi: fakeDriver('pi', 30 * 60_000) }
@@ -62,6 +66,7 @@ beforeEach(async () => {
   emits.clear()
   disposed.length = 0
   loud.clear()
+  tasks.clear()
 })
 afterEach(async () => {
   vi.useRealTimers()
@@ -143,7 +148,9 @@ it("does not count the harness's own port, a port outside its tree, or a test ru
     args: new Map([
       [pid + 1, 'bun x vitest run'],
       [pid + 2, 'node vite']
-    ])
+    ]),
+    // as old as the harness: the port rule alone is asked
+    started: new Map([[pid, 0], [pid + 1, 0], [pid + 2, 0]])
   }
   expect(await registry.sweepIdle(Date.now() + IDLE_DISPOSE_MS + 1_000)).toEqual([id])
 })
@@ -261,4 +268,81 @@ it('wakes a parked thread through a fresh harness, and it is no longer parked', 
   expect(registry.harnessPid(id)).not.toBeNull()
   expect(registry.parked.has(id)).toBe(false)
   expect(registry.get(id)?.status).toBe('running')
+})
+
+/** A command the agent left running below the harness, started well after it booted. */
+const commandBelow = (pid: number): Scan => ({ listeners: [], parents: new Map([[pid + 1, pid]]), args: new Map(), started: new Map([[pid, 1_000], [pid + 1, 61_000]]) })
+/** An MCP server the harness started at its own boot. */
+const serverBelow = (pid: number): Scan => ({ listeners: [], parents: new Map([[pid + 1, pid]]), args: new Map(), started: new Map([[pid, 1_000], [pid + 1, 2_000]]) })
+
+it('the sweep keeps an idle harness with a task or a command under it, and of five frees the three with nothing alive on time', async () => {
+  const ids = [await idle('claude'), await idle('claude'), await idle('claude'), await idle('claude'), await idle('claude')]
+  const [task, command, server] = ids as [string, string, string]
+  tasks.add(task)
+  const below = [commandBelow(registry.harnessPid(command)!), serverBelow(registry.harnessPid(server)!)]
+  scan = { listeners: [], parents: new Map(below.flatMap((s) => [...s.parents])), args: new Map(), started: new Map(below.flatMap((s) => [...s.started!])) }
+  const at = Date.now() + IDLE_DISPOSE_MS + 1_000
+  expect((await registry.sweepIdle(at)).sort()).toEqual(ids.slice(2).sort())
+  // The CLI reported the task ended; the command is done.
+  tasks.clear()
+  scan = serverBelow(registry.harnessPid(command)!)
+  expect((await registry.sweepIdle(at)).sort()).toEqual([task, command].sort())
+})
+
+it('a command no task names holds an idle harness for half an hour, never for good', async () => {
+  const id = await idle('claude')
+  const t0 = Date.now()
+  scan = commandBelow(registry.harnessPid(id)!)
+  expect(await registry.sweepIdle(t0 + WORK_HOLD_MS - 1_000)).toEqual([])
+  expect(await registry.sweepIdle(t0 + WORK_HOLD_MS + 1_000)).toEqual([id])
+})
+
+it("the queue's reclaim keeps an idle harness with a task or a command under it, and takes one with nothing alive the moment its grace is up", async () => {
+  const [task, command, empty] = [await idle('claude'), await idle('claude'), await idle('claude')]
+  tasks.add(task)
+  scan = commandBelow(registry.harnessPid(command)!)
+  let looks = 0
+  registry.idleScan = async () => {
+    looks++
+    return scan
+  }
+  const t0 = Date.now()
+  // Inside the grace: one look below, for every idle harness.
+  expect(registry.reclaimIdle(5, t0).freed).toBe(0)
+  await settle()
+  // The grace is up: the empty one goes, with no wait of its own; the command is looked for again in a few seconds.
+  const up = registry.reclaimIdle(5, t0 + registry.reclaimGraceMs)
+  expect(disposed).toEqual([empty])
+  expect(up.freed).toBe(1)
+  expect(looks).toBe(1)
+  expect(registry.reclaimIdle(5, t0 + registry.reclaimGraceMs).nextAt).toBeGreaterThan(t0)
+  // The command ended: the next look frees its harness.
+  scan = { listeners: [], parents: new Map(), args: new Map() }
+  registry.reclaimIdle(5, t0 + 10_000)
+  await settle()
+  expect(registry.reclaimIdle(5, t0 + 10_000).freed).toBe(1)
+  // The task ended.
+  tasks.clear()
+  registry.reclaimIdle(5, t0 + 10_000)
+  await settle()
+  expect(registry.reclaimIdle(5, t0 + 10_000).freed).toBe(1)
+  expect(disposed).toEqual([empty, command, task])
+})
+
+it('the reclaim takes an idle harness when the scan fails, and one whose command has run on past its half hour', async () => {
+  const id = await idle('claude')
+  registry.idleScan = async () => {
+    throw new Error('no ps')
+  }
+  registry.reclaimIdle(1, Date.now() + 10_000)
+  await settle()
+  expect(registry.reclaimIdle(1, Date.now() + 10_000).freed).toBe(1)
+  const old = await idle('claude')
+  scan = commandBelow(registry.harnessPid(old)!)
+  registry.idleScan = async () => scan
+  registry.reclaimIdle(1, Date.now() + 10_000)
+  await settle()
+  expect(registry.reclaimIdle(1, Date.now() + 10_000).freed).toBe(0)
+  expect(registry.reclaimIdle(1, Date.now() + WORK_HOLD_MS + 1_000).freed).toBe(1)
+  expect(disposed).toEqual([id, old])
 })

@@ -1170,9 +1170,13 @@ function emitWatching(ctx: DriverCtx, state: StreamState): void {
   ctx.emit({ type: 'status', status: 'watching' })
 }
 
+/** Whether the CLI still lists a task or a cron of the thread's: it reads watching, and its harness is held. A task goes
+ *  when the CLI reports it ended or the model stops it (checkForgottenTasks asks). */
+export const liveWork = (state: Pick<StreamState, 'tasks' | 'crons'>): boolean => state.tasks.size + state.crons.length > 0
+
 /** The turn is over: watch when work is still live, else idle. */
 function settleTurn(ctx: DriverCtx, state: StreamState): void {
-  if (state.tasks.size + state.crons.length > 0) {
+  if (liveWork(state)) {
     emitWatching(ctx, state)
   } else {
     clearSettle(state)
@@ -1237,7 +1241,9 @@ function liveSetChanged(ctx: DriverCtx, state: StreamState, before: string): voi
   }
   if (state.working) return
   if (items.length > 0) {
-    if (!state.watching) emitWatching(ctx, state)
+    // Work again within the settle's wait: the idle it armed is off.
+    if (state.watching) clearSettle(state)
+    else emitWatching(ctx, state)
   } else if (state.watching) {
     clearSettle(state)
     state.settleTimer = setTimeout(() => {
@@ -2944,6 +2950,7 @@ export const claudeDriver: HarnessDriver = {
         state.crons.length === 0 &&
         state.steers.size === 0 &&
         state.pendingWhispers.length === 0,
+      holdsHarness: () => !dead && liveWork(state),
       pid(): number | null {
         return cli && cli.exitCode === null && !cli.killed ? (cli.pid ?? null) : null
       },
