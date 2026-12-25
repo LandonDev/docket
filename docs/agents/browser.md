@@ -270,8 +270,13 @@ asks: …"). While he drives, a dialog the page raised and a download that lande
 its words by why (`failureWords`), with Try again where it can help and Open in your browser on a refused page.
 Folded, a still of the page in the thread's corner with its title, its verb and the grow press. In a row
 under 680px the page takes the width and the bar gains Thread, which folds the page over the thread. Under any
-layer (menu, dialog, listbox, tooltip, toast) over its rectangle the page gives way to its still. Classic reaches none
-of it: `lib/browserPanePort.ts` stays empty there and a port's Open goes to the system browser (`openPort`,
+layer (menu, dialog, listbox, tooltip, toast) over its rectangle the page gives way to its still. A pane that is
+parked and still mounted (its tab behind another, its tab under a Work view, the board under a page such as
+Settings: `data-parked` on an ancestor, lib/parked.ts) has its view taken out of sight at once and shown again
+when it is in sight (`PageSurface`, `PARKED`). Main draws the view above the whole window, so a view left
+behind lay over the tab in front and took every press in its rectangle while the page went on answering; a pane
+that mounts parked, because its thread opened a page while another tab was in front, shows nothing until then.
+Classic reaches none of it: `lib/browserPanePort.ts` stays empty there and a port's Open goes to the system browser (`openPort`,
 lib/devPorts.ts).
 
 ## Sign in with 1Password (B4: src/main/keys/, browser/signIn.ts)

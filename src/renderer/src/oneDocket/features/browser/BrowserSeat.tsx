@@ -288,17 +288,27 @@ function PagePane({ threadId, page, pages, narrow }: { threadId: string; page: B
   );
 }
 
+/** What parks a pane without unmounting it (lib/parked.ts): its tab behind another, its tab under a Work view, the
+ *  board under a page such as Settings. */
+const PARKED = "[data-parked]";
+
 /**
  * Where the page is drawn: main lays the page's view over this rectangle and follows it. Under a layer (a menu, a
  * dialog, a toast) the page gives way to a still of itself, so nothing hides behind it. A page that did not load is the
  * kit's empty state with Try again.
+ *
+ * Main's view is drawn above the whole window, whatever the page's own order, so it is out of sight whenever this
+ * rectangle is: a parked pane stays mounted, and its view once stayed over the tab that came in front, where it took
+ * every press in its rectangle. The view goes when an ancestor is parked and comes back when none is; a pane that
+ * mounts parked (its thread opened a page while another tab was in front) shows nothing until it is in sight.
  */
 function PageSurface({ page }: { page: BrowserPage }) {
   const ref = useRef<HTMLDivElement>(null);
   const [still, setStill] = useState<string | null>(null);
   const [covered, setCovered] = useState(false);
+  const [parked, setParked] = useState(false);
   const failed = page.state === "failed";
-  const live = !failed && !covered;
+  const live = !failed && !covered && !parked;
   // While he drives and the page holds the keyboard it wears the one focus ring; the view sits 2px inside it.
   const held = useBrowser((s) => s.focused === page.id) && page.driver === "owner" && !failed;
   const id = page.id;
@@ -308,6 +318,8 @@ function PageSurface({ page }: { page: BrowserPage }) {
     const el = ref.current;
     if (!b || !el || !live) return;
     const place = (): void => {
+      // Never over a tab or a page that is not this pane's: the commit that parks it may not have told us yet.
+      if (el.closest(PARKED)) return;
       const r = el.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) void b.show(id, { x: r.left, y: r.top, width: r.width, height: r.height });
     };
@@ -327,6 +339,25 @@ function PageSurface({ page }: { page: BrowserPage }) {
   useEffect(() => {
     if (failed) void bridge()?.hide(id);
   }, [failed, id]);
+  // Parked or not, read where the parking is written: on an ancestor, by the shell. The view goes in the same commit
+  // that parks the pane (a layout effect, before the next tab paints) and at once when a later change parks it.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let was = false;
+    const check = (): void => {
+      const out = !!el.closest(PARKED);
+      if (out === was) return;
+      was = out;
+      setParked(out);
+      if (out) void bridge()?.hide(id);
+    };
+    check();
+    if (typeof MutationObserver === "undefined") return;
+    const mo = new MutationObserver(check);
+    mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-parked"] });
+    return () => mo.disconnect();
+  }, [id]);
   // Any layer over the page's rectangle: the page freezes to its still, and comes back live when the layer goes.
   useEffect(() => {
     const el = ref.current;
