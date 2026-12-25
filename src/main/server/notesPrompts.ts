@@ -20,7 +20,7 @@ function notesMechanics(pointers: string, moments: string): string {
 This thread has a notes file the app keeps beside its attachments (notes.md) and shows live in the Notes panel. It is the ONE document that survives a context compaction (the app re-sends it after each one) and seeds any successor thread (a digest or a plan hand-off carries it ahead of the transcript). Keep it current with the ${UPDATE_NOTES_TOOL_NAME} tool, one section per call (replace, or append a paragraph), under these fixed headings:
 - ${NOTE_SECTIONS[0]} — what the thread is for, in two lines.
 - ${NOTE_SECTIONS[1]} — the choices made and why, newest last.
-- ${NOTE_SECTIONS[2]} — what is done, what is in flight, what is blocked. Its first line is your status: ${POST_STATUS_TOOL_NAME} sets it, so never rewrite State to say it.
+- ${NOTE_SECTIONS[2]} — what is done, what is in flight, what is blocked. Your status stands apart from it: ${POST_STATUS_TOOL_NAME} alone sets that.
 - ${NOTE_SECTIONS[3]} — ${pointers}
 - ${NOTE_SECTIONS[4]} — what is unresolved, and for whom.
 Update when something real changes: once the goal and plan are clear (Goal, Pointers), ${moments} One call per section that changed. A task of a few steps needs no notes. Never update them in place of doing the task, and never only because the app showed them to you. Notes are a brief, not a transcript: short lines, concrete names, no narration. The person may edit the file between your calls and ${UPDATE_NOTES_TOOL_NAME} reads it first, so never rewrite the whole thing from memory — update the section that changed.`
@@ -93,7 +93,7 @@ This window is close to compaction. If the notes are behind what you know, bring
 /** Sent after a code thread's turn that committed or merged without updating the notes; never to a Work
  *  thread (sessions.ts counts no commit for one). */
 export const NOTES_REMINDER_COMMIT = `<notes-reminder reason="commit">
-The turn that just ended committed or merged work but did not update the notes. Call ${UPDATE_NOTES_TOOL_NAME} now — State (keep its first line, your status, and write under it what is done and what remains; with no status yet, post one with ${POST_STATUS_TOOL_NAME} first), Pointers (branch, commit, files), Decisions if any — then stop. Do not start new work in this turn.
+The turn that just ended committed or merged work but did not update the notes. Call ${UPDATE_NOTES_TOOL_NAME} now — State (what is done and what remains; with no status yet, post one with ${POST_STATUS_TOOL_NAME} first), Pointers (branch, commit, files), Decisions if any — then stop. Do not start new work in this turn.
 </notes-reminder>`
 
 /** Whispered once to a master whose status went stale (boardDigest.ts tellStale): read at its next wake. It starts no

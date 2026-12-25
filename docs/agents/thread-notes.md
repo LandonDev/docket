@@ -23,24 +23,27 @@
   them under `## Notes`. The text is never copied into the message, so a
   thread reads the notes as they stand when it asks, and the tool checks its
   reach then. A reader that may not read the master whole gets no pointer.
-- **A status is posted, not rewritten** (lane S1, 2026-12-07). The first
-  line of State is the thread's status, and `post_status { status }` (an
-  app tool on every thread, Claude, Codex and Muse; `app.postStatus` on the
-  bridge; `appPostStatus`, apptools.ts) sets it as a thing happens: one
-  sentence of at most `STATUS_MAX_CHARS` (100) for a thread and a master
-  alike, longer refused with the limit, kept as one plain line
-  (`statusText`). It takes the old first line's place and leaves the rest
-  of State (`withStateLine`, src/shared/notes.ts), the notes' listener
-  writes the `status-update` row, and the line it already has posts
-  nothing. `update_notes` refuses a State whose first line is over the cap
-  for every thread, and a line from his panel or the file is cut at a word
-  in its row and on the board; the notes keep it whole. A post's answer carries the time the board shows for the thread's
+- **A status is posted, not rewritten** (lane S1, 2026-12-07; beside State
+  since 2026-12-24). `post_status { status }` (an app tool on every
+  thread, Claude, Codex and Muse; `app.postStatus` on the bridge;
+  `appPostStatus`, apptools.ts) sets the thread's status as a thing
+  happens: one sentence, asked for at 80 characters and taken up to
+  `STATUS_MAX_CHARS` (100), since a model passes the number it is told by
+  a little; longer is refused with the limit, kept as one plain line
+  (`statusText`). It is the notes' `## Status` section (`withStatus`,
+  src/shared/notes.ts), first in the file and there only once one is
+  posted; State is left alone and saved whole, whatever its first line.
+  The notes' listener writes the `status-update` row, and the line it
+  already has posts nothing. `stateLine` reads the status: that section,
+  else State's first line (a thread that posted none, older notes), and a
+  long one is cut at a word in its row and on the board. `update_notes` on
+  Status is a post; on State it moves no posted status. A post's answer carries the time the board shows for the thread's
   result (a master's: its batch's finish), and says when the sentence names
-  another ([etas.md](etas.md) "What a master is told"). `update_notes` on State still moves the line. The tool's
+  another ([etas.md](etas.md) "What a master is told"). The tool's
   description is where every harness reads how a status is worded: plain
   words about the goal, the banned words (lane codes, shas, counts of
   threads, review rounds, "landed", "gate", "green", "rebase"), one good
-  line and one bad one; the notes mechanics say "post_status sets it", and
+  line and one bad one; the notes mechanics say "post_status alone sets that", and
   a master's prompt asks for a post at nearly every reply: what it does
   now and why, or what it just found. After two replies with no post the
   app whispers `STATUS_QUIET_LINE` (`QuietReplies`, statusWake.ts), again

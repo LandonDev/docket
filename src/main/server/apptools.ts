@@ -77,13 +77,13 @@ import {
   SKILL_WRITE_TOOL
 } from '@shared/skills'
 import {
-  applyNoteEdit,
   canonicalSection,
   emptyNotes,
   NOTE_SECTIONS,
   NOTES_STREAK_STOP,
   sectionBody,
   stateLine,
+  STATUS_SECTION,
   UPDATE_NOTES_DESCRIPTION,
   UPDATE_NOTES_PARAMS,
   UPDATE_NOTES_TOOL_NAME,
@@ -91,7 +91,7 @@ import {
   POST_STATUS_PARAMS,
   POST_STATUS_TOOL_NAME,
   statusText,
-  withStateLine
+  withStatus
 } from '@shared/notes'
 import {
   MERGE_BRANCH_PARAMS,
@@ -2041,14 +2041,11 @@ export interface UpdateNotesArgs {
 export function appUpdateNotes(reg: SessionRegistry, caller: SessionMeta, args: UpdateNotesArgs): string {
   const section = canonicalSection(args.section)
   if (!section) return 'refused: section must name a heading.'
+  // The status has one way in, whichever tool names it.
+  if (section === STATUS_SECTION) return appPostStatus(reg, caller, { status: args.content })
   if (args.content.length > NOTES_MAX_CHARS) return `refused: content over ${NOTES_MAX_CHARS} characters — notes are a brief, not a transcript.`
   if (reg.notesStreak(caller.id) === 'stop') return NOTES_STREAK_STOP
   const mode = args.mode ?? 'replace'
-  // A thread's status is the first line of its State: one sentence, held to the cap, whichever tool writes it.
-  if (section === 'State') {
-    const line = stateLine(applyNoteEdit(reg.notes.read(caller.id).text || emptyNotes(), { section, mode, content: args.content })) ?? ''
-    if (line.length > STATUS_MAX_CHARS) return `refused: your status, the first line of State, is ${line.length} characters; make it one sentence of at most ${STATUS_MAX_CHARS}, and post it with ${POST_STATUS_TOOL_NAME}.`
-  }
   const doc = reg.notes.update(caller.id, { section, mode, content: args.content })
   const body = sectionBody(doc.text, section)
   const lines = body ? body.split('\n').filter((l) => l.trim()).length : 0
@@ -2058,8 +2055,8 @@ export function appUpdateNotes(reg: SessionRegistry, caller: SessionMeta, args: 
 
 /**
  * post_status: the caller's status as a thing happens. One sentence of at most STATUS_MAX_CHARS for every thread
- * (longer is refused with the limit, never cut); it takes the first line of State's place, and the notes' listener
- * (sessions.ts) writes its `status-update` row, so the board, the feed and every reader of State follow. The line
+ * (longer is refused with the limit, never cut); it is the notes' Status section, and the notes' listener
+ * (sessions.ts) writes its `status-update` row, so the board, the feed and every reader of `stateLine` follow. The line
  * it already has posts nothing.
  */
 export function appPostStatus(reg: Pick<SessionRegistry, 'notes'> & Partial<Pick<SessionRegistry, 'postSummary'>>, caller: SessionMeta, args: { status: string; summary?: string }): string {
@@ -2070,7 +2067,7 @@ export function appPostStatus(reg: Pick<SessionRegistry, 'notes'> & Partial<Pick
   // standing (none asked, the wait over, an earlier order's id), it is a status like any other.
   if (args.summary?.trim() && reg.postSummary?.(caller.id, line, args.summary)) return 'posted: it stands for your updates before it, which are archived behind it.'
   const current = reg.notes.read(caller.id).text
-  const next = withStateLine(current || emptyNotes(), line)
+  const next = withStatus(current || emptyNotes(), line)
   if (stateLine(next) === stateLine(current)) return 'not posted: that is already your status.'
   reg.notes.write(caller.id, next, Date.now(), 'tool')
   // With the answer goes the time the board shows for its result, so its next "when" is the board's (eta/host.ts).

@@ -10,7 +10,7 @@ import { nanoid } from 'nanoid'
 import { sweepThreadAttachments } from './attachmentUploads'
 import { attachmentDir } from './attachmentDir'
 import { ThreadNotes } from './threadNotes'
-import { boundNotes, emptyNotes, NOTES_AFTER_COMPACTION_MAX, NOTES_STREAK_LIMIT, statusChange, withStateLine } from '@shared/notes'
+import { boundNotes, emptyNotes, NOTES_AFTER_COMPACTION_MAX, NOTES_STREAK_LIMIT, statusChange, withStatus } from '@shared/notes'
 import { SISTER_REFUSED, sisterProviderRefusal } from '@shared/sister'
 import { ORDER_HELD_PAUSED, ORDER_HELD_RECOVERY, ORDER_HELD_UNSTARTED, ORDER_WAITS_ON_QUESTION } from '@shared/batchWords'
 import type { SummarySpan } from './statusSummary'
@@ -1766,7 +1766,7 @@ export class SessionRegistry {
       }
     })
     this.notes.onChange((sessionId, doc, source, previous) => {
-      // Each change of the State line is kept as its own timed row: a thread's status history.
+      // Each change of the status line is kept as its own timed row: a thread's status history.
       const line = statusChange(previous, doc.text)
       const row = line !== null ? this.row(sessionId) : null
       // The summary he asked for (postSummary): its row carries what it stands for.
@@ -11784,7 +11784,7 @@ export class SessionRegistry {
     return () => set.delete(listener)
   }
 
-  /** A master posted an update of its own (a tool's post that moved its State line); `summary`: it is the summary he
+  /** A master posted an update of its own (a tool's post that moved its status); `summary`: it is the summary he
    *  asked for. The notifier tells him of that one alone. */
   onMasterPost(listener: (masterId: string, line: string, summary: boolean) => void): () => void {
     this.masterPostListeners.add(listener)
@@ -11951,12 +11951,12 @@ export class SessionRegistry {
     if (!span || !row) return false
     this.summarySpans.set(sessionId, span)
     try {
-      this.notes.write(sessionId, withStateLine(this.notes.read(sessionId).text || emptyNotes(), line), Date.now(), 'tool')
+      this.notes.write(sessionId, withStatus(this.notes.read(sessionId).text || emptyNotes(), line), Date.now(), 'tool')
     } catch (err) {
       this.summarySpans.delete(sessionId)
       throw err
     }
-    // No change of the State line wrote the row: it is written here.
+    // No change of the status line wrote the row: it is written here.
     if (this.summarySpans.delete(sessionId)) {
       this.append(sessionId, { type: 'status-update', line: fitLine(line, STATUS_MAX_CHARS), summary: span })
       this.masterPosted(row, line, true)

@@ -104,9 +104,8 @@ it("a master's status, a landing and a failed step come back from the timeline i
   expect(page.before).toBeNull()
   // The status row is on the master's own log, once.
   expect(registry.eventsAfter(master.id, 0).filter((r) => r.event.type === 'status-update')).toHaveLength(1)
-  // The tool refuses a master's status over the cap; a longer line from another edit is kept cut at a word.
+  // With no status posted, State's first line is it: a long one is kept cut at a word.
   const long = `Landing the board and the timeline while the gate waits on the queue behind two other batches ${'and more words '.repeat(5)}`
-  expect(appUpdateNotes(registry, registry.get(master.id)!, { section: 'State', content: long })).toMatch(/^refused: your status, the first line of State, is \d+ characters; make it one sentence of at most 100/)
   registry.notes.write(master.id, `## State\n\n${long}\n`)
   const kept = registry.eventsAfter(master.id, 0).flatMap((r) => (r.event.type === 'status-update' ? [r.event.line] : [])).at(-1)!
   expect(kept.length).toBeLessThanOrEqual(100)

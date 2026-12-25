@@ -525,7 +525,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        status: { type: 'string', description: 'One sentence, 100 characters at most.' },
+        status: { type: 'string', description: 'One sentence, 80 characters at most.' },
         summary: { type: 'string', description: 'Only when asked to summarize: the order id.' }
       },
       required: ['status']

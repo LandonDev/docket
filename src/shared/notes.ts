@@ -20,6 +20,10 @@
 
 export const NOTE_SECTIONS = ['Goal', 'Decisions', 'State', 'Pointers', 'Open questions'] as const
 export type NoteSection = (typeof NOTE_SECTIONS)[number]
+/** Where post_status keeps the thread's status: first in the file, there only once one is posted, never one of the
+ *  headings a thread is told to fill. It stood as State's first line until 2026-12-24, where a long State was refused
+ *  and a post could replace a fact. */
+export const STATUS_SECTION = 'Status'
 
 export const NOTES_FILE = 'notes.md'
 
@@ -40,14 +44,16 @@ export const UPDATE_NOTES_PARAMS = {
 
 /**
  * post_status (apptools.ts, the bridge's copy in scripts/app-mcp-bridge.mjs): a thread says where it stands as a
- * thing happens. The line becomes the first line of State and one `status-update` row, the thread's entry in its
+ * thing happens. The line becomes the notes' Status section and one `status-update` row, the thread's entry in its
  * master's feed. The description is where every harness reads how a status is worded.
  */
 export const POST_STATUS_TOOL_NAME = 'post_status'
 export const POST_STATUS_DESCRIPTION =
   "Post your status when something happens toward the goal (a part is done, something broke, you need the person; a master: nearly every reply, what it does now and why): one plain sentence that tells someone who has not read the code where things stand and what is left. No lane codes, shas, counts of threads, review rounds, 'landed', 'gate', 'green', 'rebase'. Good: 'Sign-in works on the phone; left: the slow first load.' Bad: 'M4 landed 6d56832, gate green.'"
+/** Asked for at 80, taken to STATUS_MAX_CHARS (100): a model aims at a number and passes it by a little, so the
+ *  one it is told is the shorter. */
 export const POST_STATUS_PARAMS = {
-  status: 'One sentence, 100 characters at most.',
+  status: 'One sentence, 80 characters at most.',
   summary: 'Only when asked to summarize: the order id.'
 } as const
 
@@ -67,7 +73,7 @@ const HEADING_RE = /^##\s+(.+?)\s*$/
 /** The canonical heading for a name the model or person typed (`state`, `Open Questions`). */
 export function canonicalSection(name: string): string {
   const key = name.trim().toLowerCase()
-  return NOTE_SECTIONS.find((s) => s.toLowerCase() === key) ?? name.trim()
+  return [STATUS_SECTION, ...NOTE_SECTIONS].find((s) => s.toLowerCase() === key) ?? name.trim()
 }
 
 export function parseNotes(text: string): Parsed {
@@ -87,17 +93,19 @@ export function parseNotes(text: string): Parsed {
   return { preamble: pre.join('\n').trim(), sections }
 }
 
-/** The fixed headings first, in their order (duplicates merged), then any the thread added. */
+/** The status where one stands, the fixed headings in their order (duplicates merged), then any the thread added. */
 function orderSections(sections: Parsed['sections']): Parsed['sections'] {
   const byHeading = new Map<string, string>()
   const extras: Parsed['sections'] = []
+  const status = sections.find((s) => s.heading === STATUS_SECTION && s.body)
   for (const s of sections) {
+    if (s.heading === STATUS_SECTION) continue
     if ((NOTE_SECTIONS as readonly string[]).includes(s.heading)) {
       const prev = byHeading.get(s.heading)
       byHeading.set(s.heading, prev ? `${prev}\n\n${s.body}`.trim() : s.body)
     } else extras.push(s)
   }
-  return [...NOTE_SECTIONS.map((h) => ({ heading: h, body: byHeading.get(h) ?? '' })), ...extras]
+  return [...(status ? [status] : []), ...NOTE_SECTIONS.map((h) => ({ heading: h, body: byHeading.get(h) ?? '' })), ...extras]
 }
 
 /** Serialize with the fixed headings first, in their order, then any the
@@ -138,7 +146,7 @@ export function sectionBody(text: string, section: string): string {
   return parseNotes(text).sections.find((s) => s.heading === heading)?.body ?? ''
 }
 
-/** The thread's new status when an edit moved it: the State line of `next`
+/** The thread's new status when an edit moved it: the status line of `next`
  *  when it differs from `previous`'s, '' when the line was cleared; null when
  *  it stayed. */
 export function statusChange(previous: string | null | undefined, next: string): string | null {
@@ -155,38 +163,24 @@ export function statusText(text: string): string {
     .replace(/^(?:(?:[#>*+-]+|\d+[.)]|\[[ xX]\])\s+)+/, '')
 }
 
-/** The notes with `line` as the first line under State: it takes the old first line's place and the rest of State
- *  stays, so a post never costs the thread what it wrote under its status. */
-export function withStateLine(text: string, line: string): string {
+/** The notes with `line` as the thread's status, in the section of its own: State and the rest stand as they were. */
+export function withStatus(text: string, line: string): string {
   const parsed = parseNotes(text)
-  const state = parsed.sections.find((s) => s.heading === 'State')
-  if (!state) parsed.sections.push({ heading: 'State', body: line })
-  else {
-    const lines = state.body.split('\n')
-    // The line `stateLine` reads: a bare marker above it (an empty checkbox) is not the status.
-    const first = lines.findIndex((l) => cleanLine(l))
-    // Nothing there reads as a status (bare markers at most): the post goes above what is there.
-    if (first < 0) state.body = state.body.trim() ? `${line}\n${state.body}` : line
-    else {
-      lines[first] = line
-      state.body = lines.join('\n')
-    }
-  }
-  return renderNotes(parsed)
+  return renderNotes({ ...parsed, sections: [{ heading: STATUS_SECTION, body: line }, ...parsed.sections.filter((s) => s.heading !== STATUS_SECTION)] })
 }
 
-/** The first line under State, stripped of list and checkbox markers: what
- *  the thread row shows while the thread waits on the person. */
+/** The thread's status: the line it posted, else the first line under State (a thread that posted none, notes from
+ *  before a status had its own section), stripped of list and checkbox markers. */
 export function stateLine(text: string): string | null {
-  const body = sectionBody(text, 'State')
-  for (const raw of body.split('\n')) {
-    const line = cleanLine(raw)
-    if (line) return line
-  }
+  for (const section of [STATUS_SECTION, 'State'])
+    for (const raw of sectionBody(text, section).split('\n')) {
+      const line = cleanLine(raw)
+      if (line) return line
+    }
   return null
 }
 
-/** One line of State without its list, checkbox and bold-label markers; '' when nothing is left. */
+/** One line of a section without its list, checkbox and bold-label markers; '' when nothing is left. */
 function cleanLine(raw: string): string {
   return raw
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
@@ -244,7 +238,7 @@ function clip(text: string, max: number, fromEnd: boolean): string {
 /**
  * The notes inside `max` bytes for a prompt: unchanged when they fit. Otherwise every section keeps its heading
  * and an equal share of the room (a short section's unused share goes to the long ones), and a section over its
- * share keeps its first lines (State's first is the status) and its last (the newest, since sections grow at the
+ * share keeps its first lines and its last (the newest, since sections grow at the
  * end), with a line between saying how much is left out. The last line names the file, which holds everything.
  */
 export function boundNotes(text: string, max: number = NOTES_AFTER_COMPACTION_MAX, path: string | null = null): string {

@@ -67,6 +67,17 @@ import Testing
         #expect(Notes.stateLine(Notes.apply("", section: "State", content: "plain line\nsecond")) == "plain line")
     }
 
+    @Test func `a posted status stands first, in a section of its own, and is the line before State's`() {
+        let t = Notes.apply(Notes.apply("", section: "State", content: "Reading the code."), section: "status", content: "Search works on the phone.")
+        #expect(t.hasPrefix("## Status\n\nSearch works on the phone.\n\n## Goal\n"))
+        #expect(Notes.stateLine(t) == "Search works on the phone.")
+        #expect(Notes.body(of: t, section: "State") == "Reading the code.")
+        // A master's status and State alone open no column; real notes do.
+        #expect(!Notes.writtenForPanel(t, master: true))
+        #expect(Notes.writtenForPanel(Notes.apply(t, section: "Goal", content: "Ship search."), master: true))
+        #expect(!Notes.empty().contains("## Status"))
+    }
+
     @Test func `compact notes drop empty headings and keep the preamble`() {
         let t = Notes.apply("Scratch.\n\n## State\n\n- half", section: "Pointers", content: "src/a.ts")
         #expect(Notes.compact(t) == "Scratch.\n\n## State\n\n- half\n\n## Pointers\n\nsrc/a.ts")

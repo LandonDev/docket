@@ -126,7 +126,7 @@ interface Lines {
 }
 
 const firstLine = (text: string): string => text.trim().split('\n')[0]?.trim() ?? ''
-/** A thread's status as the board shows it: its State's first line, cut at a word to the cap as its row is
+/** A thread's status as the board shows it: the one it posted (notes.ts `stateLine`), cut at a word to the cap as its row is
  *  (sessions.ts), so the two read the same and the row's time stays the line's. */
 const boardLine = (notes: string): string | null => {
   const line = stateLine(notes)
