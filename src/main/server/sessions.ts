@@ -9444,6 +9444,8 @@ export class SessionRegistry {
     }
     if (archived) await this.keepResources(sessionId, !!this.row(sessionId)?.isMaster)
     if (!archived) await this.warmForUnarchive(sessionId)
+    // The host closed under it (a plan's archive goes on behind its build's start): the row stays as it is on disk.
+    if (this.closed) return
     const next = this.store.updateSession(sessionId, { archived })
     this.archiving.delete(sessionId)
     if (next) this.notifyMeta(next)

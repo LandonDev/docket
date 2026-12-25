@@ -2252,8 +2252,15 @@ describe('a chat pins itself (docs/master-threads.md)', () => {
   it('a thread that was made and then failed its first turn is a batch thread all the same: the chat is its master', async () => {
     const { chat } = await chatMidTurn()
     knobs.sendError = 'the harness would not take it'
-    await expect(startFrom(chat)).rejects.toThrow(/would not take it/)
+    const told = vi.spyOn(registry, 'deliverAgentReport')
+    // The answer comes once the brief is on the thread; what its harness then refused reaches the chat as a report.
+    const started = (await startFrom(chat)) as { threadId: string }
+    await vi.waitFor(() => expect(told).toHaveBeenCalled())
     knobs.sendError = null
+    // Once; the batch engine says beside it that the batch cannot finish, as for any thread of it that failed.
+    expect(told.mock.calls.filter(([, r]) => r.status === 'error').map(([to, r]) => [to, r.agentId])).toEqual([[chat, started.threadId]])
+    expect(told.mock.calls[0]![1].text).toContain('It did not begin: the harness would not take it.')
+    told.mockRestore()
     await settle()
     expect(registry.batchChildren(chat)).toHaveLength(1)
     expect(registry.isMaster(chat)).toBe(true)
