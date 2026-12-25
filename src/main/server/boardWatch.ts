@@ -1,4 +1,4 @@
-import { BOARD_WATCH_MS } from '@shared/contract-batch'
+import { BOARD_WATCH_MS, type BatchState } from '@shared/contract-batch'
 
 /** What the watch reads of the sockets' focus (focus.ts FocusSet, `session.focus`). */
 export interface BoardFocus {
@@ -56,5 +56,18 @@ export class BoardWatch {
   /** The socket closed (its focus goes with focus.ts's own drop). */
   drop(connection: number): void {
     this.asked.delete(connection)
+  }
+}
+
+/**
+ * A batch's state as a linked computer hears it: without what its steps print (their log, progress and detail) and
+ * when a far thread was last heard of. Those fields are taken off by name and everything else stays, so a field added
+ * later still reaches it. The two a step must have stay empty.
+ */
+export function withoutOutput(state: BatchState): BatchState {
+  return {
+    ...state,
+    steps: state.steps.map(({ logCount: _count, progress: _progress, ...step }) => ({ ...step, detail: '', log: [] })),
+    ...(state.children ? { children: state.children.map(({ seenAt: _seen, ...child }) => child) } : {})
   }
 }
