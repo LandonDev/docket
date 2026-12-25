@@ -120,12 +120,9 @@ struct ServerWaitCard: View {
             if let first = allows.first {
                 WideButton(words.label(first), prominent: true, busy: sent == first, corner: Radius.row) { decide(first) }
             }
-            TCButtonRow {
-                ForEach(allows.dropFirst() + [.deny], id: \.self) { answer in
-                    WideButton(words.label(answer), busy: sent == answer, corner: Radius.row) { decide(answer) }
-                        // one that would wrap puts them under each other
-                        .lineLimit(1)
-                }
+            // one a line: half a row cuts "Allow for this thread"
+            ForEach(allows.dropFirst() + [.deny], id: \.self) { answer in
+                WideButton(words.label(answer), busy: sent == answer, corner: Radius.row) { decide(answer) }
             }
         }
         .disabled(sent != nil || block != nil)

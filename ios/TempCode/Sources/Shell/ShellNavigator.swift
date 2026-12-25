@@ -29,7 +29,14 @@ final class ShellNavigator {
             if let held = heldWrite, held.route != route { heldWrite = nil }
         }
     }
-    var detailStack: NavigationPath
+    var detailStack: NavigationPath {
+        didSet { if detailStack.isEmpty, !oldValue.isEmpty { poppedAt = Date() } }
+    }
+    /// When the last page over the detail's root went.
+    @ObservationIgnored private var poppedAt = Date.distantPast
+    /// The detail's pages on screen now, the root's among them (`SidebarButtonItem` counts them): two while one slides
+    /// over another. Never a reason to draw.
+    @ObservationIgnored var detailPages = 0
     /// This tab's sidebar toggle, remembered across folds and launches. A wide route hides the
     /// sidebar without writing it: what the split shows is `sidebarVisible`.
     var sidebarShown: Bool
@@ -358,10 +365,30 @@ final class ShellNavigator {
         landing = WorkTab.ListLanding(top: sidebarPath.last)
     }
 
-    func popToRoot() {
-        sidebarPath = []
+    /// The collapsed split says its list shows. Back from the detail's root closes what was open at once; the same word
+    /// at the last page's pop is answered by what stands on screen once that pop has run, or Back from a page would
+    /// leave its root empty.
+    func listShows() {
+        guard let root = detailRoot else { return }
+        guard !ShellPose.isRootBack(over: detailStack.count, sincePop: Date().timeIntervalSince(poppedAt)) else { return closeDetail() }
+        Task { [weak self] in
+            // a page that leaves is counted until its slide has ended
+            for _ in 0..<3 {
+                try? await Task.sleep(for: .seconds(ShellPose.popSettle))
+                guard let self, self.detailRoot == root else { return }
+                if self.detailPages == 0 { return self.closeDetail() }
+            }
+        }
+    }
+
+    private func closeDetail() {
         detailRoot = nil
         detailStack = NavigationPath()
+    }
+
+    func popToRoot() {
+        sidebarPath = []
+        closeDetail()
     }
 
     /// The thread at the detail's root, bare or in its shell, is this one (any row of it).

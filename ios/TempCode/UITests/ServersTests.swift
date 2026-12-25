@@ -28,6 +28,8 @@ final class ServersTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["TC_TEST_PAIR_LINK"] = env["TC_TEST_PAIR_LINK"] ?? ""
         app.launchEnvironment["TC_TEST_PAIR_NAME"] = "Studio"
+        // the simulator counts the Mac's keyboard as its own: the phone has none, the iPad's walk types on one
+        app.launchEnvironment["TC_TEST_HARDWARE_KEYBOARD"] = pad ? "1" : "0"
         for (key, value) in extra { app.launchEnvironment[key] = value }
         app.launchArguments = arguments
         // a part that failed half way may have left it turned
@@ -165,6 +167,7 @@ final class ServersTests: XCTestCase {
         walkNotice()
         walkFiles()
         walkLooks()
+        walkPad()
         check("the walk came to its end", true)
     }
 
@@ -257,6 +260,9 @@ final class ServersTests: XCTestCase {
         check("larger text holds fewer columns", until { self.cells(id)[0] < tall[0] }, cells(id))
         press(app, "terminal-menu")
         choose(app, "Smaller Text")
+
+        press(app, "key-keyboard")
+        check("and comes back", until(4) { app.keyboards.firstMatch.exists })
 
         // a look at another app, then a long one
         XCUIDevice.shared.press(.home)
@@ -437,9 +443,14 @@ final class ServersTests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let notify = app.switches["push-row"].firstMatch
         guard notify.waitForExistence(timeout: 40) else { return check("Settings has its notices row", false, app.debugDescription.prefix(6000)) }
-        if notify.value as? String != "1" { notify.tap() }
+        // its switch stands at the row's end
+        let knob = notify.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5))
+        if notify.value as? String == "1" { knob.tap(); wait(2) }
+        knob.tap()
         let permit = springboard.alerts.buttons["Allow"].firstMatch
-        if permit.waitForExistence(timeout: 6) { permit.tap() }
+        check("the phone asks whether Docket may notify", permit.waitForExistence(timeout: 8), "\(notify.value ?? "") \(notify.label)")
+        shot("43-notices", settle: 0.2)
+        if permit.exists { permit.tap() }
         wait(2)
 
         call("servers.run", ["serverId": db, "command": "df -h"], thread: "backup")
@@ -565,5 +576,42 @@ final class ServersTests: XCTestCase {
             shot("73-\(look)-terminal")
             app.terminate()
         }
+    }
+
+    /// The iPad in one launch: the list beside a terminal, a hardware keyboard's keys, a turn, and an act that waits.
+    @MainActor
+    private func walkPad() {
+        guard pad, wants("pad"), let db = ids["db-1"] else { return }
+        let app = launch()
+        press(app, "server-row-web-1", within: 40)
+        press(app, "server-new-terminal")
+        check("pad: the list stands beside the terminal", at(app, "terminal-page").waitForExistence(timeout: 15) && at(app, "server-row-web-1").exists)
+        let id = newest(on: "web-1")
+        check("pad: the shell is his", until { self.driver(id) == "owner" && self.screen(id).contains("deploy@web-1") }, driver(id))
+        // each as a key of a keyboard that is attached, not as text put in
+        for letter in "sleep 60" { app.typeKey(String(letter), modifierFlags: []) }
+        app.typeKey(.return, modifierFlags: [])
+        wait(1)
+        app.typeKey("c", modifierFlags: .control)
+        for letter in "echo keys" { app.typeKey(String(letter), modifierFlags: []) }
+        app.typeKey(.return, modifierFlags: [])
+        check("pad: keys, Return and Ctrl-C reach the shell", until { self.screen(id).contains("\nkeys") && self.screen(id).contains("^C") }, screen(id))
+        app.typeKey(.upArrow, modifierFlags: [])
+        check("pad: Up brings the last command", until { self.screen(id).components(separatedBy: "echo keys").count == 3 }, screen(id))
+        app.typeKey("u", modifierFlags: .control)
+        shot("80-beside")
+        let wide = cells(id)
+        XCUIDevice.shared.orientation = .portrait
+        check("pad: turned, the shell is refitted", until { self.cells(id) != wide }, cells(id))
+        shot("81-turned", settle: 1.2)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        check("pad: turned back, it is as it was", until { self.cells(id) == wide }, cells(id))
+
+        press(app, "server-row-db-1")
+        call("servers.run", ["serverId": db, "command": "df -h"], thread: "backup")
+        check("pad: an act that waits stands on the server's page", at(app, "server-wait").waitForExistence(timeout: 10), app.debugDescription.prefix(6000))
+        shot("82-ask")
+        choose(app, "Allow once")
+        check("pad: allowed, it runs", until { self.rows("runs").contains { $0["command"] as? String == "df -h" && $0["endedAt"] is Int } }, rows("runs"))
     }
 }

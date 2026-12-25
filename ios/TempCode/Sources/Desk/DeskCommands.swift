@@ -31,15 +31,17 @@ enum DeskKeyFlags {
 @MainActor @Observable
 final class HardwareKeyboard {
     static let shared = HardwareKeyboard()
-    private(set) var connected = GCKeyboard.coalesced != nil || HardwareKeyboard.assumed
+    private(set) var connected = HardwareKeyboard.attached
     private(set) var softwareUp = false
-    /// The key test's launch says a keyboard is attached (`TC_TEST_HARDWARE_KEYBOARD`): XCUITest types hardware keys
-    /// into a simulator whose own keyboard is not connected without its window.
-    #if DEBUG
-    private static let assumed = TestHooks.hardwareKeyboard
-    #else
-    private static let assumed = false
-    #endif
+    /// A test's launch says whether a keyboard is attached (`TC_TEST_HARDWARE_KEYBOARD`, 1 or 0): XCUITest types
+    /// hardware keys into a simulator whose own keyboard is not connected without its window, and a simulator counts the
+    /// Mac's keyboard as its own.
+    private static var attached: Bool {
+        #if DEBUG
+        if let said = TestHooks.hardwareKeyboard { return said }
+        #endif
+        return GCKeyboard.coalesced != nil
+    }
     @ObservationIgnored private var watching: [NSObjectProtocol] = []
 
     /// Taller than this, the keyboard on screen is the software one; with a hardware keyboard only its shortcut bar
@@ -50,7 +52,7 @@ final class HardwareKeyboard {
         let center = NotificationCenter.default
         for name in [Notification.Name.GCKeyboardDidConnect, .GCKeyboardDidDisconnect] {
             watching.append(center.addObserver(forName: name, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { HardwareKeyboard.shared.connected = GCKeyboard.coalesced != nil || HardwareKeyboard.assumed }
+                MainActor.assumeIsolated { HardwareKeyboard.shared.connected = HardwareKeyboard.attached }
             })
         }
         watching.append(center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { note in

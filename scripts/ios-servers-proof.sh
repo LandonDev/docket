@@ -4,7 +4,7 @@
 #
 #   TC_SIM_UDID=<a simulator of your own> scripts/ios-servers-proof.sh [out dir]
 #
-# TC_SERVERS_PART=list,terminal,thread,asks,signin,notice,files,looks picks parts. TC_SERVERS_BUILT=1 uses the last build. The log is
+# TC_SERVERS_PART=list,terminal,thread,asks,signin,notice,files,looks,pad picks parts. TC_SERVERS_BUILT=1 uses the last build. The log is
 # <out>/servers.log, one line a check, with a picture of each step beside it. It ends what it started, by pid.
 set -u
 cd "$(dirname "$0")/.." || exit 1

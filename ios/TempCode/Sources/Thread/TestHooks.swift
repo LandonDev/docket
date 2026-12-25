@@ -179,8 +179,9 @@ enum TestHooks {
         let on = Set(words.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
         return DeskKeys.Flags(settingsKey: on.contains("settingsKey"), returnSends: on.contains("returnSends"))
     }
-    /// `TC_TEST_HARDWARE_KEYBOARD=1`: the app takes a hardware keyboard as attached (the key test's launches).
-    static let hardwareKeyboard = env["TC_TEST_HARDWARE_KEYBOARD"] == "1"
+    /// `TC_TEST_HARDWARE_KEYBOARD`: the app takes a hardware keyboard as attached (1, the key test's launches) or as
+    /// absent (0), whatever the simulator says of the Mac's.
+    static let hardwareKeyboard = env["TC_TEST_HARDWARE_KEYBOARD"].map { $0 == "1" }
     // MARK: end of the Keys piece's hooks.
     #else
     static let segment: ThreadSegment? = nil

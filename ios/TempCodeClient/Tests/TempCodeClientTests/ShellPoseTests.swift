@@ -215,4 +215,13 @@ import Testing
         // Back on the list (an ordinary route), the sidebar shows as he left it.
         #expect(visibility.shown(route: "list", wide: false))
     }
+
+    // MARK: - Back in the collapsed split
+
+    @Test func `the list's word closes the detail at once only for Back from its root`() {
+        #expect(ShellPose.isRootBack(over: 0, sincePop: 5))
+        // iOS 27 writes the same word as the last page over the root pops, before or after the stack is written
+        #expect(!ShellPose.isRootBack(over: 1, sincePop: 5))
+        #expect(!ShellPose.isRootBack(over: 0, sincePop: 0.01))
+    }
 }

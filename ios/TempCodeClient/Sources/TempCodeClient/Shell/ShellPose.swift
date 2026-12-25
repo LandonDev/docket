@@ -67,6 +67,16 @@ public enum ShellPose: Sendable, Hashable {
         pose.isSplit && sincePoseChange >= foldSettle && sinceShown >= foldSettle
     }
 
+    /// How long the last page's pop runs before the page under it says it is on screen.
+    public static let popSettle: TimeInterval = 0.4
+
+    /// Whether the collapsed split's word that its list shows is Back from the detail's root, by itself: no page lies
+    /// over the root, and none has just gone. Else it may be the last page's own pop, for which iOS 27 writes the same
+    /// word, and the pages on screen say which it was.
+    public static func isRootBack(over: Int, sincePop: TimeInterval) -> Bool {
+        over == 0 && sincePop >= popSettle
+    }
+
     /// Whether opening a route in the detail closes the sidebar by writing his toggle: in the overlay pose, as Mail's
     /// overlay closes on a pick, but never for a wide route, which puts the sidebar away without writing it
     /// (`SidebarVisibility`); otherwise the list he comes back to would stay hidden (council 13 and 14, Sol).

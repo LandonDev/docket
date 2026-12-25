@@ -241,7 +241,7 @@ struct TerminalScreen<After: View>: View {
                 .frame(minHeight: Layout.rowHeight)
                 .background(Surface.sidebar)
                 .accessibilityIdentifier("terminal-line")
-            } else if stream.mine, !HardwareKeyboard.shared.connected {
+            } else if stream.mine, !HardwareKeyboard.shared.connected || HardwareKeyboard.shared.softwareUp {
                 TerminalKeyRow(terminalId: stream.terminalId, typing: typing)
             }
         }

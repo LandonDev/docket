@@ -226,15 +226,12 @@ struct ShellSplit<Sidebar: View>: View {
     }
 
     /// Collapsed: the detail while something is open, else the sidebar. Back
-    /// from the detail's root sets `.sidebar`, which clears what was open.
+    /// from the detail's root sets `.sidebar`, which clears what was open
+    /// (`ShellNavigator.listShows`).
     private var compactColumn: Binding<NavigationSplitViewColumn> {
         Binding(
             get: { navigator.detailRoot == nil ? .sidebar : .detail },
-            set: { column in
-                guard column == .sidebar, navigator.detailRoot != nil else { return }
-                navigator.detailRoot = nil
-                navigator.detailStack = NavigationPath()
-            }
+            set: { if $0 == .sidebar { navigator.listShows() } }
         )
     }
 }
@@ -307,6 +304,9 @@ struct SidebarButtonItem: ViewModifier {
             .padOnly { $0.background { if ownBack { DeskSwipeBack() } } }
             // The navigator on screen, for a page whose stack's names do not reach it (`SidebarButtonPage`).
             .padOnly { $0.onAppear { DeskShellFocus.register(navigator) } }
+            // The detail's pages on screen (`ShellNavigator.listShows`).
+            .onAppear { if column == .detail { navigator.detailPages += 1 } }
+            .onDisappear { if column == .detail { navigator.detailPages -= 1 } }
             #if DEBUG
             .onAppear {
                 pageShown = true
