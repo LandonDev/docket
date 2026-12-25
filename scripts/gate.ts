@@ -270,6 +270,8 @@ export const GUARD_TESTS = [
   'src/renderer/src/lib/settingsMapGuard.dom.test.tsx',
   'src/renderer/src/lib/spaceGuard.test.ts',
   'src/renderer/src/lib/stateLinesGuard.test.ts',
+  // An archived thread is in no list a window holds: what names one by its id asks for it, or says why it need not.
+  'src/renderer/src/lib/threadReadsGuard.test.ts',
   'src/renderer/src/lib/typeScaleGuard.test.ts',
   'src/renderer/src/lib/usageResetGuard.test.ts',
   'src/renderer/src/lib/workAsksGuard.test.ts',
