@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { EtaHistory } from './history'
 import { Jobs, jobsFor, jobsOf, type JobRun, type JobScope } from './jobs'
 
@@ -74,6 +74,23 @@ it('stores a continuation once, keeps a held result through restart and calls li
   expect(restart.jobAt('s', 36)).toBeNull()
   restart.runEnded(meta, { startedAt: 60, at: 70, took: 8, turned: true })
   expect(restart.open('s')).toMatchObject({ nth: 2, started_at: 60 })
+  db.close()
+})
+
+it('compiles the job query once for a hundred looks, and each look sees the newest row', () => {
+  const db = new DatabaseSync(':memory:')
+  const prepare = vi.spyOn(db, 'prepare')
+  const store = new Jobs(db)
+  const meta = { id: 's', masterId: 'm', threadType: 'implementation' }
+  expect(store.open('s')).toBeNull()
+  store.runEnded(meta, { startedAt: 10, at: 20, took: 10, turned: false })
+  for (let look = 0; look < 99; look++) expect(store.open('s')).toMatchObject({ started_at: 10, runs: 1 })
+  const compiled = prepare.mock.calls.filter(([sql]) => sql.startsWith('SELECT * FROM eta_jobs WHERE session_id=? ORDER BY')).length
+  console.log(`compiled ${compiled} times`)
+  expect(compiled).toBe(1)
+  store.landed('s', 25)
+  store.runEnded(meta, { startedAt: 60, at: 70, took: 8, turned: true })
+  expect(store.open('s')).toMatchObject({ nth: 2, started_at: 60 })
   db.close()
 })
 
