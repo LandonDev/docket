@@ -21,7 +21,8 @@
  * tagging, so the Mac can publish the commit; the post-commit train never
  * passes it. `--green-from <dir>` (a batch's release step, with `--expect`) names the checkout that gate ran in: while
  * its record stands for that commit (scripts/lib/gateRecord.ts) only the rows it lacks run, there, and that `out/` is
- * the one packed. No record, another commit, a changed bun.lock or `out/`, or `--full`: the whole gate, here. `--expect <branch>@<sha>` (a batch's release step) binds the run to the commit its gate judged:
+ * the one packed. No record, another commit, a changed bun.lock or `out/`, or `--full`: the whole gate, here.
+ * `--expect <branch>@<sha>` (a batch's release step) binds the run to the commit its gate judged:
  * a checkout elsewhere before or after the gate, or after the origin read, releases nothing. The bump is made as a
  * commit on that commit alone (a scratch index; the branch moves to it only while it still names that commit), and
  * the tag and the push name it. With --push, origin's branch is read right before the bump: one that has moved past HEAD

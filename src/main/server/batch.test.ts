@@ -939,6 +939,22 @@ describe('Batches: the end of the batch', () => {
     rmSync(root, { recursive: true, force: true })
   })
 
+  it("the end's gate is told the last release where a release follows it, wherever in the list, and not where none does", async () => {
+    for (const [list, want] of [
+      [[S.land, S.gate, S.release], [['gate', 'release-276'], ['release', undefined]]],
+      [[S.land, S.gate, shell('note', 'true'), S.release], [['gate', 'release-276'], ['release', undefined]]],
+      [[S.land, S.gate], [['gate', undefined]]]
+    ] as const) {
+      const w = world()
+      const b = w.make({ shell: sh, releaseTagAt: async () => 'release-276' })
+      b.setRules('m', { steps: [...list] })
+      w.set('b', { status: 'idle' })
+      b.landed(w.landed('a'))
+      await b.review('m')
+      expect(w.runs.map((r) => [r.step, r.since])).toEqual(want)
+    }
+  })
+
   it('a summary or a then alone does not state the steps', async () => {
     const w = world({ children: [meta('m'), meta('r', { masterId: 'm', createdAt: 2, threadType: 'research' })] })
     const b = w.make()
@@ -5835,7 +5851,17 @@ describe('Batches: the steps run on the commit they name, in a checkout others s
     expect(out.text).toContain('(the gate went again once: master moved after it)')
   })
 
-  it("the release after the gate is handed the gate's own checkout, so it reads the typecheck it ran there (R4-S7)", async () => {
+  it("a gate a release follows is told the last release, so the release's own rows run in it; one no release follows is not", async () => {
+    const { reads } = scratch()
+    const w = world()
+    const b = w.make({ ...reads, releaseTagAt: async () => 'release-276' })
+    b.landed(w.landed('a'))
+    expect((await gateReport(w, b, { release: false })).status).toBe('done')
+    expect((await gateReport(w, b)).status).toBe('done')
+    expect(w.runs.map((r) => [r.step, r.since])).toEqual([['gate', undefined], ['gate', 'release-276'], ['release', undefined]])
+  })
+
+  it("the release after the gate is handed the gate's own checkout, so it takes the result it left there (R4-S7)", async () => {
     const { dir, git, reads } = scratch()
     const tree = join(dir, '..', 'trees', 'batch-gate')
     const w = world()

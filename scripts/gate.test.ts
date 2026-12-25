@@ -3,11 +3,12 @@ import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { endGroups, STEPS, TIER_PATHS, LANE_AFTER, formatReport, gateDir, matchPath, parseArgs, readStoredHash, runSteps, selectSteps, shouldSkipTypecheck, storeHash, tiersForPaths, typecheckHash, type Step, macOnlySkips, judgeReport, spawnStep, stepArgs, atPublishSkips, fmtCap, SOAK_CAP_MS, BUILD_WAIT_MS, proofCap, STORE_MEASURED_MS, STORE_CAP_MS, COMPUTER_MEASURED_MS, COMPUTER_CAP_MS, buildBarrier, gate, screenOnlySkips, EVERY_ROW_PATHS, rowTouched, rowSkips, readRowsGreen, storeRowsGreen, proofLines, proofsPhaseLine, fmtPhase, SECOND_TRY_PASSED, SECOND_TRY_FAILED, whenAskedSkips, askedSkips, ASK_COMPUTER, computerChange, readDue, GUARD_TESTS, rerunVerdict, type Report, commitPathSkips, computerDueLine, failedTests, unrunFiles, judgeFiles } from './gate'
+import { endGroups, STEPS, TIER_PATHS, LANE_AFTER, formatReport, gateDir, matchPath, parseArgs, readStoredHash, runSteps, selectSteps, shouldSkipTypecheck, storeHash, tiersForPaths, typecheckHash, type Step, macOnlySkips, judgeReport, spawnStep, stepArgs, atPublishSkips, fmtCap, SOAK_CAP_MS, BUILD_WAIT_MS, proofCap, STORE_MEASURED_MS, STORE_CAP_MS, COMPUTER_MEASURED_MS, COMPUTER_CAP_MS, buildBarrier, gate, screenOnlySkips, EVERY_ROW_PATHS, rowTouched, rowSkips, readRowsGreen, storeRowsGreen, proofLines, proofsPhaseLine, fmtPhase, PASSED_BEFORE, SECOND_TRY_PASSED, SECOND_TRY_FAILED, whenAskedSkips, askedSkips, ASK_COMPUTER, computerChange, readDue, GUARD_TESTS, rerunVerdict, type Report, commitPathSkips, computerDueLine, failedTests, unrunFiles, judgeFiles } from './gate'
 import { failedTestsOf } from '../src/shared/gate'
 import { SCREEN_ROWS } from '../src/shared/computerProofsDue'
 import { BENCH_TIMING } from './lib/computerBench'
 import { parseProofLine } from '../src/shared/releasePhases'
+import { readRecord } from './lib/gateRecord'
 
 describe('the step list', () => {
 
@@ -1126,7 +1127,8 @@ describe('the proofs after a release', () => {
     expect(fmtPhase(71_000)).toBe('1m11s')
   })
 
-  it('takes --after-release, with an empty ref for every row', () => {
+  it('takes --after-release, with an empty ref for every row, and --reuse', () => {
+    expect(parseArgs(['--reuse']).reuse).toBe(true)
     expect(parseArgs(['--tier', 'publish', '--after-release', 'v1.0.362']).afterRelease).toBe('v1.0.362')
     expect(parseArgs(['--after-release=']).afterRelease).toBe('')
     expect(parseArgs(['--tier', 'publish']).afterRelease).toBeUndefined()
@@ -1166,6 +1168,78 @@ describe('the proofs after a release', () => {
       spy.mockRestore()
       rmSync(repo, { recursive: true, force: true })
     }
+  })
+})
+
+describe('--reuse: the rows this checkout\'s record holds', () => {
+  let repo: string
+  let spy: ReturnType<typeof vi.spyOn>
+  const g = (...args: string[]): string => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim()
+  /** A row that adds a line to its own file, or fails when told; `build` writes out/, a proof notes the build it was told to wait for. */
+  const step = (name: string, tier: 'commit' | 'publish', lane: string, js = ''): Step => ({
+    name, tier, lane, why: 'x', cmd: process.execPath,
+    args: ['-e', `const fs = require('fs'); fs.appendFileSync('.git/ran', '${name} ' + (process.env.TEMP_CODE_SOAK_BUILD_DONE ? 'waits' : 'reads') + '\\n'); ${js}`],
+    ...(tier === 'publish' ? { paths: ['ios/**'] } : {})
+  })
+  const steps = [step('types', 'commit', 'tsc'), step('build', 'commit', 'build', "fs.mkdirSync('out', { recursive: true }); fs.writeFileSync('out/a', 'x')"), step('proof', 'publish', 'e2e')]
+  const run = (opts: Partial<Parameters<typeof gate>[0]> = {}) => gate({ repo, tiers: new Set(['commit']), full: false, verbose: false, steps, ...opts })
+  const ran = (): string[] => {
+    const file = join(repo, '.git/ran')
+    const lines = existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').sort() : []
+    rmSync(file, { force: true })
+    return lines
+  }
+  beforeEach(() => {
+    // Under a real gate this file is itself a row, told to wait for that gate's build.
+    vi.stubEnv('TEMP_CODE_SOAK_BUILD_DONE', undefined)
+    spy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    repo = mkdtempSync(join(tmpdir(), 'tc-gate-reuse-'))
+    g('init', '-q')
+    g('config', 'user.email', 't@t')
+    g('config', 'user.name', 't')
+    mkdirSync(join(repo, 'ios'))
+    writeFileSync(join(repo, '.gitignore'), 'out\n')
+    g('add', '.')
+    g('commit', '-qm', 'one')
+    g('tag', 'release-1')
+    writeFileSync(join(repo, 'ios/a.swift'), '')
+    g('add', '.')
+    g('commit', '-qm', 'two')
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    spy.mockRestore()
+    rmSync(repo, { recursive: true, force: true })
+  })
+
+  it('runs only what the record lacks, a proof reading the build that is there, and records both', async () => {
+    await run()
+    expect(ran()).toEqual(['build waits', 'types waits'])
+    const report = await run({ since: 'release-1', reuse: true })
+    expect(report.results.map((r) => [r.name, r.outcome, r.note])).toEqual([['types', 'skipped', PASSED_BEFORE], ['build', 'skipped', PASSED_BEFORE], ['proof', 'passed', undefined]])
+    expect(ran()).toEqual(['proof reads'])
+    expect(readRecord(gateDir(repo))).toMatchObject({ commit: g('rev-parse', 'HEAD'), rows: ['build', 'proof', 'types'] })
+    await run({ since: 'release-1', reuse: true })
+    expect(ran()).toEqual([])
+  })
+
+  it('runs every row under --full, without --reuse, and on another commit', async () => {
+    await run()
+    ran()
+    await run({ reuse: true, full: true })
+    expect(ran()).toHaveLength(2)
+    await run()
+    expect(ran()).toHaveLength(2)
+    g('commit', '-q', '--allow-empty', '-m', 'three')
+    await run({ reuse: true })
+    expect(ran()).toHaveLength(2)
+  })
+
+  it('a red run leaves no record, the one before it gone', async () => {
+    await run()
+    expect(readRecord(gateDir(repo))).not.toBeNull()
+    await run({ steps: [...steps.slice(0, 2), step('late', 'commit', 'late', 'process.exit(1)')] })
+    expect(readRecord(gateDir(repo))).toBeNull()
   })
 })
 

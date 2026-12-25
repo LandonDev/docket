@@ -45,7 +45,9 @@ installed app and the box both need this code first.
 ## The box makes it
 
 `scripts/release.ts` runs the commit gate, which builds `out/` in the
-checkout, then bumps release.json and package.json, commits, tags
+checkout (a batch's release takes the `out/` its gate step built in the app's
+own checkout, `--from <dir>`: docs/release-gate.md "A release takes its gate's
+result"), then bumps release.json and package.json, commits, tags
 `release-N` and pushes when asked. Then it runs
 `bun scripts/code-pack.ts --commit <built> --release N --announce`, where
 `<built>` is the commit the gate built (the parent of the release commit).

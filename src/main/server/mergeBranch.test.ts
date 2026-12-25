@@ -17,6 +17,7 @@ import {
   missingFrom,
   originHolds,
   rebaseOnto,
+  releaseTagAt,
   targetMoved,
   treeAt,
   treeMoved,
@@ -835,5 +836,20 @@ describe("the app's own checkout of a commit", () => {
     expect(a.startsWith(join(existsSync(home) ? realpathSync(home) : home, 'gates'))).toBe(true)
     expect(a).not.toBe(treesRootOf(join(root, 'temp-code-dev')))
     expect(a.slice(homedir().length)).not.toMatch(/\s/)
+  })
+})
+
+describe('releaseTagAt', () => {
+  it("is the tag a commit's own release.json names, and null with no such file, number or tag", async () => {
+    expect(await releaseTagAt(repo, 'HEAD')).toBeNull()
+    await writeFile(join(repo, 'release.json'), '{"n":7}\n')
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-m', 'release: v7')
+    expect(await releaseTagAt(repo, 'HEAD')).toBeNull()
+    git(repo, 'tag', 'release-7')
+    expect(await releaseTagAt(repo, 'HEAD')).toBe('release-7')
+    await writeFile(join(repo, 'release.json'), '{"n":"7"}\n')
+    git(repo, 'commit', '-am', 'odd')
+    expect(await releaseTagAt(repo, 'HEAD')).toBeNull()
   })
 })

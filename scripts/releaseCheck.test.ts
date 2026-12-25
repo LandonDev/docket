@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { commitsSince, isBookkeeping, nothingLine, nothingToRelease, parseReleaseArgs, RELEASE_SUBJECT_NOTES_MAX, releaseMessage } from './releaseCheck'
 import { gateCommand } from '../src/main/server/gateRun'
 import { gateDir, readStoredHash, storeHash, typecheckHash } from './gate'
+import { exactCommit, writeRecord } from './lib/gateRecord'
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
 const dirs: string[] = []
@@ -393,6 +394,44 @@ describe('releaseCheck', () => {
       store(dirOf(tree), 'another')
       const other = spawnSync('bun', [resolve(__dirname, 'release.ts'), 'notes', '--expect', `master@${r.git('rev-parse', 'HEAD').trim()}`, '--green-from', tree], { cwd: r.dir, env, encoding: 'utf8' })
       expect(other.stdout).not.toContain('not run again')
+    })
+
+    it.runIf(bun)("the gate's own checkout holds a record of this commit: gate.ts runs there, for the rows it lacks alone; with none, or under --full, the whole gate runs here", () => {
+      const { r, head } = ready()
+      const tree = join(r.dir, '..', `batch-gate-record-${Date.now()}`)
+      r.git('worktree', 'add', '-q', '--detach', tree, head)
+      dirs.push(tree)
+      const ran = join(r.dir, '.git', 'ran')
+      const stand = `import { appendFileSync } from 'node:fs'\nappendFileSync(${JSON.stringify(ran)}, process.cwd().split('/').at(-1) + ' ' + process.argv.slice(2).join(' ') + '\\n')\n`
+      for (const dir of [r.dir, tree]) {
+        execFileSync('mkdir', ['-p', join(dir, 'scripts')])
+        writeFileSync(join(dir, 'scripts', 'gate.ts'), stand)
+      }
+      // A file nobody committed at the shared checkout's root is no part of what the gate judged.
+      writeFileSync(join(r.dir, '.stray.ts'), 'const never: read\n')
+      const release = (...more: string[]) =>
+        spawnSync('bun', [resolve(__dirname, 'release.ts'), 'notes', '--expect', `master@${r.git('rev-parse', 'HEAD').trim()}`, '--green-from', tree, ...more], { cwd: r.dir, env, encoding: 'utf8' })
+      const runs = (): string[] => {
+        const lines = readFileSync(ran, 'utf8').trim().split('\n')
+        rmSync(ran)
+        return lines
+      }
+      const name = (dir: string): string => dir.split('/').at(-1)!
+      expect(writeRecord(tree, gateDir(tree), exactCommit(tree), ['typecheck'])).toBeNull()
+      const out = release()
+      expect(out.status).toBe(0)
+      expect(out.stdout).toContain(`the gate's result on ${head.slice(0, 10)} was taken from ${tree}`)
+      expect(runs()).toEqual([`${name(tree)} --tier commit --since release-5 --reuse`])
+      // The next commit: the record is of the one before.
+      r.commit('feat: c', { 'c.ts': 'export const c = 1\n' })
+      const other = release()
+      expect(other.stdout).toContain(`the whole gate runs: ${tree}: its record is of ${head.slice(0, 10)}`)
+      expect(runs()).toEqual([`${name(r.dir)} --tier commit --since release-6`])
+      r.commit('feat: d', { 'd.ts': 'export const d = 1\n' })
+      r.git('-C', tree, 'checkout', '-q', '--detach', 'master')
+      expect(writeRecord(tree, gateDir(tree), exactCommit(tree), ['typecheck'])).toBeNull()
+      expect(release('--full').status).toBe(0)
+      expect(runs()).toEqual([`${name(r.dir)} --tier commit --since release-7 --full`])
     })
 
     it.runIf(bun)('a push origin refuses for itself while this checkout is ahead of origin (an earlier landing here not pushed): it does not blame another host (R6-S5)', () => {
