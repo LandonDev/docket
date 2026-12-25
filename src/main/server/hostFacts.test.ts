@@ -159,11 +159,11 @@ describe('HostFactsCollector', () => {
 
   it("a proof's seam says a file's numbers in place of the computer's own, and nothing with no file named", () => {
     expect(pressureSeam(undefined, () => '{"memShare":0.96}')).toBeUndefined()
-    let text: string | null = JSON.stringify({ memShare: 0.96, lagMs: 700, memTotal: 16_384 * 2 ** 20 })
+    let text: string | null = JSON.stringify({ cpu: 1.5, memShare: 0.96, lagMs: 700, memTotal: 16_384 * 2 ** 20 })
     const { facts, later } = make({ override: pressureSeam('/tmp/p.json', () => text) })
     later()
     facts.tick()
-    expect(facts.snapshot()).toMatchObject({ load: { memUsed: Math.round(0.96 * 16_384 * 2 ** 20), tight: ['cpu', 'memory'] }, pressure: { lagMs: 700, what: ['memory', 'lag'] } })
+    expect(facts.snapshot()).toMatchObject({ load: { cpu: 1.5, memUsed: Math.round(0.96 * 16_384 * 2 ** 20), tight: ['cpu', 'memory'] }, pressure: { lagMs: 700, what: ['memory', 'lag'] } })
     // The file gone or unreadable: the computer's own numbers again.
     text = 'not json'
     later()

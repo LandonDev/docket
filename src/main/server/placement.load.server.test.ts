@@ -64,11 +64,11 @@ it('a tight box and a free peer: the facts say why, list_hosts says it in words,
   }
   try {
     // Each says a file's numbers in place of this machine's own: the peer an idle Mac, the box the night of 2026-12-21.
-    const free = JSON.stringify({ memShare: 0.3, lagMs: 5, load1: 1, memTotal: 32 * 2 ** 30 })
+    const free = JSON.stringify({ memShare: 0.3, lagMs: 5, load1: 1, cpu: 1, memTotal: 32 * 2 ** 30 })
     writeFileSync(join(root, 'peer.json'), free)
     vi.stubEnv('TEMP_CODE_TEST_PRESSURE_FILE', join(root, 'peer.json'))
     const peer = await start('peer')
-    writeFileSync(seam, JSON.stringify({ memShare: 0.97, lagMs: 700, load1: 1, memTotal: 96 * 2 ** 30 }))
+    writeFileSync(seam, JSON.stringify({ memShare: 0.97, lagMs: 700, load1: 1, cpu: 1, memTotal: 96 * 2 ** 30 }))
     vi.stubEnv('TEMP_CODE_TEST_PRESSURE_FILE', seam)
     const box = await start('box') // the last server owns the in-process orchestrator
     vi.stubEnv('TEMP_CODE_TEST_PRESSURE_FILE', '')
@@ -77,6 +77,8 @@ it('a tight box and a free peer: the facts say why, list_hosts says it in words,
 
     await vi.waitFor(
       async () => {
+        // a read of its own numbers, as the box makes each 15 s
+        box.hostFacts.tick()
         const { hosts, order } = await rpc<HostsAnswer>(box, 'hosts.facts')
         expect(hosts.map((h) => h.environmentId)).toEqual([box.environmentId, peer.environmentId])
         const [own, far] = hosts
@@ -96,16 +98,17 @@ it('a tight box and a free peer: the facts say why, list_hosts says it in words,
       { timeout: 15_000, interval: 100 }
     )
 
-    // The pressure gone (the file says an idle computer now): two of the box's own 15 s reads later it is open again, and
-    // first in the order, so the same start stays on it.
+    // The pressure gone (the file says an idle computer now): two of the box's own reads later it is open again, and first
+    // in the order, so the same start stays on it.
     writeFileSync(seam, free)
     await vi.waitFor(
       async () => {
+        box.hostFacts.tick()
         const { hosts } = await rpc<HostsAnswer>(box, 'hosts.facts')
         expect(hosts[0].facts.load?.tight).toEqual([])
         expect(pickHost({ asker: true, balance: true }, hosts, [box.environmentId, peer.environmentId], box.environmentId).host).toBe(box.environmentId)
       },
-      { timeout: 60_000, interval: 500 }
+      { timeout: 60_000, interval: 100 }
     )
   } finally {
     for (const server of servers) await server.close()

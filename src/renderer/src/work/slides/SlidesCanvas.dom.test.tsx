@@ -15,6 +15,7 @@ import type { DeckShape, DeckView } from "@shared/contract-work-slides";
 import type { CanvasItem } from "@shared/work";
 import { KEYNOTE_EXPORT } from "@shared/work/slideFormats";
 import { openMenus } from "../../chrome/menuRows";
+import { tooltipChunk, warmTooltips } from "../../components/ui/tooltip";
 import { defineChunk } from "../../lib/lazyChunk";
 import { CANVAS } from "../canvas/registry";
 import { canvasItem, fakeHost } from "../canvas/testkit";
@@ -650,6 +651,11 @@ describe("the slides kind", () => {
     try {
       open(revised());
       const bar = await screen.findByRole("toolbar", { name: "Review changes" });
+      // The tips awake first: a trigger is drawn again as its tip wakes, and the focus here is held to one button.
+      await act(async () => {
+        await tooltipChunk.load();
+        warmTooltips();
+      });
       const next = within(bar).getByRole("button", { name: "Next change" });
       await waitFor(() => expect(next.hasAttribute("disabled")).toBe(false));
       // A keyboard review: Next has the focus and is pressed; the stage moves to the first change's slide, not yet painted.
