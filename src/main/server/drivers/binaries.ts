@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { cleanCommand } from '../childPriority'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { access, constants, readdir, readFile, realpath } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
@@ -456,28 +456,37 @@ export interface ClaudeChoice {
   /** standalone CLI to spawn via pathToClaudeCodeExecutable; null = bundled */
   path: string | null
   version: string | null
-  /** The bundled CLI by a path the OS can start, when the app is packed (bundledClaudeExe); unset, the SDK finds its own. */
-  bundledExe?: string
 }
 
-/** The CLI a session spawns: the standalone install, else the bundled one where the SDK alone would not reach it. */
-export const claudeExecutable = (choice: ClaudeChoice): string | undefined => choice.path ?? choice.bundledExe
+/** The CLI a session spawns: the standalone install, else the bundled one where the SDK is not left to find it
+ *  (undefined: it is). The bundled one is looked up at every start and never kept, so an install that swaps or takes
+ *  the package under a running host leaves no old path behind. */
+export const claudeExecutable = (choice: Pick<ClaudeChoice, 'path'>, bundled: () => string | null = bundledClaudeExe): string | undefined =>
+  choice.path ?? bundled() ?? undefined
+
+/** glibc's loader, which the SDK's `linux-<arch>` CLI needs to start (its `-musl` twin does not). */
+const GLIBC_LOADER: Record<string, string> = { x64: '/lib64/ld-linux-x86-64.so.2', arm64: '/lib/ld-linux-aarch64.so.1' }
 
 /**
- * The bundled CLI in a packed app (Windows ships app.asar): the SDK resolves
- * its platform package inside the archive, where the file is readable and no
- * process can start, so it is named by its copy in app.asar.unpacked. Null
- * where the SDK's own path already runs (the Mac, a dev tree, the box).
+ * The bundled CLI where the SDK must not look for it itself; null where it may (a loose app on the Mac or Windows).
+ * - A packed app (Windows ships app.asar): the SDK resolves its platform package inside the archive, where the file is
+ *   readable and no process can start, so it is named by its copy in app.asar.unpacked.
+ * - Linux: to choose between the glibc and the musl CLI the SDK reads `process.report.getReport()` at every `query()`,
+ *   and that report holds the main thread, with no time limit, until each worker thread has answered: a Claude start
+ *   beside a reader in a 20 s statement held the host for 20 s. Given a path, the SDK asks for no report. Only the
+ *   glibc CLI, and only where it is there now with glibc's loader; else the SDK looks as before.
  */
 export function bundledClaudeExe(
   resolve: (id: string) => string = createRequire(import.meta.url).resolve,
   platform: NodeJS.Platform = process.platform,
-  arch: string = process.arch
+  arch: string = process.arch,
+  exists: (path: string) => boolean = existsSync
 ): string | null {
   try {
     const at = resolve(`@anthropic-ai/claude-agent-sdk-${platform}-${arch}/claude${platform === 'win32' ? '.exe' : ''}`)
     const exe = unpacked(at)
-    return exe === at ? null : exe
+    if (exe !== at) return exe
+    return platform === 'linux' && GLIBC_LOADER[arch] && exists(GLIBC_LOADER[arch]) && exists(at) ? at : null
   } catch {
     return null
   }
@@ -498,8 +507,7 @@ export function resolveClaude(): Promise<ClaudeChoice> {
         // unusable standalone install — fall back to the bundled CLI
       }
     }
-    const bundledExe = bundledClaudeExe()
-    return { path: null, version: bundled, ...(bundledExe && { bundledExe }) }
+    return { path: null, version: bundled }
   })()
   return claudeChoiceP
 }
