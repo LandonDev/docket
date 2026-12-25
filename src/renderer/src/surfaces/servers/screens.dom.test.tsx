@@ -84,6 +84,18 @@ describe("Keys", () => {
     await waitFor(() => expect(screen.getByRole("dialog").textContent).toContain("Laptop is ready"));
   });
 
+  it("shows how the installs of his very first key go", async () => {
+    render(<Live fake={fakeOf({ keys: [] })}>{(p) => <Keys {...p} />}</Live>);
+    expect(screen.getByText("No keys yet")).toBeTruthy();
+    press("New key…");
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByRole("textbox", { name: "Name" }), { target: { value: "Laptop" } });
+    fireEvent.click(dialog.getByRole("checkbox", { name: "web-1" }));
+    press("Make and install", dialog);
+    await waitFor(() => expect(screen.getByRole("dialog").textContent).toContain("Laptop is ready"));
+    expect(within(screen.getByRole("dialog")).getByRole("listitem").textContent).toContain("Installed");
+  });
+
   it("refuses to delete the last way in, and says so", async () => {
     render(<Live fake={fakeOf()}>{(p) => <Keys {...p} />}</Live>);
     press("Docket");

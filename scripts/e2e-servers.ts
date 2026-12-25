@@ -146,11 +146,23 @@ function launch(c: Copy): void {
   c.proc = proc
 }
 const up = (c: Copy): Promise<void> => wait(`${c.name} up`, 150_000, async () => (await askPort(c), existsSync(join(c.data, 'server.json'))) && !!(await rpc(c, 'remote.status', {}, 3_000).catch(() => null)))
+const isApp = (pid: number): boolean => {
+  try {
+    const args = readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+    return /\/electron(\s|\0)/.test(args) && !args.includes('--type=') && !/xvfb-run|dbus-run-session/.test(args) && !args.startsWith('node')
+  } catch {
+    return false
+  }
+}
 /** Ends the app and what it started, and leaves its service, as a quit does. */
 async function end(c: Copy): Promise<void> {
   const proc = c.proc
   if (!proc?.pid) return
   quitting.add(proc)
+  // the app itself is told first, and has time to write its tabs down; the group with its display goes after it
+  const main = ownPids(join(root, c.name)).find((p) => p !== c.service?.pid && isApp(p))
+  if (main) process.kill(main, 'SIGTERM')
+  for (let i = 0; main && i < 60 && existsSync(`/proc/${main}`); i++) await sleep(250)
   for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
     try {
       process.kill(-proc.pid, signal)
@@ -437,6 +449,8 @@ async function main(): Promise<void> {
   const front = async (): Promise<string> => {
     let held: string | null = null
     await wait('the shell in front', 30_000, async () => (held = await him.w.eval<string | null>(`(() => { const l = JSON.parse(localStorage.getItem('docket.servers.layout') ?? '{}'); const t = l.tabs?.find((t) => t.id === l.active); return t?.columns?.flatMap((c) => c.panes).find((p) => p.id === t.focus)?.terminalId ?? null })()`)))
+    // his keys go to it once it has the caret
+    await wait('the caret in it', 10_000, () => him.w.eval<boolean>(`!!document.activeElement?.closest('.docket-terminal')`))
     return held!
   }
 

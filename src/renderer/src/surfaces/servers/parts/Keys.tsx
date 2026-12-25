@@ -25,9 +25,27 @@ function AllKeys({ env, state, call }: ServersPartProps) {
   const close = () => setOpen(null);
   const shared = { env, state, call, onClose: close };
   const dialog = open?.is === "new" ? <NewKey {...shared} /> : open ? <KeyDialog key={open.id} keyId={open.id} {...shared} /> : null;
-  if (!state.keys.length)
-    return (
-      <>
+  // the dialog keeps its place in the tree as the first key comes, so its installs stay on show
+  return (
+    <>
+      {state.keys.length ? (
+        <div className={PAGE_SCROLLER}>
+          <Page title="Keys">
+            <PageActions>
+              <Button size="sm" variant="ghost" onClick={() => setOpen({ is: "new" })}>
+                New key…
+              </Button>
+            </PageActions>
+            <PageSection>
+              {state.keys.map((key) => (
+                <PageRow key={key.id} title={key.name} description={keyFacts(key, env)} onOpen={() => setOpen({ is: "key", id: key.id })} openLabel={key.name}>
+                  <span className="text-[13px] text-muted-foreground tabular-nums">{countOf(placesOfKey(key.id, state).length, "server")}</span>
+                </PageRow>
+              ))}
+            </PageSection>
+          </Page>
+        </div>
+      ) : (
         <Empty>
           <EmptyHeader>
             <EmptyTitle>No keys yet</EmptyTitle>
@@ -38,27 +56,9 @@ function AllKeys({ env, state, call }: ServersPartProps) {
             </Button>
           </EmptyContent>
         </Empty>
-        {dialog}
-      </>
-    );
-  return (
-    <div className={PAGE_SCROLLER}>
-      <Page title="Keys">
-        <PageActions>
-          <Button size="sm" variant="ghost" onClick={() => setOpen({ is: "new" })}>
-            New key…
-          </Button>
-        </PageActions>
-        <PageSection>
-          {state.keys.map((key) => (
-            <PageRow key={key.id} title={key.name} description={keyFacts(key, env)} onOpen={() => setOpen({ is: "key", id: key.id })} openLabel={key.name}>
-              <span className="text-[13px] text-muted-foreground tabular-nums">{countOf(placesOfKey(key.id, state).length, "server")}</span>
-            </PageRow>
-          ))}
-        </PageSection>
-      </Page>
+      )}
       {dialog}
-    </div>
+    </>
   );
 }
 
