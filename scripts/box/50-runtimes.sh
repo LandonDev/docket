@@ -2,6 +2,8 @@
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 packages git gh jq ripgrep build-essential python3 restic rsync htop ncdu unzip dbus-x11 apparmor-utils
+# What agents reach for and did not find: pictures and PDFs in Python, `python`, file, column, bc, pdftotext, fuser and pstree.
+packages python3-pil python3-pypdf python3-numpy python-is-python3 file bsdextrautils bc poppler-utils psmisc
 electron_packages=(xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libxss1 libgbm1 libdrm2 libxkbcommon0 libatk-bridge2.0-0t64 libcups2t64 libxcomposite1 libxdamage1 libxrandr2 libpango-1.0-0 libcairo2 libatspi2.0-0t64 libx11-xcb1 fonts-liberation fonts-noto-color-emoji)
 for p in "${electron_packages[@]}"; do
   candidate=$(apt-cache policy "$p" | awk '/Candidate:/ {print $2}')

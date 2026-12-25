@@ -58,6 +58,8 @@ describe('shellArgv', () => {
       '-lc',
       'ls | wc -l'
     ])
+    // zsh drops a command whose glob matches nothing; agents write for bash.
+    expect(shellArgv({ command: 'ls *.none' }, '/bin/zsh')).toEqual(['/bin/zsh', '-o', 'nonomatch', '-lc', 'ls *.none'])
     expect(() => shellArgv({})).toThrow()
   })
 })

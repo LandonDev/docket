@@ -1,3 +1,4 @@
+import { basename } from 'node:path'
 import { MAC_RUN_OUTPUT_CAP, type MacRunResult } from '@shared/contract-macbridge'
 import { loginShell, pathOf, windowsCommand } from '../loginShell'
 import { spawnLowered } from '../childPriority'
@@ -77,13 +78,14 @@ export function scrubbedEnv(
   return out
 }
 
-/** The login shell's argv for a command: argv runs as given ("$@", no word splitting), a command string as the shell reads it. */
+/** The login shell's argv for a command: argv runs as given ("$@", no word splitting), a command string as the shell
+ *  reads it. zsh runs a command whose glob matches nothing as bash does, in place of dropping it (shellEnv.ts). */
 export function shellArgv(
   spec: { argv?: string[]; command?: string },
   shell: string = loginShell()
 ): string[] {
   if (spec.argv?.length) return [shell, '-lc', 'exec "$@"', 'mac-bridge', ...spec.argv]
-  if (spec.command) return [shell, '-lc', spec.command]
+  if (spec.command) return [shell, ...(basename(shell) === 'zsh' ? ['-o', 'nonomatch'] : []), '-lc', spec.command]
   throw new Error('mac.run needs argv or command')
 }
 

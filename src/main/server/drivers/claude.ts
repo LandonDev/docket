@@ -26,6 +26,7 @@ import type { AgentEvent, Attachment, BackgroundTask, BackgroundTaskKind, Permis
 import { BACKGROUND_CHECK_WORDS } from '@shared/statusWords'
 import { runLabel } from '@shared/runWords'
 import { detached } from '../runItems'
+import { claudeShellEnv, jobStartedHook } from '../shellEnv'
 import { STEER_MOVED_NOTE } from '../notesPrompts'
 import { QUESTION_HOOK_TIMEOUT_S } from '@shared/questions'
 import { updatersOffEnv } from '@shared/agentApps'
@@ -458,13 +459,13 @@ export function returnWhispers(ctx: Pick<DriverCtx, 'returnWhispers'>, state: Pi
   if (lines.length) ctx.returnWhispers?.(lines)
 }
 
-/** PostToolUse: the dev-server tail on Bash alone, the host's whispers on
- *  every tool. The SDK runs both on a Bash call and joins their contexts. */
+/** PostToolUse: the dev-server tail and the line after a background start
+ *  (shellEnv.ts) on Bash alone, the host's whispers on every tool. The SDK runs all on a Bash call and joins their contexts. */
 export function postToolUseHooks(
   bashTail: (input: unknown) => Promise<HookJSONOutput>,
   whisper: (input: unknown) => Promise<HookJSONOutput>
 ): { matcher?: string; hooks: ((input: unknown) => Promise<HookJSONOutput>)[] }[] {
-  return [{ matcher: 'Bash', hooks: [bashTail] }, { hooks: [whisper] }]
+  return [{ matcher: 'Bash', hooks: [bashTail, jobStartedHook] }, { hooks: [whisper] }]
 }
 
 /** A pushed steer the model has read: the CLI lists the client uuids a
@@ -2449,7 +2450,7 @@ export const claudeDriver: HarnessDriver = {
       // Its own updater off: the version moves only on his press (agentApps.ts).
       env: {
         // A model-test attempt starts with no git, GitHub or other credential of the host's (modelTests/fence.ts).
-        ...harnessEnvFor(session.id, withoutHostKeys(process.env)),
+        ...harnessEnvFor(session.id, claudeShellEnv(withoutHostKeys(process.env))),
         ...threadCaps('claude'),
         ...updatersOffEnv(),
         CLAUDE_CODE_ENABLE_TODO_TOOLS: '1',

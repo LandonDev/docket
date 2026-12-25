@@ -5,6 +5,7 @@ import type { DriverCtx } from './types'
 
 vi.mock('electron', () => ({ nativeImage: {} }))
 
+const { jobStartedHook } = await import('../shellEnv')
 const { handleMessage, newStreamState, postToolUseHooks, settleStreamEnd, whisperHookOutput, whisperInto } = await import('./claude')
 
 /**
@@ -53,7 +54,7 @@ it('the whisper hook runs on every tool, an mcp__app__ tool too, and the dev-ser
   const hooks = postToolUseHooks(bashTail, async () => whisperHookOutput(state))
   expect(hooks).toHaveLength(2)
   expect(hooks[0].matcher).toBe('Bash')
-  expect(hooks[0].hooks).toEqual([bashTail])
+  expect(hooks[0].hooks).toEqual([bashTail, jobStartedHook])
   // No matcher: the SDK runs it for mcp__app__update_notes as for Read.
   expect(hooks[1].matcher).toBeUndefined()
   const out = await hooks[1].hooks[0]({ tool_name: 'mcp__app__update_notes' })

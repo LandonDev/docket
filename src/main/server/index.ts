@@ -384,6 +384,7 @@ import { sisterHooks } from './sister/harness'
 import { SISTER_REFUSED, SISTER_WITHHELD_SECTORS } from '@shared/sister'
 import { bootMark, bootNote } from './boot'
 import { setLimitMissLog } from './limitText'
+import { writeShellEnv } from './shellEnv'
 import { setCodexBootFailureLog } from './drivers/codex'
 import { setupCgroupSplit, spawnClean } from './childPriority'
 import {
@@ -1123,6 +1124,7 @@ export async function startServer(
     ...registry.listWorkspaces().map((w) => treeAttachmentsRoot(w.path)),
     dataAttachmentsRoot()!
   ]
+  writeShellEnv(options.dataDir ?? dirname(dbPath))
   setLimitMissLog(join(options.dataDir ?? dirname(dbPath), 'logs'))
   setCodexBootFailureLog(join(options.dataDir ?? dirname(dbPath), 'logs'))
   // Inert unless root delegated the service's cgroup (childPriority.ts); Linux only.

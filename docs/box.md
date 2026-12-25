@@ -576,6 +576,15 @@ in a background command and an ended turn, never a foreground loop
 (`MASTER_MECHANICS` got no line of its own: the master's prompt was at its
 byte budget, and it carries `STEER_MECHANICS` already).
 
+A Claude thread's own background start carries a line on its result too
+(`JOB_STARTED`, src/main/server/shellEnv.ts, a PostToolUse hook on Bash):
+its end wakes the thread, so it goes on or ends its turn, and never sleeps,
+loops or tails beside it, and seldom meets the refusal of a long foreground
+sleep (drivers/longSleep.ts). The same module gives its shell two more
+things: `shell-env.sh` in the data folder, written at boot and named by `CLAUDE_ENV_FILE`, so zsh runs a
+command whose glob matches nothing as bash does (`mac_run` passes
+`-o nonomatch` for the same); and `~/.bun/bin` at the end of its PATH.
+
 Muse does the same through `task/background { taskId }` (the tool row's
 item id; drivers/muse.ts), for its `bash` tool, a shell the person ran and
 a subagent, never another tool that takes a `command` (an MCP tool reads
