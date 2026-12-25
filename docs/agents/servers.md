@@ -181,10 +181,10 @@ service.ts), so a newer Docket drives an older service.
 - Raise `SERVICE_PROTOCOL` only when a frame changes its meaning, and keep `SERVICE_PROTOCOL_MIN` at least two
   published releases back. A new method, field or push needs no raise: name it in `SERVICE_FEATURES`.
 - **A full update of a PC ends its sessions.** Windows cannot replace a program that runs, so the installer stops the
-  service first; the next Docket starts it, and the kept keys open. A PC takes no code-only update. On a Mac the update
-  ends the service too: ShipIt lists every running program of the bundle, this one among them, and waits for each to
-  end; one that comes up while it installs stops the install (read in its source, not run). So the service cannot live
-  through it.
+  service first; the next Docket starts it, and the kept keys open. A PC takes no code-only update. On a Mac an
+  update ends the service too, by Restart to update or by a quit that puts a downloaded one in. It need not for the
+  installer's sake: ShipIt waits for a service that runs out of Docket.app, as 571 started it, for as long as that
+  lives (then the update goes in within 1.4 s), and not for one that runs from the copy (both measured).
 - A server with `tmux` can keep a terminal through anything (`tmux: true` at open): the service attaches to it again.
 
 ## Trust: what holds, and what does not
@@ -1513,8 +1513,8 @@ Each was tried on throwaway sshds, a made-up home and isolated services. What wo
 1. **`@xterm/addon-serialize` joins the dependencies.** The headless terminal cannot write its screen out; this does.
 2. **On a Mac or a PC the service is Docket's own program with a flag.** The shipped app's fuses refuse to run it as
    plain Node.
-3. **A full update of a PC ends its sessions,** since Windows cannot replace a running program. A Mac's ends them too:
-   its installer waits for every running program of the app.
+3. **A full update of a PC ends its sessions,** since Windows cannot replace a running program. A Mac's ends them too,
+   so that the new release starts with its own service.
 4. **The service, not Docket's database, keeps the list, access, waits and the record.** On the box a thread can write
    Docket's database, so access kept there would be a word a thread could change.
 5. **A key stays where it was made.** Carrying it from the box to a Mac would undo its protection.

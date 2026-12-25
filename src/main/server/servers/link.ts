@@ -251,9 +251,9 @@ export class ServiceLink {
   }
 
   /**
-   * Docket quits, and waits for nothing: what must end with it is told now. That is the service where a downloaded
-   * release goes in as Docket ends (`installs`: a Mac's installer waits for every program of the app), and one beside
-   * which no Docket could be opened again.
+   * Docket quits, and waits for nothing: what must end with it is told now. That is the service at a quit that puts a
+   * downloaded release in (`installs`), as Restart to update ends it, and one beside which no Docket could be opened
+   * again: a Mac's installer waits for that one too.
    */
   leaving(installs: boolean): void {
     if (installs || this.runtime?.inTheWay?.()) this.endForInstall()
