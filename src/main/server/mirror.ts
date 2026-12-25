@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { timed, untilLoopIdle, yieldUntilIdle } from './stalls'
 import { appendFile, lstat, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { bootMark } from './boot'
-import { basename, join, relative, isAbsolute } from 'node:path'
+import { basename, dirname, join, relative, isAbsolute } from 'node:path'
 import type { EventRow, SessionMeta } from '@shared/events'
 import { fencedSession, workspaceKindOf } from '@shared/work/ids'
 import type { ProjectMeta, WorkspaceMeta } from '@shared/domain'
@@ -97,8 +97,9 @@ const writesByPath = new Map<string, Promise<void>>()
  *  and a slow disk never holds the loop (box.md "A disk stall froze the loop").
  *  The tmp is a fresh name made exclusively (A R11-S1): a file already there,
  *  his or a link, is never written through or truncated. */
-function writeAtomic(path: string, content: string): Promise<void> {
+function writeAtomic(path: string, content: string, makeDir = false): Promise<void> {
   return inTurn(writesByPath, path, async () => {
+    if (makeDir) await mkdir(dirname(path), { recursive: true })
     const tmp = `${path}.${randomBytes(6).toString('hex')}.tmp`
     try {
       await writeFile(tmp, content, { flag: 'wx' })
@@ -1080,10 +1081,10 @@ export function writeThreadDigest(reg: SessionRegistry, refMeta: SessionMeta, ta
 
 /** Write a digest's text as `.temp-code/refs/<id>.md` under the project; returns the project-relative path. */
 export async function writeDigestFile(targetCwd: string, sessionId: string, text: string): Promise<string> {
-  await mkdir(join(targetCwd, '.temp-code', 'refs'), { recursive: true })
   const rel = join('.temp-code', 'refs', `${sessionId}.md`)
-  // A digest a thread reads: a guest link's address in it reads as its chip.
-  await writeAtomic(join(targetCwd, rel), maskGuestAddresses(text))
+  // A digest a thread reads: a guest link's address in it reads as its chip. The folder is made in the write's own turn:
+  // made before it, two writes at once took their turns in whichever order the disk answered, and the older could win.
+  await writeAtomic(join(targetCwd, rel), maskGuestAddresses(text), true)
   return rel
 }
 

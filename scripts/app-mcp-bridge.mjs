@@ -2024,10 +2024,14 @@ export function serveMcp(route) {
     const chunks = []
     let size = 0
     req.on('data', (chunk) => {
+      // Past the limit the rest is read and dropped: the socket cut there, the caller often heard a broken connection
+      // and never the 413.
+      if (res.headersSent) return
       size += chunk.length
       if (size > HTTP_BODY_LIMIT) {
+        chunks.length = 0
+        res.setHeader('connection', 'close')
         send(413, { error: 'too large' })
-        req.destroy()
       } else chunks.push(chunk)
     })
     req.on('end', async () => {

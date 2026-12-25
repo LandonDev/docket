@@ -7,12 +7,17 @@ import { cancelMirrors, rotateJournal, THREADS_INDEX_READS, writeDigestFile, wri
 
 /** A disk whose opens and writes take their time while it is slow (an ext4
  *  journal stalled by a guest's flushes), counting what is in flight. */
-const disk = vi.hoisted(() => ({ openMs: 0, writeMs: 0, opens: 0, maxOpens: 0, writing: new Set<string>(), overlapped: false }))
+const disk = vi.hoisted(() => ({ openMs: 0, writeMs: 0, mkdirMs: [] as number[], opens: 0, maxOpens: 0, writing: new Set<string>(), overlapped: false }))
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>()
   const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
   return {
     ...fs,
+    mkdir: vi.fn(async (...args: Parameters<typeof fs.mkdir>) => {
+      const ms = disk.mkdirMs.shift()
+      if (ms) await wait(ms)
+      return fs.mkdir(...args)
+    }),
     open: vi.fn(async (...args: Parameters<typeof fs.open>) => {
       disk.maxOpens = Math.max(disk.maxOpens, ++disk.opens)
       try {
@@ -38,7 +43,7 @@ vi.mock('node:fs/promises', async (original) => {
 let dir: string
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'tc-mirror-slow-'))
-  Object.assign(disk, { openMs: 0, writeMs: 0, opens: 0, maxOpens: 0, overlapped: false })
+  Object.assign(disk, { openMs: 0, writeMs: 0, mkdirMs: [], opens: 0, maxOpens: 0, overlapped: false })
 })
 afterEach(() => {
   cancelMirrors()
@@ -76,6 +81,8 @@ describe('mirror writes on a slow disk', () => {
   it('two writes to one path run one at a time, and the later one wins', async () => {
     mkdirSync(join(dir, '.temp-code'), { recursive: true })
     disk.writeMs = 300
+    // the first write's folder comes back last
+    disk.mkdirMs = [100, 0]
     const [a, b] = await Promise.all([writeDigestFile(dir, 's', 'first'), writeDigestFile(dir, 's', 'second')])
     expect(a).toBe(b)
     expect(disk.overlapped).toBe(false)

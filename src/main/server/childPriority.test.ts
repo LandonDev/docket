@@ -200,6 +200,7 @@ const STARTS: Record<string, 'jobs' | 'server' | 'jobs+server' | 'never'> = {
   'src/main/appshots.ts': 'never',
   'src/main/editorLaunch.ts': 'never',
   'src/main/hostLabel.ts': 'never',
+  'src/main/htmlPage.ts': 'never',
   'src/main/presence.ts': 'never',
   'src/main/printOut.ts': 'never',
   'src/main/update.ts': 'never',
@@ -209,6 +210,9 @@ const STARTS: Record<string, 'jobs' | 'server' | 'jobs+server' | 'never'> = {
   'src/main/server/devices/setup/lifeosInstall.ts': 'never',
   'src/main/server/procTree.ts': 'never',
   'src/main/server/remote/macPublish.ts': 'never',
+  // the box's Servers service is root's own unit (servers/place.ts): Docket starts one everywhere else
+  'src/main/server/servers/launch.ts': 'never',
+  'src/main/server/servers/serviceProcess.testkit.ts': 'never',
   'src/main/server/work/files/exclusiveRename.ts': 'never',
   'src/main/server/work/files/places/winDir.ts': 'never',
   'src/main/server/work/files/uploads.ts': 'never',

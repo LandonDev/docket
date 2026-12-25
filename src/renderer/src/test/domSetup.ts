@@ -23,11 +23,12 @@ configure({ asyncUtilTimeout: 5_000 })
 // Skullet rides a chunk of its own (components/bones.tsx): in hand before a file's first test, as it is in the window
 // before any bones are due, so a region draws its bones in the commit that mounts it. The markdown renderer too
 // (surfaces/markdownBody.ts), so a row draws its markdown in the commit that mounts it.
-let forgetReturnWindow: (newWindow?: boolean) => void
+let forgetReturnWindow: (newWindow?: boolean) => void = () => {}
 beforeAll(async () => {
   const [bones, markdown, record] = await Promise.all([import('../components/bones'), import('../surfaces/markdownBody'), import('../work/shell/returnRecord')])
-  forgetReturnWindow = record.forgetReturnWindow
-  await Promise.all([bones.bonesReady(), markdown.markdownBodyReady()])
+  if ('forgetReturnWindow' in record) forgetReturnWindow = record.forgetReturnWindow
+  // A test may mock one of them whole, with no chunk to wait for.
+  await Promise.all(['bonesReady' in bones && bones.bonesReady(), 'markdownBodyReady' in markdown && markdown.markdownBodyReady()])
   // Reading the modules is the time here, as a test file's own imports are, which no limit holds.
 }, 120_000)
 
