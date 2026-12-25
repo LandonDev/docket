@@ -171,7 +171,8 @@ routed to (aliax-core's `forward`). Two listeners:
   start when `thread/start` or resume answers, not at the first send: the
   list's wait is the connection's, reused by every later send, and each ask
   carries the time left, so a list that never answers releases the turn at
-  10 s. The MCP gate (20 s at most) ends when `mcpServerStatus/list` on the
+  10 s. The MCP gate (20 s at most, 1 s once the app's own server is up:
+  `MCP_REST_MS`) ends when `mcpServerStatus/list` on the
   thread answers with every server settled (Codex 0.170 holds that answer
   until each first server has started or failed; `mcpSettledOf`); an older
   app-server keeps the startup statuses and their 500 ms grace. A Work
@@ -1910,14 +1911,17 @@ routed to (aliax-core's `forward`). Two listeners:
   from then on, and `ToolSearch` or a direct call waits for it. Our own
   servers (`app`, `work`, `orchestrator`) run in-process, and the CLI waits
   for them in full whatever the switch says: keep them in-process. Do not go
-  below 3 s: 8 of 3,645 good connections took longer. The switch is in none
-  of the CLI's documents, so `claude-mcp-wait.test.ts` runs the bundled CLI
+  below 3 s: 8 of 3,645 good connections took longer. The one exception is a
+  job's thread handed a server that was down at its last word
+  (`ownServerDown`, openServers.ts): 1.5 s, by when 96% of 609 real starts had
+  every good server up. That word is asked again at each turn's end. The
+  switch is in none of the CLI's documents, so `claude-mcp-wait.test.ts` runs the bundled CLI
   against stand-ins and fails if a new one drops it. Two readings changed:
   `mcpTiming` (`mcp=<ms>`, source `claude-init`) stops near 3 s, so it no
   longer says how long a slow server took; and a slow server reads `pending`
   at the first init, which `noteOwnServers` (openServers.ts) passes over, so
-  the Servers page keeps its last known state until a later turn's init
-  names a new one. Not measured on a Mac or Windows: a local server that
+  the Servers page keeps its last known state until the turn's end,
+  where the driver asks again. Not measured on a Mac or Windows: a local server that
   starts cold in more than 3 s there has its tools late, not never.
 
 ## Persistent mode

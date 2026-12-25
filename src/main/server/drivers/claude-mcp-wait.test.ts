@@ -62,7 +62,7 @@ type Call = { name: string; input: Record<string, unknown> }
 type Request = { at: number; tools: string[]; messages: string }
 
 /** One turn on the bundled CLI: each request the model gets, and when, in ms from the start. The model makes the calls in `script`, then ends its turn. */
-async function turn(over: { mcpServers?: Options['mcpServers']; script?: Call[] }): Promise<Request[]> {
+async function turn(over: { mcpServers?: Options['mcpServers']; script?: Call[]; wait?: string }): Promise<Request[]> {
   const home = mkdtempSync(join(tmpdir(), 'tc-mcp-wait-'))
   cleanups.push(() => rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }))
   mkdirSync(join(home, '.claude'))
@@ -89,7 +89,7 @@ async function turn(over: { mcpServers?: Options['mcpServers']; script?: Call[] 
   // Nothing of this process's own Claude or account variables reaches the CLI.
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? '', HOME: home, CLAUDE_CONFIG_DIR: join(home, '.claude'), ANTHROPIC_BASE_URL: model, ANTHROPIC_API_KEY: 'stand-in',
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', ENABLE_TOOL_SEARCH: 'true', ...(wait ? { [SWITCH]: wait } : {})
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', ENABLE_TOOL_SEARCH: 'true', ...((over.wait ?? wait) ? { [SWITCH]: over.wait ?? wait } : {})
   }
   const abort = new AbortController()
   let finish = () => {}
@@ -124,13 +124,14 @@ it('a dead server holds the first request for under 5 s', busy, async () => {
   expect(first!.at).toBeLessThan(5000)
 })
 
-it('our own in-process server is waited for in full: 5 s slow, its tools are in the first request', busy, async () => {
+it('our own in-process server is waited for in full, under the short wait too: 5 s slow, its tools are in the first request', busy, async () => {
   const app = createSdkMcpServer({ name: 'app', version: '1', alwaysLoad: true, tools: [tool('app_ping', 'ping', {}, async () => ({ content: [{ type: 'text', text: 'pong' }] }))] })
   app.instance.server.setRequestHandler(ListToolsRequestSchema, async () => {
     await sleep(5000)
     return { tools: [{ name: 'app_ping', description: 'ping', inputSchema: { type: 'object' as const, properties: {} }, _meta: { 'anthropic/alwaysLoad': true } }] }
   })
-  const [first] = await turn({ mcpServers: { app } })
+  // The wait of a job's thread beside a server that was down at its last word (claude.ts).
+  const [first] = await turn({ mcpServers: { app }, wait: '1500' })
   expect(first!.at).toBeGreaterThanOrEqual(5000)
   expect(first!.tools).toContain('mcp__app__app_ping')
 })

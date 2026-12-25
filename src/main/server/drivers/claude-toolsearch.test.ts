@@ -1,7 +1,11 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { query, type McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
+import type { WorkspaceMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
 import type { DriverHandle } from './types'
 
@@ -22,6 +26,8 @@ const { orchestratorMcp } = await import('../orchestration')
 const { macToolsMcp } = await import('../macTools')
 const { setSeatCheck } = await import('../reviews/seats')
 const { sisterHooks } = await import('../sister/harness')
+const { configureOpenServers, noteOwnServers, ownServerRows } = await import('../openServers')
+const { configureUserServers, UserServerRules } = await import('../userServers')
 
 /**
  * Tool search is on for every claude thread (the CLI turns it off for our
@@ -84,6 +90,36 @@ it('no claude spawn waits more than 3 s for an MCP server, whatever the host its
     // The seat's and the sister's fences ran, so theirs is the env those leave.
     if (kind.id === 'ts-seat') expect(Object.keys(options.mcpServers!)).toEqual(['app'])
     if (kind.id === 'ts-sister') expect(Object.keys(options.mcpServers!)).toEqual(['sister'])
+  }
+})
+
+it('a job\'s thread handed a server that was down at its last word waits 1.5 s, and its word is asked again at the turn\'s end', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ts-own-'))
+  writeFileSync(join(dir, 'claude.json'), JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example/mcp' }, tracker: { type: 'http', url: 'https://tracker.example/mcp' } } }))
+  configureUserServers(new UserServerRules({ claudeJson: () => join(dir, 'claude.json'), codexToml: () => join(dir, 'none.toml'), getSetting: () => null, setSetting: () => {}, headless: true, workspaces: () => [], workspaceOf: () => null }))
+  const job = { id: 'ws-job', name: 'Job', kind: 'work' } as unknown as WorkspaceMeta
+  configureOpenServers({ jobOf: () => job, settings: () => ({}), settingsNow: async () => ({}), workspacesOf: () => ['ws-job'], lifeosAddress: () => 'https://life.example', lifeosKeys: () => [] })
+  try {
+    const wait = async (id: string) => (await start({ id, scope: 'work' })).options.env?.CLAUDE_CODE_MCP_STARTUP_WAIT_MS
+    // Nothing known yet, then all up.
+    expect(await wait('ts-own-1')).toBe('3000')
+    noteOwnServers('claude', [{ name: 'docs', status: 'connected' }, { name: 'tracker', status: 'connected' }])
+    expect(await wait('ts-own-2')).toBe('3000')
+    // The CLI's word at the end of a turn whose init came before the server had settled.
+    vi.mocked(query).mockImplementationOnce(() => Object.assign((async function* () {
+      yield { type: 'result', subtype: 'success', total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 } }
+    })(), { mcpServerStatus: async () => [{ name: 'docs', status: 'needs-auth' }, { name: 'tracker', status: 'connected' }] }) as unknown as ReturnType<typeof query>)
+    handles.push(await claudeDriver.start({ session: session({ id: 'ts-own-3', scope: 'work' }), emit: () => {}, setNativeId: () => {}, requestApproval: async () => false }))
+    await vi.waitFor(() => expect(ownServerRows(job)[0]).toMatchObject({ name: 'docs', signIn: 'all' }))
+    expect(await wait('ts-own-4')).toBe('1500')
+    noteOwnServers('claude', [{ name: 'docs', status: 'failed' }])
+    expect(await wait('ts-own-5')).toBe('1500')
+    noteOwnServers('claude', [{ name: 'docs', status: 'connected' }])
+    expect(await wait('ts-own-6')).toBe('3000')
+  } finally {
+    configureOpenServers(null)
+    configureUserServers(null)
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 

@@ -73,7 +73,7 @@ vi.mock('../batch', () => ({ masterEditRefusal: () => editRule.why }))
 const driverNotes = vi.fn<(body: string) => void>()
 vi.mock('../stalls', async (importOriginal) => ({ ...(await importOriginal<typeof import('../stalls')>()), recordDriverNote: (body: string) => driverNotes(body) }))
 
-const { codexDriver, codexWarm, bootOptions, setCodexBootFailureLog, withoutImageBytes, codexComputerImages, mcpSettledOf } = await import('./codex')
+const { codexDriver, codexWarm, bootOptions, setCodexBootFailureLog, withoutImageBytes, codexComputerImages, mcpSettledOf, MCP_REST_MS } = await import('./codex')
 const { setPlainFolders } = await import('../plainFolder')
 
 /** Answers the handshake and every later request; starts thread `t1`. */
@@ -272,6 +272,33 @@ describe('codex app-server boot', () => {
     await handle.send('again')
     expect(marks.filter((m) => m.phase === 'delivered')).toHaveLength(1)
     expect(mcpTiming).toHaveBeenCalledTimes(1)
+    await handle.dispose()
+  })
+
+  it('the first send waits 1 s for the other servers once the app\'s own is up, however long one stays silent', async () => {
+    vi.useFakeTimers()
+    vi.stubEnv('TEMP_CODE_WARM_HARNESS', '0')
+    const turns: Frame[] = []
+    scripts.push((proc, frame) => {
+      if (frame.method === 'turn/start') turns.push(frame)
+      healthy(proc, frame)
+    })
+    const handle = await codexDriver.start(ctx())
+    const status = (name: string, state: string): void => {
+      spawned[0].stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'mcpServer/startupStatus/updated', params: { name, status: state } }) + '\n')
+    }
+    status('app', 'starting')
+    status('silent', 'starting')
+    const sent = handle.send('hello')
+    await vi.advanceTimersByTimeAsync(5_000)
+    // The app's own tools are waited for.
+    expect(turns).toHaveLength(0)
+    status('app', 'ready')
+    await vi.advanceTimersByTimeAsync(MCP_REST_MS - 1)
+    expect(turns).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(1)
+    await sent
+    expect(turns).toHaveLength(1)
     await handle.dispose()
   })
 
