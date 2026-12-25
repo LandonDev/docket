@@ -334,7 +334,9 @@ export function planView(answer: PlanAnswer | null | undefined, facts: PlanFacts
     } else if (!roundRuns && (rows.length || round.note?.trim())) {
       const hold = hostRound.get(round.id);
       const before = index > 0 && runs(rounds[index - 1]!.id);
-      const on = before ? (hold?.holding ?? []).flatMap((id) => (byId.get(id) ? [byId.get(id)!.title] : [])) : [];
+      // The few that alone hold it, once others of the round before are done; else the round itself is what it waits for.
+      const holding = hold?.holding ?? [];
+      const on = before && holding.length < threads.filter((thread) => thread.round === rounds[index - 1]!.id).length ? holding.flatMap((id) => (byId.get(id) ? [byId.get(id)!.title] : [])) : [];
       const starts = startsWords(round.begins, index, { above, asks: asks || !!host?.waitLine, held: hold?.state === "paused", on });
       // A plan of one round has no round to name: when it starts is its heading.
       next.push(section(round.id, title ?? starts, rows, { note: rows.length ? null : (round.note?.trim() ?? null), aside: title ? starts : null, phase: "next", kept }));

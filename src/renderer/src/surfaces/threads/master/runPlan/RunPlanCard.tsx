@@ -55,7 +55,7 @@ export function PlanLine({ view, open, held }: { view: PlanCardView; open: boole
   return (
     <CollapsibleTrigger
       data-plan-line
-      render={<Button variant="ghost" size="sm" className="w-full min-w-0 justify-start gap-2 px-2 text-[13px] font-normal aria-expanded:bg-transparent aria-expanded:hover:bg-foreground/5" />}
+      render={<Button variant="ghost" size="sm" className="w-full min-w-0 justify-start gap-2 px-1 text-[13px] font-normal aria-expanded:bg-transparent aria-expanded:hover:bg-foreground/5" />}
     >
       <ChevronRight aria-hidden className={cn("size-3 shrink-0 text-muted-foreground", DISCLOSURE_CHEVRON, open && "rotate-90")} />
       <span className="shrink-0 font-medium">Run plan</span>
@@ -76,7 +76,7 @@ export function PlanBody({ view, onPress, className }: { view: PlanCardView; onP
   const past = view.past.reduce((n, one) => n + one.rows.length, 0);
   const pastOpen = alone || folds.open.has("past");
   return (
-    <div data-run-plan className={cn("@container/plan mt-1 overflow-hidden rounded-xl border border-border bg-card text-card-foreground", className)}>
+    <div data-run-plan className={cn("@container/plan mt-1 mb-2 overflow-hidden rounded-xl border border-border bg-card text-card-foreground", className)}>
       <div ref={edges} className={cn("max-h-[min(32rem,50vh)] overflow-x-hidden overflow-y-auto", OVERFLOW_FADE_Y_EDGE)}>
         {view.note ? <p className="border-b border-border px-3 py-2 text-[13px] leading-5 text-pretty text-muted-foreground">{view.note}</p> : null}
         {view.now.map((one) => (

@@ -7,8 +7,8 @@ this is the short one.
   starts each thread itself (docs/agents/run-plan.md). Titles alone stay the
   board's list of what is coming. Once turned on (`setPlanFirst`, off in
   this build), a master that keeps a run plan is refused its own
-  `app_start_thread` (`planFirstRefusal`): new work is an addition that
-  waits for his press, Away or not.
+  `app_start_thread` (`planFirstRefusal`); off, a thread it starts itself
+  joins the plan.
 - **Archive and restore.** The host handles a direct archive in
   `sessions.ts` and `masterArchive.ts`. It checks each batch root, including
   sub-masters and members on other computers. The desktop and phone ask for
@@ -2480,67 +2480,46 @@ callers), `localCaller.test.ts` (the door).
 
 ## The run plan card
 
-Slice P2 of plans/r7-run-plan.md, look A ("Table of rounds") of
-reports/r7-run-plan-card-looks.md. A master proposes a run plan with
-`plan_threads`; the card shows it on the master's page and carries the
-press that starts it where it waits for him. The host keeps the plan and decides what starts
-(docs/agents/run-plan.md); the card reads and presses, nothing more.
+A master's plan on its page (docs/agents/run-plan.md): one card for Classic and
+One Docket, surfaces/threads/master/runPlan/. It shows and it opens; it presses
+nothing. He steers the plan by telling the master.
 
-- **Where.** A shared part of the master's page, so Classic and One Docket
-  draw the same card: surfaces/threads/master/runPlan/. One Docket's page
-  draws it in its slot under the board's head: OneApp binds `MasterPlanSlot`
-  with `bindRunPlan`, and MasterView hands the slot the batch's facts
-  (`PlanSlotContext`). Classic draws it at the head of the master's
-  transcript, on the transcript's column (`withPlanHead`); a pane that did
-  not split its chat gives it the composer's top edge instead. Classic
-  imports nothing from oneDocket/.
-- **What it reads.** `runPlan.get` on mount and on each new link session,
-  again on a `run-plan` push that names another rev (usePlan.ts). The
-  answer's `view` holds the host's states; a host that sends none leaves
-  `readAlone` to read the same from the document. Beside it the window
-  lays what it knows of the batch: the recipe and review bar of the
-  master's standing rules (`effectiveOf`), the end steps, the computers'
-  names (planModel.ts, pure, under test).
-- **A plan that begins by itself** (run-plan.md "Beginning") arrives started and folded; Start is drawn only where
-  it waits for him. One that waits for the batch above its master stands folded too: round one reads "With the batch above" (the answer's `begins`).
-- **How it reads.** Columns Thread, Model, Review, Computer. A heading per
-  round, with its count and when it starts: With Start, When round N is
-  done, On your word; a plan of one round has no heading. A round of more
-  than eight threads lists threads that run the same way (kind, model,
-  review, computer) as one group row that opens. "At the end" in the foot
-  names the end steps. Under 560px of its own width each row is two lines,
-  the name over its facts as one sentence; a container query picks the
-  shape, so the first paint is right.
-- **The presses.** Start sends `runPlan.start` with the rev he saw and
-  scope `all`; while several rounds wait for him, "Round 1 only" beside it
-  sends `{round}`. Once all is approved, a later round that waits on his
-  word offers "Start round N" (`runPlan.release`). After Start, a later
-  round's start words open a menu of Start now and Hold (`runPlan.hold`);
-  held, it reads On hold and offers Follow its rule. What the master added
-  to a running round is listed under its counts until he presses; the
-  host's one line of what waits (`waitLine`) rides in the card's facts and
-  on its folded line. A row off his ways carries the host's note under its
-  name (`notes`). A press holds every
-  other until the host answers; a spinner takes the label's place. A plan
-  that moved since he looked (`moved:`) is read again and the card says
-  "The plan changed while you looked. Check it and press again." Any other
-  refusal is said in the card in the host's words. A key that may not
-  press sees Start held (`useMayPress`; the host's `hisPress` is the wall).
-- **After Start.** A round that began is one line of counts (Needs you,
-  Working, In review) and how many of its threads are done; its threads
-  are the board's to show. A round that begins while the card is open
-  lands its counts with `.step-land`. Once nothing waits for his press the
-  card folds to one line (`PlanLine`); a press opens it, and a new thing
-  to press opens it again.
-- **Loading.** Most masters have no plan, so the card arrives with its
-  answer and draws nothing while none is proposed. Where a plan is known
-  to be there (`expected`), the card's bones are drawn from the 86-thread
-  sample while the first read is out.
-- **Left for later slices.** Every value is words here; slice P4 makes each
-  the look's quiet picker, adds the card's menu and drag. Warnings are the
-  host's words above the plan, read-only; slice P5 fills them and adds each
-  one's fix. Slice P6 moves the folded line to the board's head.
-- **In the transcript.** A `plan_threads` call reads "Proposed a plan",
-  "Added 2 threads" or "Changed the plan" (surfaces/appTool.ts).
-- **Pictures.** `bun run ui:preview src/renderer/src/surfaces/threads/master/runPlan/RunPlanCard.preview.tsx#RunPlanStates --shot`
-  (and `#RunPlanNarrow`): each state on made-up plans of 3 and 86 threads.
+- **Where.** One Docket's page draws it in its slot under the board's head:
+  OneApp binds `MasterPlanSlot` with `bindRunPlan`, and MasterView hands it what
+  the board knows of the batch (`PlanSlotContext`: the digests, what landed).
+  Classic draws it at the head of the master's transcript (`withPlanHead`).
+  Classic imports nothing from oneDocket/. A master with no plan and no thread
+  has no card.
+- **Folded, it is one line** (`PlanLine`, 28px, no box): its name, "4 of 9 done",
+  and one live fact: what needs him, else what stopped, else what runs, with the
+  count of the others. The whole line is the press. It stays in its place when the
+  plan opens beneath it, so nothing moves under the pointer; open, it keeps only
+  what needs him.
+- **One choice for every master** (`planOpen`, lib/threads/planFold.ts), kept in
+  the window's storage and in the appearance record (`runPlan`), as the Work log's
+  is: it holds across masters, pages, a restart, windows and his other computers.
+  Until he makes it, a plan that waits for him stands open and any other is the
+  line. After it, nothing opens or folds one but him.
+- **Open, it reads** (planModel.ts, pure, under test): what runs now, what comes
+  next and what it waits for, then the rounds that are done as one folded line.
+  A running round folds what was done before he opened the card; a thread that
+  finishes in front of him changes its mark and keeps its place. A thread the
+  master started itself stands in the round that ran then, or under "Outside the
+  rounds".
+- **One set of columns** (`PLAN_GRID`) for headings and rows: the glyph, the name,
+  the state's word, the model, the computer. What all of a round's threads share
+  is in its heading and in no row. Under 680px of its own width the model and the
+  computer go under the name. A round still to start with more than eight threads
+  lists them by kind, model and computer. A review shows only where the thread
+  asked for one of its own.
+- **States** are the board's own (`rowStateOf`, rowState.ts). A thread still to
+  start says only what its round's heading does not: Starting, Waiting and for
+  what, On hold, Could not start and why.
+- **A press on a row** opens its thread in the board's place, or as its own once it
+  left the board; one still to start opens its brief (`BriefDialog`).
+- **Only the row that changed is drawn again** (`ThreadLine`, a memo on what the row
+  says; `devRenders` counts them in the test).
+- **In the transcript.** A `plan_threads` call reads "Proposed a plan", "Added 2
+  threads", "Started the plan" or "Changed the plan" (surfaces/appTool.ts).
+- **Pictures.** `bun run ui:preview src/renderer/src/surfaces/threads/master/runPlan/RunPlanCard.preview.tsx#RunPlanStates --shot --fresh`
+  (and `#RunPlanLines`, `#RunPlanFailedRead`), on made-up plans.

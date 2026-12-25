@@ -397,7 +397,7 @@ he sends a message that still carries the draft's head line, the composer's `not
 calls the face's `onReturn` once, and her page opens on that answer; another Tell or an hour ends the wait.
 Her words in the draft (the quote, her order, the question) pass through `sealed` (shared/forward.ts), so a host
 tag a thread planted can never end his steer or pass for the host's framing, and a line that opens with "just go"
-gets the words in quotes (`breakGo`), so no draft can start a run plan. A second press leaves one draft. While the draft
+gets the words in quotes (`breakGo`). Its quoted lines keep it from being his word on a run plan (`ownWords`). A second press leaves one draft. While the draft
 waits, the answer's quiet line says "In the master's field"; her order shows on the control before the press. The
 wait ends at the send, an hour, or with the face when no page binds `onReturn`.
 It never sends: tell.ts writes a draft and nothing else, and her face's one call (`call`, client.ts) refuses every

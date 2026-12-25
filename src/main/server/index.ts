@@ -4327,14 +4327,16 @@ export async function startServer(
   const localRunFact = (masterId: string, s: SessionMeta): RunFact => {
     const owes = batchRuns.owesChecks(masterId, s)
     const at: RunFact['at'] = s.status === 'queued' && !s.archived ? 'queued' : registry.scheduler.afterState({ after: s.id }).met ? 'rest' : 'running'
-    return { at, lands: owes !== null, landed: (owes ?? 0) > 0 || batchRuns.hasLanded(masterId, s.id), sessionId: s.id, host: 'here', status: s.status, title: s.title, ...(s.archived ? { archived: true } : {}) }
+    // A turn that failed leaves its thread idle, the failure still to continue: the windows read that as failed.
+    const status = s.status === 'idle' && !s.archived && registry.get(s.id)?.treeCanContinue ? 'error' : s.status
+    return { at, lands: owes !== null, landed: (owes ?? 0) > 0 || batchRuns.hasLanded(masterId, s.id), sessionId: s.id, host: 'here', status, title: s.title, ...(s.archived ? { archived: true } : {}) }
   }
   /** The same by this host's record of a thread on another computer: the last state heard while that one is out of reach. */
   const farRunFact = (far: RemoteChildRecord): RunFact => {
     const rest = !far.pending && !far.placing && !far.landing && !far.resumes && (far.status === 'done' || far.status === 'idle')
     const at = far.pending || far.placing || far.status === 'queued' ? 'queued' : rest ? 'rest' : 'running'
     const stale = !rest && !crossHostAgents.hostsOnline().some((h) => h.id === far.environmentId)
-    return { at, lands: canLand(farFacts(far)), landed: !!far.landedSha, ...(stale ? { stale } : {}), sessionId: far.sessionId, host: far.environmentId, status: at === 'queued' ? 'queued' : far.status, title: far.title }
+    return { at, lands: canLand(farFacts(far)), landed: !!far.landedSha, ...(stale ? { stale } : {}), sessionId: far.sessionId, host: far.environmentId, status: at === 'queued' ? 'queued' : far.failed ? 'error' : far.stopped ? 'stopped' : far.status, title: far.title }
   }
   const runPlans = new RunPlans(new RunPlanStore(db), {
     now: () => Date.now(),

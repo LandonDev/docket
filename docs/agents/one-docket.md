@@ -1530,9 +1530,10 @@ this section is drawn or read.
   comes from a key. Folded, the fold control takes the working mark at the
   press and keeps it until the turn ends. A message sent into a running
   turn washes the same way; the sign is already there.
-- **The run plan card** binds into the slot under the board's head
-  (`bindRunPlan`); nothing is drawn while none is bound or none waits.
-  Nothing binds it on master yet.
+- **The run plan** binds into the slot under the board's head
+  (`bindRunPlan`, OneApp): one line, or open beneath it, by his one choice for
+  every master (master-threads.md "The run plan card"). A master with no thread
+  and no plan leaves the slot empty, with no gap.
 - **One fact once**: the status line names a master only when its card is
   off screen (`lineMaster`), so it never repeats the page in front; the
   faces' bodies carry no heading of their tab's name.

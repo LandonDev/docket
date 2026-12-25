@@ -15,6 +15,7 @@ import {
   type NeedsYou,
 } from "@server/shared/contract-batch";
 import type { BatchEta } from "@server/shared/contract-eta";
+import { judgedStatus } from "./rowBody";
 import { BOARD_GROUPS, boardGroupOf, waitOf, type BoardGroupId } from "./boardModel";
 import { archiveToasts, batchThreadId, names, type ArchiveWhich, type HostIdOf } from "./boardActions";
 import { loadToast } from "../../../components/ui/toaster";
@@ -1024,8 +1025,10 @@ function resetOf(meta: SessionMeta): number {
  * decision behind every row of the board and of the run plan (rowState.ts), so the two never say a thread stands
  * in two places. `down`: the batch cannot reach its computer.
  */
-export function rowPlace(meta: SessionMeta, digest: ReturnType<NonNullable<LayoutFacts["digestOf"]>>, facts: LayoutFacts, down: boolean): { group: BoardGroupId; wait: BoardWait | null; landing: string | undefined; blocks: boolean } {
+export function rowPlace(row: SessionMeta, digest: ReturnType<NonNullable<LayoutFacts["digestOf"]>>, facts: LayoutFacts, down: boolean): { group: BoardGroupId; wait: BoardWait | null; landing: string | undefined; blocks: boolean } {
   const { blocked } = facts;
+  const status = judgedStatus(row);
+  const meta = status === row.status ? row : { ...row, status };
   const landing = facts.landed?.find((id) => names(id, meta, facts.hostIdOf));
   const resolved = needEnds.thread(
     meta.status, meta.archived, landing ? (facts.landedAt?.[landing] ?? 0) : undefined,

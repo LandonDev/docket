@@ -498,6 +498,15 @@ Read the file a task touches before changing that subject.
 `tellMaster`, `SisterOptions`, `compactHer`, `Compactions`, `sisterContextCache`). Proof: `scripts/proof-sister.ts`.
 
 
+## The run plan
+The account is `docs/agents/run-plan.md`; the card, `docs/agents/master-threads.md` "The run plan card". Shared:
+src/shared/runPlan.ts (`RunPlan`, `RunFact`, `viewOf`, `waitLineOf`, `asksHim`, `stuckOn`, `ownWords`, `joinedViews`,
+`roundAt`, `tiesOf`, `startsItself`), contract-runplan.ts. Host: src/main/server/runPlan/ (index.ts `RunPlans.touch`;
+runner.ts `joined`, `tie`, `stuck`; tool.ts `proposePlan`, `startPlan`, `NO_WORD`; word.ts `hisWordAfter`; store.ts),
+server/index.ts `localRunFact`, `farRunFact`, `runPlansMoved`. Window: surfaces/threads/master/rowState.ts
+(`rowStateOf`), useMasterModel.ts `rowPlace`, rowBody.ts `judgedStatus`, master/runPlan/ (`planView`, `PLAN_GRID`,
+`PlanFold`, `PlanLine`, `PlanBody`, `BriefDialog`, `movedBy`, `useKnownPlan`), lib/threads/planFold.ts (`planOpen`).
+
 ## The master page (One Docket)
 The account is `docs/agents/one-docket.md` "The master page" and `docs/agents/master-threads.md` (`batch.log`).
 Host: src/main/server/batchLog.ts (`BatchLog`, `logStep`, `logRow`, `plainWords`, `saidText`, `LOG_ROWS_SQL`,

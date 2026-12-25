@@ -130,7 +130,7 @@ export function useBoundFaces(): Bound {
 function RunPlanSlot({ masterId, environmentId }: { masterId: string; environmentId: string }) {
   const Card = useBoundFaces().runPlan;
   return Card ? (
-    <div className="mx-auto w-full max-w-[1120px] shrink-0 px-2 empty:hidden" data-run-plan-slot>
+    <div className="mx-auto w-full max-w-[1120px] shrink-0 px-1 empty:hidden" data-run-plan-slot>
       <Card masterId={masterId} environmentId={environmentId} />
     </div>
   ) : null;
