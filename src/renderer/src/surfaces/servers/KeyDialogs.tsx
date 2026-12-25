@@ -108,17 +108,20 @@ export function NewKey({ env, state, call, onClose, on }: Shared & { on?: string
     setBusy(true);
     setError(null);
     const at = heldAt === HOME ? null : heldAt;
-    try {
-      const key = importing ? await call("servers.keys.import", { name: name.trim(), privateKey: text, heldAt: at, ...(phrase ? { passphrase: phrase } : {}) }) : await call("servers.keys.make", { name: name.trim(), kind, heldAt: at });
-      setText("");
-      setPhrase(null);
-      setMade(key);
-      if (picked.length) install.run(key.id, picked, use);
-    } catch (err) {
-      const code = codeOf(err);
-      if (code === "key-locked") setPhrase((typed) => typed ?? "");
-      setError({ code, words: lineOf(err) });
-    }
+    const asked = importing ? call("servers.keys.import", { name: name.trim(), privateKey: text, heldAt: at, ...(phrase ? { passphrase: phrase } : {}) }) : call("servers.keys.make", { name: name.trim(), kind, heldAt: at });
+    await asked.then(
+      (key) => {
+        setText("");
+        setPhrase(null);
+        setMade(key);
+        if (picked.length) install.run(key.id, picked, use);
+      },
+      (err: unknown) => {
+        const code = codeOf(err);
+        if (code === "key-locked") setPhrase((typed) => typed ?? "");
+        setError({ code, words: lineOf(err) });
+      },
+    );
     setBusy(false);
   };
 
@@ -260,18 +263,17 @@ function Facts({ keyRow: key, state, call, busy, setBusy, onStep, onClose }: Sha
   const [error, setError] = useState<string | null>(null);
   const at = placesOfKey(key.id, state).flatMap((id) => state.servers.find((s) => s.id === id) ?? []);
   const free = state.servers.some((s) => s.reachFrom === key.heldAt && !at.includes(s));
+  const change = async () => {
+    if (name.trim() !== key.name) await call("servers.keys.rename", { id: key.id, name: name.trim() });
+    if (phrase) await call("servers.secret.set", { of: { at: "key", id: key.id }, secret: phrase, keep });
+  };
   const save = async () => {
     setBusy(true);
     setError(null);
-    try {
-      if (name.trim() !== key.name) await call("servers.keys.rename", { id: key.id, name: name.trim() });
-      if (phrase) await call("servers.secret.set", { of: { at: "key", id: key.id }, secret: phrase, keep });
-      setBusy(false);
-      close?.(onClose);
-    } catch (err) {
-      setError(lineOf(err));
-      setBusy(false);
-    }
+    const why = await change().then(() => null, lineOf);
+    setBusy(false);
+    if (why !== null) setError(why);
+    else close?.(onClose);
   };
   const remove = async () => {
     const gone = await confirmAction({
@@ -373,14 +375,14 @@ function Replace({ keyRow, state, call, setBusy, onClose }: Shared & { keyRow: S
     setAt(serverIds);
     setBusy(true);
     setError(null);
-    try {
-      const { key, places } = await call("servers.keys.replace", { id: old.id, ...(other ? { with: other } : {}) });
-      const said = places.map((p): Place => ({ serverId: p.serverId, state: p.ok ? "done" : "failed", ...(p.error ? { error: p.error } : {}) }));
-      setAnswer((was) => [...was.filter((p) => !said.some((s) => s.serverId === p.serverId)), ...said]);
-      setNext(key.id === old.id ? null : key.id);
-    } catch (err) {
-      setError(lineOf(err));
-    }
+    await call("servers.keys.replace", { id: old.id, ...(other ? { with: other } : {}) }).then(
+      ({ key, places }) => {
+        const said = places.map((p): Place => ({ serverId: p.serverId, state: p.ok ? "done" : "failed", ...(p.error ? { error: p.error } : {}) }));
+        setAnswer((was) => [...was.filter((p) => !said.some((s) => s.serverId === p.serverId)), ...said]);
+        setNext(key.id === old.id ? null : key.id);
+      },
+      (err: unknown) => setError(lineOf(err)),
+    );
     setAt(null);
     setBusy(false);
   };

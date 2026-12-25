@@ -127,14 +127,10 @@ function JobsForm({
   const save = async () => {
     onBusy?.(true);
     setError(null);
-    try {
-      await call("servers.jobs.set", { of, jobs: some ? picked : null });
-      onBusy?.(false);
-      close?.(onClose);
-    } catch (err) {
-      setError(lineOf(err));
-      onBusy?.(false);
-    }
+    const why = await call("servers.jobs.set", { of, jobs: some ? picked : null }).then(() => null, lineOf);
+    onBusy?.(false);
+    if (why !== null) setError(why);
+    else close?.(onClose);
   };
   return (
     <>

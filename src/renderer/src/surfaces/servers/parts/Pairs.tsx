@@ -65,14 +65,10 @@ function LinkForm({ fromId, others, call, busy, setBusy, onClose }: { fromId: st
   const link = async () => {
     setBusy(true);
     setError(null);
-    try {
-      await call("servers.pairs.add", { fromId, toId, mode });
-      setBusy(false);
-      close?.(onClose);
-    } catch (err) {
-      setError(lineOf(err));
-      setBusy(false);
-    }
+    const why = await call("servers.pairs.add", { fromId, toId, mode }).then(() => null, lineOf);
+    setBusy(false);
+    if (why !== null) setError(why);
+    else close?.(onClose);
   };
   return (
     <>
