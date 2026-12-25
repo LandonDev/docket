@@ -9,6 +9,8 @@ import { ServersError, type ServersErrorCode } from '@shared/servers/words'
 /** SFTP's own answers. Everything a server has no number for (a full disk, a folder not empty) is `4`. */
 const CODES: Record<number, ServersErrorCode> = { 2: 'no-file', 3: 'no-permission', 6: 'dropped', 7: 'dropped' }
 export const FAILED = 4
+/** What a Windows server says of a folder this login may not open, and of a path that is no folder. */
+const BAD_MESSAGE = 5
 export const UNSUPPORTED = 8
 export const codeOf = (err: unknown): number | null => (typeof (err as { code?: unknown } | null)?.code === 'number' ? (err as { code: number }).code : null)
 
@@ -142,7 +144,11 @@ export class Sftp {
    * are asked for at once: 500 names cost three trips in place of seven.
    */
   async *folder(path: string): AsyncGenerator<NamedSeen[]> {
-    const handle = await this.ask<Buffer>(path, (cb) => this.raw.opendir(path, cb))
+    const handle = await new Promise<Buffer>((resolve, reject) => this.raw.opendir(path, (err, h) => (err ? reject(err) : resolve(h)))).catch(async (err) => {
+      if (codeOf(err) !== BAD_MESSAGE) throw farError(err, path, this.on)
+      const there = await this.look(path).catch(() => null)
+      throw new ServersError(there?.kind === 'folder' ? 'no-permission' : 'no-file', { what: path, on: this.on })
+    })
     const asked: Promise<NamedSeen[] | null>[] = []
     let ahead = 2
     let over = false
