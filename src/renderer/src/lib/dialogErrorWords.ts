@@ -1,3 +1,4 @@
+import { mayHaveReached } from "./connection/transport";
 import { nameInLine } from "./hostWords";
 
 /**
@@ -34,8 +35,10 @@ export function dialogErrorWords(err: unknown, host?: string): string {
 /**
  * A send, steer or queued message the host refused after the field cleared, as the thread's system line:
  * the composer's own form ("Not sent: …", chrome/Composer.tsx `refusalWords`), the cause worded once.
+ * One that left and was never answered may stand on the host, so it is not called unsent: he would send it twice.
  */
 export function notSentWords(err: unknown, host?: string): string {
+  if (mayHaveReached(err)) return `${host || "Its host"} may have it: it stopped answering. Look for it before you send it again.`;
   const why = dialogErrorWords(err, host);
   return why ? `Not sent: ${why}` : "Not sent";
 }

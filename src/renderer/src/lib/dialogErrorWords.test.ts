@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { ConnectionLostError, TimeoutError } from "./connection/transport";
 import { dialogErrorWords, notSentWords } from "./dialogErrorWords";
 
 describe("dialogErrorWords", () => {
@@ -38,7 +39,10 @@ describe("dialogErrorWords", () => {
 
   it("words a send the host refused after the field cleared in the composer's form, never the host's raw text", () => {
     expect(notSentWords(new Error("not connected"), "The box")).toBe("Not sent: The box is not connected. Try again once it is back.");
-    expect(notSentWords(new Error("connection closed"))).toBe("Not sent: Its host is not connected. Try again once it is back.");
+    expect(notSentWords(new ConnectionLostError("not connected"), "The box")).toBe("Not sent: The box is not connected. Try again once it is back.");
+    // It left and was never answered: the host may have it.
+    for (const lost of [new ConnectionLostError("connection closed"), new TimeoutError("session.send", 30_000)])
+      expect(notSentWords(lost, "The box")).toBe("The box may have it: it stopped answering. Look for it before you send it again.");
     expect(notSentWords(new Error("The server did not queue the message"), "The box")).toBe("Not sent: The server did not queue the message");
     expect(notSentWords(undefined)).toBe("Not sent");
     // shell/AppShell.tsx's three catches (queue, steer, send) all take this form.
