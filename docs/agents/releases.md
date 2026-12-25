@@ -27,7 +27,10 @@ for an older release shows “No release notes for this version”.
     vitest row is `whenAsked`: a plain tier run skips it with a note, and
     only `--full` or `--only vitest` runs the whole suite. The whole suite
     is the building thread's job, in its own worktree, before it lands;
-    the gate no longer runs it a second time on every landing. The
+    the gate no longer runs it a second time on every landing. Every vitest
+    run keeps its temp files in one folder, `<temp>/vt/<pid>`
+    (`vt-<user>` on Linux; scripts/lib/testRunFolder.ts), and removes it at the end; the next run
+    removes one a killed run left. The
     `guards` row runs `GUARD_TESTS`. Since round eight it holds the walls
     a new contract method must be named at: remote/fence.test.ts,
     shared/ownCaps.test.ts and work/fence.test.ts, each red on the

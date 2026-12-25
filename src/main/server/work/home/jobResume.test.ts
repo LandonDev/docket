@@ -81,6 +81,8 @@ const status = (id: string) => store.getSession(id)?.status
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'job-resume-'))
+  // A thread's own worktree is made under the home folder.
+  vi.stubEnv('HOME', root)
   sends.clear()
   lifeos = 'connected'
   db = openDb(join(root, 'test.db'))
@@ -103,6 +105,7 @@ afterEach(async () => {
   host.work.close()
   await host.registry.close()
   db.close()
+  vi.unstubAllEnvs()
   rmSync(root, { recursive: true, force: true })
 })
 
