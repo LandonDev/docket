@@ -20,6 +20,7 @@ import { NO_ANSWER } from "../../lib/connection/openRead";
 import { loadTabGroupLabels, resolveTabGroupLabel } from "../../lib/tabGroups";
 import { sessionStore, useSessionMetas } from "../../lib/tcserver/store";
 import { useProjects, useWorkspaces, workspaceLabelKey } from "../../lib/tcserver/workspaces";
+import { LoadingLine } from "../SurfaceSkeleton";
 import { SettingSection } from "./parts/SettingRow";
 
 /**
@@ -200,7 +201,7 @@ export function ArchivePage({
             <PageEmpty>No archived threads</PageEmpty>
           )
         ) : shown.length === 0 ? (
-          <PageEmpty>No archived thread matches</PageEmpty>
+          waiting ? null : <PageEmpty>No archived thread matches</PageEmpty>
         ) : (
           shown.slice(0, limit).map((meta) => (
             <PageRow
@@ -220,6 +221,8 @@ export function ArchivePage({
             </Button>
           </div>
         ) : null}
+        {/* Rows stand while a list is still on its way: they are not all of it. */}
+        {waiting && archived.length > 0 ? <LoadingLine label="Loading the rest" /> : null}
       </SettingSection>
 
       {deleting ? (
