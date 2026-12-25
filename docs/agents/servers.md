@@ -115,6 +115,12 @@ crypto. `scripts/shippedDeps.test.ts` holds it.
 `<its own program> --docket-servers`. boot.ts then opens no window, takes no lock, moves no data, waits for Electron's
 ready and requires `out/main/serversServiceProcess.js`, which starts at once (names: service.ts).
 
+**On a Mac it runs from a copy of that program** (`macProgram.ts`), made anew at each start in `program/` of its folder:
+the program and what its signature covers, the rest linked. macOS knows a running app by its program file, so a service
+run out of Docket.app was Docket to it: after a quit Finder, the Dock and `open` answered with the service and opened
+nothing (release 571; `open -n -a Docket` opened it all the same). One that an older Docket started so is replaced once
+nothing is open in it, and ends at the latest as this Docket quits, with the shells in it.
+
 **When it goes** (`engine/run.ts`). When Docket sends `end`, or its unit stops; when its folder is gone; where nobody
 keeps it (a Mac, a PC, an isolated copy), 10 minutes after the last Docket left with nothing open; and on the box, when
 root has put other code in its file and nothing is open. It outlives Docket otherwise. A second one in the same folder
