@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { compiled } from '../compiled'
 import type { Capability, Principal } from '@shared/capabilities'
 import {
   REKEY_TTL_MS,
@@ -112,7 +113,7 @@ export class Rekeys {
   }
 
   private liveRow(envId: string): RekeyRow | null {
-    return (this.db.prepare(`SELECT * FROM device_rekeys WHERE env_id = ? AND phase IN ('offered', 'claimed') ORDER BY started_at DESC LIMIT 1`).get(envId) as RekeyRow | undefined) ?? null
+    return (compiled(this.db, `SELECT * FROM device_rekeys WHERE env_id = ? AND phase IN ('offered', 'claimed') ORDER BY started_at DESC LIMIT 1`).get(envId) as RekeyRow | undefined) ?? null
   }
 
   /** Whether a key is the full key of a swap under way for this env id: it still registers as that computer. */

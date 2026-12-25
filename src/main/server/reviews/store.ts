@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { compiled } from '../compiled'
 import { reviewOpen, type Review, type ReviewFinding, type ReviewRound, type ReviewSeat, type ReviewsListParams, type ReviewState, type ReviewSummary, type WorkKind } from '@shared/contract-reviews'
 import { registerMoveModule, tableMoveModule } from '../sessionMove'
 
@@ -168,8 +169,8 @@ export function createReviewStore(db: DatabaseSync): ReviewStore {
 
   const whole = (r: Row): Review => {
     const id = String(r.id)
-    const seats = (db.prepare('SELECT * FROM review_seats WHERE review_id = ? ORDER BY round, seat').all(id) as Row[]).map(seatOfRow)
-    const rounds = (db.prepare('SELECT * FROM review_rounds WHERE review_id = ? ORDER BY n').all(id) as Row[]).map(
+    const seats = (compiled(db, 'SELECT * FROM review_seats WHERE review_id = ? ORDER BY round, seat').all(id) as Row[]).map(seatOfRow)
+    const rounds = (compiled(db, 'SELECT * FROM review_rounds WHERE review_id = ? ORDER BY n').all(id) as Row[]).map(
       (q): ReviewRound => ({
         n: Number(q.n),
         head: String(q.head),
@@ -181,7 +182,7 @@ export function createReviewStore(db: DatabaseSync): ReviewStore {
         seats: seats.filter((s) => s.round === Number(q.n))
       })
     )
-    const findings = (db.prepare('SELECT * FROM review_findings WHERE review_id = ? ORDER BY round, kind, id').all(id) as Row[]).map(findingOfRow)
+    const findings = (compiled(db, 'SELECT * FROM review_findings WHERE review_id = ? ORDER BY round, kind, id').all(id) as Row[]).map(findingOfRow)
     return assemble(r, rounds, findings)
   }
 
@@ -417,18 +418,18 @@ export function createReviewStore(db: DatabaseSync): ReviewStore {
       })
     },
     openFor(sessionId, kind) {
-      const row = db.prepare(`SELECT * FROM reviews WHERE session_id = ? AND ${OPEN}${kind ? ' AND work_kind = ?' : ''} ORDER BY created_at DESC LIMIT 1`).get(sessionId, ...(kind ? [kind] : [])) as Row | undefined
+      const row = compiled(db, `SELECT * FROM reviews WHERE session_id = ? AND ${OPEN}${kind ? ' AND work_kind = ?' : ''} ORDER BY created_at DESC LIMIT 1`).get(sessionId, ...(kind ? [kind] : [])) as Row | undefined
       return row ? whole(row) : null
     },
     newestFor(sessionId) {
-      const row = db.prepare('SELECT * FROM reviews WHERE session_id = ? ORDER BY created_at DESC LIMIT 1').get(sessionId) as Row | undefined
+      const row = compiled(db, 'SELECT * FROM reviews WHERE session_id = ? ORDER BY created_at DESC LIMIT 1').get(sessionId) as Row | undefined
       return row ? whole(row) : null
     },
     openAll() {
       return wholeMany(db.prepare(`SELECT * FROM reviews WHERE ${OPEN} ORDER BY created_at`).all() as Row[])
     },
     seatOf(reviewerId) {
-      const row = db.prepare('SELECT review_id, round, seat, state FROM review_seats WHERE reviewer_id = ? ORDER BY round DESC LIMIT 1').get(reviewerId) as Row | undefined
+      const row = compiled(db, 'SELECT review_id, round, seat, state FROM review_seats WHERE reviewer_id = ? ORDER BY round DESC LIMIT 1').get(reviewerId) as Row | undefined
       return row ? { reviewId: String(row.review_id), round: Number(row.round), seat: Number(row.seat), state: String(row.state) as ReviewSeat['state'] } : null
     },
     trim(before) {
