@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { LaunchSnapshotWriter, buildLaunchSnapshot, launchSnapshotPath, readLaunchSnapshot, type LaunchSources } from './launchSnapshot'
+import { LaunchSnapshotWriter, buildLaunchSnapshot, launchSnapshotPath, paintsBeforeServer, readLaunchSnapshot, type LaunchSources } from './launchSnapshot'
+import { MIRROR_MAX_SESSIONS, type LaunchMirrorSnapshot } from '../shared/launchMirror'
 import {
+  LAUNCH_SNAPSHOT_MAX_BYTES,
   LAUNCH_THREAD_ROWS,
   parseLaunchSnapshot,
   screenThreadIds,
@@ -22,6 +24,19 @@ const layout = (active: string, ...tabs: [string, unknown][]): unknown => ({
 })
 const leaf = (id: string) => ({ type: 'leaf', id })
 const split = (...children: unknown[]) => ({ type: 'split', id: 'sp', dir: 'row', children, sizes: children.map(() => 1 / children.length) })
+
+/** A host's thread list: `count` threads of about a kilobyte each, as a busy computer's are. */
+const list = (count: number, hosts = ['local']): LaunchMirrorSnapshot => ({
+  environments: [],
+  hosts: hosts.map((environmentId) => ({
+    environmentId,
+    cursor: { seq: 1, generation: 'g' },
+    workspaces: [],
+    projects: [],
+    sessions: Array.from({ length: count }, (_, i) => ({ id: `${environmentId}-${i}`, archived: false, updatedAt: i, title: 't'.repeat(1_100) })),
+    writtenAt: 1
+  }))
+})
 
 const snapshot = (over: Partial<LaunchSnapshot> = {}): LaunchSnapshot => ({
   v: 1,
@@ -96,6 +111,25 @@ describe('serializeLaunchSnapshot', () => {
     expect(body).toMatchObject({ threads: [], windows: {} })
     expect(serializeLaunchSnapshot(heavy, 10)).toBeNull()
   })
+
+  it('keeps the thread list whole outside the ceiling, with the layouts and rows beside it: 4,000 threads', () => {
+    const big = snapshot({ mirror: list(MIRROR_MAX_SESSIONS, ['local', 'env_box']) })
+    const body = serializeLaunchSnapshot(big)
+    expect(Buffer.byteLength(body!, 'utf8')).toBeGreaterThan(LAUNCH_SNAPSHOT_MAX_BYTES)
+    expect(JSON.parse(body!)).toEqual(big)
+  })
+
+  it('still sheds the oldest rows first beside a list over the ceiling, and never the list', () => {
+    const heavy = rows('s1', 1, 40).map((r) => ({ ...r, event: { t: 'y'.repeat(500) } }))
+    const big = snapshot({ mirror: list(50), threads: [{ meta: { id: 's1' }, rows: heavy, moreBefore: false }] })
+    const read = parseLaunchSnapshot(JSON.parse(serializeLaunchSnapshot(big, 8_000)!), '1.0.5')
+    expect(read?.mirror).toEqual(big.mirror)
+    expect(read?.windows).toEqual(big.windows)
+    const thread = read!.threads[0]!
+    expect(thread.moreBefore).toBe(true)
+    expect(thread.rows.at(-1)?.seq).toBe(40)
+    expect(thread.rows[0]!.seq).toBeGreaterThan(1)
+  })
 })
 
 describe('buildLaunchSnapshot', () => {
@@ -127,11 +161,22 @@ describe('buildLaunchSnapshot', () => {
   })
 })
 
+describe('paintsBeforeServer', () => {
+  it('holds the server for the paint only with a layout and a thread list from the file or the database', () => {
+    const crashed = snapshot({ mirror: null })
+    expect(paintsBeforeServer(snapshot(), snapshot().mirror)).toBe(true)
+    expect(paintsBeforeServer(crashed, list(1))).toBe(true)
+    expect(paintsBeforeServer(crashed, null)).toBe(false)
+    expect(paintsBeforeServer(snapshot({ windows: {} }), list(1))).toBe(false)
+    expect(paintsBeforeServer(null, list(1))).toBe(false)
+  })
+})
+
 describe('the file', () => {
   it('reads what the writer wrote, renaming a whole file into place', () => {
     const dir = mkdtempSync(join(tmpdir(), 'launch-snapshot-'))
     const writer = new LaunchSnapshotWriter({ path: launchSnapshotPath(dir), collect: () => snapshot() })
-    expect(writer.flush()).toBe(true)
+    expect(writer.finish()).toBe(true)
     expect(readdirSync(dir)).toEqual(['launch-snapshot.json'])
     expect(readLaunchSnapshot(dir, '1.0.5')).toEqual(snapshot())
     expect(readLaunchSnapshot(dir, '1.0.4')).toBeNull()
@@ -144,12 +189,13 @@ describe('the file', () => {
     expect(readLaunchSnapshot(dir, '1.0.5')).toBeNull()
   })
 
-  it('writes once after a burst of touches, and flush writes at once', () => {
+  it('writes once after a burst of touches, without the list; the last write has it, and a touch after it writes nothing', () => {
     const timers: (() => void)[] = []
-    const write = vi.fn()
+    const write = vi.fn<(path: string, body: string) => void>()
+    const lists = (): (LaunchMirrorSnapshot | null)[] => write.mock.calls.map(([, body]) => (JSON.parse(body) as LaunchSnapshot).mirror)
     const writer = new LaunchSnapshotWriter({
       path: '/x/launch-snapshot.json',
-      collect: () => snapshot(),
+      collect: (whole) => snapshot({ mirror: whole ? list(1) : null }),
       write,
       rename: vi.fn(),
       setTimer: (fn) => (timers.push(fn), {}),
@@ -159,22 +205,27 @@ describe('the file', () => {
     writer.touch()
     expect(timers).toHaveLength(1)
     timers[0]()
-    expect(write).toHaveBeenCalledTimes(1)
+    expect(lists()).toEqual([null])
     writer.touch()
-    writer.flush()
+    expect(writer.finish()).toBe(true)
+    expect(lists()).toEqual([null, list(1)])
+    // A window's last save, or a signal after the quit, comes too late.
+    writer.touch()
+    expect(timers).toHaveLength(2)
+    expect(writer.finish()).toBe(false)
     expect(write).toHaveBeenCalledTimes(2)
   })
 
   it('never throws: a failed write leaves the last file', () => {
     const dir = mkdtempSync(join(tmpdir(), 'launch-snapshot-'))
     const path = launchSnapshotPath(dir)
-    new LaunchSnapshotWriter({ path, collect: () => snapshot() }).flush()
+    new LaunchSnapshotWriter({ path, collect: () => snapshot() }).finish()
     const before = readFileSync(path, 'utf8')
     const failing = new LaunchSnapshotWriter({ path, collect: () => snapshot({ version: '9' }), rename: () => { throw new Error('disk') } })
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    expect(failing.flush()).toBe(false)
+    expect(failing.finish()).toBe(false)
     error.mockRestore()
     expect(readFileSync(path, 'utf8')).toBe(before)
-    expect(new LaunchSnapshotWriter({ path, collect: () => null }).flush()).toBe(false)
+    expect(new LaunchSnapshotWriter({ path, collect: () => null }).finish()).toBe(false)
   })
 })

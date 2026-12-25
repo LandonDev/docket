@@ -15,9 +15,10 @@ import {
 
 /**
  * The launch snapshot's two ends in main (src/shared/launchSnapshot.ts): the boot shell reads it in one
- * `readFileSync` before any window, and the running server's half writes it whole, a little after each change it
- * hears of and once more as the app quits. A write goes to a file beside it and is renamed over it, so a crash
- * mid-write leaves the last whole file. This module imports nothing of the server: the shell loads it.
+ * `readFileSync` before any window, and the running server's half writes it, a little after each change it hears of
+ * (the layouts and the threads on screen: after a crash the database has the thread list) and once more, with the
+ * list, as the app quits. A write goes to a file beside it and is renamed over it, so a crash mid-write leaves the
+ * last whole file. This module imports nothing of the server: the shell loads it.
  */
 export const launchSnapshotPath = (userData: string): string => join(userData, LAUNCH_SNAPSHOT_FILE)
 
@@ -30,10 +31,15 @@ export function readLaunchSnapshot(userData: string, version: string, read: (pat
   }
 }
 
+/** The first window can paint before the server is up: it has a layout to paint, and a thread list from the file or
+ *  the database. With no list its paint waits for the server, so the server must not wait for the paint (index.ts). */
+export const paintsBeforeServer = (launch: LaunchSnapshot | null, list: LaunchMirrorSnapshot | null): boolean =>
+  !!launch && !!list && Object.keys(launch.windows).length > 0
+
 export type LaunchSnapshotWriterDeps = {
   path: string
-  /** What the file should hold now; null writes nothing (no server yet). */
-  collect(): LaunchSnapshot | null
+  /** What the file should hold now, with the thread list only when `whole`; null writes nothing (no server yet). */
+  collect(whole: boolean): LaunchSnapshot | null
   write?(path: string, body: string): void
   rename?(from: string, to: string): void
   /** The wait after a change before the write, so a burst of saves writes once. */
@@ -42,9 +48,10 @@ export type LaunchSnapshotWriterDeps = {
   clearTimer?(timer: unknown): void
 }
 
-/** A debounced whole-file writer: `touch` after a change, `flush` before the app goes. */
+/** A debounced writer: `touch` after a change, `finish` as the app goes. */
 export class LaunchSnapshotWriter {
   private timer: unknown = null
+  private finished = false
   private readonly delayMs: number
 
   constructor(private readonly deps: LaunchSnapshotWriterDeps) {
@@ -52,23 +59,31 @@ export class LaunchSnapshotWriter {
   }
 
   touch(): void {
-    if (this.timer) return
+    if (this.timer || this.finished) return
     const timer = (this.deps.setTimer ?? setTimeout)(() => {
       this.timer = null
-      this.flush()
+      this.write(false)
     }, this.delayMs)
     timer.unref?.()
     this.timer = timer
   }
 
-  /** Writes now, synchronously; a pending touch is folded in. Never throws: a failed write leaves the last file. */
-  flush(): boolean {
+  /** The last write, now and synchronously, with the thread list: a clean quit leaves the database no `-wal`, so the
+   *  next boot reads the list here alone (bootMirror.ts). A later touch would strip it again and writes nothing. */
+  finish(): boolean {
+    if (this.finished) return false
+    this.finished = true
     if (this.timer) {
       ;(this.deps.clearTimer ?? ((t) => clearTimeout(t as NodeJS.Timeout)))(this.timer)
       this.timer = null
     }
+    return this.write(true)
+  }
+
+  /** Never throws: a failed write leaves the last file. */
+  private write(whole: boolean): boolean {
     try {
-      const snapshot = this.deps.collect()
+      const snapshot = this.deps.collect(whole)
       if (!snapshot) return false
       const body = serializeLaunchSnapshot(snapshot)
       if (body === null) return false

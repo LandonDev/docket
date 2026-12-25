@@ -73,8 +73,6 @@ export type ShellHooks = {
   dbPath: string
   /** Work is on for this host, as the launch snapshot or the boot's mirror read said. */
   workOn: boolean
-  /** The boot read the mirror: the server's forgets the hosts no longer saved. */
-  bootMirrorRead: boolean
   windowUp: Promise<void>
   /** The running server, for the handlers that wait for it (the shell resolves it in serverUp). */
   serverUp: Promise<RunningServer>
@@ -383,20 +381,19 @@ export function serverMirror(running: RunningServer): LaunchMirrorSnapshot {
     ...(row.keyId !== undefined ? { keyId: row.keyId } : {}),
     ...(row.platform ? { platform: row.platform } : {})
   }))
-  const hosts = running.launchMirror.read(['local', ...environments.map((row) => row.id)])
-  return { environments, hosts } satisfies LaunchMirrorSnapshot
+  return running.launchMirror.snapshot(environments)
 }
 
 /** The launch snapshot's writer over the running server's reads (launchSnapshot.ts). */
 function snapshotWriter(running: RunningServer): LaunchSnapshotWriter {
   return new LaunchSnapshotWriter({
     path: launchSnapshotPath(app.getPath('userData')),
-    collect: () => {
+    collect: (whole) => {
       const { slots, focused } = launchSlots()
       return buildLaunchSnapshot({
         version: app.getVersion(),
         workOn: running.workSwitch.enabled(),
-        mirror: serverMirror(running),
+        mirror: whole ? serverMirror(running) : null,
         slots,
         focused,
         layout: (slot) => {
@@ -423,10 +420,10 @@ export function onServerUp(running: RunningServer): void {
   const { headless } = hooks
   bootMark('server-returned')
   server = running
-  // The boot's read answered without forgetting the hosts no longer saved: the server's mirror forgets them now.
-  // Best effort: a failed delete must not skip the accounts pages, appshots or the rest below.
-  if (hooks.bootMirrorRead) forgetUnsavedHosts(running.launchMirror, () => ['local', ...listEnvironments(running.store).map((row) => row.id)])
   if (!headless) {
+    // No read of the mirror forgets a host: the ones no longer saved leave it here, once a run.
+    // Best effort: a failed delete must not skip the accounts pages, appshots or the rest below.
+    forgetUnsavedHosts(running.launchMirror, () => ['local', ...listEnvironments(running.store).map((row) => row.id)])
     // Master's release.json again when a window comes forward after fifteen idle minutes (deployDrift.ts).
     app.on('browser-window-focus', () => {
       running.masterRelease.focus()
@@ -512,8 +509,8 @@ export function quitting(): void {
 
 function shutDown(): void {
   flushCompileCache()
-  // The next launch paints from what is on screen now.
-  snapshot?.flush()
+  // The next launch paints from what is on screen now, and from the thread list as it stands.
+  snapshot?.finish()
   // His own quit clears the keeper's marker; a shutdown, an install or a restart keeps it.
   keeper?.quitting({ installs: installsOnQuit() })
   // A downloaded release installs on this quit (Squirrel does that on its
@@ -552,7 +549,7 @@ export function exiting(): void {
 
 /** A signal: threads mid-turn are recorded, then every helper and terminal goes. */
 export function signalled(): void {
-  snapshot?.flush()
+  snapshot?.finish()
   recordResumeAfterBoot()
   releaseGateway()
   killAllPtys()

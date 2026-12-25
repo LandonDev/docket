@@ -2,14 +2,16 @@ import type { LaunchMirrorSnapshot } from './launchMirror'
 
 /**
  * What a window paints from before main has loaded the server (docs/agents/launch-mirror.md "The launch
- * snapshot"): one file in userData, written whole by the running server's half of main and read by the boot shell
- * in one `readFileSync`. The launch mirror, each window slot's saved layout, and the last rows of the threads on
- * screen, so the first frame shows the thread he left, not a splash. Written only from what the database holds;
+ * snapshot"): one file in userData, written by the running server's half of main and read by the boot shell
+ * in one `readFileSync`. Each window slot's saved layout and the last rows of the threads on screen, so the first
+ * frame shows the thread he left, not a splash; and, from the write at quit alone, the launch mirror (the boot reads
+ * the database's after a crash). Written only from what the database holds;
  * a missing, torn, foreign-version or oversized file is no snapshot, and the boot reads the database as before.
  */
 export const LAUNCH_SNAPSHOT_FILE = 'launch-snapshot.json'
 export const LAUNCH_SNAPSHOT_VERSION = 1
-/** The file's ceiling: rows are shed oldest first to fit, then whole threads. */
+/** The ceiling of all but the mirror, which has its own (`MIRROR_MAX_SESSIONS` a host): rows are shed oldest first to
+ *  fit, then whole threads, then the layouts. */
 export const LAUNCH_SNAPSHOT_MAX_BYTES = 2_000_000
 /** Rows kept per thread: enough to fill a tall window; the rest folds in behind them once the server answers. */
 export const LAUNCH_THREAD_ROWS = 60
@@ -33,6 +35,7 @@ export type LaunchSnapshot = {
   version: string
   /** Work is on for this host: its code loads with the server, not after the window. */
   workOn: boolean
+  /** The thread list, from the write at quit; null in every other. */
   mirror: LaunchMirrorSnapshot | null
   /** Each window slot's saved layout, as `workspace.getSnapshot { window }` answers it. */
   windows: Record<string, unknown>
@@ -88,12 +91,14 @@ export function screenThreadIds(windows: Record<string, unknown>, first: string 
   return ids.slice(0, limit)
 }
 
-/** The body to write: within `maxBytes`, shedding each thread's oldest rows, then whole threads, then the
- *  layouts and the mirror; null when even the bare record does not fit. */
+/** The body to write: all but the mirror within `maxBytes`, shedding each thread's oldest rows, then whole threads,
+ *  then the layouts, and never the mirror; null when even the bare record does not fit. */
 export function serializeLaunchSnapshot(snapshot: LaunchSnapshot, maxBytes = LAUNCH_SNAPSHOT_MAX_BYTES): string | null {
+  const { mirror } = snapshot
   const fits = (s: LaunchSnapshot): string | null => {
-    const out = JSON.stringify(s)
-    return Buffer.byteLength(out, 'utf8') <= maxBytes ? out : null
+    const out = JSON.stringify({ ...s, mirror: null })
+    if (Buffer.byteLength(out, 'utf8') > maxBytes) return null
+    return mirror ? JSON.stringify(s) : out
   }
   const whole = fits(snapshot)
   if (whole) return whole
@@ -111,5 +116,5 @@ export function serializeLaunchSnapshot(snapshot: LaunchSnapshot, maxBytes = LAU
   }
   const bare = fits({ ...snapshot, threads: [] })
   if (bare) return bare
-  return fits({ ...snapshot, threads: [], windows: {} }) ?? fits({ ...snapshot, threads: [], windows: {}, mirror: null })
+  return fits({ ...snapshot, threads: [], windows: {} })
 }

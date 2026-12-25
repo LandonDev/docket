@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { forgetUnsavedHosts, readBootMirror } from './bootMirror'
 import { openDb, Store } from './server/db'
+import { LaunchSnapshotWriter, launchSnapshotPath, paintsBeforeServer, readLaunchSnapshot } from './launchSnapshot'
 import { LaunchMirror } from './server/launchMirror'
 
 let dir: string
@@ -72,6 +73,32 @@ describe('the boot read of the launch mirror', () => {
     expect(mirror.hostIds()).toEqual(['env_mini'])
     expect(forgetUnsavedHosts(mirror, () => ['local'])).toBe(true)
     expect(mirror.hostIds()).toEqual([])
+  })
+
+  it('a boot after a crash paints from the file’s layouts and the database’s list; after a clean quit, from the file alone', async () => {
+    const path = await seeded()
+    const mirror = new LaunchMirror(writer!)
+    const timers: (() => void)[] = []
+    const file = new LaunchSnapshotWriter({
+      path: launchSnapshotPath(dir),
+      collect: (whole) => ({ v: 1, version: '1', workOn: false, mirror: whole ? mirror.snapshot([]) : null, windows: { main: { tabs: [] } }, threads: [] }),
+      setTimer: (fn) => (timers.push(fn), {}),
+      clearTimer: () => {}
+    })
+    file.touch()
+    timers[0]!()
+    // killed here: the write-ahead log is still there
+    const crashed = readLaunchSnapshot(dir, '1')
+    const fromDatabase = readBootMirror(path).snapshot
+    expect(crashed?.mirror).toBeNull()
+    expect(fromDatabase?.hosts[0]?.sessions.map((s) => s.id)).toEqual(['b', 'a'])
+    expect(paintsBeforeServer(crashed, fromDatabase)).toBe(true)
+    // quit instead: the database closes clean and answers nothing, and the file has the list
+    file.finish()
+    writer!.close()
+    writer = null
+    expect(readBootMirror(path).snapshot).toBeNull()
+    expect(readLaunchSnapshot(dir, '1')?.mirror).toEqual(fromDatabase)
   })
 
   it('says whether Work is on for this host, so its code loads at once only then', async () => {

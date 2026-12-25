@@ -70,13 +70,23 @@ describe('LaunchMirror', () => {
     expect(mirror.read().map((h) => h.environmentId)).toEqual(['local'])
   })
 
-  it('read with a keep-set forgets the hosts that are no longer saved', async () => {
+  it('a snapshot answers the saved hosts and the far computers riding them, and deletes nothing', async () => {
     const mirror = open()
+    const routes = [{ url: 'wss://box.example/ws', kind: 'tunnel' as const }]
+    const box = { id: 'box', name: 'The box', routes }
+    const mini = { id: 'mini', name: 'Mac mini', routes, via: 'box' }
     await mirror.write({ environmentId: 'local', upserts: [summary('a', 1)] })
-    await mirror.write({ environmentId: 'gone', upserts: [summary('b', 1)] })
-    const hosts = mirror.read(['local', 'other'])
-    expect(hosts.map((h) => h.environmentId)).toEqual(['local'])
-    expect(mirror.hostIds()).toEqual(['local'])
+    await mirror.write({ environmentId: 'box', upserts: [summary('b', 1)] })
+    await mirror.write({ environmentId: 'mini', environment: mini, upserts: [summary('m', 1)] })
+    await mirror.write({ environmentId: 'gone', upserts: [summary('c', 1)] })
+    for (let i = 0; i < 2; i++) {
+      const got = mirror.snapshot([box])
+      expect(got.environments).toEqual([box, mini])
+      expect(got.hosts.map((h) => h.environmentId).sort()).toEqual(['box', 'local', 'mini'])
+    }
+    // With its box no longer saved the far computer is left out, and kept: only the server's start forgets.
+    expect(mirror.snapshot([]).hosts.map((h) => h.environmentId)).toEqual(['local'])
+    expect(mirror.hostIds().sort()).toEqual(['box', 'gone', 'local', 'mini'])
   })
 
   it('prunes archived summaries older than thirty days, keeps live ones however old', async () => {

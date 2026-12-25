@@ -3,6 +3,7 @@ import {
   farEnvironmentOf,
   MIRROR_ARCHIVED_KEEP_MS,
   MIRROR_MAX_SESSIONS,
+  type LaunchMirrorSnapshot,
   type MirrorCursor,
   type MirrorEnvironment,
   type MirrorHost,
@@ -72,15 +73,19 @@ export class LaunchMirror {
     return readFarEnvironments(this.db)
   }
 
-  /** Every mirrored host with its summaries, newest first. `keep` names the
-   *  hosts that still exist (local plus the saved environments); a host no
-   *  longer among them is forgotten on the way. */
-  read(keep?: Iterable<string>): MirrorHost[] {
-    if (keep) this.forgetExcept(keep)
-    return readMirrorHosts(this.db, keep)
+  /** Every mirrored host with its summaries, newest first. */
+  read(): MirrorHost[] {
+    return readMirrorHosts(this.db)
   }
 
-  /** Forget every mirrored host but these: the boot's read-only answer (src/main/bootMirror.ts) leaves this to the server. */
+  /** What a window paints from: `saved` and the far computers riding them, as the boot's own read answers it
+   *  (src/main/bootMirror.ts). It deletes nothing: only the start of the server forgets a host (`forgetUnsavedHosts`). */
+  snapshot(saved: readonly MirrorEnvironment[]): LaunchMirrorSnapshot {
+    const environments = [...saved, ...farOfSaved(this.farEnvironments(), saved.map((e) => e.id))]
+    return { environments, hosts: readMirrorHosts(this.db, ['local', ...environments.map((e) => e.id)]) }
+  }
+
+  /** Forget every mirrored host but these: the server's start alone (src/main/bootMirror.ts `forgetUnsavedHosts`). */
   forgetExcept(keep: Iterable<string>): void {
     const wanted = new Set(keep)
     for (const id of this.hostIds()) if (!wanted.has(id)) this.forget(id)

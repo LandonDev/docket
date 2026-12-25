@@ -17,9 +17,10 @@
   the server boots main answers the ask from its own read
   (src/main/bootMirror.ts: a read-only connection opened and closed before
   the server opens the database, which also says whether Work is on here);
-  once the server is up it answers from the server's connection, as before,
-  and the hosts no longer saved are forgotten then (best effort,
-  `forgetUnsavedHosts`). With no mirror to read (a first launch), or a WAL
+  once the server is up it answers from the server's connection, the same
+  hosts (`LaunchMirror.snapshot`: the saved ones and the far computers riding
+  them). No read deletes: the hosts no longer saved are forgotten once a run,
+  as the server comes up (best effort, `forgetUnsavedHosts`). With no mirror to read (a first launch), or a WAL
   file whose -wal or -shm is gone (a clean close: a read-only open would
   make them, `walSidecarsMissing`), the ask waits for the server; the file
   is never opened immutable. A server that does not start rejects the ask,
@@ -115,16 +116,29 @@
 
 - `<userData>/launch-snapshot.json` (src/main/launchSnapshot.ts, the shape
   and its checks in src/shared/launchSnapshot.ts) holds what the first
-  frame needs: the mirror, whether Work is on, each window slot's saved
-  layout, and the threads on screen (`LAUNCH_THREADS`, 2) with their newest
-  `LAUNCH_THREAD_ROWS` (60) rows, their meta and `moreBefore`. It is
+  frame needs: whether Work is on, each window slot's saved
+  layout, the threads on screen (`LAUNCH_THREADS`, 2) with their newest
+  `LAUNCH_THREAD_ROWS` (60) rows, their meta and `moreBefore`, and, after a
+  quit, the mirror. It is
   versioned by the record (`v`) and the app's version: another build's file
   is not read, and the boot falls back to the mirror's boot read.
-- The writer runs with the server (serverMain.ts): a whole-file write to a
-  temp file renamed over it, 250 ms after a mirror write or a window's
-  layout save (`launch-snapshot:touch`), and once more at quit. Over 2 MB
-  it sheds rows, then threads, then layouts, then the mirror. Only this
-  host's threads go in; a remote thread waits for its host as before.
+- The writer runs with the server (serverMain.ts), each write to a temp
+  file renamed over it. A routine one (`touch`) lands 250 ms after a mirror
+  write or a window's layout save (`launch-snapshot:touch`) and carries no
+  mirror: while threads work it runs about once a second, and nothing reads
+  it before the next launch. The last one (`finish`, at quit and on a
+  signal) carries the mirror too, and a later touch writes nothing. All but
+  the mirror stays under 2 MB, shedding rows, then threads, then layouts;
+  the mirror is never trimmed to fit (its own cap is 2,000 a host: a host
+  that resumes from its cursor never sends a trimmed thread again). Only
+  this host's threads go in; a remote thread waits for its host as before.
+- Where the first frame's list comes from. After a quit, the file: a clean
+  close leaves the database no `-wal`, so the boot read answers nothing.
+  After a crash or a kill, the file has none and the database's boot read
+  answers, at least as fresh, since each mirror write lands there first.
+  The server waits for the first paint only with a layout and a list from
+  one of the two (`paintsBeforeServer`): with no list the paint itself
+  waits for the server, so it starts at once.
 - The shell reads it before any window; a window asks once
   (`readLaunchSnapshot`, answered null once the server is up). main.tsx
   paints the mirror, then `hydrateFromLaunchSnapshot`

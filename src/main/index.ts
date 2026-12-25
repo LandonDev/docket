@@ -33,7 +33,7 @@ import { queueWorkHandoff, registerWorkHandoff } from './workHandoff'
 import { holdSetupLink, SETUP_SCHEME, setupLinkOfArgv, setupLinkOfUrl } from './server/devices/setup/launchLink'
 import { APP_USER_MODEL_ID, localUserData } from './windowFrame'
 import { APP_NAME } from '../shared/appName'
-import { readLaunchSnapshot } from './launchSnapshot'
+import { paintsBeforeServer, readLaunchSnapshot } from './launchSnapshot'
 import type { LaunchSnapshot } from '../shared/launchSnapshot'
 import { BOOT_HANDLERS, LAUNCH_FIRST_PAINT, LAUNCH_SNAPSHOT_READ, WINDOW_SECRET } from '../shared/bootChannels'
 import { windowSecretFor } from './windowSecret'
@@ -238,7 +238,7 @@ void bootDesktop<RunningServer>({
     launch = readLaunchSnapshot(app.getPath('userData'), app.getVersion())
     bootMark('launch-snapshot', `${Date.now() - t0}ms ${launch ? `threads=${launch.threads.length}` : 'none'}`)
     if (launch?.mirror) return
-    // No snapshot, or one with no mirror: the database's own read-only read, as before there was a snapshot.
+    // No snapshot, or one with no mirror (the app did not quit cleanly): the database's own read-only read.
     const { readBootMirror } = await import('./bootMirror')
     const t1 = Date.now()
     bootRead = readBootMirror(dbPath())
@@ -252,8 +252,9 @@ void bootDesktop<RunningServer>({
   },
   startServer: async (windowUp) => {
     // The first frame comes first: the server's half compiles once it is painted, or a short wait after the window is
-    // up. With no saved layout to paint from, the window needs the server for its first frame: it loads at once.
-    if (!headless && launch && Object.keys(launch.windows).length > 0) {
+    // up. With no saved layout to paint, or no thread list from the file or the database, the window needs the server
+    // for its first frame: it loads at once.
+    if (!headless && paintsBeforeServer(launch, launch?.mirror ?? bootRead?.snapshot ?? null)) {
       await Promise.race([firstPaint.promise, windowUp.then(() => new Promise((done) => setTimeout(done, FIRST_PAINT_WAIT_MS)))])
     }
     const t0 = Date.now()
@@ -270,7 +271,6 @@ void bootDesktop<RunningServer>({
       defaultUserData,
       dbPath: dbPath(),
       workOn: launch ? launch.workOn : (bootRead?.workOn ?? false),
-      bootMirrorRead: !!(launch?.mirror ?? bootRead?.snapshot),
       windowUp,
       serverUp: serverUp.promise,
       handoffWindowReady: handoff.windowReady,

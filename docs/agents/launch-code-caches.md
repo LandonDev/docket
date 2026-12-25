@@ -355,9 +355,10 @@
   is about 80 files; scripts/mainEntryGraph.test.ts `NEVER_IN_SHELL` keeps
   the server, the database, the vault, node-pty and the updater out of it.
 - The server's half is src/main/serverMain.ts, loaded by `import()`: at once
-  on a headless host or a window with no saved layout, else once the
-  renderer sends `launch:first-paint` (main.tsx, one rAF after its first
-  render) or 600 ms after the window is up (`FIRST_PAINT_WAIT_MS`). A quit
+  on a headless host, or with no saved layout or no thread list to paint
+  (`paintsBeforeServer`), else once the renderer sends
+  `launch:first-paint` (main.tsx, one rAF after its first
+  render) or 1,200 ms after the window is up (`FIRST_PAINT_WAIT_MS`). A quit
   before it loads never starts it (`leaving`).
 - The preload holds every IPC call and send but the boot channels until
   serverMain registers its handlers (`boot:handlers`, src/preload/ipc.ts;
