@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { compiled } from './compiled'
 import { homedir } from 'node:os'
 import type { ThreadResource, ThreadResourceKind, ThreadResourceRemoval } from '@shared/contract-resources'
 import type { MacRunResult } from '@shared/contract-macbridge'
@@ -145,11 +146,10 @@ export class ThreadResources {
   // ── reading ──────────────────────────────────────────────────────────
 
   list(sessionId: string, includeRemoved = false): ThreadResource[] {
-    const rows = this.deps.db
-      .prepare(
-        `SELECT * FROM thread_resources WHERE session_id = ? ${includeRemoved ? '' : 'AND removed_at IS NULL'} ORDER BY created_at DESC, id DESC`
-      )
-      .all(sessionId) as unknown as Row[]
+    const rows = compiled(
+      this.deps.db,
+      `SELECT * FROM thread_resources WHERE session_id = ? ${includeRemoved ? '' : 'AND removed_at IS NULL'} ORDER BY created_at DESC, id DESC`
+    ).all(sessionId) as unknown as Row[]
     return this.out(rows)
   }
 

@@ -1,5 +1,6 @@
 import { foldedHere, requireJobHome } from './jobAuthority'
 import type { DatabaseSync } from 'node:sqlite'
+import { compiled } from './compiled'
 import { nanoid } from 'nanoid'
 import { addonProblem, visibleRows, type ToolHints, type Writer } from '@shared/addons'
 import { AddonInputSchema, type AddonInput, type AddonRow, type AddonSpec, type AddonStatus, type AddonTool } from '@shared/contract-addons'
@@ -106,7 +107,7 @@ export class AddonStore {
 
   /** An add-on's Work marks; null when no such add-on. */
   workMarks(id: string): AddonWorkMarks | null {
-    const row = this.db.prepare(`SELECT role, for_work FROM addons WHERE id = ?`).get(id) as { role: string | null; for_work: number } | undefined
+    const row = compiled(this.db, `SELECT role, for_work FROM addons WHERE id = ?`).get(id) as { role: string | null; for_work: number } | undefined
     return row ? { role: row.role === 'lifeos' ? 'lifeos' : null, forWork: !!row.for_work } : null
   }
 

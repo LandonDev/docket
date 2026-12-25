@@ -4,6 +4,7 @@ import { BatchStepSpecSchema, type ProjectShip } from '@shared/contract-batch'
 import { z } from 'zod'
 import { builtInSector } from '@shared/work'
 import type { WorkCtx } from '../modules'
+import { compiled } from '../../compiled'
 import { codeSideIs } from '../links/rule'
 import { allLinks } from '../links/rows'
 import { activeRules } from '../rules/store'
@@ -18,7 +19,7 @@ function matchOf(ctx: WorkCtx, spaces: WorkspaceMeta[], row: ProjectMeta, sessio
   const ref = work ? row.lifeosProjectId : row.linkId
   if (work && !ref) return
   const fallback = work ? ref! : localRef(ctx.host, row.id)
-  const hits = ctx.db.prepare(`SELECT p.sector, p.rules, p.state, p.id, p.name, p.steps, p.rowid AS ord FROM workspace_projects p
+  const hits = compiled(ctx.db, `SELECT p.sector, p.rules, p.state, p.id, p.name, p.steps, p.rowid AS ord FROM workspace_projects p
     JOIN workspace_project_members m ON p.id=m.project_id WHERE m.kind=? AND m.ref IN (?,?)`)
     .all(work ? 'lifeos' : 'code', ref ?? fallback, fallback)
   const jobs = hits.flatMap(hit => {
@@ -40,7 +41,7 @@ export function filing(ctx: WorkCtx, spaces: WorkspaceMeta[], row: ProjectMeta, 
   const found = matchOf(ctx, spaces, row, session)
   if (!found) return
   const { space, work, job, hit } = found
-  const linked = row.lifeosProjectId && ctx.db.prepare(`SELECT 1 FROM workspace_project_members
+  const linked = row.lifeosProjectId && compiled(ctx.db, `SELECT 1 FROM workspace_project_members
     WHERE project_id=? AND kind='lifeos' AND ref=?`).get(hit.id!, row.lifeosProjectId)
   return {
     fromJob: !work && linked && !row.archived && hit.state === 'active' ? { host: ctx.host, workspaceId: job.id } : undefined,

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { isAbsolute, join, relative } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
+import { compiled } from '../../compiled'
 
 /**
  * Where a document made of a shared file is kept. A `.tcdoc` is written beside the file it was made of only in
@@ -25,9 +26,9 @@ export const wordStoreRoot = (dataDir: string): string => join(dataDir, 'work-fi
  * a remote key reaches each one as it reached it in the workspace's folder, file by file, and nothing else there.
  */
 export function wordStoreDocs(db: DatabaseSync, dataDir: string): string[] {
-  if (!(db.prepare(`SELECT count(*) AS n FROM pragma_table_info('work_files_word')`).get() as { n: number }).n) return []
+  if (!(compiled(db, `SELECT count(*) AS n FROM pragma_table_info('work_files_word')`).get() as { n: number }).n) return []
   const root = wordStoreRoot(dataDir)
-  return (db.prepare(`SELECT DISTINCT doc FROM work_files_word WHERE doc IS NOT NULL`).all() as { doc: string }[]).map((r) => r.doc).filter((doc) => {
+  return (compiled(db, `SELECT DISTINCT doc FROM work_files_word WHERE doc IS NOT NULL`).all() as { doc: string }[]).map((r) => r.doc).filter((doc) => {
     const r = relative(root, doc)
     return r !== '' && !r.startsWith('..') && !isAbsolute(r)
   })
