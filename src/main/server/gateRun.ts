@@ -86,8 +86,8 @@ export interface GateRunOptions {
   /** `release`: the commit the gate judged on `branch` (`--expect <branch>@<sha>`): release.ts refuses a checkout
    *  anywhere else, and its tag and push name the release commit made on that one */
   expect?: string
-  /** `release`: the app's own checkout the gate just ran in, at the same commit (`--green-from`): its typecheck's green
-   *  record is carried over, so the release does not run the same typecheck again */
+  /** `release`: the app's own checkout the gate just ran in, at the same commit (`--green-from`): its
+   *  record of the rows that passed and its out/ are taken, so the release runs none of them again */
   greenFrom?: string
   /** `release`: the version the box runs (`--box-version`), for release.ts's line on its host half; null when the box
    *  was asked and gave no answer (`--box-version none`: release.ts reads none of its own) */

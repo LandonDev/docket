@@ -19,7 +19,9 @@
  * /Applications/Docket.app (TempCode.app before the rename) from here. `--push` (a batch's release step on
  * the box, batch.ts) pushes the branch and the new tag to origin after
  * tagging, so the Mac can publish the commit; the post-commit train never
- * passes it. `--expect <branch>@<sha>` (a batch's release step) binds the run to the commit its gate judged:
+ * passes it. `--green-from <dir>` (a batch's release step, with `--expect`) names the checkout that gate ran in: while
+ * its record stands for that commit (scripts/lib/gateRecord.ts) only the rows it lacks run, there, and that `out/` is
+ * the one packed. No record, another commit, a changed bun.lock or `out/`, or `--full`: the whole gate, here. `--expect <branch>@<sha>` (a batch's release step) binds the run to the commit its gate judged:
  * a checkout elsewhere before or after the gate, or after the origin read, releases nothing. The bump is made as a
  * commit on that commit alone (a scratch index; the branch moves to it only while it still names that commit), and
  * the tag and the push name it. With --push, origin's branch is read right before the bump: one that has moved past HEAD
@@ -34,7 +36,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { commitsSince, nothingLine, nothingToRelease, parseReleaseArgs, releaseMessage } from './releaseCheck'
-import { gateDir, readStoredHash, storeHash, typecheckHash } from './gate'
+import { gateDir, readStoredHash, STEPS, storeHash, storeRowsGreen, typecheckHash } from './gate'
+import { lockHash, readRecord, recordRefusal } from './lib/gateRecord'
 import { boxLine, hostChangedSince, reachLine, reachOf } from './lib/releaseReach'
 import { BASE_FILE, parseBase } from '../src/main/codeChoice'
 
@@ -133,28 +136,50 @@ if (since && nothingToRelease(since)) {
   process.exit(0)
 }
 
-// The typecheck a batch's gate just ran green on this commit, in the app's own checkout of it (--green-from): its record
-// is carried here where this checkout's typecheck inputs hash the same, so gate.ts skips that step as it would after
-// its own green run. The build and any release-only tier still run.
-if (greenFrom) {
-  try {
-    const theirs = readStoredHash(gateDir(greenFrom))
-    const mine = typecheckHash(process.cwd())
-    if (theirs && theirs === mine) {
-      storeHash(gateDir(process.cwd()), mine)
-      console.log(`typecheck: green on this commit in the gate's own checkout (${greenFrom}); not run again`)
+const gateArgs = ['scripts/gate.ts', '--tier', 'commit', '--since', since ? tag : 'HEAD~1']
+/** The checkout whose gate passed the commit, and whose out/ is packed: this one, or the batch gate's own. */
+let judgedIn = process.cwd()
+/**
+ * The batch's gate passed this commit in the app's own checkout of it: gate.ts runs there again with `--reuse`, which
+ * selects the rows a release needs as ever and runs those its record lacks (none, when the gate had the same
+ * `--since`). A file lying about in this shared checkout is no part of either. False when the record does not stand,
+ * before that run or after it; a red row ends the release, as it does below.
+ */
+const takeRecord = (from: string, sha: string): boolean => {
+  const refusal = (): string | null => {
+    try {
+      return lockHash(from) !== lockHash(process.cwd()) ? "bun.lock here is not the gate's" : recordRefusal(from, gateDir(from), sha)
+    } catch {
+      return 'its checkout could not be read'
     }
-  } catch {
-    // Not readable: the gate runs it.
   }
+  const why = refusal()
+  if (!why) execFileSync('bun', [...gateArgs, '--reuse'], { cwd: from, stdio: 'inherit', env })
+  const after = why ?? refusal()
+  // A publish from this checkout counts its proofs from each row's last pass (gate.ts `rowSkips`): these are such passes.
+  if (!after) storeRowsGreen(gateDir(process.cwd()), sha, readRecord(gateDir(from))!.rows.map((name) => ({ name, outcome: 'passed', ms: 0 })), STEPS)
+  console.log(after ? `the whole gate runs: ${from}: ${after}` : `the gate's result on ${sha.slice(0, 10)} was taken from ${from}`)
+  return !after
 }
-// The gate (scripts/gate.ts): the commit tier always, the publish tier when
-// the commits since the last release (tag release-N, else the parent) touch
-// what it guards. The gate prints its own per-step times.
-execFileSync('bun', ['scripts/gate.ts', '--tier', 'commit', '--since', since ? tag : 'HEAD~1', ...(full ? ['--full'] : [])], {
-  stdio: 'inherit',
-  env
-})
+if (greenFrom && expect && !full && takeRecord(greenFrom, expect.sha)) judgedIn = greenFrom
+else {
+  // The whole gate here (scripts/gate.ts): the commit tier always, the publish tier when the commits since the last
+  // release (tag release-N, else the parent) touch what it guards. The gate prints its own per-step times. A typecheck
+  // that passed in the gate's checkout still counts where this checkout's typecheck inputs hash the same.
+  if (greenFrom) {
+    try {
+      const theirs = readStoredHash(gateDir(greenFrom))
+      const mine = typecheckHash(process.cwd())
+      if (theirs && theirs === mine) {
+        storeHash(gateDir(process.cwd()), mine)
+        console.log(`typecheck: green on this commit in the gate's own checkout (${greenFrom}); not run again`)
+      }
+    } catch {
+      // Not readable: the gate runs it.
+    }
+  }
+  execFileSync('bun', [...gateArgs, ...(full ? ['--full'] : [])], { stdio: 'inherit', env })
+}
 
 onExpected('after the gate,')
 /** The branch and the commit the release goes on: the named ones, else the checkout's as the gate left it. */
@@ -191,7 +216,7 @@ if (push) {
 // The origin read waits on the network, and the shared checkout may have been switched meanwhile: read again before
 // anything is written.
 onExpected('after reading origin,')
-// The commit the gate just built out/ from: the code-only update below packs that build.
+// The commit the gate built out/ from: the code-only update below packs that build.
 const built = at.sha
 // The bump is a commit made on that commit alone: release.json and package.json as that commit has them, changed in a
 // scratch index (no file of the checkout is written first), and the branch moves to it only while it still names that
@@ -308,7 +333,7 @@ if (push) {
 // reads.
 let packed = ''
 try {
-  packed = execFileSync('bun', ['scripts/code-pack.ts', '--commit', built, '--release', String(n), '--announce'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], env })
+  packed = execFileSync('bun', ['scripts/code-pack.ts', '--commit', built, '--release', String(n), '--from', judgedIn, '--announce'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], env })
 } catch (err) {
   // the script said why in its own line
   packed = String((err as { stdout?: unknown }).stdout ?? '')
@@ -318,7 +343,7 @@ process.stdout.write(packed)
 // master's report, and one more when the box runs an older host. Words only: Publish and the box's Update stay his.
 const base = (() => {
   try {
-    return parseBase(JSON.parse(readFileSync(join('out', BASE_FILE), 'utf8')))
+    return parseBase(JSON.parse(readFileSync(join(judgedIn, 'out', BASE_FILE), 'utf8')))
   } catch {
     return null
   }

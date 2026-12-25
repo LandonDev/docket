@@ -84,8 +84,8 @@ export interface ReleaseArgs {
   /** `--expect <branch>@<sha>` (a batch's release step): the checkout must be on that branch at that commit, the one
    *  its gate judged, and the tag and the push name the release commit made on it; a hand run passes none */
   expect?: { branch: string; sha: string }
-  /** `--green-from <dir>` (a batch's release step): the app's own checkout its gate just ran in, at the same commit;
-   *  its typecheck's green record is carried over where this checkout's typecheck inputs are the same */
+  /** `--green-from <dir>` (a batch's release step): the app's own checkout its gate just ran in, at the same commit:
+   *  its record and its out/ are taken in place of a second gate (scripts/lib/gateRecord.ts) */
   greenFrom?: string
   /** `--box-version 1.0.N` (a batch's release step, from the box's deploy status read live): the version the box
    *  runs, for the line that says whether its host half waits on his Update (scripts/lib/releaseReach.ts); null for

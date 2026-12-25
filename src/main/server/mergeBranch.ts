@@ -186,6 +186,18 @@ export async function revParse(cwd: string, ref: string): Promise<string> {
   return (await git(cwd, ['rev-parse', ref])).trim()
 }
 
+/** The tag of the last release as a commit's own release.json names it (`release-N`), or null: no such file, or no such tag here. */
+export async function releaseTagAt(cwd: string, sha: string): Promise<string | null> {
+  try {
+    const { n } = JSON.parse(await git(cwd, ['show', `${sha}:release.json`])) as { n?: unknown }
+    if (!Number.isInteger(n)) return null
+    await git(cwd, ['rev-parse', '-q', '--verify', `refs/tags/release-${n}^{commit}`])
+    return `release-${n}`
+  } catch {
+    return null
+  }
+}
+
 /**
  * The paths a commit changes against its merge-base with `target`, each as git holds it: NUL-delimited, so no
  * quoting hides a name (git quotes a path with a non-ASCII byte), and with renames off, so both ends of one show.

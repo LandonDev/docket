@@ -77,7 +77,7 @@ import { CROSS_HOST_PROTOCOL } from '@shared/contract-crosshost'
 import { worktreeSlug } from '@shared/preamble'
 import { NO_MERGE_PREFIX } from './landsNothing'
 import { inPlainFolder, landsNoBranchHere } from './plainFolder'
-import { MergeRefusal, ShuttingDown, atFirstWrite, branchOf, defaultBranchOf, landingState, fastForwardFromOrigin, fastForwardMerge, fetchFastForward, missingFrom, revParse, treeMoved, type MergeResult } from './mergeBranch'
+import { MergeRefusal, ShuttingDown, atFirstWrite, branchOf, defaultBranchOf, landingState, fastForwardFromOrigin, fastForwardMerge, fetchFastForward, missingFrom, releaseTagAt, revParse, treeMoved, type MergeResult } from './mergeBranch'
 import type { Landed } from './mergeReview'
 import type { SessionBatchAction } from './sessionBatch'
 import type { SessionRegistry } from './sessions'
@@ -568,6 +568,8 @@ export interface BatchesDeps {
   branchOf?: typeof branchOf
   /** a ref's commit in a checkout */
   revParse?: typeof revParse
+  /** the tag of the last release a commit names (mergeBranch.ts). Default: git's word; none beside an injected `runGate` */
+  releaseTagAt?: typeof releaseTagAt
   /** the fast-forward of a held branch at the end (mergeBranch.ts) */
   merge?: typeof fastForwardMerge
   /** a held branch of this host landed at the end as a landing is (mergeReview.ts `landHeld`): fast-forward while
@@ -798,6 +800,7 @@ export class Batches {
   private readonly queue: GateQueue
   private readonly branchOf: typeof branchOf
   private readonly revParse: typeof revParse
+  private readonly releaseTagAt: typeof releaseTagAt
   private readonly mergeFromOrigin: typeof fastForwardFromOrigin
   private readonly fetchFastForward: typeof fetchFastForward
   private readonly missingFrom: typeof missingFrom
@@ -861,6 +864,7 @@ export class Batches {
     this.queue = deps.queue ?? gateQueue()
     this.branchOf = deps.branchOf ?? branchOf
     this.revParse = deps.revParse ?? revParse
+    this.releaseTagAt = deps.releaseTagAt ?? (deps.runGate ? async () => null : releaseTagAt)
     this.merge = deps.merge ?? fastForwardMerge
     this.mergeFromOrigin = deps.mergeFromOrigin ?? fastForwardFromOrigin
     this.fetchFastForward = deps.fetchFastForward ?? fetchFastForward
@@ -4549,7 +4553,7 @@ export class Batches {
     }
     /** the head this pass's gate ran on: the release tags it, or nothing */
     let judged: string | undefined
-    /** the app's own checkout that gate ran in: the release reads its typecheck's green record there */
+    /** the app's own checkout that gate ran in: the release takes its record and its out/ from there */
     let judgedIn: string | undefined
     /** where this pass's gate stands in the list, and the rounds it went again because the branch moved under its release */
     let gateAt = -1
@@ -4615,6 +4619,7 @@ export class Batches {
             defer: true,
             head: true,
             ...(turn.kept ? { keep: turn.kept } : {}),
+            ...(specs.slice(i + 1).some((s) => s.kind === 'release') ? { releases: true } : {}),
             accept: (advanced) => !(advanced && rounds < MOVED_ROUNDS)
           })
           if (gate.deferred) return 'deferred'
@@ -6145,7 +6150,7 @@ export class Batches {
     // lacks it, and the release's push would be refused. Seen by its landing's mark, read before and after.
     const farMark = (): string => JSON.stringify(Object.entries(row.landedAt ?? {}).filter(([id]) => isRemoteAgentId(id)))
     const farBefore = farMark()
-    const gate = await this.runStep(master, row, gateSpec, { ...at, head: true, ...(kept ? { keep: kept } : {}) })
+    const gate = await this.runStep(master, row, gateSpec, { ...at, head: true, ...(kept ? { keep: kept, releases: true } : {}) })
     if (gate.deferred) return { ok: false, text: `nothing ran: ${NOT_STARTED} before the gate started.` }
     // The branch gained a commit while the gate ran, from outside the queue: the gate goes again on it.
     if (gate.advanced && round < MOVED_ROUNDS && !this.disposed) return 'moved'
@@ -6209,10 +6214,12 @@ export class Batches {
       head?: boolean
       /** run only if the branch's head is this when the turn begins, else nothing runs (`moved`: the head now, '' when unread) */
       expect?: string
-      /** a release: the app's own checkout this cycle's gate ran in, at the same commit (its typecheck's green record) */
+      /** a release: the app's own checkout this cycle's gate ran in, at the same commit (its record, its out/) */
       greenFrom?: string
       /** a gate: hold the line when it ends for the release queued with the same `Kept` as `follow` */
       keep?: Kept
+      /** a gate a release follows: it runs what that release needs too, the tiers the paths since the last release pull in */
+      releases?: boolean
       /** a release with a deploy step after it in the end: no box version asked, and release.ts writes no box line */
       deployNext?: boolean
       follow?: Kept
@@ -6245,7 +6252,7 @@ export class Batches {
     let offFix: string | undefined
     /** the row's own words for a refusal that is not about where the checkout is */
     let offRow: string | undefined
-    /** the app's own checkout a gate ran in: the release after it reads its typecheck's green record there */
+    /** the app's own checkout a gate ran in: the release after it takes its record and its out/ from there */
     let ranIn: string | undefined
     /** a gate whose branch gained a commit while it ran */
     let advanced = false
@@ -6304,6 +6311,7 @@ export class Batches {
         this.save(row)
         // Asked before the turn came (below), so the queue waits on it only if it is still out.
         const boxVersion = await asked
+        const since = kind === 'gate' && opts.releases && head ? await this.releaseTagAt(opts.cwd, head).catch(() => null) : null
         if (this.disposed) return closed
         // The act's start, after its last wait (the line, the branch reads, the box's version): his master gone, it does
         // not run and stays owed, on every path (batch_gate's too); on the automatic end, a branch held or landed
@@ -6317,6 +6325,7 @@ export class Batches {
           step: kind,
           branch: opts.branch,
           notes: opts.notes,
+          ...(since ? { since } : {}),
           // release.ts reads the checkout again before and after its own gate, and tags and pushes only that commit's release.
           ...(kind === 'release' && head ? { expect: head } : {}),
           ...(kind === 'release' && opts.greenFrom ? { greenFrom: opts.greenFrom } : {}),

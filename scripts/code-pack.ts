@@ -2,10 +2,12 @@
  * Pack this checkout's built `out/` as a code-only update and tell the host
  * that runs here (docs/agents/code-only-updates.md):
  *
- *   bun scripts/code-pack.ts --commit <sha> --release <N> [--subject <s>] [--to <dir>] [--announce] [--trust-out]
+ *   bun scripts/code-pack.ts --commit <sha> --release <N> [--subject <s>] [--from <checkout>] [--to <dir>] [--announce] [--trust-out]
  *
  * release.ts runs it right after it tags release-N, with the commit the gate
- * built: no second build. The pack lands in `<to>/<commit>/` (default
+ * built: no second build. `--from` names the checkout whose `out/` that is
+ * (a batch's gate runs in the app's own; default this one), held to the same
+ * rule: only the commit's clean build is packed. The pack lands in `<to>/<commit>/` (default
  * dist/code-update). `--announce` says so to the headless host on this
  * machine through tc-local (`code.announce`), which offers it to every
  * linked Mac at once; with no host running here it says so, packs nothing
@@ -25,7 +27,7 @@ const root = resolve(import.meta.dirname, '..')
 const commit = value('--commit')
 const release = Number(value('--release'))
 if (!commit || !release) {
-  console.error('usage: bun scripts/code-pack.ts --commit <sha> --release <N> [--subject <s>] [--to <dir>] [--announce] [--trust-out]')
+  console.error('usage: bun scripts/code-pack.ts --commit <sha> --release <N> [--subject <s>] [--from <checkout>] [--to <dir>] [--announce] [--trust-out]')
   process.exit(2)
 }
 const subject = value('--subject') ?? execFileSync('git', ['-C', root, 'log', '-1', '--format=%s', commit], { encoding: 'utf8' }).trim()
@@ -41,7 +43,7 @@ if (announce && !existsSync(join(userData, 'server.json'))) {
 const started = Date.now()
 let packed: ReturnType<typeof packCode>
 try {
-  packed = packCode({ root, commit, release, subject, to: resolve(value('--to') ?? join(root, 'dist', 'code-update')), trustOut: args.includes('--trust-out') })
+  packed = packCode({ root: resolve(value('--from') ?? root), commit, release, subject, to: resolve(value('--to') ?? join(root, 'dist', 'code-update')), trustOut: args.includes('--trust-out') })
 } catch (err) {
   console.log(`code-only update: not packed: ${err instanceof Error ? err.message : String(err)}`)
   process.exit(3)

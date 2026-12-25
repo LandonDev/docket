@@ -1,6 +1,6 @@
 /**
  * The release gate: `bun run gate [--tier commit|publish|all] [--since <ref>]
- * [--full] [--only a,b] [--skip a,b] [--after-release <ref>] [--computer] [--verbose]`.
+ * [--full] [--only a,b] [--skip a,b] [--after-release <ref>] [--reuse] [--computer] [--verbose]`.
  *
  * One implementation for both callers. The post-commit train
  * (scripts/release.ts) runs the `commit` tier, plus the `publish` tier when
@@ -44,6 +44,11 @@
  * typecheck is skipped when no .ts, .tsx, .json or generated Swift file
  * changed since the last green run (the tree hash of that set is stored in
  * <git-dir>/temp-code-gate/typecheck); `--full` runs it regardless.
+ *
+ * A green run on a checkout that is exactly one commit leaves a record of the
+ * rows it passed (scripts/lib/gateRecord.ts). `--reuse` leaves out the rows
+ * this checkout's own record holds for the same commit and runs the rest: a
+ * batch's release, on the commit its gate just passed. `--full` reuses none.
  */
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -56,6 +61,7 @@ import { flakesInLog } from './lib/legRerun'
 import { FAILED_TESTS_HEAD } from '../src/shared/gate'
 import { COMPUTER_DUE_FILE, dueLine, markDue, parseDue, SCREEN_ROWS, settleDue, type ComputerDue, type RowVerdict } from '../src/shared/computerProofsDue'
 import { gateStateDir } from './lib/gateDir'
+import { dropRecord, exactCommit, readRecord, recordRefusal, writeRecord } from './lib/gateRecord'
 
 export type Tier = 'commit' | 'publish'
 
@@ -1554,6 +1560,8 @@ export interface GateOptions {
   afterRelease?: string
   /** `--computer`: run the screen rows (the computer proofs) that a run otherwise leaves for asking (askedSkips). */
   computer?: boolean
+  /** `--reuse`: leave out the rows this checkout's record says passed on this very commit (scripts/lib/gateRecord.ts). */
+  reuse?: boolean
   /** The step list; STEPS unless a test names its own. */
   steps?: readonly Step[]
   /** Host and screen seams for runner tests. */
@@ -1579,17 +1587,21 @@ export function parseArgs(argv: string[]): Omit<GateOptions, 'repo'> {
     else if (a === '--after-release') opts.afterRelease = value()
     else if (a.startsWith('--after-release=')) opts.afterRelease = a.slice(16)
     else if (a === '--computer') opts.computer = true
+    else if (a === '--reuse') opts.reuse = true
     else if (a === '--only') opts.only = value().split(',').filter(Boolean)
     else if (a === '--skip') opts.skip = value().split(',').filter(Boolean)
     else if (a === '--help' || a === '-h') {
       console.log(
-        'usage: bun run gate [--tier commit|publish|all] [--since <ref>] [--after-release <ref>] [--full] [--only a,b] [--skip a,b] [--computer] [--verbose]'
+        'usage: bun run gate [--tier commit|publish|all] [--since <ref>] [--after-release <ref>] [--full] [--only a,b] [--skip a,b] [--reuse] [--computer] [--verbose]'
       )
       process.exit(0)
     } else throw new Error(`unknown argument ${a}`)
   }
   return opts
 }
+
+/** The skip note of a row the record holds. */
+export const PASSED_BEFORE = 'passed on this commit already (--reuse)'
 
 const stamp = (): string => new Date().toTimeString().slice(0, 8)
 
@@ -1639,7 +1651,14 @@ export async function gate(opts: GateOptions): Promise<Report> {
   const steps = selectSteps({ tiers, only: opts.only, skip: opts.skip }, opts.steps)
   const dir = gateDir(opts.repo)
   const head = headOf(opts.repo)
-  const barrier = buildBarrier(steps, dir)
+  // The record of an earlier green run here, when asked for and still of this commit; then it goes, and a green end writes it anew.
+  const began = exactCommit(opts.repo)
+  const refused = !opts.reuse ? null : opts.full ? '--full runs every row' : head ? recordRefusal(opts.repo, dir, head) : 'no commit'
+  if (refused) console.log(`${stamp()} nothing reused: ${refused}`)
+  const held = opts.reuse && !refused ? readRecord(dir)!.rows : []
+  dropRecord(dir)
+  // A build taken from the record is done: the proofs read its stamp, and wait for no done file.
+  const barrier = buildBarrier(steps.filter((s) => !held.includes(s.name)), dir)
   if (barrier) rmSync(barrier.file, { force: true })
   const pathSkipped = after ? rowSkips(steps, opts.afterRelease!, readRowsGreen(dir), (sha) => isAncestor(opts.repo, sha), changedSinceOrNull(opts.repo)) : new Map<string, string>()
   // a row left out for its paths says so, whatever else would skip it
@@ -1657,6 +1676,7 @@ export async function gate(opts: GateOptions): Promise<Report> {
       skipped.set(hashStep.name, 'no .ts/.tsx/.json change since the last green run (--full to force)')
     }
   }
+  for (const s of steps) if (held.includes(s.name) && !skipped.has(s.name)) skipped.set(s.name, PASSED_BEFORE)
   console.log(`${stamp()} gate: ${[...tiers].join('+')} tier${tiers.size > 1 ? 's' : ''}, ${steps.length} step${steps.length === 1 ? '' : 's'}: ${steps.map((s) => s.name).join(', ')}`)
   if (after && pathSkipped.size) console.log(`${stamp()} ${steps.length - pathSkipped.size} of ${steps.length} rows touched since ${opts.afterRelease}; untouched: ${[...pathSkipped.keys()].join(', ')}`)
   const tty = Boolean(process.stdout.isTTY) && !opts.verbose
@@ -1725,6 +1745,10 @@ export async function gate(opts: GateOptions): Promise<Report> {
   }
   if (report.ok && hash && hashStep && (report.results.find((r) => r.name === hashStep.name)?.outcome === 'passed')) {
     storeHash(dir, hash)
+  }
+  if (report.ok) {
+    const none = writeRecord(opts.repo, dir, began, [...held, ...report.results.filter((r) => r.outcome === 'passed').map((r) => r.name)])
+    if (none) console.log(`${stamp()} no record left for a release: ${none}`)
   }
   return report
 }
