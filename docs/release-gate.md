@@ -734,8 +734,9 @@ Proof: `bun run script:e2e-release-record`, the real scripts and the real batch
 engine on a scratch repo with a bare origin, only the rows' commands stand-ins.
 
 The last release cut the old way (v568 on the box, 2026-12-24, under load):
-260 s for the gate step, then 478.6 s for the release step, 258 s of it the same
-typecheck and 207 s the same build.
+260 s for the gate step, then 478.6 s for the release step, in it the same
+typecheck (258 s, on TypeScript 5) and the same build (207 s) again. The store
+proofs wait for that build, so the build, not the typecheck, set its length.
 
 ## Measured times
 
