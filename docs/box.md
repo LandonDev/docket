@@ -5700,6 +5700,11 @@ In a delegated unit each child of the broker is placed as it starts: all
 but the bounded `ps`, `ss` and `lsof` join the `jobs` group ("The host
 keeps its share", "The exec broker's children").
 
+A git call that writes a whole tree (`worktree add`, `checkout`) has four
+processes write its files on Linux (`sideBySide`): 11,700 files in 0.5 s, not
+1.2. Git keeps a tree of under 100 files to one. A Mac and a PC keep git's own
+default, one: not measured there.
+
 A broker that exits is respawned and the asks it held fail with `EBROKER`
 (the caller retries or reports, as for any child that died); three exits in
 a minute and helpers run from main again with one log line, the gateway's

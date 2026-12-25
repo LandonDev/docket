@@ -63,6 +63,32 @@ const finish = (index: number, stdout = 'ok', code = 0, stderr = ''): void => {
   entry.child.exit(code)
 }
 
+it('git writes a new worktree and a checkout with four processes on Linux alone; no other call is touched', async () => {
+  const calls = [
+    ['git', '-C', '/repo', 'worktree', 'add', '/w', '-b', 'b'],
+    ['git', '-c', 'core.hooksPath=/dev/null', '-C', '/w', 'checkout', '-q', '-f'],
+    ['git', '-C', '/repo', 'worktree', 'list'],
+    ['git', '-C', '/repo', 'log', '--grep', 'checkout'],
+    ['gh', 'checkout']
+  ]
+  const platform = vi.spyOn(process, 'platform', 'get')
+  try {
+    for (const [os, front] of [['linux', ['-c', 'checkout.workers=4']], ['darwin', []], ['win32', []]] as const) {
+      platform.mockReturnValue(os)
+      pending = []
+      for (const [i, [file, ...args]] of calls.entries()) {
+        const run = budget.execFileBudgeted(file!, args)
+        await tick()
+        finish(i)
+        await run
+      }
+      expect(pending.map((p) => [p.file, ...p.args])).toEqual(calls.map(([file, ...args], i) => [file, ...(i < 2 ? front : []), ...args]))
+    }
+  } finally {
+    platform.mockRestore()
+  }
+})
+
 describe('ChildBudget', () => {
   it('runs at most `concurrency` jobs and starts the rest as slots free up', async () => {
     const b = new budget.ChildBudget(2)

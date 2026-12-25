@@ -207,6 +207,19 @@ function execNow(file: string, args: readonly string[], options: ExecOptions): {
 }
 
 /**
+ * A git call that writes a whole tree (a new worktree, a checkout) has four processes write its files, whoever asks:
+ * 11,700 files take 0.5 s, not 1.2. Git keeps a tree of under 100 files to one (`checkout.thresholdForParallelism`), so
+ * a small repo takes what it took. Linux alone: a Mac and a PC were not measured and keep git's own default.
+ */
+function sideBySide(file: string, args: readonly string[]): readonly string[] {
+  if (file !== 'git' || process.platform !== 'linux') return args
+  let verb = 0
+  while (args[verb] === '-C' || args[verb] === '-c') verb += 2
+  const tree = args[verb] === 'checkout' || (args[verb] === 'worktree' && args[verb + 1] === 'add')
+  return tree ? ['-c', 'checkout.workers=4', ...args] : args
+}
+
+/**
  * `promisify(execFile)` behind the budget: same resolve/reject shape (the
  * error carries `stdout`/`stderr`), utf8 unless the caller says otherwise,
  * and a default timeout. `detached` is dropped: helpers stay in our group.
@@ -226,7 +239,7 @@ export function execFileBudgeted(
   args: readonly string[],
   options: ExecOptions = {}
 ): Promise<ExecResult<string | Buffer>> {
-  return currentBudget().run(() => execNow(file, args, options).result)
+  return currentBudget().run(() => execNow(file, sideBySide(file, args), options).result)
 }
 
 /**
