@@ -705,8 +705,9 @@ async function main(): Promise<void> {
     await him.menuOf(id['web-2']!, 'Open a port…')
     await him.says(`Port ${app.port}`, 30_000, DIALOG).catch(() => undefined)
     await him.shot('27-ports')
+    // by the field, not the first Open: this machine's own ports are in the list above it
     await him.fill('Port', String(app.port))
-    await him.press('Open', DIALOG)
+    await him.w.key('Enter')
     await wait('it open', 30_000, async () => (await state()).web.some((w) => w.open))
     const web = (await rpc<ServersState>(mac, 'servers.state').catch(() => null))?.web ?? (await state()).web
     const at = JSON.stringify(web)
@@ -800,7 +801,7 @@ if (values.every && !failures) {
   for (const walk of ['page', 'terminal', 'files', 'screens', 'web', 'openssh', 'window', 'threads']) {
     console.log(`\n── e2e-servers-${walk}.ts`)
     const dir = join(shots, walk)
-    const ran = spawnSync('bun', [join(repo, `scripts/e2e-servers-${walk}.ts`), walk === 'window' ? '--out' : '--shots', dir], { cwd: repo, stdio: 'inherit' })
+    const ran = spawnSync('bun', [join(repo, `scripts/e2e-servers-${walk}.ts`), walk === 'window' || walk === 'openssh' ? '--out' : '--shots', dir], { cwd: repo, stdio: 'inherit' })
     check(`the walk of ${walk}`, ran.status === 0, ran.status)
   }
 }
