@@ -107,7 +107,7 @@ const project = await registry.createProject(ws.id, 'tally', 'local')
 const planPath = projectPlanPathFor(project.cwd)
 const plans = new ProjectPlans(server.store, {
   getProject: (id) => registry.getProject(id),
-  sessionsOfProject: (id) => server.store.sessionsOfProject(id),
+  rootsOfProject: (id) => server.store.rootsOfProject(id),
   getSession: (id) => registry.get(id)
 })
 

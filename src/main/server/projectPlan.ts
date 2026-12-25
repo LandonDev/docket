@@ -53,7 +53,8 @@ export function inheritMilestoneLink(store: Store, created: SessionMeta, planThr
 
 export interface ProjectPlanDeps {
   getProject: (projectId: string) => { id: string; cwd: string } | null
-  sessionsOfProject: (projectId: string) => SessionMeta[]
+  /** The project's threads, no subagent among them. */
+  rootsOfProject: (projectId: string) => SessionMeta[]
   getSession: (sessionId: string) => SessionMeta | null
 }
 
@@ -93,8 +94,8 @@ export class ProjectPlans {
   /** The newest project-plan thread of the project, archived or not. */
   threadOf(projectId: string): SessionMeta | null {
     const threads = this.deps
-      .sessionsOfProject(projectId)
-      .filter((s) => s.threadType === 'project-plan' && !s.parentId)
+      .rootsOfProject(projectId)
+      .filter((s) => s.threadType === 'project-plan')
       .sort((a, b) => b.createdAt - a.createdAt)
     return threads[0] ?? null
   }
@@ -159,8 +160,8 @@ export class ProjectPlans {
     if (text === null) return []
     const done = new Set(parseProjectPlan(text).milestones.filter((m) => m.done).map((m) => m.index))
     const ticked: number[] = []
-    for (const s of this.deps.sessionsOfProject(projectId)) {
-      if (s.parentId || (s.threadType !== 'implementation' && s.threadType !== 'orchestration')) continue
+    for (const s of this.deps.rootsOfProject(projectId)) {
+      if (s.threadType !== 'implementation' && s.threadType !== 'orchestration') continue
       const link = milestoneLinkOf(this.store, s.id)
       if (!link || link.projectId !== projectId || done.has(link.milestone)) continue
       if (this.tick(projectId, link.milestone, true)) {
