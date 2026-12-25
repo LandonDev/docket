@@ -3396,6 +3396,12 @@ export class SessionRegistry {
     return (this.indexOf().byMaster.get(masterId) ?? []).some((s) => !s.archived)
   }
 
+  /** The same root threads with the archived ones, as their rows stand (no decoration): the run plan follows a thread
+   *  past its archive (runPlan/). */
+  batchRows(masterId: string): readonly SessionMeta[] {
+    return this.indexOf().byMaster.get(masterId) ?? []
+  }
+
   /** Was this session running a disk-writing tool at ts (with grace for
    *  writes that flush just after the result)? Livediff's ownership probe. */
   diskActiveAt(sessionId: string, ts: number): boolean {

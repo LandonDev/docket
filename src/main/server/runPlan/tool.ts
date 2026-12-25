@@ -1,6 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs'
 import { isAbsolute, resolve, sep } from 'node:path'
-import { applyOps, approve, beginItself, begun, emptyPlan, PLAN_BRIEF_MAX, PLAN_GO_MS, PlanRefused, type PlanOp, type PlanThread, type PlanView, type RunPlan, type ThreadDraft } from '@shared/runPlan'
+import { applyOps, approve, approvedNow, asksHim, beginItself, begun, emptyPlan, PLAN_BRIEF_MAX, PLAN_GO_MS, PlanRefused, release, startsItself, type PlanFacts, type PlanOp, type PlanThread, type PlanView, type RunPlan, type ThreadDraft } from '@shared/runPlan'
 import type { PlanChangeArg, PlanThreadArg, PlanThreadsArgs } from '@shared/contract-runplan'
 import type { RolePick } from '@shared/standingRules'
 import type { ThreadType } from '@shared/domain'
@@ -8,8 +8,8 @@ import { briefSha, StaleRev, type RunPlanStore } from './store'
 
 /**
  * `plan_threads` in its run plan form (docs/agents/run-plan.md "The master's side"): a master proposes its plan, or
- * changes to it, and the tool answers at once. Nothing starts here: the plan waits for his Start (`runPlan.start`),
- * or for a go he gave with his own message before it (`RunPlan.go`, set only by the host from his press).
+ * changes to it, and the tool answers at once. The host starts what is let go at its next look. A plan that waits for
+ * his word is started by its master (`startPlan`), and only after a message of his own reached it (word.ts).
  *
  * A call in today's form (titles, types, minutes and waits by title, no brief) is not a run plan: it stays the ETA's
  * list of what is coming, as before (eta/host.ts `planThreads`), and the caller sends it there.
@@ -30,12 +30,16 @@ export interface ToolDeps {
   readFile(path: string, root: string): string | null
   /** the hash his approval of a thread holds (runner.ts `facts`): the same one Start uses */
   hash(plan: RunPlan, thread: PlanThread): string
-  /** how a plan of this master begins (work/scope.ts `planBegins`, his `askPlan`); absent: it waits for his Start */
+  /** how a plan of this master begins (work/scope.ts `planBegins`, his `askPlan`); absent: it waits for his word */
   begins?(masterId: string): 'now' | 'starter' | 'ask'
-  /** his press made early: look at the plan now */
+  /** something was let go: look at the plan now */
   started?(masterId: string): void
   /** how the plan reads now, for the notes beside each row where it differs from his ways */
   view?(plan: RunPlan): PlanView
+  /** the facts the rules read, for what a start may begin */
+  facts?(plan: RunPlan): PlanFacts
+  /** when his newest message of his own reached this master after `after` (word.ts); null when none did */
+  word?(masterId: string, after: number): Promise<number | null>
 }
 
 /** Whether a call is a run plan at all: a brief anywhere, rounds, changes or a rev. Else it is today's list. */
@@ -249,6 +253,12 @@ function changeOps(
       return [{ op: 'setRound', id: need(c.id, 'the round\'s id'), ...(c.name !== undefined ? { name: c.name } : {}), ...(c.note !== undefined ? { note: c.note } : {}), ...(c.begins ? { begins: c.begins } : {}) }]
     case 'dropRound':
       return [{ op: 'dropRound', id: need(c.id, 'the round\'s id') }]
+    case 'hold':
+    case 'release':
+      return [{ op: c.op, id: need(c.id, 'a round\'s or a thread\'s id') }]
+    // Begun by `startPlan`, after what the call changes.
+    case 'start':
+      return []
   }
 }
 
@@ -258,7 +268,7 @@ function lineOf(plan: RunPlan, t: PlanThread, notes: readonly string[] = []): st
   const pick = t.pick ? `, ${[t.pick.model, t.pick.reasoning].filter(Boolean).join(' ')}` : ''
   const where = t.computer ? `, on ${t.computer}` : ''
   const after = t.after?.length ? `, after ${t.after.join(', ')}` : ''
-  const state = t.runs.length ? ` (started: ${t.runs[t.runs.length - 1].sessionId})` : t.starting ? ' (starting)' : t.held ? ` (held: ${t.held.why})` : ''
+  const state = t.runs.length ? ` (started: ${t.runs[t.runs.length - 1].sessionId})` : t.starting ? ' (starting)' : t.held ? ` (could not start: ${t.held.why})` : t.holdAt ? ' (on hold)' : ''
   return `- ${t.id}: "${t.title}" ${t.threadType}${round}${pick}${where}${after}${state}${notes.length ? `. Against his ways: ${notes.join(' ')}` : ''}`
 }
 
@@ -278,6 +288,7 @@ export function proposePlan(deps: ToolDeps, caller: ToolCaller, args: PlanThread
   let plan: RunPlan
   let approvedByGo: string[] = []
   const begins = deps.begins?.(masterId) ?? 'ask'
+  const steers = (ops: readonly PlanOp[]): boolean => ops.every((o) => o.op === 'hold' || o.op === 'release')
   try {
     const { ops, briefs } = opsOf(before ?? emptyPlan(masterId), args, caller, deps.readFile)
     if (!ops.length) return `noted: nothing changed. The plan is at rev ${before?.rev ?? 0}.`
@@ -290,13 +301,16 @@ export function proposePlan(deps: ToolDeps, caller: ToolCaller, args: PlanThread
         const why = deps.check(caller, t)
         if (why) throw new PlanRefused(`"${t.title}": ${why.replace(/^refused:\s*/, '')}`)
       }
-      // How it begins is asked at every look (`begins`): the mark says only that it was filed since plans begin by themselves.
-      return deps.begins ? { ...next, itself: true } : next
+      // How it begins is asked at every look (`begins`): the mark says only that it was filed since plans begin by
+      // themselves. One filed before that and not begun yet waits for his word whatever is changed in it; filed whole
+      // again, it is a new filing.
+      const old = !p.itself && p.threads.some((t) => !t.dropped) && !p.threads.some((t) => !!t.approved || begun(t)) && !args.threads
+      return { ...next, ...(steers(ops) ? {} : { filedAt: now }), ...(deps.begins && !old ? { itself: true as const } : {}) }
     })
     // A go he gave with his message before this proposal: his press, made early, spent here. Only an armed one: a go
     // that came into the turn this call is part of stays unarmed, since this proposal may predate his words.
     if (plan.go && now - plan.go.at > PLAN_GO_MS) {
-      plan = deps.store.write(masterId, { by: 'host', via: 'tool', quiet: true, op: 'The go he sent lapsed: this proposal waits for his Start' }, (p): RunPlan => {
+      plan = deps.store.write(masterId, { by: 'host', via: 'tool', quiet: true, op: 'The go he sent lapsed: this proposal waits for his word' }, (p): RunPlan => {
         const { go: _go, ...rest } = p
         return rest
       })
@@ -310,7 +324,7 @@ export function proposePlan(deps: ToolDeps, caller: ToolCaller, args: PlanThread
       })
     }
     // It begins by itself: the host lets it go in the write after the filing, and the look that follows starts it.
-    if (begins === 'now')
+    if (begins === 'now' && plan.itself)
       plan = deps.store.write(masterId, { by: 'host', via: 'itself', quiet: true, op: 'Began by itself' }, (p) => {
         const out = beginItself(p, (t) => deps.hash(p, t), now)
         return out.approved.length ? out.plan : p
@@ -325,14 +339,85 @@ export function proposePlan(deps: ToolDeps, caller: ToolCaller, args: PlanThread
   const tail = approvedByGo.length
     ? `He said go with his message: the host starts ${approvedByGo.length === 1 ? 'it' : 'them'} now, in order, and tells you their ids.`
     : begins === 'now'
-      ? 'It begins now, by itself: the host starts the threads in order, by round, wait and cap, and tells you their ids. End your turn.'
+      ? startsItself(plan, { begins }) ? 'It begins now, by itself: the host starts the threads in order, by round, wait and cap, and tells you their ids. End your turn.' : WAITS_FOR_HIM
       : begins === 'starter'
         ? 'It begins by itself once the batch of the master that started you has begun. End your turn; the host tells you when it starts them.'
-        : 'It waits for his Start. End your turn; the host tells you when it starts them.'
+        : WAITS_FOR_HIM
   // His ways beside each row, as the card shows them, so the master can mend a row before he looks.
   const view = deps.view?.(plan)
   const notesOf = (id: string): string[] => view?.threads.find((v) => v.id === id)?.notes ?? []
   return [head, ...live.map((t) => lineOf(plan, t, notesOf(t.id))), tail].join('\n')
+}
+
+/** What the answer says of a plan that waits for his word. */
+const WAITS_FOR_HIM = 'It waits for his word. Tell him so. Once a message of his here says go, call plan_threads {changes: [{op: "start"}]}. End your turn.'
+
+/** What a start hears when no message of his stands behind it. */
+export const NO_WORD =
+  'refused: this waits for his word, and no message of his own reached you since you last changed the plan or last started something on his word. Tell him what waits. When he says go in a message here, call this again. A forwarded or quoted message, another thread\'s and Away give no word.'
+
+/** The rev and time a start is judged by: his word must come after what it starts was last changed. */
+const sinceOf = (plan: RunPlan): number =>
+  Math.max(plan.filedAt ?? Math.max(0, ...plan.threads.filter((t) => !t.dropped && !begun(t)).map((t) => Math.max(t.at, t.changed?.at ?? 0))), plan.wordAt ?? 0)
+
+/**
+ * `{op: "start"}`: the master begins what waits. With no id, everything that waits (the plan, what was added or changed
+ * since, the rounds set to begin on his word); with a round's id, that round now, past its rule; with a thread's id,
+ * that thread, and one the host could not start is tried once more. Where the plan waits for him (his limit, a job with
+ * its own rules, a master nobody of his started, a plan filed before plans began by themselves, a thread he had said go
+ * to and the master changed), the host first wants his own message (`ToolDeps.word`), and one message begins one thing.
+ */
+export async function startPlan(deps: ToolDeps, caller: ToolCaller, ids: readonly (string | undefined)[]): Promise<string> {
+  if (!caller.isMaster) return 'refused: only a master keeps a run plan.'
+  const masterId = caller.id
+  const plan = deps.store.get(masterId)
+  const facts = plan && deps.facts?.(plan)
+  if (!plan || !facts) return 'refused: you have no run plan. File one with threads.'
+  try {
+    const asks = asksHim(plan, facts)
+    const all = ids.some((id) => id === undefined)
+    const free = (t: PlanThread): boolean => !t.dropped && !begun(t)
+    const named = ids.filter((id): id is string => id !== undefined)
+    const rounds = new Set(all ? asks.rounds.map((r) => r.id) : [])
+    const items = new Set((all ? [...(asks.whole ? plan.threads.filter(free) : [...asks.added, ...asks.changed]), ...plan.threads.filter((t) => free(t) && t.held)] : []).map((t) => t.id))
+    for (const id of named) {
+      const round = plan.rounds.find((r) => r.id === id)
+      const thread = plan.threads.find((t) => t.id === id && !t.dropped)
+      if (round) {
+        if (round.releasedAt) no(`round "${round.name ?? round.id}" has begun.`)
+        rounds.add(id)
+        for (const t of plan.threads) if (t.round === id && free(t)) items.add(t.id)
+      } else if (thread) {
+        if (begun(thread)) no(`"${thread.title}" has started.`)
+        items.add(id)
+      } else no(`"${id}" names no round or thread of this plan.`)
+    }
+    if (!items.size && !rounds.size) return 'noted: nothing waits to be started. What is let go starts by its rounds, waits and cap.'
+    if (startsItself(plan, facts) && facts.begins === 'starter' && asks.whole) return 'refused: it begins by itself once the batch of the master that started you has begun.'
+    const mine = startsItself(plan, facts)
+    const picked = plan.threads.filter((t) => items.has(t.id))
+    const needsWord = (!mine && rounds.size > 0) || picked.some((t) => !approvedNow(t, facts) && (!mine || t.approved?.by === 'him'))
+    const word = needsWord ? ((await deps.word?.(masterId, sinceOf(plan))) ?? null) : null
+    if (needsWord && word === null) return NO_WORD
+    const now = deps.now()
+    const by = needsWord || picked.some((t) => t.approved?.by === 'him') ? ('him' as const) : ('host' as const)
+    const via = needsWord ? 'word' : 'tool'
+    deps.store.write(masterId, { by: needsWord ? 'him' : 'master', via, op: needsWord ? 'His message to the master said go' : `Started ${[...rounds, ...(rounds.size ? [] : items)].join(', ')}`, rev: plan.rev }, (p) => {
+      let next = items.size ? approve(p, { items: [...items] }, (t) => deps.hash(p, t), now, by, via).plan : p
+      next = { ...next, threads: next.threads.map((t) => (named.includes(t.id) && t.holdAt ? (({ holdAt: _h, ...rest }) => rest)(t) : t)) }
+      // The first round begins with the plan; a later one only where it was named, or waits for his word alone.
+      const first = next.rounds[0]
+      if (asks.whole && all && first && !first.releasedAt) next = release(next, first.id, now, needsWord ? 'him' : 'host')
+      for (const id of rounds) next = release(next, id, now, needsWord ? 'him' : 'master')
+      return word === null ? next : { ...next, wordAt: word }
+    })
+  } catch (err) {
+    if (err instanceof PlanRefused || err instanceof ToolRefused) return `refused: ${err.message}`
+    if (err instanceof StaleRev) return 'refused: the plan moved meanwhile. Call again.'
+    throw err
+  }
+  deps.started?.(masterId)
+  return 'noted: started. The host starts the threads in order, by round, wait and cap, and tells you their ids. End your turn.'
 }
 
 function summary(ops: readonly PlanOp[]): string {
@@ -343,6 +428,8 @@ function summary(ops: readonly PlanOp[]): string {
     count('drop') && `dropped ${count('drop')}`,
     count('move') && `moved ${count('move')}`,
     count('addRound') + count('setRound') + count('dropRound') && 'rounds',
+    count('hold') && 'a hold',
+    count('release') && 'a hold taken off',
     count('plan') && 'the plan\'s own fields'
   ].filter(Boolean)
   return parts.join(', ') || 'no change'

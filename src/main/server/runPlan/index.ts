@@ -1,8 +1,9 @@
-import { approve, begun, type RunPlan, type StartScope } from '@shared/runPlan'
-import type { PlanThreadsArgs, RunPlanBrief, RunPlanPress, RunPlanPush, RunPlanResult } from '@shared/contract-runplan'
+import { createHash } from 'node:crypto'
+import { approve, begun, joinedViews, type RunPlan, type StartScope } from '@shared/runPlan'
+import type { PlanThreadsArgs, RunPlanBrief, RunPlanLivePush, RunPlanPress, RunPlanPush, RunPlanResult } from '@shared/contract-runplan'
 import { RunPlanRunner, type RunnerDeps } from './runner'
 import { RunPlanStore, StaleRev } from './store'
-import { proposePlan, type ToolCaller, type ToolDeps } from './tool'
+import { proposePlan, startPlan, type ToolCaller, type ToolDeps } from './tool'
 
 export { RunPlanStore } from './store'
 export { isRunPlanCall } from './tool'
@@ -11,23 +12,29 @@ export { isRunPlanCall } from './tool'
  * The run plans of this host as one service (docs/agents/run-plan.md): the store, the runner, the master's tool and
  * his presses. server/index.ts makes one at boot and wires it; apptools.ts and the bridge reach `propose`.
  *
+ * What the card shows is read, never kept: the plan's own states and the batch's threads the plan does not name
+ * (`joined`). `touch` looks after a thread of the batch moved, and pushes `run-plan-live` only when the digest of what
+ * the card shows is another one.
+ *
  * Every method that decides in his name (`start`, `release`, `hold`, `goCheck`, `go`) is called only after his press passed
  * (server/hisPress.ts). `heardHim` is called for a row the host stamped as his. Nothing a thread can call reaches them.
  */
 export class RunPlans {
   readonly runner: RunPlanRunner
-  private pushListeners = new Set<(push: RunPlanPush) => void>()
+  private pushListeners = new Set<(push: RunPlanPush | RunPlanLivePush) => void>()
+  /** the digest of what the card of each master shows, as last pushed */
+  private shown = new Map<string, string>()
 
   constructor(
     readonly store: RunPlanStore,
-    private readonly deps: Omit<RunnerDeps, 'store' | 'changed'> & Pick<ToolDeps, 'check' | 'readFile'>
+    private readonly deps: Omit<RunnerDeps, 'store' | 'changed'> & Pick<ToolDeps, 'check' | 'readFile' | 'word'>
   ) {
     this.runner = new RunPlanRunner({ ...deps, store, changed: (id) => this.push(id) })
     store.digest = (plan) => this.runner.digest(plan)
     store.onChange((plan) => this.push(plan.masterId, plan))
   }
 
-  onPush(listener: (push: RunPlanPush) => void): () => void {
+  onPush(listener: (push: RunPlanPush | RunPlanLivePush) => void): () => void {
     this.pushListeners.add(listener)
     return () => this.pushListeners.delete(listener)
   }
@@ -38,11 +45,34 @@ export class RunPlans {
     for (const l of this.pushListeners) l({ push: 'run-plan', masterId, rev: plan.rev, seq: plan.seq, state: view.state, toApprove: view.toApprove })
   }
 
+  /** The plan as the card reads it, with the digest of all it shows. */
+  private read(masterId: string): Pick<RunPlanResult, 'plan' | 'view' | 'begins' | 'joined' | 'shown'> {
+    const plan = this.store.get(masterId)
+    const view = plan ? this.runner.view(plan) : null
+    const joined = joinedViews(plan, this.runner.joined(masterId, plan))
+    const begins = this.deps.begins?.(masterId)
+    const shown = createHash('sha256').update(JSON.stringify([plan?.rev, plan?.seq, view, joined, begins])).digest('base64url').slice(0, 22)
+    return { plan, view, joined, shown, ...(begins ? { begins } : {}) }
+  }
+
+  /**
+   * A thread of this master's batch moved (it started, ended a turn, failed, landed, joined or left, or its computer
+   * did): look at the plan, then tell the windows when what the card shows is no longer what they were told.
+   */
+  async touch(masterId: string): Promise<void> {
+    if (this.store.has(masterId)) await this.runner.tick(masterId)
+    if (!this.pushListeners.size) return void this.shown.delete(masterId)
+    const { shown } = this.read(masterId)
+    if (this.shown.get(masterId) === shown) return
+    this.shown.set(masterId, shown)
+    for (const l of this.pushListeners) l({ push: 'run-plan-live', masterId, shown })
+  }
+
   get(masterId: string, since?: number): RunPlanResult {
     // What he reads is what the rev names: a recipe that moved under the plan moves the rev before the answer.
     if (this.store.has(masterId)) this.runner.sync(masterId)
-    const plan = this.store.get(masterId)
-    return { plan, view: plan ? this.runner.view(plan) : null, changes: plan ? this.store.changes(masterId, since ?? 0) : [], ...(this.deps.begins ? { begins: this.deps.begins(masterId) } : {}) }
+    const read = this.read(masterId)
+    return { ...read, changes: read.plan ? this.store.changes(masterId, since ?? 0) : [] }
   }
 
   brief(masterId: string, itemId: string): RunPlanBrief {
@@ -55,25 +85,31 @@ export class RunPlans {
     return !plan?.threads.length || plan.threads.some((t) => !!t.approved || begun(t))
   }
 
-  /** `plan_threads` in its run plan form, as the master. */
-  propose(caller: ToolCaller, args: PlanThreadsArgs): string {
-    const out = proposePlan(
-      {
-        store: this.store,
-        now: this.deps.now,
-        check: this.deps.check,
-        readFile: this.deps.readFile,
-        hash: (plan, t) => this.runner.facts(plan.masterId, plan).hash(t),
-        ...(this.deps.begins ? { begins: (id: string) => this.deps.begins!(id) } : {}),
-        started: (id) => void this.runner.tick(id),
-        view: (plan) => this.runner.view(plan)
-      },
-      caller,
-      args
-    )
+  /** `plan_threads` in its run plan form, as the master: what it changes first, then what it starts (`startPlan`). */
+  propose(caller: ToolCaller, args: PlanThreadsArgs): string | Promise<string> {
+    const deps: ToolDeps = {
+      store: this.store,
+      now: this.deps.now,
+      check: this.deps.check,
+      readFile: this.deps.readFile,
+      hash: (plan, t) => this.runner.facts(plan.masterId, plan).hash(t),
+      ...(this.deps.begins ? { begins: (id: string) => this.deps.begins!(id) } : {}),
+      ...(this.deps.word ? { word: this.deps.word } : {}),
+      facts: (plan) => this.runner.facts(plan.masterId, plan),
+      started: (id) => void this.runner.tick(id),
+      view: (plan) => this.runner.view(plan)
+    }
+    const starts = args.changes?.filter((c) => c.op === 'start') ?? []
+    const rest = starts.length ? { ...args, changes: args.changes!.filter((c) => c.op !== 'start') } : args
+    const changes = !starts.length || rest.changes!.length > 0 || !!rest.threads || rest.note !== undefined || rest.atOnce !== undefined || rest.ifLimited !== undefined || !!rest.end
+    const out = changes ? proposePlan(deps, caller, rest) : null
     // A proposal changes what waits for him: the look after it shows the plan's one line under Needs you.
-    void this.runner.tick(caller.id)
-    return out
+    void this.touch(caller.id)
+    if (!starts.length || out?.startsWith('refused')) return out!
+    return startPlan(deps, caller, starts.map((c) => c.id)).then((said) => {
+      void this.touch(caller.id)
+      return [...(out ? [out] : []), said].join('\n')
+    })
   }
 
   /** His Start. */
@@ -149,7 +185,7 @@ export class RunPlans {
     const plan = this.store.get(masterId)
     if (!plan?.go || plan.go.armed) return
     const proposed = this.waiting(masterId, plan)
-    this.store.write(masterId, { by: 'host', via: 'runner', quiet: true, op: proposed ? 'The turn his go came into proposed already: the plan waits for his Start' : 'The go he sent is ready for the next proposal' }, (p): RunPlan => {
+    this.store.write(masterId, { by: 'host', via: 'runner', quiet: true, op: proposed ? 'The turn his go came into proposed already: the plan waits for his word' : 'The go he sent is ready for the next proposal' }, (p): RunPlan => {
       const { go, ...rest } = p
       return proposed || !go ? rest : { ...rest, go: { ...go, armed: true } }
     })
@@ -166,6 +202,7 @@ export class RunPlans {
 
   /** A master is gone for good: its plan, briefs and log go with it. */
   forget(masterId: string): void {
+    this.shown.delete(masterId)
     if (this.store.has(masterId)) this.store.forget(masterId)
   }
 }

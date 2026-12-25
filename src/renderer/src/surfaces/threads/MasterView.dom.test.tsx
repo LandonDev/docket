@@ -6155,8 +6155,8 @@ describe("Working sorted by finish", () => {
     expect(document.querySelectorAll("[data-group-header='waiting'] [data-sort]")).toHaveLength(0);
   });
 
-  /** The run plan's own bones: the waiting region whose drawing is the plan card's sample, and no other region's. */
-  const planBones = () => [...document.querySelectorAll('[data-region][aria-busy="true"]')].filter((region) => region.querySelector("[data-run-plan]"));
+  /** The run plan's own bones: the waiting region whose drawing is the plan's line, and no other region's. */
+  const planBones = () => [...document.querySelectorAll('[data-region][aria-busy="true"]')].filter((region) => region.querySelector("[data-plan-line]"));
   /** A master whose planned rows are titles alone (`plan_threads` with no brief: no run plan), its plan's read left out. */
   const titlesOnly = async () => {
     resetPlanCache();

@@ -61,7 +61,7 @@ export interface StandingRules {
   ask?: AskSetting
   /** his standing lines, as written; set, the list replaces the inherited one */
   lines?: string[]
-  /** His limit on the batch's run plan (docs/agents/run-plan.md "Beginning"): it waits for his Start. Written by his
+  /** His limit on the batch's run plan (docs/agents/run-plan.md "Beginning"): it waits for his word. Written by his
    *  press alone (`session.setThreadRules`); no field of `batch_rules` names it. */
   askPlan?: boolean
 }
@@ -78,7 +78,7 @@ export interface EffectiveRules {
    * never replaced by a master's `lines`. Absent in a word from a host older than the page.
    */
   his?: string[]
-  /** a run plan waits for his Start; absent: it begins when its master files it */
+  /** a run plan waits for his word; absent: it begins when its master files it */
   askPlan?: boolean
 }
 
@@ -442,7 +442,7 @@ export function standingLine(rules: EffectiveRules): string {
     rules.review.rounds === 0 ? 'no reviews' : `review ${rules.review.recipe ? `${rules.review.recipe}, ` : ''}Opus ${score(rules.review.opus)} and Sol ${score(rules.review.sol)}, ${rounds(rules.review.rounds)}`,
     rules.tests === 'suite' ? 'the whole suite' : 'touched tests',
     rules.ask === 'interview' ? 'may ask' : 'asks nothing',
-    ...(rules.askPlan ? ['a run plan waits for his Start'] : []),
+    ...(rules.askPlan ? ['a run plan waits for his word'] : []),
     ...(rules.lines.length ? [`${rules.lines.length} line${rules.lines.length === 1 ? '' : 's'}`] : [])
   ].join(' · ')
 }

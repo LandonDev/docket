@@ -16,22 +16,6 @@ export function saveComposerDraft(sessionId: string, draft: ComposerDraft): void
   else drafts.set(sessionId, draft)
 }
 
-/**
- * A thread whose composer holds words a tool wrote (the sister's "Tell the master" draft, any draft not typed by
- * him): the mark lasts until that thread's next send, and that send never carries a go (oneDocket/features/justGo.tsx).
- * Whatever writes a draft into his composer calls `noteWrittenDraft` as it writes.
- */
-const written = new Set<string>()
-
-export function noteWrittenDraft(sessionId: string): void {
-  written.add(sessionId)
-}
-
-/** Whether the composer of `sessionId` holds a draft a tool wrote; a send ends the mark (`takeWrittenDraft`). */
-export function takeWrittenDraft(sessionId: string): boolean {
-  return written.delete(sessionId)
-}
-
 export function takeComposerDraft(sessionId: string): ComposerDraft | undefined {
   const draft = drafts.get(sessionId)
   drafts.delete(sessionId)

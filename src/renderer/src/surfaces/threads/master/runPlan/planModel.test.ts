@@ -1,282 +1,174 @@
+/** The run plan as the card draws it: what runs, what is next and what it waits for, what is done, and the line's one fact. */
 import { describe, expect, it } from "vitest";
-import { ASTRA, FABLE, OPUS, answerOf, fixtureFacts, largePlan, liveStates, oneRoundPlan, openRoundPlan, planThread, smallPlan } from "./planFixture";
-import { GROUPED_OVER, liveOf, planView, readAlone, shownRows, type PlanRow } from "./planModel";
-import { afterWords, inSentence, reviewInSentence, reviewWords, startsWords } from "./planWords";
+import { ASTRA, FABLE, MARKS, OPUS, answerOf, everyState, fixtureFacts, joinedThread, largePlan, liveStates, oneRoundPlan, openRoundPlan, planThread, smallPlan } from "./planFixture";
+import { changedWords, pastWords, planView, readAlone, type PlanCardView, type PlanRow, type Section } from "./planModel";
+import { afterWords, namesWord, reviewAsked, startsWords } from "./planWords";
 
-const view = (...args: Parameters<typeof planView>) => planView(...args)!;
-const names = (rows: readonly PlanRow[]): string[] => rows.map((row) => (row.is === "group" ? `${row.group.kind} ${row.group.threads.length}` : row.thread.title));
+const titles = (rows: readonly PlanRow[]): string[] => rows.map((row) => (row.is === "thread" ? row.thread.title : `${row.group.kind} ×${row.group.threads.length}`));
+const shape = (sections: readonly Section[]) => sections.map((one) => [one.title, one.aside, titles(one.rows)]);
+const row = (view: PlanCardView, title: string) => {
+  for (const one of [...view.now, ...view.next, ...view.past]) {
+    for (const r of one.rows) if (r.is === "thread" && r.thread.title === title) return r.thread;
+    const done = one.done.find((r) => r.title === title);
+    if (done) return done;
+  }
+  throw new Error(`no row "${title}"`);
+};
 
 describe("planView", () => {
-  it("is null while no plan is proposed", () => {
-    expect(planView(answerOf(null), fixtureFacts())).toBeNull();
+  it("is null with no plan and no thread in the batch", () => {
     expect(planView(null, fixtureFacts())).toBeNull();
+    expect(planView(answerOf(null), fixtureFacts())).toBeNull();
+    expect(planView({ plan: null, joined: [] }, fixtureFacts())).toBeNull();
   });
 
-  it("lists a 3-thread plan thread by thread under two headed rounds", () => {
-    const v = view(answerOf(smallPlan()), fixtureFacts());
-    expect(v.facts).toEqual(["3 threads", "2 rounds"]);
-    expect(v.headed).toBe(true);
-    expect(v.rounds.map((r) => [r.title, r.count, r.starts])).toEqual([
-      ["Round 1", "2 threads", "With Start"],
-      ["Round 2", "1 thread", "On your word"],
+  it("puts what runs first, then what is next with what it waits for, then the finished rounds", () => {
+    const { answer, facts } = everyState();
+    const view = planView(answer, facts)!;
+    expect(shape(view.now)).toEqual([
+      ["Round 2: Builds", "2 of 11 done", ["Offline maps: download", "Hut bookings: payment", "Photo resize on upload", "Fix the ferry times", "Trail data import", "Phone app: the map", "Offline maps: updates", "Sign in on the phone", "Search the index again"]],
     ]);
-    expect(names(v.rounds[0]!.rows)).toEqual(["The trail picker", "How other guides sell maps"]);
-    expect(v.rounds[0]!.kinds).toEqual(["1 look", "1 research"]);
+    expect(view.now[0]!.done.map((r) => r.title)).toEqual(["Error pages", "Ferry times on the cover"]);
+    expect(shape(view.next)).toEqual([["Round 3: Last pass", "When round 2 lands", ["Speed pass on the site", "Check every page"]]]);
+    expect(shape(view.past)).toEqual([["Round 1: Looks", "2 of 2 done", ["The trail picker", "How other guides sell maps"]]]);
+    expect([view.done, view.total]).toEqual([4, 15]);
   });
 
-  it("reads a thread's model from its role's recipe row, its review from the batch's bar, its computer from the master", () => {
-    const v = view(answerOf(smallPlan()), fixtureFacts());
-    const [look, research] = v.rounds[0]!.rows.map((row) => (row.is === "thread" ? row.thread : null));
-    const build = v.rounds[1]!.rows[0]!;
-    expect(look?.model).toEqual(FABLE);
-    expect(research?.model).toEqual(OPUS);
-    expect(look?.review).toBe("No review");
-    expect(build.is === "thread" && build.thread.review).toBe("Opus at 9");
-    expect(look?.computer.name).toBe("The box");
+  it("says each state in the board's own mark and word, and what a waiting thread waits for", () => {
+    const { answer, facts } = everyState();
+    const view = planView(answer, facts)!;
+    const said = (title: string) => [row(view, title).mark?.word, row(view, title).mark?.state, row(view, title).notes];
+    expect(said("Offline maps: download")).toEqual(["Working", "working", []]);
+    expect(said("Hut bookings: payment")).toEqual(["Needs you", "waiting", []]);
+    expect(said("Fix the ferry times")).toEqual(["Failed", "failed", []]);
+    expect(said("Trail data import")).toEqual(["Queued", "queued", ["Waiting for a free slot"]]);
+    expect(said("Phone app: the map")).toEqual(["Out of reach", "queued", []]);
+    expect(said("Error pages")).toEqual(["Landed", "done", []]);
+    expect(said("Offline maps: updates")).toEqual(["Waiting", "queued", ["after Offline maps: download and Hut bookings: payment"]]);
+    expect(said("Sign in on the phone")).toEqual(["Could not start", "failed", ["That computer has no Xcode."]]);
+    // Its round's heading says when it starts, so the row says nothing; a review shows only where one was asked for.
+    expect(said("Speed pass on the site")).toEqual([undefined, undefined, []]);
+    expect(said("Check every page")).toEqual([undefined, undefined, ["Council review"]]);
   });
 
-  it("folds the 86-thread plan into group rows: eleven rows, groups shut", () => {
-    const v = view(answerOf(largePlan()), fixtureFacts());
-    expect(v.facts).toEqual(["86 threads", "3 rounds"]);
-    expect(v.rounds.map((r) => r.threads)).toEqual([32, 42, 12]);
-    expect(names(v.rounds[0]!.rows)).toEqual(["prototype 10", "research 3", "planning 9", "implementation 10"]);
-    expect(names(v.rounds[1]!.rows)).toEqual(["implementation 18", "implementation 18", "implementation 6"]);
-    expect(names(v.rounds[2]!.rows)).toEqual(["implementation 12"]);
-    // Three round headings and the eight groups under them.
-    expect(v.rounds.reduce((n, r) => n + 1 + shownRows(r, new Set()), 0)).toBe(11);
-    expect(v.rounds[0]!.kinds).toEqual(["10 looks", "3 research", "9 plans", "10 builds"]);
+  it("draws the threads its master started itself, in the round that ran, with a plan or with none", () => {
+    const { answer, facts } = everyState();
+    expect(row(planView(answer, facts)!, "Search the index again").sessionId).toBe("s-j1");
+    const none = planView({ plan: null, joined: [joinedThread("x", null, "Faster first load"), joinedThread("y", null, "The share link")] }, fixtureFacts({ stateOf: () => MARKS.working }))!;
+    expect(shape(none.now)).toEqual([[null, null, ["Faster first load", "The share link"]]]);
+    // Beside a plan, one from outside every round stands in a plain group of its own.
+    const plan = planView({ ...answerOf(smallPlan()), joined: [joinedThread("x", null, "Faster first load")] }, fixtureFacts({ stateOf: () => MARKS.working }))!;
+    expect(shape(plan.now)).toEqual([["Outside the rounds", "0 of 1 done", ["Faster first load"]]]);
   });
 
-  it("groups by how threads run: a group shares its model, review and computer", () => {
-    const v = view(answerOf(largePlan()), fixtureFacts());
-    const groups = v.rounds[1]!.rows.flatMap((row) => (row.is === "group" ? [row.group] : []));
-    expect(groups.map((g) => [g.model, g.review, g.computer.name])).toEqual([
-      [FABLE, "Opus at 9", "The box"],
-      [FABLE, "Council", "The box"],
-      [ASTRA, "Opus at 9", "Studio Mac"],
+  it("leaves out a dropped thread and a deleted one, and shows a moved one once, where it is now", () => {
+    const { answer, facts } = everyState();
+    const plan = { ...answer.plan!, threads: answer.plan!.threads.map((t) => (t.id === "b7" ? { ...t, dropped: { by: "master" as const, at: 7 } } : t)) };
+    const view = { ...answer.view!, threads: answer.view!.threads.map((t) => (t.id === "a1" ? { ...t, gone: true } : t.id === "b1" ? { ...t, sessionId: "s-again", host: "env_studio" } : t)) };
+    const drawn = planView({ ...answer, plan, view }, facts)!;
+    expect(drawn.total).toBe(13);
+    expect(() => row(drawn, "The trail picker")).toThrow();
+    expect(row(drawn, "Offline maps: download")).toMatchObject({ sessionId: "s-again", computer: { name: "Studio Mac" } });
+  });
+
+  it("keeps a thread that finished in front of him in its place, and folds it once he comes back", () => {
+    const { answer, facts } = everyState();
+    const before = planView(answer, facts)!;
+    const later = fixtureFacts({ stateOf: (t) => (t.sessionId === "s-b1" ? MARKS.landed : facts.stateOf!(t)) });
+    const held = planView(answer, later, new Set(before.liveIds))!;
+    expect(titles(held.now[0]!.rows)).toEqual(titles(before.now[0]!.rows));
+    expect(row(held, "Offline maps: download").mark?.word).toBe("Landed");
+    expect(titles(planView(answer, later)!.now[0]!.rows)).not.toContain("Offline maps: download");
+  });
+
+  it("says a model or a computer all of a round shares once, in its heading, and per row where they differ", () => {
+    const { answer, facts } = everyState();
+    const view = planView(answer, facts)!;
+    expect([view.now[0]!.model, view.now[0]!.computer]).toEqual([null, null]);
+    expect([view.next[0]!.model, view.next[0]!.computer?.name]).toEqual([FABLE, "The box"]);
+    // A plan of one round has no heading to say it in.
+    expect(planView(answerOf(oneRoundPlan()), fixtureFacts())!.next[0]!.title).toBe("On your word");
+  });
+
+  it("lists a long round still to start by the threads that run the same way", () => {
+    const live = largePlan(true);
+    const view = planView(answerOf(live), fixtureFacts({ stateOf: liveStates(live) }))!;
+    expect(view.next.map((one) => [one.title, one.aside, titles(one.rows)])).toEqual([
+      ["Round 2", "On your word", ["implementation ×36", "implementation ×6"]],
+      ["Round 3", "When round 2 lands", ["implementation ×12"]],
     ]);
-    for (const g of groups) for (const t of g.threads) expect([t.model, t.review, t.computer.key]).toEqual([g.model, g.review, g.computer.key]);
+    expect(view.now[0]).toMatchObject({ title: "Round 1", aside: "25 of 32 done" });
   });
 
-  it("opens a group to its threads and says what one waits for after its name", () => {
-    const v = view(answerOf(largePlan()), fixtureFacts());
-    const council = v.rounds[1]!.rows[1]!;
-    expect(shownRows(v.rounds[1]!, new Set([council.key]))).toBe(3 + 18);
-    const threads = council.is === "group" ? council.group.threads : [];
-    expect(threads.find((t) => t.title === "Offline maps: updates")?.notes).toEqual(["after Offline maps: storage"]);
-    expect(threads.find((t) => t.title === "Hut bookings: mail")?.notes).toEqual(["after Hut bookings: payment and 1 more"]);
+  it("keeps a round named later with its note", () => {
+    expect(planView(answerOf(openRoundPlan()), fixtureFacts())!.next[1]).toMatchObject({ title: "Round 2", note: "The builds, named after your picks from round 1", rows: [] });
   });
 
-  it("keeps a thread that runs its own way out of the groups", () => {
-    const plan = largePlan();
-    plan.threads.find((t) => t.title === "The cover page" && t.round === "r1")!.pick = OPUS;
-    const rows = view(answerOf(plan), fixtureFacts()).rounds[0]!.rows;
-    expect(names(rows)).toEqual(["prototype 9", "The cover page", "research 3", "planning 9", "implementation 10"]);
+  it("marks what the master added or changed after his word, with the value he saw", () => {
+    const { answer, facts } = everyState();
+    const plan = { ...answer.plan!, threads: answer.plan!.threads.map((t) => (t.id === "c1" ? { ...t, pick: ASTRA, changed: { by: "master" as const, at: 8, fields: ["pick", "computer", "brief"], was: { pick: OPUS, computer: "mac" } } } : t)) };
+    const view = { ...answer.view!, waitLine: { title: "Tell the master to start 1 changed thread" }, threads: answer.view!.threads.map((t) => (t.id === "c1" ? { ...t, state: "changed" as const, notes: ["Your recipe: Fable 5.2 High 1M."] } : t)) };
+    const drawn = planView({ ...answer, plan, view }, facts)!;
+    expect(row(drawn, "Speed pass on the site")).toMatchObject({ mark: { word: "Needs you" }, asks: [expect.stringMatching(/^Changed: model was Opus 5\.5 High.*, computer was a Mac, its brief$/), "Your recipe: Fable 5.2 High 1M."] });
+    expect(drawn.live).toMatchObject({ mark: { word: "Needs you" }, about: "Tell the master to start 1 changed thread" });
+    expect(changedWords(planThread("x", "r1", "X", "implementation"), facts)).toEqual(["since you said go"]);
   });
 
-  it(`lists a round of ${GROUPED_OVER} threads one by one and groups one more`, () => {
-    const plan = oneRoundPlan();
-    const extra = (n: number) => Array.from({ length: n }, (_, i) => ({ ...plan.threads[0]!, id: `x${i}`, title: `Extra ${i}` }));
-    expect(view(answerOf({ ...plan, threads: [...plan.threads, ...extra(3)] }), fixtureFacts()).rounds[0]!.rows.every((row) => row.is === "thread")).toBe(true);
-    expect(names(view(answerOf({ ...plan, threads: [...plan.threads, ...extra(4)] }), fixtureFacts()).rounds[0]!.rows)).toEqual(["planning 2", "implementation 7"]);
-  });
-
-  it("draws a one-round plan with no round heading and no count of rounds", () => {
-    const v = view(answerOf(oneRoundPlan()), fixtureFacts());
-    expect(v.headed).toBe(false);
-    expect(v.facts).toEqual(["5 threads"]);
-    expect(v.roundOnly).toBeNull();
-    const plan = v.rounds[0]!.rows.find((row) => row.is === "thread" && row.thread.kind === "planning");
-    expect(plan?.is === "thread" && plan.thread.notes).toEqual(["then its build"]);
-  });
-
-  it("keeps an empty round with its note", () => {
-    const v = view(answerOf(openRoundPlan()), fixtureFacts());
-    expect(v.rounds[1]).toMatchObject({ count: "0 threads", rows: [], note: "The builds, named after your picks from round 1", starts: "On your word" });
-    // Nothing of round 2 waits, so Start has no "round 1 only" beside it.
-    expect(v.roundOnly).toBeNull();
-  });
-
-  it("says after its name that the host could not start a thread", () => {
-    const plan = smallPlan();
-    plan.threads[0]!.held = { why: "the model is gone from the catalog", at: 2 };
-    const row = view(answerOf(plan), fixtureFacts()).rounds[0]!.rows[0]!;
-    expect(row.is === "thread" && [row.thread.notes, row.thread.held, row.thread.state]).toEqual([["could not start"], "the model is gone from the catalog", "held"]);
-  });
-
-  it("leaves a dropped thread out of the rows and the counts", () => {
-    const plan = smallPlan();
-    plan.threads[1]!.dropped = { by: "him", at: 1 };
-    const v = view(answerOf(plan), fixtureFacts());
-    expect(v.facts[0]).toBe("2 threads");
-    expect(names(v.rounds[0]!.rows)).toEqual(["The trail picker"]);
-  });
-
-  it("names the end steps as one sentence, the master's proposed end before the batch's own", () => {
-    expect(view(answerOf(smallPlan()), fixtureFacts()).end).toEqual(["Land", "check", "release", "update the box", "publish"]);
-    const proposed = { ...smallPlan(), end: { steps: [{ id: "gate", name: "Check", kind: "gate" as const }], by: "master" as const, at: 1 } };
-    expect(view(answerOf(proposed), fixtureFacts()).end).toEqual(["Check"]);
-  });
-
-  it("passes the host's finish and warnings through", () => {
-    const v = view(answerOf(largePlan(), { finish: "about 11:40 PM", warnings: [{ id: "w", title: "Opus 5.5 is at its limit until 7:10 PM", detail: "3 threads in round 1 wait for it." }] }), fixtureFacts());
-    expect(v.facts).toEqual(["86 threads", "3 rounds", "done about 11:40 PM"]);
-    expect(v.warnings).toHaveLength(1);
+  it("reads an older host's answer: its own word for a thread that began, and no thread it does not name", () => {
+    const live = largePlan(true);
+    const view = planView({ plan: live, view: { ...readAlone(live, {}), threads: readAlone(live, {}).threads.map((t, i) => (i === 0 ? { ...t, state: "landed" as const } : t)) } }, fixtureFacts())!;
+    expect(view.now[0]!.done.map((r) => r.mark?.word)).toEqual(["Landed"]);
+    expect(row(view, "The elevation chart").mark?.word).toBe("Working");
   });
 });
 
-describe("the press that is next", () => {
-  it("is Start for everything, with the first round alone beside it while several rounds wait", () => {
-    const v = view(answerOf(largePlan()), fixtureFacts());
-    expect(v.press).toEqual({ label: "Start", call: { do: "start", scope: "all" } });
-    expect(v.roundOnly).toEqual({ label: "Round 1 only", call: { do: "start", scope: { round: "r1" } } });
+describe("the line's one fact", () => {
+  const at = (marks: Record<string, (typeof MARKS)[keyof typeof MARKS]>) =>
+    planView({ plan: null, joined: Object.keys(marks).map((id) => joinedThread(id, null, id)) }, fixtureFacts({ stateOf: ({ sessionId }) => marks[sessionId.slice(2)]! }))!.live;
+
+  it("is what needs him, else what stopped, else what works, with the count of the others", () => {
+    expect(at({ A: MARKS.working, B: MARKS.busy, C: MARKS.done })).toMatchObject({ mark: { word: "Working" }, about: "A", more: 1 });
+    expect(at({ A: MARKS.working, B: MARKS.failed })).toMatchObject({ mark: { word: "Failed" }, about: "B", more: 0 });
+    expect(at({ A: MARKS.failed, B: MARKS.needs })).toMatchObject({ mark: { word: "Needs you" }, about: "B" });
+    expect(at({ A: MARKS.queued })).toMatchObject({ mark: { word: "Queued" }, about: "A" });
+    expect(at({ A: MARKS.landed })).toBeNull();
   });
 
-  it("after Start is the round that waits on his word, and nothing once none does", () => {
-    const plan = largePlan(true);
-    const v = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) }));
-    expect(v.started).toBe(true);
-    expect(v.press).toEqual({ label: "Start round 2", call: { do: "release", round: "r2" } });
-    expect(v.roundOnly).toBeNull();
-    plan.rounds[1]!.releasedAt = 3;
-    const later = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) }));
-    // Round 3 begins by its rule, not his word.
-    expect(later.press).toBeNull();
-  });
-
-  it("is Start again for threads the master added after Start", () => {
-    const plan = largePlan(true);
-    plan.threads.push(planThread("new", "r3", "One more page", "implementation"));
-    const v = view(answerOf(plan), fixtureFacts());
-    // Named by what it starts and scoped to the rows the card lists, never the whole plan.
-    expect(v.press).toEqual({ label: "Start 1 added thread", call: { do: "start", scope: { items: ["new"] } } });
-    expect(v.roundOnly).toBeNull();
-    // The addition sits under its round's heading, one by one, out of the round's groups.
-    expect(v.rounds[2]!.waiting.map((row) => row.id)).toEqual(["new"]);
-    expect(names(v.rounds[2]!.rows)).not.toContain("One more page");
-  });
-
-  it("gives a later round of a started plan his Start now and Hold, Follow its rule once held, and none before Start", () => {
-    expect(view(answerOf(largePlan()), fixtureFacts()).rounds.map((r) => [r.release, r.hold])).toEqual([[null, null], [null, null], [null, null]]);
-    const plan = largePlan(true);
-    const v = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) }));
-    // Round 2 begins on his word: Start now in its menu too (the foot may be busy with an addition), and no Hold.
-    expect([v.rounds[1]!.release, v.rounds[1]!.hold]).toEqual([{ label: "Start now", call: { do: "release", round: "r2" } }, null]);
-    expect(v.rounds[2]!.release).toEqual({ label: "Start now", call: { do: "release", round: "r3" } });
-    expect(v.rounds[2]!.hold).toEqual({ label: "Hold", call: { do: "hold", round: "r3", on: true } });
-    plan.rounds[2]!.holdAt = 4;
-    const held = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) })).rounds[2]!;
-    expect(held.starts).toBe("On hold");
-    expect(held.hold).toEqual({ label: "Follow its rule", call: { do: "hold", round: "r3", on: false } });
-    expect(held.release?.label).toBe("Start now");
-  });
-
-  it("lists what the master added to a started round under its counts, and says what waits in the host's one line", () => {
-    const plan = largePlan(true);
-    plan.threads.push(planThread("late", "r1", "One more page", "implementation"));
-    const v = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) }));
-    expect(v.rounds[0]!.waiting.map((row) => row.title)).toEqual(["One more page"]);
-    expect(v.waitLine).toBeNull();
-    const host = view(answerOf(plan, { view: { state: "running", threads: [{ id: "late", state: "proposed", pick: OPUS, ownPick: true, review: { mode: "none" }, notes: ["Your recipe: Fable 5.2 High 1M."] }], rounds: [{ id: "r1", state: "released", holding: [], toApprove: 1 }], toApprove: 1, held: 0, waitLine: { title: "1 added thread waits for you", detail: "One more page" } } }), fixtureFacts());
-    expect(host.waitLine).toBe("1 added thread waits for you");
-    expect(host.rounds[0]!.waiting.find((row) => row.id === "late")!.ways).toEqual(["Your recipe: Fable 5.2 High 1M."]);
-  });
-
-  it("shows a thread the master changed after Start with the value he approved, and leaves a round of only new threads no Start now", () => {
-    const plan = largePlan(true);
-    const target = plan.threads.find((t) => t.round === "r3")!;
-    target.approved = { hash: "old", at: 2, by: "him" };
-    target.changed = { by: "master", at: 5, fields: ["pick", "brief"], was: { pick: FABLE } };
-    target.pick = OPUS;
-    const alone = readAlone(plan, fixtureFacts().recipe);
-    const hostView = { ...alone, threads: alone.threads.map((t) => (t.id === target.id ? { ...t, state: "changed" as const } : t)) };
-    const v = view(answerOf(plan, { view: hostView }), fixtureFacts());
-    const row = v.rounds[2]!.waiting.find((r) => r.id === target.id)!;
-    expect(row.changed).toEqual(["model was Fable 5.2 High 1M", "brief changed"]);
-    expect(v.press).toEqual({ label: "Start 1 changed thread", call: { do: "start", scope: { items: [target.id] } } });
-    // A round whose every thread waits for him has no approved work: Start now would start nothing.
-    const fresh = largePlan(true);
-    for (const t of fresh.threads) if (t.round === "r3") delete t.approved;
-    const all = readAlone(fresh, fixtureFacts().recipe);
-    expect(view(answerOf(fresh, { view: all }), fixtureFacts()).rounds[2]!.release).toBeNull();
-  });
-
-  it("carries the plan's fallback model to the card", () => {
-    const plan = largePlan();
-    expect(view(answerOf(plan), fixtureFacts()).ifLimited).toBeNull();
-    plan.ifLimited = OPUS;
-    expect(view(answerOf(plan), fixtureFacts()).ifLimited).toEqual(OPUS);
-  });
-
-  it("counts a started round's states and says where the plan stands", () => {
-    const plan = largePlan(true);
-    const v = view(answerOf(plan), fixtureFacts({ stateOf: liveStates(plan) }));
-    expect(v.rounds[0]).toMatchObject({ started: true, tally: { needs: 1, failed: 0, working: 6, review: 4, done: 21, total: 32 } });
-    expect(v.rounds[1]!.started).toBe(false);
-    // The round says its own count over its bar: the head names where the plan is, and the folded line says the whole.
-    expect(v.facts).toEqual(["Round 1 of 3"]);
-    expect(v.done).toBe("21 of 86 done");
-    expect(v.tally).toEqual({ needs: 1, failed: 0, working: 6, review: 4, done: 21, total: 32 });
-  });
-
-  it("counts a started thread that failed as failed, never as working, by the window's own rows", () => {
-    const plan = largePlan(true);
-    const v = view(answerOf(plan), fixtureFacts({ stateOf: (id) => (id === `s-${plan.threads[0]!.id}` ? liveOf("failed") : liveOf("working")) }));
-    expect(v.rounds[0]!.tally).toMatchObject({ failed: 1, working: 31, done: 0 });
-    expect([liveOf("waiting"), liveOf("watching"), liveOf("queued"), liveOf("idle"), liveOf("stopped")]).toEqual(["needs", "review", "working", "done", "done"]);
+  it("is what is next once nothing runs, and what waits for his word before all", () => {
+    const { answer, facts } = everyState();
+    const over = planView({ ...answer, joined: [], plan: { ...answer.plan!, threads: answer.plan!.threads.filter((t) => !["b8", "b9"].includes(t.id)) } }, fixtureFacts({ stateOf: () => MARKS.unlanded }))!;
+    expect(over.live).toMatchObject({ mark: { word: "Waiting" }, about: "Round 3: Last pass starts when round 2 lands" });
+    const waits = planView({ ...answer, view: { ...answer.view!, waitLine: { title: "Tell the master to start round 3" } } }, facts)!;
+    expect(waits.live).toMatchObject({ mark: { word: "Needs you" }, about: "Tell the master to start round 3" });
   });
 });
 
 describe("the words", () => {
-  it("says when a round starts", () => {
-    expect(startsWords("press", 0)).toBe("With Start");
-    expect(startsWords("landed", 1)).toBe("When round 1 is done");
-    expect(startsWords("rest", 2)).toBe("When round 2 is done");
-    expect(startsWords("press", 2)).toBe("On your word");
+  it("say when a round starts, and name the few threads that alone hold it", () => {
+    expect(startsWords("rest", 0)).toBe("Starting");
+    expect(startsWords("rest", 0, { asks: true })).toBe("On your word");
+    expect(startsWords("rest", 0, { above: true })).toBe("With the batch above");
+    expect(startsWords("press", 1)).toBe("On your word");
+    expect(startsWords("rest", 1, { held: true })).toBe("On hold");
+    expect(startsWords("rest", 1)).toBe("When round 1 is done");
+    expect(startsWords("landed", 1)).toBe("When round 1 lands");
+    expect(startsWords("landed", 1, { on: ["The parser"] })).toBe("When The parser lands");
+    expect(startsWords("rest", 2, { on: ["A", "B"] })).toBe("When A and B are done");
+    expect(startsWords("rest", 2, { on: ["A", "B", "C"] })).toBe("When round 2 is done");
   });
 
-  it("says the review a thread gets", () => {
-    const bar = { opus: 9, sol: 0, rounds: 10 };
-    expect(reviewWords(undefined, bar)).toBe("Opus at 9");
-    expect(reviewWords({ mode: "rules" }, { opus: 9, sol: 8, rounds: 3 })).toBe("Opus 9, Sol 8");
-    expect(reviewWords({ mode: "rules" }, { opus: 9, sol: 8, rounds: 0 })).toBe("No review");
-    expect(reviewWords({ mode: "none" }, bar)).toBe("No review");
-    expect(reviewWords({ mode: "own", recipe: "council" }, bar)).toBe("Council");
-    expect(reviewWords({ mode: "own", opus: 8.5 }, bar)).toBe("Opus at 8.5");
-    expect(reviewWords(undefined, null)).toBe("No review");
-    // The host's resolved bar wins over the window's.
-    expect(reviewWords({ mode: "rules", opus: 8, sol: 0, rounds: 3 }, bar)).toBe("Opus at 8");
-  });
-
-  it("lowers a step's first letter inside the sentence, never an acronym's", () => {
-    expect(inSentence("Update the box")).toBe("update the box");
-    expect(inSentence("QA pass")).toBe("QA pass");
-    expect(inSentence("iOS build")).toBe("iOS build");
-  });
-
-  it("writes a review inside a row's sentence as the look does", () => {
-    expect(reviewInSentence("No review")).toBe("no review");
-    expect(reviewInSentence("Council")).toBe("council");
-    expect(reviewInSentence("Opus at 9")).toBe("Opus at 9");
-    expect(reviewInSentence("Sol at 8")).toBe("Sol at 8");
-  });
-
-  it("says what a thread waits for", () => {
+  it("name one, two or many", () => {
+    expect([namesWord([]), namesWord(["A"]), namesWord(["A", "B"]), namesWord(["A", "B", "C"])]).toEqual(["", "A", "A and B", "A and 2 more"]);
     expect(afterWords([])).toBeNull();
     expect(afterWords(["A"])).toBe("after A");
-    expect(afterWords(["A", "B", "C"])).toBe("after A and 2 more");
+    const past = (names: (string | null)[]) => pastWords(names.map((title, i) => ({ id: title ? `r${i}` : "outside", title }) as unknown as Section));
+    expect([past(["Round 1: Looks"]), past(["Round 1", "Round 2: Builds"]), past(["Round 1", "Round 2", "Round 3"]), past([null])]).toEqual(["Round 1", "Rounds 1 and 2", "3 rounds", "Finished"]);
   });
-});
 
-describe("a plan that begins once the batch above it has", () => {
-  it("offers no press, not a later round's either, and says what round one waits for", () => {
-    // Its second round is on his word.
-    const plan = { ...smallPlan(), itself: true as const };
-    const above = view(answerOf(plan, { begins: "starter" }), fixtureFacts());
-    expect(above).toMatchObject({ above: true, press: null, roundOnly: null, started: false });
-    expect(above.rounds.map((round) => round.starts)).toEqual(["With the batch above", "On your word"]);
-    expect(view(answerOf(plan, { begins: "ask" }), fixtureFacts())).toMatchObject({ above: false, press: { label: "Start" } });
-    // One round draws no heading, so its facts say it.
-    expect(view(answerOf({ ...oneRoundPlan(), itself: true as const }, { begins: "starter" }), fixtureFacts()).facts.at(-1)).toBe("starts with the batch above");
+  it("name a review only where the thread asked for one", () => {
+    expect(reviewAsked({ mode: "rules", opus: 9 })).toBeNull();
+    expect(reviewAsked({ mode: "none" })).toBeNull();
+    expect(reviewAsked({ mode: "own", recipe: "council" })).toBe("Council review");
+    expect(reviewAsked({ mode: "own", opus: 9, sol: 8.5 })).toBe("review by Opus 9 and Sol 8.5");
   });
 });

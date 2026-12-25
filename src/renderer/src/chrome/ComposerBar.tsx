@@ -1,6 +1,6 @@
 import { keyHint, modKey } from "../lib/keys";
 import { useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
-import { BusyLabel, Button } from "../components/ui/button";
+import { Button } from "../components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -222,17 +222,11 @@ export function SendButton({
   disabled,
   compactable = false,
   command = false,
-  words = null,
-  busy = false,
   onSubmit,
   onPause,
 }: {
   intent: ComposerIntent;
   disabled: boolean;
-  /** What this send does beyond sending, as the button's name and tip ("Send and start the plan"); null for the intent's own. */
-  words?: string | null;
-  /** The send waits for the host's answer: its words' `BusyLabel` turns (a plain Send has none to turn). */
-  busy?: boolean;
   /** The thread can compact: the tooltip names ⌥⏎ (Compact, then send). */
   compactable?: boolean;
   /** The box holds /compact: both Enters queue it, so no other key is named. */
@@ -245,7 +239,7 @@ export function SendButton({
   // keys each glyph apart, so four intents swap the same way two would.
   const [side, setSide] = useState({ intent, swapped: false });
   if (side.intent !== intent) setSide({ intent, swapped: !side.swapped });
-  const label = words ?? composerActionLabel(intent);
+  const label = composerActionLabel(intent);
   const hints = [command ? undefined : composerActionHint(intent), !command && intent !== "pause" && compactable ? compactFirstHint() : undefined].filter(
     (h): h is { keys: string; verb: string } => !!h,
   );
@@ -255,13 +249,6 @@ export function SendButton({
     if (intent === "pause") onPause();
     else onSubmit(modKey(e));
   };
-  // A send that does more than send says so in words on the button itself, never only in a tip: he sees what Enter does.
-  if (words)
-    return (
-      <Button size="sm" rounded aria-busy={busy || undefined} data-intent={intent} data-send-words disabled={disabled} onClick={onClick}>
-        <BusyLabel busy={busy} label={words} />
-      </Button>
-    );
   return (
     <Tooltip>
       <TooltipTrigger
@@ -270,7 +257,6 @@ export function SendButton({
             size="icon-sm"
             rounded
             aria-label={label}
-            aria-busy={busy || undefined}
             data-intent={intent}
             disabled={disabled}
             onClick={onClick}

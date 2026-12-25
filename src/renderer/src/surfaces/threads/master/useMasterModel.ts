@@ -1020,6 +1020,25 @@ function resetOf(meta: SessionMeta): number {
 }
 
 /**
+ * Where one thread of the batch sits and why it waits, from its meta, its digest and the batch's word on it. The one
+ * decision behind every row of the board and of the run plan (rowState.ts), so the two never say a thread stands
+ * in two places. `down`: the batch cannot reach its computer.
+ */
+export function rowPlace(meta: SessionMeta, digest: ReturnType<NonNullable<LayoutFacts["digestOf"]>>, facts: LayoutFacts, down: boolean): { group: BoardGroupId; wait: BoardWait | null; landing: string | undefined; blocks: boolean } {
+  const { blocked } = facts;
+  const landing = facts.landed?.find((id) => names(id, meta, facts.hostIdOf));
+  const resolved = needEnds.thread(
+    meta.status, meta.archived, landing ? (facts.landedAt?.[landing] ?? 0) : undefined,
+    meta.failure?.at ?? digest?.since ?? meta.updatedAt, facts.finishedAt,
+  );
+  const wait = resolved && (meta.status === "error" || meta.status === "stopped") ? null : waitOf(meta, digest?.wait, down);
+  // The batch's blocker by its id here or as `<env>:<session>`; a host out of reach is a wait, never his to fix.
+  const blocks = !!blocked && blocked.why !== "unreachable" && !staleFailureBlock(blocked.why, meta.status) && names(blocked.sessionId, meta, facts.hostIdOf);
+  const group = boardGroupOf(meta, { wait: wait?.kind ?? null, blocked: blocks, resolved, showing: !!digest?.looks?.showing, asks: !!facts.asks?.(meta.id), between: digest?.eta?.job?.between });
+  return { group, wait, landing, blocks };
+}
+
+/**
  * The board's rows from the store's metas, the answer's children it does
  * not hold and the batch's own list, as refs. The list speaks for a child
  * the store does not hold, or holds from a host out of reach (`live`); a
@@ -1041,7 +1060,6 @@ export function boardLayout(
   facts: LayoutFacts = NO_FACTS,
 ): BoardLayout {
   const down = new Set(listed.filter((c) => c.linkDown).map((c) => c.sessionId));
-  const { blocked } = facts;
   listed = listed.filter((c) => {
     const held = metaOf(c.sessionId);
     // A child deleted since the list was answered leaves at once, not at the next answer.
@@ -1057,15 +1075,7 @@ export function boardLayout(
   const refs = rows.map((row, i): BoardRowRef => {
     const stored = metaOf(row.meta.id);
     const digest = facts.digestOf?.(row.meta.id);
-    const landing = facts.landed?.find((id) => names(id, row.meta, facts.hostIdOf));
-    const resolved = needEnds.thread(
-      row.meta.status, row.meta.archived, landing ? (facts.landedAt?.[landing] ?? 0) : undefined,
-      row.meta.failure?.at ?? digest?.since ?? row.meta.updatedAt, facts.finishedAt,
-    );
-    const wait = resolved && (row.meta.status === "error" || row.meta.status === "stopped") ? null : waitOf(row.meta, digest?.wait, down.has(row.meta.id));
-    // The batch's blocker by its id here or as `<env>:<session>`; a host out of reach is a wait, never his to fix.
-    const blocks = !!blocked && blocked.why !== "unreachable" && !staleFailureBlock(blocked.why, row.meta.status) && names(blocked.sessionId, row.meta, facts.hostIdOf);
-    const group = boardGroupOf(row.meta, { wait: wait?.kind ?? null, blocked: blocks, resolved, showing: !!digest?.looks?.showing, asks: !!facts.asks?.(row.meta.id), between: digest?.eta?.job?.between });
+    const { group, wait } = rowPlace(row.meta, digest, facts, down.has(row.meta.id));
     const ref: BoardRowRef = {
       key: row.key,
       id: row.meta.id,
@@ -1164,7 +1174,7 @@ export function rowModels(layout: BoardLayout): MasterRowModel[] {
 }
 
 /** Whether a live subagent under a row waits on him: read with the layout, which every meta change already reads. */
-function agentAsks(id: string): boolean {
+export function agentAsks(id: string): boolean {
   return subtreeOf({ get: sessionStore.childrenOf }, id).some((m) => m.status === "waiting");
 }
 

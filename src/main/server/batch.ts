@@ -1533,6 +1533,11 @@ export class Batches {
     return row.landedAt?.[thread.id] ?? Infinity
   }
 
+  /** Whether the batch counted a landing of this thread, however the batch lands. */
+  hasLanded(masterId: string, threadId: string): boolean {
+    return !!this.rows.get(masterId)?.landed.includes(threadId)
+  }
+
   /** The ids of the batch's steps that run after each landing, not at its end: no part of the end's chain of times. */
   eachLanding(masterId: string): string[] {
     return (this.rows.get(masterId)?.rules.steps ?? []).filter((s) => s.when === 'each-landing').map((s) => s.id)

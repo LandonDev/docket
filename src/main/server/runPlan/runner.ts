@@ -7,11 +7,14 @@ import {
   contentOf,
   dueItems,
   hold,
+  stuckOn,
+  tiesOf,
   waitLineOf,
   planDigest,
   release,
   roundsToRelease,
   viewOf,
+  type JoinedThread,
   type PlanFacts,
   type PlanRun,
   type PlanThread,
@@ -54,9 +57,11 @@ export interface RunnerDeps {
   pickOf(masterId: string, thread: PlanThread): RolePick | null
   /** where a session that ran a plan thread stands; undefined when the host knows nothing of it */
   runFact(masterId: string, run: Pick<PlanRun, 'sessionId' | 'host'>): RunFact | undefined
+  /** every root thread of the master's batch, here and on other computers, archived ones too; absent: none are read */
+  members?(masterId: string): JoinedThread[]
   /** the batch has ended */
   ended(masterId: string): boolean
-  /** how a plan of this master begins (work/scope.ts `planBegins`, his `askPlan`); absent: it waits for his Start */
+  /** how a plan of this master begins (work/scope.ts `planBegins`, his `askPlan`); absent: it waits for his word */
   begins?(masterId: string): 'now' | 'starter' | 'ask'
   /** whether the master can start threads now: it exists here, is a master, and is not archived */
   masterHere(masterId: string): boolean
@@ -106,6 +111,65 @@ export class RunPlanRunner {
 
   view(plan: RunPlan): PlanView {
     return viewOf(plan, this.facts(plan.masterId, plan), (t) => this.deps.pickOf(plan.masterId, t), this.deps.barOf(plan.masterId))
+  }
+
+  /**
+   * The batch's threads no row of the plan names, oldest first. A row's thread is known by every id it has had: the
+   * session its run started, and the one its work goes on in (moved, or started again elsewhere).
+   */
+  joined(masterId: string, plan: RunPlan | null = this.deps.store.get(masterId)): JoinedThread[] {
+    const members = this.deps.members?.(masterId) ?? []
+    if (!members.length) return []
+    const known = new Set<string>()
+    for (const t of plan?.threads ?? []) {
+      if (t.starting?.sessionId) known.add(t.starting.sessionId)
+      for (const run of t.runs) {
+        known.add(run.sessionId)
+        const now = this.deps.runFact(masterId, run)?.sessionId
+        if (now) known.add(now)
+      }
+    }
+    return members.filter((m) => !known.has(m.sessionId)).sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
+  }
+
+  /** A thread the master started itself under the title of a row still to start (or of one that failed) is that row's run. */
+  private tie(masterId: string): void {
+    const plan = this.deps.store.get(masterId)
+    if (!plan) return
+    const ties = tiesOf(plan, this.joined(masterId, plan), this.facts(masterId, plan))
+    if (!ties.length) return
+    const by = new Map(ties.map((t) => [t.id, t.thread]))
+    this.deps.store.write(masterId, { by: 'host', via: 'runner', quiet: true, op: `Its master started ${ties.map((t) => `"${t.thread.title}"`).join(', ')} itself` }, (p) => ({
+      ...p,
+      threads: p.threads.map((t) => {
+        const thread = by.get(t.id)
+        if (!thread) return t
+        const { held: _h, ...rest } = t
+        return { ...rest, runs: [...t.runs, { sessionId: thread.sessionId, host: thread.host, at: thread.at!, by: 'master' as const, tied: 'title' as const, ...(thread.pick ? { pick: thread.pick } : {}) }] }
+      })
+    }))
+  }
+
+  /** What each master was last told its plan is stuck on; '' while it is not. */
+  private stuckSaid = new Map<string, string>()
+
+  /**
+   * A plan that will not move by itself (`stuckOn`) is said to its master, once for each thing it is stuck on: a line
+   * that starts its turn when it came to be stuck while this host watched, and one read at its next turn when it was
+   * so already at the first look after a boot, so an update wakes no master of an old batch.
+   */
+  private stuck(masterId: string): void {
+    const plan = this.deps.store.get(masterId)
+    const on = plan && !this.deps.ended(masterId) ? stuckOn(plan, this.facts(masterId, plan)) : null
+    const key = on ? [...on.waiting, ...on.on].map((t) => t.id).join('|') : ''
+    const first = !this.stuckSaid.has(masterId)
+    if (this.stuckSaid.get(masterId) === key) return
+    this.stuckSaid.set(masterId, key)
+    if (!on || !plan) return
+    const round = plan.rounds.find((r) => !r.releasedAt)
+    const line = `<plan-stuck>\nNothing of your run plan is at work, and ${on.waiting.length === 1 ? 'a thread waits' : `${on.waiting.length} threads wait`} for what will not come by itself: these ended without landing, or failed.\n${on.on.map((t) => `- "${t.title}" (${t.id})`).join('\n')}\nFinish or land them, or go on without them with plan_threads: {changes: [{op: "start", id: "${round?.id ?? on.waiting[0].id}"}]} begins ${round ? 'the next round' : 'it'} now; op drop or move changes what waits.\n</plan-stuck>`
+    if (first) this.deps.tell(masterId, line)
+    else this.deps.wake(masterId, line)
   }
 
   /** What the plan would start as things stand, hashed: the store keeps it on the plan at every write. */
@@ -200,7 +264,7 @@ export class RunPlanRunner {
         return rest
       })
     }))
-    if (cut.length) this.deps.wake(masterId, `<plan-held>\nThe start of these threads of your run plan was cut and may have gone through. Look at your batch: adopt the thread and drop it from the plan if it is there; else ${this.itself(plan) ? 'set it as it stands (changes, op set, thread: {}) and it starts' : 'propose it again; he presses Start'}.\n${cut.join('\n')}\n</plan-held>`)
+    if (cut.length) this.deps.wake(masterId, `<plan-held>\nThe start of these threads of your run plan was cut and may have gone through. Look at your batch: adopt the thread and drop it from the plan if it is there; else start it by its id (changes, op start).\n${cut.join('\n')}\n</plan-held>`)
   }
 
   /**
@@ -228,6 +292,7 @@ export class RunPlanRunner {
   private async look(masterId: string): Promise<void> {
     if (this.held || !this.deps.masterHere(masterId)) return
     this.settle(masterId, 'runner')
+    this.tie(masterId)
     this.sync(masterId)
     let plan = this.deps.store.get(masterId)
     if (!plan) return
@@ -287,8 +352,9 @@ export class RunPlanRunner {
     }
     if (started.length) this.deps.tell(masterId, `<plan-started>\nThe host started these threads of your run plan; write to them by these ids.\n${started.join('\n')}\n</plan-started>`)
     // A start that could not be made is the master's to fix, and nothing else will start its turn: this line does.
-    if (held.length) this.deps.wake(masterId, `<plan-held>\nThese threads of your run plan could not start, and what waits for them waits too. Fix each with plan_threads {changes: [{op: "set", id, thread: {…}}]} or drop it; ${this.itself(this.deps.store.get(masterId)!) ? 'it starts by itself once fixed, and set as it stands (thread: {}) it is tried once more' : 'he presses Start again'}.\n${held.join('\n')}\n</plan-held>`)
+    if (held.length) this.deps.wake(masterId, `<plan-held>\nThese threads of your run plan could not start, and what waits for them waits too. Fix each with plan_threads {changes: [{op: "set", id, thread: {…}}]} or drop it; ${this.itself(this.deps.store.get(masterId)!) ? 'it starts by itself once fixed, and {op: "start", id} tries it once more as it stands' : '{op: "start", id} tries it once more as it stands, and a fixed one waits for his word'}.\n${held.join('\n')}\n</plan-held>`)
     this.needs(masterId)
+    this.stuck(masterId)
     if (rounds.length || started.length || held.length) this.deps.changed?.(masterId)
     // A plan of a master under this one waited for this batch to begin: it is looked at now, not at the next poll.
     if (rounds.length || started.length) for (const id of this.deps.store.masters()) if (id !== masterId && this.lets(id)) void this.tick(id)
@@ -310,9 +376,9 @@ export class RunPlanRunner {
 
   /**
    * One Needs you on the master while anything of its plan waits for him (`waitLineOf`): a start the host could not
-   * make, the plan before his Start, an addition or a change since, a round that begins on his word. The same line
-   * the card folds to. It ends when nothing waits: his press, the master's fix, or a drop. Away presses nothing, so
-   * under Away it stays, and only what he approved keeps moving.
+   * make, a plan that waits for his word, an addition or a change since, a round that begins on his word. The card
+   * says the same line. It ends when nothing waits: the master starts it, fixes it or drops it. Away gives no word, so
+   * under Away it stays, and only what was let go keeps moving.
    */
   needs(masterId: string): void {
     const plan = this.deps.store.get(masterId)

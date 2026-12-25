@@ -1,11 +1,11 @@
 import { z } from 'zod'
 
 /**
- * Themes, the composer's models and the master page's Work log, the same on
- * every computer (docs/agents/appearance.md "On every computer"; plan one's
- * decision 13). Five fields, each with the time it was chosen: the Code and
- * Work themes, the default model per provider, the favourite models and
- * whether the Work log shows. Newest wins field
+ * Themes, the composer's models, the master page's Work log and whether a run
+ * plan stands open, the same on every computer (docs/agents/appearance.md "On every computer"; plan one's
+ * decision 13). Six fields, each with the time it was chosen: the Code and
+ * Work themes, the default model per provider, the favourite models,
+ * whether the Work log shows and whether the run plan stands open. Newest wins field
  * by field, so a theme chosen on one Mac while another chose a favourite
  * keeps both. Each host keeps one record (remote/appearanceSync.ts) and its
  * windows keep theirs in localStorage, which boot paints from.
@@ -23,11 +23,13 @@ export const AppearanceSchema = z.object({
   defaultModels: stamped(z.record(z.string(), z.string())).optional(),
   favorites: stamped(z.array(z.string())).optional(),
   /** One Docket's master page shows the Work log (docs/agents/one-docket.md "The master page"); absent is shown. */
-  workLog: stamped(z.boolean()).optional()
+  workLog: stamped(z.boolean()).optional(),
+  /** A master's run plan stands open (true) or as its one line (docs/agents/run-plan.md "The card"); absent until he first chooses. */
+  runPlan: stamped(z.boolean()).optional()
 })
 export type Appearance = z.infer<typeof AppearanceSchema>
 export type AppearanceField = keyof Appearance
-export const APPEARANCE_FIELDS: readonly AppearanceField[] = ['code', 'work', 'defaultModels', 'favorites', 'workLog']
+export const APPEARANCE_FIELDS: readonly AppearanceField[] = ['code', 'work', 'defaultModels', 'favorites', 'workLog', 'runPlan']
 
 /**
  * The stamp of a value a window held before its choices were stamped: older

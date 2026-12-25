@@ -265,13 +265,13 @@ export const PLAN_THREADS_TOOL = 'plan_threads'
 /** The most threads a master may hold as planned. */
 export const PLANNED_MAX = 40
 export const PLAN_THREADS_DESCRIPTION =
-  'Master only. Your run plan: threads in rounds, each with a brief, and its model, review or computer where your rules differ. Filed, it begins by itself, or at his Start where he asks first; the host starts them in order and tells you their ids. Titles with no brief only list what is coming.'
+  'Master only. Your run plan: threads in rounds, each with a brief, and its model, review or computer where your rules differ. Filed, it begins by itself; where he asks first, you start it once he says go. The host starts them in order and tells you their ids. Titles with no brief only list what is coming.'
 /** Its params' words, shared by the claude tool (contract-runplan.ts `PLAN_THREADS_SHAPE`) and the bridge's copy. */
 export const PLAN_THREADS_PARAMS = {
   basedOn: 'The rev you last read.',
   threads: 'The whole plan. Each: title, threadType, brief or briefPath, and where your rules differ: round, model, reasoning, review, computer, after (ids or titles), minutes.',
   rounds: 'With threads, in order: {id, name, begins: landed|rest|press}.',
-  changes: 'In place of threads, by id: {op: add|drop|set|move|addRound|setRound|dropRound, id, thread, round, before, name, begins}.',
+  changes: 'In place of threads, by id: {op: add|drop|set|move|addRound|setRound|dropRound|start|hold|release, id, thread, round, before, name, begins}. start: a round or thread now; with no id, all that waits. hold keeps one back, release lets it go.',
   end: 'End steps, as batch_rules takes them.',
   note: 'Why this shape, in one line.',
   atOnce: 'Most plan threads live at once.',

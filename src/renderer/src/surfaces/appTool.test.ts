@@ -154,12 +154,13 @@ describe("appView", () => {
       detail: "the branch",
     });
     expect(appView(call("mcp__app__plan_threads", { threads: [{ title: "A" }] }), titleOf)).toEqual({ label: "Proposed", detail: "a plan", phrase: "proposed a plan" });
-    expect(appView(call("mcp__app__plan_threads", { changes: [{ add: { title: "A" } }, { add: { title: "B" } }, { drop: "t1" }] }), titleOf)).toEqual({
+    expect(appView(call("mcp__app__plan_threads", { changes: [{ op: "add", thread: { title: "A" } }, { op: "add", thread: { title: "B" } }, { op: "drop", id: "t1" }] }), titleOf)).toEqual({
       label: "Added",
       detail: "2 threads",
       phrase: "added 2 threads to the plan",
     });
-    expect(appView(call("mcp__app__plan_threads", { changes: [{ drop: "t1" }] }), titleOf, true)).toMatchObject({ label: "Changing", detail: "the plan" });
+    expect(appView(call("mcp__app__plan_threads", { changes: [{ op: "start" }] }), titleOf)).toMatchObject({ label: "Started", detail: "the plan" });
+    expect(appView(call("mcp__app__plan_threads", { changes: [{ op: "drop", id: "t1" }] }), titleOf, true)).toMatchObject({ label: "Changing", detail: "the plan" });
     expect(appView(call("mcp__app__plan_complete", {}), titleOf)).toEqual({
       label: "Marked",
       detail: "the plan complete",

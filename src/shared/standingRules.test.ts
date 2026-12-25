@@ -49,7 +49,7 @@ describe('his limit on the run plan', () => {
     expect(StandingRulesSchema.parse({ askPlan: true })).toEqual({ askPlan: true })
     // The batch's threads are told nothing of it: it binds the master's plan, not them.
     expect(changeLine(DEFAULT_STANDING, on)).toBe('')
-    expect(standingLine(on)).toContain('a run plan waits for his Start')
+    expect(standingLine(on)).toContain('a run plan waits for his word')
   })
 })
 

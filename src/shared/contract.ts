@@ -2107,6 +2107,7 @@ export type ServerPush =
   | { push: 'master-eta'; masterId: string; eta: import('./contract-eta').Eta | null }
   // A master's run plan moved, or how it reads (contract-runplan.ts): a window that shows it asks `runPlan.get`.
   | import('./contract-runplan').RunPlanPush
+  | import('./contract-runplan').RunPlanLivePush
   // A master's status line the host could read only once its reader came back (boardDigest.ts `onLineRead`): to the
   // sockets that asked `batch.masters`, so a brief answered without it (the Mac's menu bar, the Masters pages) takes
   // it with no new post. Rare: only a read that was pending.

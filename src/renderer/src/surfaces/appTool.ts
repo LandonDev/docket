@@ -131,7 +131,9 @@ export function appView(block: Block, titleOf: TitleOf, live = isLive(block)): A
     }
     case "plan_threads": {
       // A whole plan is a proposal; `changes` alone adds to one or changes it (plans/r7-run-plan.md "The master's side").
-      const added = Array.isArray(i.changes) ? i.changes.filter((op) => !!op && typeof op === "object" && "add" in op).length : 0;
+      const ops = Array.isArray(i.changes) ? i.changes.map((change) => (change && typeof change === "object" ? (change as { op?: unknown }).op : null)) : [];
+      const added = ops.filter((op) => op === "add").length;
+      if (!Array.isArray(i.threads) && ops.length > 0 && ops.every((op) => op === "start")) return { label: tense("Started", "Starting"), detail: "the plan", phrase: `${tense("started", "starting")} the plan` };
       if (!Array.isArray(i.threads) && added > 0) {
         const what = `${added} thread${added === 1 ? "" : "s"}`;
         return { label: tense("Added", "Adding"), detail: what, phrase: `${tense("added", "adding")} ${what} to the plan` };

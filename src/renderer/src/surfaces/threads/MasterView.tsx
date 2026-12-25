@@ -39,7 +39,7 @@ import { MasterPlan, PlanSlotContext, withPlanHead } from "./master/runPlan/Mast
 import { useKnownPlan } from "./master/runPlan/usePlan";
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
-import { DEFAULT_BATCH_STEPS, PLAN_NEED_ID, updateUnseen, type BatchState, type FeedSeen, type FeedSummary, type NeedsYou } from "@server/shared/contract-batch";
+import { PLAN_NEED_ID, updateUnseen, type BatchState, type FeedSeen, type FeedSummary, type NeedsYou } from "@server/shared/contract-batch";
 import { boardItems, clockOf, expiryOf, expiryParts, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsHim, needsLine, openNeeds, rowTimed, runAgainWords, sortBy, stepRowsOf, stickyHeader, workingOrder, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget, type WorkingSort } from "./master/boardModel";
 import { accountItems, linesWant, updateTimes, type AccountInput } from "./master/accountModel";
 import { AccountRow, type AccountPresses } from "./master/AccountRows";
@@ -1746,18 +1746,20 @@ function MasterBoardView(props: ThreadViewProps) {
     return needsLine(titles);
   }, [items, needsById, batch]);
   // The chat's slots only when the pane hands new render functions, or the board folds: a board push renders no chat column, footer, transcript or composer.
-  const { renderSlots, renderChat } = props;
+  const { renderSlots, renderChat, onOpenSession: openSession } = props;
   const strip = useMemo(() => (hasBoard && !showBoard ? <LiveStrip holder={batch} needsOf={needsNames} onShow={showTheBoard} held={!!hostHeld} /> : undefined), [hasBoard, showBoard, batch, needsNames, showTheBoard, hostHeld]);
   // The run plan card (master/runPlan/): Classic draws it at the head of the master's transcript; One Docket's page
-  // draws it in its own slot under the board's head (faces.RunPlan). Its steps are the batch's own.
+  // draws it in its own slot under the board's head (faces.RunPlan).
   // Its bones, and the line a failed read leaves, stand only where the host has said a plan is there: its own `plan`
   // need, a `run-plan` push, or a plan this window read before. Planned rows say nothing of one: titles alone
   // (`plan_threads` with no brief) make them too, and their card never came.
-  const endSteps = useSyncExternalStore(batch.subscribe, () => batch.get().rules.steps);
   const planKnown = useKnownPlan(session.id, masterHost);
   const planExpected = planKnown || view.needs.some((n) => n.id === PLAN_NEED_ID);
-  const planHead = useMemo(() => (faces ? null : <MasterPlan master={meta ?? null} masterHost={masterHost} steps={endSteps ?? DEFAULT_BATCH_STEPS} held={hostHeld} expected={planExpected} />), [faces, meta, masterHost, endSteps, hostHeld, planExpected]);
-  const planSlot = useMemo(() => ({ master: meta ?? null, steps: endSteps ?? DEFAULT_BATCH_STEPS, held: hostHeld, expected: planExpected }), [meta, endSteps, hostHeld, planExpected]);
+  // A thread on the board opens in the board's place; one that left it (archived) opens as its own.
+  const openPlanned = useCallback((id: string) => (layoutRef.current.rows.some((row) => row.id === id || row.planId === id) ? open(id) : openSession?.(id)), [open, openSession]);
+  // It reads its threads' states as the board does: from the digests, and the batch's word on what landed.
+  const planSlot = useMemo(() => ({ master: meta ?? null, held: hostHeld, expected: planExpected, board: { digests, view, onOpen: openPlanned } }), [meta, hostHeld, planExpected, digests, view, openPlanned]);
+  const planHead = useMemo(() => (faces ? null : <MasterPlan {...planSlot} masterHost={masterHost} />), [faces, planSlot, masterHost]);
   const chat = useMemo(() => (faces ? null : withPlanHead({ renderSlots, renderChat }, strip ? { topSlot: strip } : undefined, planHead)), [faces, renderSlots, renderChat, strip, planHead]);
   // One Docket's page builds the chat's slots once: the field docks under the board column, and the transcript reads
   // in the pane's Transcript face, mounted only while that face is in front. A master with no board is its whole chat.

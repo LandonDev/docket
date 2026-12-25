@@ -1,146 +1,102 @@
 import { pickLabel, roleOfStart, type RolePick } from "@server/shared/standingRules";
 import type { ThreadState } from "../../../../components/ui/status";
 import type { ThreadType } from "../../../../lib/tcserver/types";
-import type { HostRound, HostThread, HostThreadState, HostView, PlanAnswer, PlanRound, PlanRules, PlanThread, PlanWarning, RunPlan, StartScope } from "./planWire";
-import { KIND_ORDER, afterWords, count, inSentence, kindCount, kindWord, reviewWords, roundWord, startsWords, type PlanKind } from "./planWords";
+import type { HostRound, HostThread, HostThreadState, HostView, JoinedView, PlanAnswer, PlanRound, PlanRules, PlanThread, RunPlan } from "./planWire";
+import { KIND_ORDER, afterWords, inSentence, kindWord, namesWord, reviewAsked, roundWord, startsWords, type PlanKind } from "./planWords";
 
 /**
- * The run plan as the card draws it (look A, "Table of rounds"): rounds as headed groups, each saying when it
- * starts; a round's threads, or past eight its groups (threads that run the same way: kind, model, review,
- * computer); the end steps; and the one press that is next. Pure: the card and its tests read the same rows.
+ * The run plan as the card draws it: what runs now, what comes next and what it waits for, and the rounds that are
+ * done. Pure: the card, its one line and the tests read the same rows.
  *
- * The states are the host's (`PlanAnswer.view`: which threads wait for his press, which rounds are let go, the
- * model each thread resolves to); a host that sends none leaves `readAlone` to read the same from the document.
- *
- * Slice P2 reads. The seams of the later slices are fields here: `warnings` (P5) and `finish` (P5) pass through,
- * a started round's `tally` (P6) is counted from the states the caller hands in, and every value a row shows is a
- * field of its own, so P4's pickers replace the words cell by cell.
+ * A thread that began says the state the board says for it (`PlanFacts.stateOf`, rowState.ts): the card has no word of
+ * its own for one. A thread still to start says what the host's plan says of it. Threads of the batch the plan does
+ * not name (`PlanAnswer.joined`) stand in the round that ran as they started, or in a plain group after the rounds.
  */
 
-/** A round with more threads than this lists them by group. */
+/** A round still to start with more threads than this lists them by group. */
 export const GROUPED_OVER = 8;
 
 /** A computer as a row names it: its name, and the kind of machine for its glyph (none where Docket picks). */
 export type Computer = { key: string; name: string; glyph: "mac" | "pc" | "server" | null };
 
-/** Where a started thread stands, in the card's counts. */
-export type LiveState = "needs" | "failed" | "working" | "review" | "done";
+/** A state as the board draws it, and whether the thread is at rest there (its Finished group). */
+export type RowMark = { state: ThreadState; word: string; why?: string; finished?: boolean };
+
+/** A session as the host last said it stood, for a window that holds no row of it. */
+export type Stands = Pick<JoinedView, "sessionId" | "host" | "title" | "threadType" | "status" | "landed" | "stale" | "archived">;
 
 /** What the card reads beside the plan itself. */
 export type PlanFacts = PlanRules & {
-  /** A plan thread's `computer` as a name: absent is the master's own, "any" Docket's pick. */
-  /** `placed`: a build with nothing named, which the app places by load while his Balance setting is on. */
+  /** A plan thread's `computer` as a name: absent is the master's own, "any" Docket's pick. `placed`: a build with
+   *  nothing named, which the app places by load while his Balance setting is on. */
   computerOf: (computer: string | undefined, placed?: boolean) => Computer;
-  /** Where a thread the plan started stands as this window's rows have it (needing him, in review), by its session;
-   *  null for one it does not hold, which then counts by the host's state. */
-  stateOf?: (sessionId: string) => LiveState | null;
+  /** Where a thread that began stands, as the board has it; null where neither this window nor the host can say. */
+  stateOf?: (thread: Stands) => RowMark | null;
 };
 
-/** One thread's row: every value the table shows, each its own field. */
+/** One thread's row: every value the card shows, each its own field. */
 export type ThreadRow = {
   id: string;
   title: string;
   kind: PlanKind;
   type: ThreadType;
+  /** Its state; null for one still to start with nothing of its own to say (its round says when). */
+  mark: RowMark | null;
+  begun: boolean;
+  /** What follows the name in a quieter ink: "after Offline maps: storage", why it could not start. */
+  notes: string[];
+  /** Under the name, while the plan waits for his word: what the master changed, and where it differs from his ways. */
+  asks: string[];
   /** The model it runs on: its own, else its role's recipe row; null where neither names one. */
   model: RolePick | null;
-  review: string;
   computer: Computer;
-  /** What follows the name in a quieter ink: "after Offline maps: storage", "then its build". */
-  notes: string[];
-  minutes: number | null;
-  state: HostThreadState;
-  /** Why the host could not start it, when it could not. */
-  held: string | null;
-  /** The session the host started for it, once it did. */
+  /** The session that ran it, or null: then a press reads its brief. */
   sessionId: string | null;
-  /** Where it differs from his ways (his recipe, the High floor, his review bar), in the host's words; empty when it runs his way. */
-  ways: string[];
-  /** What the master changed since he approved it, each with the value he approved: "model was Fable 5.2 High". */
-  changed: string[];
 };
 
-export type GroupRow = {
-  key: string;
-  kind: PlanKind;
-  type: ThreadType;
-  model: RolePick | null;
-  review: string;
-  computer: Computer;
-  threads: ThreadRow[];
-};
+export type GroupRow = { key: string; kind: PlanKind; type: ThreadType; model: RolePick | null; computer: Computer; threads: ThreadRow[] };
 
-/** A round's line of the table: one thread, or a group of threads that run the same way. */
+/** One line of a round: a thread, or a group of threads that run the same way. */
 export type PlanRow = { is: "thread"; thread: ThreadRow; key: string } | { is: "group"; group: GroupRow; key: string };
 
-export type Tally = { needs: number; failed: number; working: number; review: number; done: number; total: number };
-
-export type RoundView = {
+/** A round, or the plain group of the threads outside every round. */
+export type Section = {
   id: string;
-  index: number;
-  /** "Round 2", with the master's own name for it after when it gave one. */
-  title: string;
-  name: string | null;
+  /** "Round 2: Screens"; in a plan of one round, when it starts, and null once it runs. */
+  title: string | null;
   note: string | null;
-  /** "42 threads". */
-  count: string;
-  /** "10 looks", "3 research": the count by kind, in the order of kinds. */
-  kinds: string[];
-  /** When it starts, while it has not: "With Start", "When round 1 is done", "On your word". */
-  starts: string;
-  started: boolean;
-  /** Its threads' states once it started (slice P6 draws more of it). */
-  tally: Tally | null;
+  /** On the heading's right edge: "3 of 8 done" while it runs, when it starts before that. */
+  aside: string | null;
+  /** The model and the computer every thread of it shares, said once by the heading; null where they differ. */
+  model: RolePick | null;
+  computer: Computer | null;
   rows: PlanRow[];
-  threads: number;
-  /** After his first Start, the round's threads that wait for his press (what the master added, or changed since he
-   *  approved it), listed one by one under the heading and out of the round's groups and counts. */
-  waiting: ThreadRow[];
-  /** His presses on a round not yet begun: begin it now, past its rule; hold it, or give it back to its rule. */
-  release: Press | null;
-  hold: Press | null;
+  /** While it runs, its threads that were done before the card opened: one line, folded. */
+  done: ThreadRow[];
 };
 
-/** The press that is next: everything that waits, one round, or a later round let go on his word. */
-export type Press = { label: string; call: { do: "start"; scope: StartScope } | { do: "release"; round: string } | { do: "hold"; round: string; on: boolean } };
-
-export type PlanView = {
-  rev: number;
-  /** One line of facts under the card's name: "86 threads", "3 rounds", then the finish when the host says one. */
-  facts: string[];
-  /** A one-round plan draws no round heading. */
-  headed: boolean;
-  rounds: RoundView[];
-  /** The end steps as one sentence's parts: "Check", "release", "update the box". */
-  end: string[];
-  warnings: PlanWarning[];
-  /** The foot's one primary press; null when nothing waits for him. */
-  press: Press | null;
-  /** Beside it, the first round alone, while more than one round waits. */
-  roundOnly: Press | null;
-  /** Something of the plan has started. */
-  started: boolean;
-  /** It begins by itself once the batch above its master has: nothing waits for him. */
-  above: boolean;
-  /** Every started round's states as one count, for the folded line. */
-  tally: Tally | null;
-  /** "21 of 86 done", once something started: the folded line's, since the open card says it per round. */
-  done: string | null;
-  note: string | null;
-  /** What waits for him, in one plain line (the host's `waitLine`): the folded card says it, and his Needs you too. */
+export type PlanCardView = {
+  now: Section[];
+  next: Section[];
+  /** The rounds that are done, folded into one line. */
+  past: Section[];
+  total: number;
+  done: number;
+  /** The one fact of the folded line: what needs him, else what runs, else what is next. */
+  live: { mark: RowMark; about: string; more: number } | null;
+  /** What waits for him, in the host's words. */
   waitLine: string | null;
-  /** The plan's "If a model is out, use …", as he approves it with Start: the model's words, or null when unset. */
+  note: string | null;
+  /** The plan's "If a model is out, use …". */
   ifLimited: RolePick | null;
+  /** Threads that began and are not finished, by id: what stays in its place while the card is open. */
+  liveIds: string[];
 };
 
-const kindOf = (thread: PlanThread): PlanKind => (thread.master ? "master" : thread.threadType);
+const kindOf = (thread: Pick<PlanThread, "master" | "threadType">): PlanKind => (thread.master ? "master" : thread.threadType);
+export const pickKey = (pick: RolePick | null): string => (pick ? [pick.provider ?? "", pick.model, pick.reasoning ?? "", pick.context1m ? "1m" : ""].join("/") : "");
 
-const pickKey = (pick: RolePick | null): string => (pick ? [pick.provider ?? "", pick.model, pick.reasoning ?? "", pick.context1m ? "1m" : ""].join("/") : "");
-
-/** A thread still part of the plan: one he or the master dropped is not drawn. */
-const live = (thread: PlanThread): boolean => !thread.dropped;
-
-/** The host's reading from the document alone, for a host that sent none: no session's state is known here, so a thread that ran counts as running. */
+/** The host's reading from the document alone, for a host that sent none: a thread that ran counts as running. */
 export function readAlone(plan: RunPlan, recipe: PlanRules["recipe"]): HostView {
   const threads = plan.threads.map((thread): HostThread => {
     const role = roleOfStart(thread.threadType, thread.role);
@@ -180,39 +136,80 @@ export function placedByLoad(thread: PlanThread): boolean {
   );
 }
 
-function threadRow(thread: PlanThread, host: HostThread | undefined, byId: ReadonlyMap<string, PlanThread>, facts: PlanFacts): ThreadRow {
-  // Where it runs is known once it has run: a start under way has not been placed yet.
-  const ran = thread.runs?.at(-1)?.host;
-  const waits = (thread.after ?? []).flatMap((id) => {
-    const other = byId.get(id);
-    return other && live(other) ? [other.title] : [];
+/** What the host's own word for a thread that began means, where nothing says its state more closely (an older host). */
+const HOST_MARK: Partial<Record<HostThreadState, RowMark>> = {
+  queued: { state: "queued", word: "Queued" },
+  running: { state: "working", word: "Working" },
+  rest: { state: "done", word: "Done", finished: true },
+  landed: { state: "done", word: "Landed", finished: true },
+};
+
+/** Every thread of an answer that began, as the host last said it stood: what a window reads the board's states for. */
+export function standsOf(answer: PlanAnswer | null): Stands[] {
+  if (!answer) return [];
+  const host = new Map(answer.view?.threads.map((thread) => [thread.id, thread]));
+  const planned = (answer.plan?.threads ?? []).flatMap((thread): Stands[] => {
+    const run = thread.runs?.at(-1);
+    const seen = host.get(thread.id);
+    return run ? [{ sessionId: seen?.sessionId ?? run.sessionId, host: seen?.host ?? run.host, title: seen?.title ?? thread.title, threadType: thread.threadType, status: seen?.status, landed: seen?.landed, stale: seen?.stale, archived: seen?.archived }] : [];
   });
+  return [...planned, ...(answer.joined ?? [])];
+}
+
+/** A thread still to start, as its row says it: only what its round's heading does not. */
+function waitingMark(thread: PlanThread, host: HostThread | undefined, roundRuns: boolean, whole: boolean): RowMark | null {
+  const state = host?.state ?? "proposed";
+  if (state === "starting" || state === "due") return { state: "working", word: "Starting" };
+  if (state === "held") return { state: "failed", word: "Could not start" };
+  if (thread.holdAt) return { state: "paused", word: "On hold" };
+  if ((state === "proposed" || state === "changed") && !whole) return { state: "waiting", word: "Needs you" };
+  return roundRuns ? { state: "queued", word: "Waiting" } : null;
+}
+
+function threadRow(thread: PlanThread, host: HostThread | undefined, byId: ReadonlyMap<string, PlanThread>, facts: PlanFacts, at: { roundRuns: boolean; whole: boolean }): ThreadRow {
+  const run = thread.runs?.at(-1);
+  const sessionId = run ? (host?.sessionId ?? run.sessionId) : null;
+  const on = run ? (host?.host ?? run.host) : undefined;
+  const mark = run
+    ? (facts.stateOf?.({ sessionId: sessionId!, host: on!, title: thread.title, threadType: thread.threadType, status: host?.status, landed: host?.landed, stale: host?.stale, archived: host?.archived }) ?? HOST_MARK[host?.state ?? "running"] ?? HOST_MARK.running!)
+    : waitingMark(thread, host, at.roundRuns, at.whole);
+  // What it still waits for, by the host; before the host can say (a round not begun), what the plan names.
+  const waits = run ? [] : (host?.waits?.after ?? thread.after ?? []).flatMap((id) => { const other = byId.get(id); return other && !other.dropped ? [other.title] : []; });
   const after = afterWords(waits);
+  const review = reviewAsked(host?.review ?? thread.review);
+  const forHim = host?.state === "proposed" || host?.state === "changed";
   return {
     id: thread.id,
-    title: thread.title,
+    title: host?.title ?? thread.title,
     kind: kindOf(thread),
     type: thread.threadType,
+    mark,
+    begun: !!run,
+    notes: [
+      ...(run && mark?.why ? [mark.why] : []),
+      ...(!run && thread.held ? [thread.held.why] : []),
+      ...(after ? [after] : []),
+      ...(!run && !after && host?.waits?.atOnce ? ["for a free place"] : []),
+      ...(!run && thread.thenBuild ? ["then its build"] : []),
+      ...(!run && review ? [review] : []),
+    ],
+    asks: forHim ? [...(host?.state === "changed" ? [`Changed: ${changedWords(thread, facts).join(", ")}`] : []), ...(host?.notes ?? [])] : [],
     model: host?.pick ?? null,
-    review: reviewWords(host?.review ?? thread.review, facts.review),
-    // Once it has started it runs somewhere: that computer is named (`here` is the master's own). "Docket picks"
-    // is said only of a build still to start.
-    computer: ran ? facts.computerOf(ran) : facts.computerOf(thread.computer, placedByLoad(thread)),
-    // A start the host could not make says so after the name; its reason is the name's tip (`held`).
-    notes: [...(after ? [after] : []), ...(thread.thenBuild ? ["then its build"] : []), ...(thread.held ? ["could not start"] : [])],
-    minutes: thread.minutes ?? null,
-    state: host?.state ?? "proposed",
-    held: thread.held?.why ?? null,
-    sessionId: host?.sessionId ?? null,
-    ways: host?.notes ?? [],
-    changed: host?.state === "changed" ? changedWords(thread, facts) : [],
+    // Where it runs is known once it has run; "Docket picks" is said only of a build still to start.
+    computer: on ? facts.computerOf(on) : facts.computerOf(thread.computer, placedByLoad(thread)),
+    sessionId,
   };
 }
 
-/** What a master's change moved on a thread he approved, each with the value he approved, in words. */
+const joinedRow = (thread: JoinedView, facts: PlanFacts): ThreadRow => {
+  const mark = facts.stateOf?.(thread) ?? (thread.landed ? HOST_MARK.landed! : HOST_MARK.running!);
+  return { id: `s:${thread.sessionId}`, title: thread.title, kind: kindOf(thread), type: thread.threadType, mark, begun: true, notes: mark.why ? [mark.why] : [], asks: [], model: thread.pick, computer: facts.computerOf(thread.host), sessionId: thread.sessionId };
+};
+
+/** What a master's change moved on a thread he had said go to, each with the value he saw, in words. */
 export function changedWords(thread: PlanThread, facts: PlanFacts): string[] {
   const mark = thread.changed;
-  if (!mark) return ["changed since your Start"];
+  if (!mark) return ["since you said go"];
   const was = mark.was as Record<string, unknown>;
   return mark.fields.map((field) => {
     const old = was[field];
@@ -220,35 +217,35 @@ export function changedWords(thread: PlanThread, facts: PlanFacts): string[] {
       case "pick":
         return old ? `model was ${pickLabel(old as RolePick)}` : "model was the recipe's";
       case "review":
-        return `review was ${inSentence(reviewWords((old ?? undefined) as PlanThread["review"], facts.review))}`;
+        return "its review";
       case "computer":
-        // As he approved it: a build with no computer named then was Docket's to place.
+        // As he saw it: a build with no computer named then was Docket's to place.
         return `computer was ${inSentence(facts.computerOf((old ?? undefined) as string | undefined, placedByLoad({ ...thread, computer: (old ?? undefined) as string | undefined })).name)}`;
       case "title":
         return typeof old === "string" ? `was "${old}"` : "renamed";
       case "threadType":
-        return typeof old === "string" ? `was a ${kindWord(old as PlanKind).toLowerCase()}` : "kind changed";
+        return typeof old === "string" ? `was a ${kindWord(old as PlanKind).toLowerCase()}` : "its kind";
       case "brief":
-        return "brief changed";
+        return "its brief";
       case "round":
-        return "moved from another round";
+        return "its round";
       case "after":
-        return "what it waits for changed";
+        return "what it waits for";
       default:
-        return `${field} changed`;
+        return field;
     }
   });
 }
 
-/** Threads of one round that run the same way, in the order of kinds; a thread alone in its way stays a thread. */
-export function rowsOf(roundId: string, threads: readonly ThreadRow[]): PlanRow[] {
-  if (threads.length <= GROUPED_OVER) return threads.map((thread) => ({ is: "thread", thread, key: thread.id }));
+/** A long round still to start by the threads that run the same way, in the order of kinds; one alone stays a thread. */
+export function rowsOf(sectionId: string, threads: readonly ThreadRow[], grouped: boolean): PlanRow[] {
+  if (!grouped || threads.length <= GROUPED_OVER) return threads.map((thread) => ({ is: "thread", thread, key: thread.id }));
   const groups = new Map<string, GroupRow>();
   for (const kind of KIND_ORDER) {
     for (const thread of threads) {
       if (thread.kind !== kind) continue;
-      const key = [roundId, kind, pickKey(thread.model), thread.review, thread.computer.key].join("|");
-      const group = groups.get(key) ?? { key, kind, type: thread.type, model: thread.model, review: thread.review, computer: thread.computer, threads: [] };
+      const key = [sectionId, kind, pickKey(thread.model), thread.computer.key].join("|");
+      const group = groups.get(key) ?? { key, kind, type: thread.type, model: thread.model, computer: thread.computer, threads: [] };
       group.threads.push(thread);
       groups.set(key, group);
     }
@@ -256,163 +253,119 @@ export function rowsOf(roundId: string, threads: readonly ThreadRow[]): PlanRow[
   return [...groups.values()].map((group) => (group.threads.length === 1 ? { is: "thread", thread: group.threads[0]!, key: group.threads[0]!.id } : { is: "group", group, key: group.key }));
 }
 
-function kindsOf(threads: readonly ThreadRow[]): string[] {
-  return KIND_ORDER.flatMap((kind) => {
-    const n = threads.filter((thread) => thread.kind === kind).length;
-    return n ? [kindCount(kind, n)] : [];
-  });
+const finished = (row: ThreadRow): boolean => !!row.mark?.finished;
+
+/** What every one of `rows` shares, or null: said once by the heading, and by no row then. */
+function shared<T>(rows: readonly ThreadRow[], of: (row: ThreadRow) => T, key: (value: T) => string): T | null {
+  const first = rows[0];
+  return first && rows.length > 1 && rows.every((row) => key(of(row)) === key(of(first))) ? of(first) : null;
 }
 
-/** The host's state of a thread that began, in the card's counts; one that has not begun is in none. */
-const HOST_COUNTS: Partial<Record<HostThreadState, LiveState>> = { starting: "working", queued: "working", running: "working", rest: "done", landed: "done" };
-
-function tallyOf(all: readonly ThreadRow[], stateOf: PlanFacts["stateOf"]): Tally {
-  // What waits for his press is no part of the round's counts until he starts it.
-  const threads = all.filter((thread) => !waitsForHim(thread));
-  const tally: Tally = { needs: 0, failed: 0, working: 0, review: 0, done: 0, total: threads.length };
-  for (const thread of threads) {
-    const state = (thread.sessionId ? stateOf?.(thread.sessionId) : null) ?? HOST_COUNTS[thread.state];
-    if (state) tally[state] += 1;
-  }
-  return tally;
-}
-
-const sum = (tallies: readonly Tally[]): Tally =>
-  tallies.reduce((a, b) => ({ needs: a.needs + b.needs, failed: a.failed + b.failed, working: a.working + b.working, review: a.review + b.review, done: a.done + b.done, total: a.total + b.total }), {
-    needs: 0,
-    failed: 0,
-    working: 0,
-    review: 0,
-    done: 0,
-    total: 0,
-  });
-
-/** A started thread's state as the window's rows have it (`threadStateOf`), in the card's counts. */
-export function liveOf(state: ThreadState): LiveState {
-  switch (state) {
-    case "waiting":
-      return "needs";
-    case "failed":
-      return "failed";
-    case "watching":
-      return "review";
-    case "working":
-    case "queued":
-    case "paused":
-      return "working";
-    default:
-      return "done";
-  }
-}
-
-/**
- * The presses. Before his first Start: Start for everything and, while several rounds wait, the first of them alone.
- * After it: Start for exactly the rows the card lists as waiting, named by what they are ("Start 1 added thread"); else
- * the next round that waits on his word. A round on his word also has Start now in its heading's menu.
- */
-function pressesOf(host: HostView, rounds: readonly RoundView[], planStarted: boolean): Pick<PlanView, "press" | "roundOnly"> {
-  const indexOf = (id: string): number => rounds.find((round) => round.id === id)?.index ?? 0;
-  const waiting = rounds.flatMap((round) => round.waiting);
-  if (planStarted && waiting.length) {
-    const changed = waiting.filter((row) => row.state === "changed").length;
-    const added = waiting.length - changed;
-    const what = !changed ? count(added, "added thread", "added threads") : !added ? count(changed, "changed thread", "changed threads") : count(waiting.length, "thread", "threads");
-    return { press: { label: `Start ${what}`, call: { do: "start", scope: { items: waiting.map((row) => row.id) } } }, roundOnly: null };
-  }
-  if (!planStarted && host.toApprove > 0) {
-    const held = host.rounds.filter((round) => round.toApprove > 0);
-    const first = held[0];
-    return {
-      press: { label: "Start", call: { do: "start", scope: "all" } },
-      roundOnly: held.length > 1 && first ? { label: `${roundWord(indexOf(first.id))} only`, call: { do: "start", scope: { round: first.id } } } : null,
-    };
-  }
-  // Everything is approved: the next round, in order, that waits for his word.
-  const next = host.rounds.find((round) => round.state === "press" && (rounds.find((view) => view.id === round.id)?.threads ?? 0) > 0);
-  if (next) return { press: { label: `Start ${roundWord(indexOf(next.id)).toLowerCase()}`, call: { do: "release", round: next.id } }, roundOnly: null };
-  return { press: null, roundOnly: null };
-}
-
-/** A thread that waits for his press: one he has not approved, or one the master changed since. */
-const waitsForHim = (row: Pick<ThreadRow, "state">): boolean => row.state === "proposed" || row.state === "changed";
-
-function roundView(round: PlanRound, index: number, rows: readonly ThreadRow[], host: HostRound | undefined, facts: PlanFacts, planStarted: boolean, above: boolean): RoundView {
-  const started = host?.state === "released";
-  const paused = host?.state === "paused";
-  // A later round of a started plan is his to begin now or to hold; the first begins with Start, and one that waits on
-  // his word already offers its Start in the foot.
-  const his = planStarted && index > 0 && !started && rows.length > 0;
-  const waiting = planStarted ? rows.filter(waitsForHim) : [];
-  // Start now lets the round begin; it starts only what he approved, so a round with none of that offers no Start now.
-  const approvedWork = rows.some((row) => !waitsForHim(row) && row.state !== "dropped");
+function section(id: string, title: string | null, rows: readonly ThreadRow[], at: { note?: string | null; aside: string | null; phase: "now" | "next" | "past"; kept: ReadonlySet<string> }): Section {
+  // While it runs, what is done folds; a thread that finished in front of him keeps its place until he comes back.
+  const done = at.phase === "now" ? rows.filter((row) => finished(row) && !at.kept.has(row.id)) : [];
+  const drawn = done.length ? rows.filter((row) => !done.includes(row)) : rows;
   return {
-    id: round.id,
-    index,
-    title: roundWord(index),
-    name: round.name?.trim() || null,
-    note: round.note?.trim() || null,
-    count: count(rows.length, "thread", "threads"),
-    kinds: kindsOf(rows),
-    starts: paused ? "On hold" : startsWords(round.begins, index, above),
-    started,
-    tally: started ? tallyOf(rows, facts.stateOf) : null,
-    rows: rowsOf(round.id, planStarted ? rows.filter((row) => !waitsForHim(row)) : rows),
-    threads: rows.length,
-    waiting,
-    release: his && approvedWork ? { label: "Start now", call: { do: "release", round: round.id } } : null,
-    hold: his && round.begins !== "press" ? (paused ? { label: "Follow its rule", call: { do: "hold", round: round.id, on: false } } : { label: "Hold", call: { do: "hold", round: round.id, on: true } }) : null,
+    id,
+    title,
+    note: at.note ?? null,
+    aside: at.aside,
+    model: title ? shared(rows, (row) => row.model, pickKey) : null,
+    computer: title ? shared(rows, (row) => row.computer, (computer) => computer.key) : null,
+    rows: rowsOf(id, drawn, at.phase === "next"),
+    done,
   };
 }
 
-/** The card's view of one answer of the host; null when no plan is proposed. */
-export function planView(answer: PlanAnswer | null | undefined, facts: PlanFacts): PlanView | null {
-  const plan = answer?.plan;
-  if (!plan) return null;
-  const host = answer.view ?? readAlone(plan, facts.recipe);
-  const threads = plan.threads.filter(live);
-  const byId = new Map(plan.threads.map((thread) => [thread.id, thread]));
-  const hostThread = new Map(host.threads.map((thread) => [thread.id, thread]));
-  const hostRound = new Map(host.rounds.map((round) => [round.id, round]));
-  const planStarted = host.rounds.some((round) => round.state === "released");
-  const above = !!plan.itself && answer.begins === "starter" && !planStarted;
-  const rounds = plan.rounds.map((round, index) => {
-    const own = threads.filter((thread) => thread.round === round.id);
-    return roundView(
-      round,
-      index,
-      own.map((thread) => threadRow(thread, hostThread.get(thread.id), byId, facts)),
-      hostRound.get(round.id),
-      facts,
-      planStarted,
-      above,
-    );
-  });
-  const startedRounds = rounds.filter((round) => round.started);
-  const tally = startedRounds.length ? sum(startedRounds.map((round) => round.tally!)) : null;
-  const steps = (plan.end?.steps ?? facts.steps).map((step) => step.name);
-  const total = count(threads.length, "thread", "threads");
+/** What needs him first, then what stopped, then what works, then what waits. */
+const LIVE_ORDER: readonly ThreadState[] = ["waiting", "failed", "stopped", "paused", "working", "watching", "queued"];
+
+function liveFact(rows: readonly ThreadRow[], waitLine: string | null, next: Section | undefined): PlanCardView["live"] {
+  if (waitLine) return { mark: { state: "waiting", word: "Needs you" }, about: waitLine, more: 0 };
+  // A thread at its own work that only says so with a quieter glyph (it runs a command) works, as the board has it.
+  const stateOf = (row: ThreadRow): ThreadState | null => (row.mark && !finished(row) ? (row.mark.state === "watching" ? "working" : row.mark.state) : null);
+  for (const state of LIVE_ORDER) {
+    const of = rows.filter((row) => stateOf(row) === state);
+    if (of.length) return { mark: { state, word: of[0]!.mark!.word }, about: of[0]!.title, more: of.length - 1 };
+  }
+  return next ? { mark: { state: "queued", word: "Waiting" }, about: next.aside ? `${next.title} starts ${inSentence(next.aside)}` : `Starts ${inSentence(next.title ?? "")}`, more: 0 } : null;
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/** The card's view of one answer of the host; null with no plan and no thread in the batch. `kept`: the threads that keep their place though they are done (`liveIds` seen since the card opened). */
+export function planView(answer: PlanAnswer | null | undefined, facts: PlanFacts, kept: ReadonlySet<string> = NONE): PlanCardView | null {
+  if (!answer) return null;
+  const { plan } = answer;
+  const joined = answer.joined ?? [];
+  const host = plan ? (answer.view ?? readAlone(plan, facts.recipe)) : null;
+  const hostThread = new Map(host?.threads.map((thread) => [thread.id, thread]));
+  const hostRound = new Map(host?.rounds.map((round) => [round.id, round]));
+  const threads = (plan?.threads ?? []).filter((thread) => !thread.dropped && !hostThread.get(thread.id)?.gone);
+  if (!threads.length && !joined.length) return null;
+  const byId = new Map(plan?.threads.map((thread) => [thread.id, thread]));
+  const rounds = plan?.rounds ?? [];
+  const runs = (id: string): boolean => hostRound.get(id)?.state === "released";
+  const whole = !threads.some((thread) => !!thread.approved || !!thread.runs?.length || !!thread.starting);
+  const above = !!plan?.itself && answer.begins === "starter" && whole;
+  const asks = whole && !above;
+  const now: Section[] = [];
+  const next: Section[] = [];
+  const past: Section[] = [];
+  const all: ThreadRow[] = [];
+  const outside = joined.filter((thread) => !thread.round || !rounds.some((round) => round.id === thread.round)).map((thread) => joinedRow(thread, facts));
+  const headed = rounds.length > 1 || (outside.length > 0 && threads.length > 0);
+
+  const place = (round: PlanRound, index: number): void => {
+    const roundRuns = runs(round.id);
+    const rows = [
+      ...threads.filter((thread) => thread.round === round.id).map((thread) => threadRow(thread, hostThread.get(thread.id), byId, facts, { roundRuns, whole })),
+      ...joined.filter((thread) => thread.round === round.id).map((thread) => joinedRow(thread, facts)),
+    ];
+    all.push(...rows);
+    const name = round.name?.trim();
+    const title = headed ? (name ? `${roundWord(index)}: ${name}` : roundWord(index)) : null;
+    // A thread started here before the round's turn runs now, whatever its round waits for.
+    const running = roundRuns || rows.some((row) => row.begun && !finished(row));
+    if (running && rows.length) {
+      const open = rows.some((row) => !finished(row) || kept.has(row.id));
+      const done = rows.filter(finished).length;
+      (open ? now : past).push(section(round.id, title, rows, { aside: headed ? `${done} of ${rows.length} done` : null, phase: open ? "now" : "past", kept }));
+    } else if (!roundRuns && (rows.length || round.note?.trim())) {
+      const hold = hostRound.get(round.id);
+      const before = index > 0 && runs(rounds[index - 1]!.id);
+      const on = before ? (hold?.holding ?? []).flatMap((id) => (byId.get(id) ? [byId.get(id)!.title] : [])) : [];
+      const starts = startsWords(round.begins, index, { above, asks: asks || !!host?.waitLine, held: hold?.state === "paused", on });
+      // A plan of one round has no round to name: when it starts is its heading.
+      next.push(section(round.id, title ?? starts, rows, { note: rows.length ? null : (round.note?.trim() ?? null), aside: title ? starts : null, phase: "next", kept }));
+    }
+  };
+  rounds.forEach(place);
+  if (outside.length) {
+    all.push(...outside);
+    const open = outside.some((row) => !finished(row) || kept.has(row.id));
+    const done = outside.filter(finished).length;
+    (open ? now : past).push(section("outside", headed ? "Outside the rounds" : null, outside, { aside: headed ? `${done} of ${outside.length} done` : null, phase: open ? "now" : "past", kept }));
+  }
+  const waitLine = host?.waitLine?.title ?? null;
   return {
-    rev: plan.rev,
-    facts: tally
-      ? [`${roundWord(startedRounds.length - 1)} of ${rounds.length}`, ...(answer.finish ? [answer.finish] : [])]
-      : [total, ...(rounds.length > 1 ? [count(rounds.length, "round", "rounds")] : above ? ["starts with the batch above"] : []), ...(answer.finish ? [`done ${answer.finish}`] : [])],
-    headed: rounds.length > 1,
-    rounds,
-    end: steps.map((name, i) => (i === 0 ? name : inSentence(name))),
-    warnings: answer.warnings ?? [],
-    // Before the batch above begins there is nothing to press: not Start, and not a later round on his word.
-    ...(above ? { press: null, roundOnly: null } : pressesOf(host, rounds, planStarted)),
-    started: startedRounds.length > 0,
-    above,
-    tally,
-    done: tally ? `${tally.done} of ${threads.length} done` : null,
-    note: plan.note?.trim() || null,
-    waitLine: host.waitLine?.title ?? null,
-    ifLimited: plan.ifLimited ?? null,
+    now,
+    next,
+    past,
+    total: all.length,
+    done: all.filter(finished).length,
+    live: liveFact(all, waitLine, next[0]),
+    waitLine,
+    note: plan?.note?.trim() || null,
+    ifLimited: plan?.ifLimited ?? null,
+    liveIds: all.filter((row) => row.begun && !finished(row)).map((row) => row.id),
   };
 }
 
-/** The rows of a view as the table lists them with `open` groups unfolded: what the narrow list and the tests count. */
-export function shownRows(round: RoundView, open: ReadonlySet<string>): number {
-  return round.rows.reduce((n, row) => n + 1 + (row.is === "group" && open.has(row.key) ? row.group.threads.length : 0), 0);
+/** The folded rounds as one line's words: "Rounds 1 and 2", "3 rounds", or what is outside them. */
+export function pastWords(past: readonly Section[]): string {
+  const rounds = past.filter((one) => one.id !== "outside" && one.title);
+  if (!rounds.length) return "Finished";
+  const names = rounds.map((one) => one.title!.replace(/:.*$/, ""));
+  return names.length === 1 ? names[0]! : names.length === 2 ? `Rounds ${namesWord(names.map((name) => name.replace(/^Round /, "")))}` : `${names.length} rounds`;
 }

@@ -313,6 +313,7 @@ import { deliverWebhooks, webhookPayload } from './remote/webhooks'
 import { createUiHandler } from './remote/ui'
 import { pairingOrigin, readRemoteSettings } from './remote/handlers'
 import type { EventRow, SessionMeta } from '@shared/events'
+import type { RemoteChildRecord } from './crossHostAgents'
 import { writtenByOwner } from '@shared/events'
 import { openDb, Store } from './db'
 import { migrateHousePreamble, seedHousePreamble } from './projectPreamble'
@@ -341,7 +342,8 @@ import { hisPress } from './hisPress'
 import { asksForPlan, planBegins, sameJob, underOwnRules, wireJobOf } from './orchestration'
 import { RunPlans, RunPlanStore, setRunPlans } from './runPlan'
 import { readBriefFile } from './runPlan/tool'
-import { GO_QUEUE_MS, GO_WORDS_REFUSAL, goRides, goWords, type PlanThread, type RunFact } from '@shared/runPlan'
+import { hisWordAfter } from './runPlan/word'
+import { GO_QUEUE_MS, GO_WORDS_REFUSAL, goRides, goWords, type JoinedThread, type PlanThread, type RunFact } from '@shared/runPlan'
 import { writePlaybook } from './playbook/write'
 import { PlaybookSuggestions } from './playbook/suggestions'
 import { bookForEngine, bookRefusal, bookState, nextRevision, recipePressRefusal, staleRefusal } from './reviews/recipes'
@@ -1297,6 +1299,8 @@ export async function startServer(
   })
   const fenced = (): boolean => managedHere.current() !== null
   givenHost.managed = fenced
+  /** Look at a master's run plan again, or at every one with threads on other computers (set where the plans are made). */
+  let runPlansMoved: ((masterId?: string) => void) | null = null
   const peers = new Peers(
     { store, environmentId },
     {
@@ -1312,6 +1316,7 @@ export async function startServer(
         mastersWatchRef?.hostsMoved()
         // A batch with a thread on that host has no time for it now, and none for what rests on it.
         etasNow()?.waitsChanged()
+        runPlansMoved?.()
         given?.onClose(id, code)
         accounts.nudge()
       },
@@ -3867,6 +3872,7 @@ export async function startServer(
       batchRuns.schedule(masterId)
       // Its batch's times rest on it: looked at with the change (eta/host.ts).
       etasNow()?.waitsChanged(masterId)
+      runPlansMoved?.(masterId)
     },
     said: (masterId, entry) => batchTimeline.said(masterId, entry),
     // A Work thread's subagent there carries its workspace (work/scope.ts, by way of orchestration.ts).
@@ -4315,29 +4321,46 @@ export async function startServer(
   etas.prune()
   setEtas(etas)
   // A master's run plan (docs/agents/run-plan.md): kept here, proposed by the master's plan_threads, started by the
-  // host on his press (runPlan/). It looks again whenever a thread of a planned batch moves, and each 20 s for what
-  // no thread's move says (a landing, a far thread's state).
+  // host (runPlan/). It looks again when a thread of a batch moves in a way the card shows, and each 20 s besides.
   const runPlanPickOf = (masterId: string, t: PlanThread): RolePick | null => t.pick ?? registry.masterRules?.pickFor(masterId, roleOfStart(t.threadType, t.role ?? null)) ?? null
+  /** Where a thread of a batch stands, by its row here: what the plan's rounds read, and what its card shows. */
+  const localRunFact = (masterId: string, s: SessionMeta): RunFact => {
+    const owes = batchRuns.owesChecks(masterId, s)
+    const at: RunFact['at'] = s.status === 'queued' && !s.archived ? 'queued' : registry.scheduler.afterState({ after: s.id }).met ? 'rest' : 'running'
+    return { at, lands: owes !== null, landed: (owes ?? 0) > 0 || batchRuns.hasLanded(masterId, s.id), sessionId: s.id, host: 'here', status: s.status, title: s.title, ...(s.archived ? { archived: true } : {}) }
+  }
+  /** The same by this host's record of a thread on another computer: the last state heard while that one is out of reach. */
+  const farRunFact = (far: RemoteChildRecord): RunFact => {
+    const rest = !far.pending && !far.placing && !far.landing && !far.resumes && (far.status === 'done' || far.status === 'idle')
+    const at = far.pending || far.placing || far.status === 'queued' ? 'queued' : rest ? 'rest' : 'running'
+    const stale = !rest && !crossHostAgents.hostsOnline().some((h) => h.id === far.environmentId)
+    return { at, lands: canLand(farFacts(far)), landed: !!far.landedSha, ...(stale ? { stale } : {}), sessionId: far.sessionId, host: far.environmentId, status: at === 'queued' ? 'queued' : far.status, title: far.title }
+  }
   const runPlans = new RunPlans(new RunPlanStore(db), {
     now: () => Date.now(),
     pickOf: runPlanPickOf,
     runFact: (masterId, run) => {
       const { id, here } = crossHostAgents.nowAs(masterId, run.sessionId)
-      const local = registry.get(id)
-      if (local) {
-        const owes = batchRuns.owesChecks(masterId, local)
-        const at: RunFact['at'] = local.status === 'queued' ? 'queued' : registry.scheduler.afterState({ after: local.id }).met ? 'rest' : 'running'
-        return { at, lands: owes !== null, landed: (owes ?? 0) > 0 }
-      }
+      const local = registry.rowOf(id)
+      if (local) return localRunFact(masterId, local)
       const far = crossHostAgents.recordOf(masterId, id)
       // A thread of this host with no row is deleted: gone. One started on another computer with no record here is
       // not known gone (this host's record may lag a boot or a prune): it never frees a wait.
       if (!far) return here || run.host === 'here' ? { at: 'gone' } : undefined
-      const lands = canLand(farFacts(far))
-      const rest = !far.pending && !far.placing && !far.landing && !far.resumes && (far.status === 'done' || far.status === 'idle')
-      const stale = !crossHostAgents.hostsOnline().some((h) => h.id === far.environmentId)
-      return { at: far.pending || far.placing || far.status === 'queued' ? 'queued' : rest ? 'rest' : 'running', lands, landed: !!far.landedSha, ...(stale ? { stale } : {}) }
+      return farRunFact(far)
     },
+    members: (masterId): JoinedThread[] => {
+      const pick = (r: { provider?: string | null; model?: string | null; reasoning?: string | null; context1m?: boolean | null }): RolePick | null =>
+        r.model ? ({ provider: r.provider ?? undefined, model: r.model, ...(r.reasoning ? { reasoning: r.reasoning } : {}), ...(r.context1m ? { context1m: true } : {}) } as RolePick) : null
+      const here = registry.batchRows(masterId).filter((s) => !registry.sisterOf(s.id))
+      const ids = new Set(here.map((s) => s.id))
+      const far = [...crossHostAgents.batchChildren(masterId), ...crossHostAgents.pastOf(masterId)].filter((r) => !ids.has(r.sessionId) && ids.add(r.sessionId))
+      return [
+        ...here.map((s) => ({ sessionId: s.id, host: 'here', title: s.title, threadType: s.threadType ?? 'chat', ...(s.isMaster ? { master: true as const } : {}), pick: pick(s), at: s.createdAt, fact: localRunFact(masterId, s) })),
+        ...far.map((r) => ({ sessionId: r.sessionId, host: r.environmentId, title: r.title, threadType: (r.threadType ?? 'chat') as PlanThread['threadType'], pick: pick(r), ...(r.recordedAt !== undefined ? { at: r.recordedAt } : {}), fact: farRunFact(r) }))
+      ]
+    },
+    word: (masterId, after) => hisWordAfter((id, opts) => store.readRows(id, opts), masterId, after),
     ended: (masterId) => registry.get(masterId)?.archived !== false,
     // A master he started begins its plan when it files it, unless he asked to be asked (standingRules.ts `askPlan`).
     begins: (masterId) => {
@@ -4376,27 +4399,56 @@ export async function startServer(
     const plan = runPlans.store.get(id)
     if (plan) etas.setRunPlan(id, plan)
   }
-  // A thread's meta moves many times a second while it works: one look per master a quarter second after the first move.
   /** How long a go waits for its own message's row: a minute. */
   const GO_SEND_MS = GO_QUEUE_MS
+  // A thread's meta moves many times a second while it works. Only a move the card shows asks for a look (its state,
+  // its name, its archive, its batch), and one look per master a quarter second after the first of them.
   const runPlanPokes = new Map<string, ReturnType<typeof setTimeout>>()
+  const lookSoon = (masterId: string): void => {
+    if (runPlanPokes.has(masterId)) return
+    runPlanPokes.set(masterId, setTimeout(() => {
+      runPlanPokes.delete(masterId)
+      void runPlans.touch(masterId)
+    }, 250))
+  }
+  const batchSeen = new Map<string, { masterId: string; said: string }>()
   const offRunPlanMeta = registry.onMeta((m) => {
     // A master at rest: a go that came into the turn just ended is armed, or dropped if that turn proposed (runPlan/index.ts).
     if (m.isMaster && m.status !== 'running' && m.status !== 'starting') runPlans.rested(m.id)
-    const masterId = m.masterId
-    if (!masterId || runPlanPokes.has(masterId) || !runPlans.store.has(masterId)) return
-    runPlanPokes.set(masterId, setTimeout(() => {
-      runPlanPokes.delete(masterId)
-      void runPlans.runner.tick(masterId)
-    }, 250))
+    if (m.parentId) return
+    const was = batchSeen.get(m.id)
+    if (!m.masterId && !was) return
+    const said = `${m.status}|${m.archived ? 1 : 0}|${m.title}|${m.isMaster ? 1 : 0}`
+    if (was && was.masterId === m.masterId && was.said === said) return
+    if (m.masterId) batchSeen.set(m.id, { masterId: m.masterId, said })
+    else batchSeen.delete(m.id)
+    if (was && was.masterId !== m.masterId) lookSoon(was.masterId)
+    if (m.masterId) lookSoon(m.masterId)
   })
+  // A landing, a hold and a sub-master's own batch say themselves through the batch, not a thread's row.
+  const offRunPlanBatch = batchRuns.onChange((state) => {
+    lookSoon(state.masterId)
+    const above = registry.rowOf(state.masterId)?.masterId
+    if (above) lookSoon(above)
+  })
+  runPlansMoved = (masterId) => {
+    if (masterId) return lookSoon(masterId)
+    // A computer came or went: every batch with threads on another one may now read otherwise.
+    for (const m of registry.list()) if (m.isMaster && !m.archived && crossHostAgents.batchChildren(m.id).length) lookSoon(m.id)
+  }
+  peers.onLinkUp(() => runPlansMoved?.())
   const runPlanTick = setInterval(() => {
-    for (const id of runPlans.store.masters()) void runPlans.runner.tick(id)
+    for (const id of runPlans.store.masters()) void runPlans.touch(id)
   }, 20_000)
   runPlanTick.unref?.()
   // A master deleted for good takes its plan, briefs and log with it.
   const offRunPlanRemoved = registry.onRemoved((ids) => {
-    for (const id of ids) runPlans.forget(id)
+    for (const id of ids) {
+      runPlans.forget(id)
+      const was = batchSeen.get(id)
+      batchSeen.delete(id)
+      if (was) lookSoon(was.masterId)
+    }
   })
   /**
    * A message of his sent with "go" (`runPlan.sendGo`), until its row is stored: the go is written only then, so a
@@ -6959,7 +7011,7 @@ export async function startServer(
         // His press alone reaches here: the door refuses `batch.setRules` from anyone else (localCaller.ts `OWNER_PRESSES`).
         if (req.method === 'batch.setRules') {
           setTimeout(() => {
-            for (const id of runPlans.store.masters()) void runPlans.runner.tick(id)
+            for (const id of runPlans.store.masters()) void runPlans.touch(id)
           }, 0)
         }
         const batched = await handleBatch(req, batchRuns, registry, boardDigests, batchTimeline, localMasters, ownBoard ? (state) => batchRuns.desktopBoard(state) : undefined)
@@ -8230,7 +8282,7 @@ export async function startServer(
             }
             await registry.setThreadRules(req.params.sessionId, req.params.threadRules)
             // A recipe or a review bar may have moved under a run plan: each plan is looked at now (runner.ts `sync`).
-            for (const id of runPlans.store.masters()) void runPlans.runner.tick(id)
+            for (const id of runPlans.store.masters()) void runPlans.touch(id)
             sendFrame({ id: req.id, ok: true, result: null })
             break
           }
@@ -8293,7 +8345,7 @@ export async function startServer(
             const caller = registry.get(req.params.sessionId)
             if (!caller) throw new Error(`unknown session: ${req.params.sessionId}`)
             const { sessionId: _s, ...planArgs } = req.params
-            sendFrame({ id: req.id, ok: true, result: planThreadsTool(caller, planArgs) })
+            sendFrame({ id: req.id, ok: true, result: await planThreadsTool(caller, planArgs) })
             break
           }
           case 'app.askUser': {
@@ -9756,6 +9808,7 @@ export async function startServer(
       clearInterval(runPlanTick)
       for (const timer of runPlanPokes.values()) clearTimeout(timer)
       offRunPlanMeta()
+      offRunPlanBatch()
       offRunPlanRemoved()
       offRunPlanHeard()
       setRunPlans(null)

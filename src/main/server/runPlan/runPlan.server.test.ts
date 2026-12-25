@@ -310,7 +310,7 @@ it('with his limit off a plan of a master he started begins as it is filed; one 
   await vi.waitFor(() => expect(batchOf(his.id).map((t) => t.title)).toEqual([`Of ${his.id}`]))
   const helper = await registry.create({ cwd: root, threadType: 'research', title: 'A helper' }, { eager: false })
   const under = await registry.create({ cwd: root, master: true, title: 'Of a helper', startedBy: helper.id }, { eager: false })
-  expect(file(under.id)).toMatch(/It waits for his Start/)
+  expect(file(under.id)).toMatch(/It waits for his word/)
   // A master his master started begins too: that batch has begun, since it holds this very thread.
   const sub = await registry.create({ cwd: root, master: true, title: 'Of his master', startedBy: his.id }, { eager: false })
   expect(file(sub.id)).toMatch(/It begins now, by itself/)

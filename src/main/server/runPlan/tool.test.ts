@@ -72,7 +72,7 @@ describe('plan_threads, the run plan form', () => {
       })
     )
     expect(said).toMatch(/^noted: run plan rev 1, 2 threads in 2 rounds\./)
-    expect(said).toMatch(/- look-at-a: "Look at A" prototype, round 1\n- build-b: "Build B" implementation, round 2, gpt-6.3-astra high, on mac, after look-at-a\. Against his ways: Your recipe: fable High\.\nIt waits for his Start\. End your turn/)
+    expect(said).toMatch(/- look-at-a: "Look at A" prototype, round 1\n- build-b: "Build B" implementation, round 2, gpt-6.3-astra high, on mac, after look-at-a\. Against his ways: Your recipe: fable High\.\nIt waits for his word\./)
     const plan = store.get('m')!
     expect(plan.rounds.map((r) => [r.id, r.name, r.begins])).toEqual([['r1', 'Looks', 'rest'], ['r2', 'Builds', 'press']])
     expect(plan.threads[1]).toMatchObject({ round: 'r2', pick: { model: 'gpt-6.3-astra', reasoning: 'high' }, computer: 'mac', after: ['look-at-a'], by: 'master' })
@@ -225,11 +225,11 @@ describe('the go he sends with his message (his answer 10)', () => {
     plans.go('m', 'window')
     clock.t += PLAN_GO_MS + 1
     const said = plans.propose(master, call({ threads: [{ title: 'A', brief: 'a' }] }))
-    expect(said).toMatch(/It waits for his Start/)
+    expect(said).toMatch(/It waits for his word/)
     await settle()
     expect(started).toEqual([])
     expect(store.get('m')!.go).toBeUndefined()
-    expect(store.changes('m').map((c) => c.op)).toContain('The go he sent lapsed: this proposal waits for his Start')
+    expect(store.changes('m').map((c) => c.op)).toContain('The go he sent lapsed: this proposal waits for his word')
   })
 
   it('names the plan he saw: a plan that moved since is refused and nothing starts', async () => {
@@ -251,12 +251,12 @@ describe('the go he sends with his message (his answer 10)', () => {
     const { plans, store, started } = service()
     plans.go('m', 'window', { midTurn: true })
     expect(store.get('m')!.go).toMatchObject({ armed: false })
-    expect(plans.propose(master, call({ threads: [{ title: 'A', brief: 'a' }] }))).toMatch(/It waits for his Start/)
+    expect(plans.propose(master, call({ threads: [{ title: 'A', brief: 'a' }] }))).toMatch(/It waits for his word/)
     await settle()
     expect(started).toEqual([])
     plans.rested('m')
     expect(store.get('m')!.go).toBeUndefined()
-    expect(store.changes('m').map((c) => c.op)).toContain('The turn his go came into proposed already: the plan waits for his Start')
+    expect(store.changes('m').map((c) => c.op)).toContain('The turn his go came into proposed already: the plan waits for his word')
     // And nothing later rides on it.
     plans.propose(master, call({ changes: [{ op: 'add', thread: { title: 'B', brief: 'b' } }] }))
     await settle()
@@ -372,7 +372,7 @@ describe('the rev he presses against', () => {
 describe('the window\'s reads and presses', () => {
   it('reads the plan with its view and the log after a rev, and a brief', () => {
     const { plans } = service()
-    expect(plans.get('m')).toEqual({ plan: null, view: null, changes: [] })
+    expect(plans.get('m')).toEqual({ plan: null, view: null, changes: [], joined: [], shown: expect.any(String) })
     plans.propose(master, call({ threads: [{ title: 'A', brief: 'the brief' }] }))
     const got = plans.get('m')
     expect(got.view).toMatchObject({ state: 'proposed', toApprove: 1, held: 0, threads: [{ id: 'a', state: 'proposed', pick: { model: 'fable', reasoning: 'high' }, ownPick: false, review: { mode: 'rules', opus: 9 } }] })

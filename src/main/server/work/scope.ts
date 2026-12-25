@@ -1712,7 +1712,7 @@ export function startedByHim(get: (id: string) => (ProvenanceRow & Pick<SessionM
 /**
  * How a master's run plan begins where he has not asked to press Start himself (docs/agents/run-plan.md "Beginning"):
  * `now` for a master he started, and for one a master of his started once every batch above it has begun; `starter` until
- * then; `ask` for any other, whose line does not go back to his press: it waits for his Start, unless he set this very
+ * then; `ask` for any other, whose line does not go back to his press: it waits for his word, unless he set this very
  * master to start by itself (`askPlan: false` on its own row, which only his press writes). `ask` too where the master's
  * job has its own rules (`ownRules`, `underOwnRules`: Purdue), whoever started it. `begun` says whether a
  * master's own plan has begun, or that it keeps none.

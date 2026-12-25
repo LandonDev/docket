@@ -1,11 +1,11 @@
 import { z } from 'zod'
 import { ThreadTypeSchema } from './domain'
-import { AttachmentSchema } from './events'
+import { AttachmentSchema, SessionStatusSchema } from './events'
 import { RolePickSchema } from './rules'
 import { RULE_ROLES } from './standingRules'
 import { BatchStepSpecSchema } from './contract-batch'
 import { PLAN_THREADS_PARAMS } from './contract-eta'
-import { PLAN_AFTER_MAX, PLAN_BRIEF_MAX, PLAN_MOVED, PLAN_NOTE_MAX, PLAN_ROUNDS_MAX, PLAN_THREADS_MAX, PLAN_TITLE_MAX, type PlanView, type RunPlan } from './runPlan'
+import { PLAN_AFTER_MAX, PLAN_BRIEF_MAX, PLAN_MOVED, PLAN_NOTE_MAX, PLAN_ROUNDS_MAX, PLAN_THREADS_MAX, PLAN_TITLE_MAX, type JoinedView, type PlanView, type RunPlan } from './runPlan'
 
 /**
  * The run plan on the wire (docs/agents/run-plan.md; the shape and its rules are runPlan.ts).
@@ -18,6 +18,8 @@ import { PLAN_AFTER_MAX, PLAN_BRIEF_MAX, PLAN_MOVED, PLAN_NOTE_MAX, PLAN_ROUNDS_
  * A press names the `rev` he read. The rev covers what each thread would start as: its fields, its brief, and the
  * model and review bar as resolved from the master's rules when he read it. A plan that moved since, by a change or
  * by a recipe changed under it, is refused with words that start `moved:`.
+ *
+ * The card presses nothing now: `runPlan.start`, `release`, `hold` and `sendGo` stay for windows from before that.
  *
  * A master writes a plan with the `plan_threads` tool (`PLAN_THREADS_SHAPE`; `app.planThreads` on the bridge).
  */
@@ -85,6 +87,7 @@ const PlanThreadSchema = z.object({
   changed: z.object({ by: WhoSchema, at: z.number().int(), fields: z.array(z.string()), was: z.record(z.string(), z.unknown()) }).optional(),
   approved: z.object({ hash: z.string(), at: z.number().int(), by: z.enum(['him', 'host']), via: z.string().optional(), round: z.string().optional() }).optional(),
   dropped: z.object({ by: WhoSchema, at: z.number().int() }).optional(),
+  holdAt: z.number().int().optional(),
   starting: z.object({ sessionId: z.string(), host: z.string(), at: z.number().int() }).optional(),
   held: z.object({ why: z.string(), at: z.number().int() }).optional(),
   runs: z.array(PlanRunSchema)
@@ -109,6 +112,8 @@ export const RunPlanSchema = z.object({
   end: PlanEndSchema.optional(),
   go: z.object({ at: z.number().int(), via: z.string(), armed: z.boolean() }).optional(),
   itself: z.literal(true).optional(),
+  filedAt: z.number().int().optional(),
+  wordAt: z.number().int().optional(),
   hisRev: z.number().int().optional(),
   masterSaw: z.number().int().optional(),
   rounds: z.array(PlanRoundSchema).max(PLAN_ROUNDS_MAX),
@@ -116,12 +121,20 @@ export const RunPlanSchema = z.object({
 })
 
 const ThreadStateSchema = z.enum(['proposed', 'changed', 'waiting', 'due', 'starting', 'held', 'queued', 'running', 'rest', 'landed', 'dropped'])
-const WaitsSchema = z.object({ round: z.literal(true).optional(), after: z.array(z.string()).optional(), atOnce: z.literal(true).optional() })
+const WaitsSchema = z.object({ held: z.literal(true).optional(), round: z.literal(true).optional(), after: z.array(z.string()).optional(), atOnce: z.literal(true).optional() })
+
+/** Where a thread that has run stands now, for a window that holds no row of it. `stale`: its computer is out of reach, and this is the last state heard. */
+const standsShape = { status: SessionStatusSchema.optional(), lands: z.boolean().optional(), landed: z.boolean().optional(), stale: z.boolean().optional(), gone: z.boolean().optional(), archived: z.boolean().optional() }
+
+/** A thread of the batch no row of the plan names: one the master started or adopted itself (`JoinedView`). */
+const JoinedSchema = z.object({
+  sessionId: z.string(), host: z.string(), title: z.string(), threadType: ThreadTypeSchema, master: z.literal(true).optional(), pick: RolePickSchema.nullable(), round: id.nullable(), at: z.number().optional(), ...standsShape
+})
 
 export const PlanViewSchema = z.object({
   state: z.enum(['proposed', 'edited', 'started', 'running', 'done']),
   threads: z.array(
-    z.object({ id, state: ThreadStateSchema, pick: RolePickSchema.nullable(), ownPick: z.boolean(), review: PlanReviewSchema, waits: WaitsSchema.optional(), sessionId: z.string().optional(), host: z.string().optional(), notes: z.array(z.string()).optional() })
+    z.object({ id, state: ThreadStateSchema, pick: RolePickSchema.nullable(), ownPick: z.boolean(), review: PlanReviewSchema, waits: WaitsSchema.optional(), sessionId: z.string().optional(), host: z.string().optional(), notes: z.array(z.string()).optional(), title: z.string().optional(), ...standsShape })
   ),
   rounds: z.array(z.object({ id, state: z.enum(['released', 'ready', 'held', 'press', 'paused']), holding: z.array(z.string()), toApprove: z.number().int() })),
   toApprove: z.number().int(),
@@ -152,13 +165,19 @@ export const RunPlanResultSchema = z.object({
   view: PlanViewSchema.nullable(),
   changes: z.array(PlanChangeSchema),
   /** how a plan of this master begins now, with one filed or none: by itself, once the batch above it has, or by his Start */
-  begins: z.enum(['now', 'starter', 'ask']).optional()
+  begins: z.enum(['now', 'starter', 'ask']).optional(),
+  /** the batch's threads the plan does not name, oldest first; there with no plan too */
+  joined: z.array(JoinedSchema).optional(),
+  /** a digest of all the card shows: a `run-plan-live` push that names another means it moved */
+  shown: z.string().optional()
 })
 export interface RunPlanResult {
   plan: RunPlan | null
   view: PlanView | null
   changes: PlanChange[]
   begins?: 'now' | 'starter' | 'ask'
+  joined?: JoinedView[]
+  shown?: string
 }
 
 /** `runPlan.brief`: the host's copy of one thread's brief, the text a start sends. Null when the plan holds no such thread. */
@@ -207,6 +226,17 @@ export interface RunPlanPush {
   toApprove: number
 }
 
+/**
+ * The `run-plan-live` push: what the card shows moved with no change to the plan (a thread started, ended, failed,
+ * landed, joined, left, its computer went out of reach), for a master with no plan of its own too. A window whose
+ * answer names another `shown` asks `runPlan.get`; one from before this push ignores it.
+ */
+export interface RunPlanLivePush {
+  push: 'run-plan-live'
+  masterId: string
+  shown: string
+}
+
 // ── plan_threads ────────────────────────────────────────────────────────────────────────────────────────────────
 
 const brief = z.string().max(PLAN_BRIEF_MAX)
@@ -249,8 +279,8 @@ const PlanEndArgSchema = z.object({ steps: z.array(BatchStepSpecSchema).max(20),
 
 /** One change, flat so the tool's schema stays small: `op` says which fields it reads (runPlan/tool.ts `opsOf`). */
 const PlanChangeArgSchema = z.object({
-  op: z.enum(['add', 'drop', 'set', 'move', 'addRound', 'setRound', 'dropRound']),
-  /** the thread's or the round's id; for add, the new thread's own id is `thread.id` */
+  op: z.enum(['add', 'drop', 'set', 'move', 'addRound', 'setRound', 'dropRound', 'start', 'hold', 'release']),
+  /** the thread's or the round's id (start with none begins what waits); for add, the new thread's own id is `thread.id` */
   id: id.optional(),
   /** add and set: the thread's fields */
   thread: PlanThreadArgSchema.partial().optional(),

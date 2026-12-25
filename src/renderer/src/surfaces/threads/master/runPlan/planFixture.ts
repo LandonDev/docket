@@ -1,25 +1,17 @@
-import type { BatchStepSpec } from "@server/shared/contract-batch";
 import type { RolePick } from "@server/shared/standingRules";
 import type { ThreadType } from "../../../../lib/tcserver/types";
-import type { Computer, LiveState, PlanFacts } from "./planModel";
-import type { PlanAnswer, PlanRound, PlanThread, RunPlan } from "./planWire";
+import { readAlone, type Computer, type PlanFacts, type RowMark, type Stands } from "./planModel";
+import type { HostThread, JoinedView, PlanAnswer, PlanRound, PlanThread, RunPlan } from "./planWire";
 
 /**
  * Made-up plans for the card's tests and preview pages: a 3-thread plan, an 86-thread plan in three rounds (the size
- * of round seven), the same plan a while after Start, a one-round plan and one with an empty round. No name is his.
+ * of a long batch), the same plan a while after it began, a one-round plan, a plan with a thread in every state and a
+ * master that filed none. No name is his.
  */
 
 export const FABLE: RolePick = { provider: "claude", model: "claude-fable-5-2", reasoning: "high", context1m: true };
 export const OPUS: RolePick = { provider: "claude", model: "claude-opus-5-5", reasoning: "high", context1m: true };
 export const ASTRA: RolePick = { provider: "codex", model: "gpt-6.3-astra", reasoning: "high" };
-
-const STEPS: BatchStepSpec[] = [
-  { id: "land", name: "Land", kind: "land" },
-  { id: "gate", name: "Check", kind: "gate" },
-  { id: "release", name: "Release", kind: "release" },
-  { id: "box", name: "Update the box", kind: "shell", run: "box-update" },
-  { id: "publish", name: "Publish", kind: "shell", run: "bun run release:publish" },
-];
 
 const COMPUTERS: Record<string, Computer> = {
   "": { key: "box", name: "The box", glyph: "server" },
@@ -32,8 +24,6 @@ const COMPUTERS: Record<string, Computer> = {
 export function fixtureFacts(over: Partial<PlanFacts> = {}): PlanFacts {
   return {
     recipe: { planner: FABLE, implementer: FABLE, prototype: FABLE, research: OPUS },
-    review: { opus: 9, sol: 0, rounds: 10 },
-    steps: STEPS,
     computerOf: (computer) => COMPUTERS[computer ?? ""] ?? { key: computer ?? "", name: "Another computer", glyph: null },
     ...over,
   };
@@ -101,8 +91,22 @@ const PLAIN_BUILDS = [
 const MAC_BUILDS = ["Phone app: the map", "Phone app: offline", "Phone app: the camera", "Phone app: sign in", "Phone app: alerts", "Phone app: the widget"];
 const LAST_BUILDS = ["Print edition: proof pass", "Translations: check every page", "Speed pass on the phone", "Speed pass on the site", "The launch page", "Store listing", "Press kit", "Help pages", "What's new page", "Clean up old trails", "Final photo pass", "The welcome mail"];
 
-/** What round one looks like a while after Start: 21 done, 4 in review, 6 at work, 1 needing him. */
-const LIVE: LiveState[] = [..."dddddddddddddddddddddrrrrwwwwwwn"].map((c) => (c === "d" ? "done" : c === "r" ? "review" : c === "w" ? "working" : "needs"));
+/** The states a thread that began can stand in, as the board says them (rowState.ts). */
+export const MARKS = {
+  working: { state: "working", word: "Working" },
+  busy: { state: "watching", word: "Working" },
+  needs: { state: "waiting", word: "Needs you" },
+  failed: { state: "failed", word: "Failed" },
+  stopped: { state: "stopped", word: "Stopped" },
+  queued: { state: "queued", word: "Queued", why: "Waiting for a free slot" },
+  away: { state: "queued", word: "Out of reach" },
+  done: { state: "done", word: "Done", finished: true },
+  unlanded: { state: "done", word: "Not landed", finished: true },
+  landed: { state: "done", word: "Landed", finished: true },
+} satisfies Record<string, RowMark>;
+
+/** What round one looks like a while after it began: 25 done, 6 at work, 1 needing him. */
+const LIVE: RowMark[] = [..."dddddddddddddddddddddllllwwwwwwn"].map((c) => (c === "d" ? MARKS.done : c === "l" ? MARKS.landed : c === "w" ? MARKS.working : MARKS.needs));
 
 /** 86 threads in three rounds: 32, 42 and 12. `live` is the plan a while after Start, round one running. */
 export function largePlan(live = false): RunPlan {
@@ -132,10 +136,56 @@ export function largePlan(live = false): RunPlan {
 }
 
 /** The live plan's states by session: round one's 32 threads in the order they were started. */
-export function liveStates(plan: RunPlan): (sessionId: string) => LiveState | null {
-  const states = new Map(plan.threads.filter((t) => t.round === "r1").map((t, i) => [`s-${t.id}`, LIVE[i] ?? "working"]));
-  return (sessionId) => states.get(sessionId) ?? null;
+export function liveStates(plan: RunPlan): (thread: Pick<Stands, "sessionId">) => RowMark | null {
+  const states = new Map(plan.threads.filter((t) => t.round === "r1").map((t, i) => [`s-${t.id}`, LIVE[i] ?? MARKS.working]));
+  return ({ sessionId }) => states.get(sessionId) ?? null;
 }
+
+const ran = (id: string, host = "box"): Pick<PlanThread, "approved" | "runs"> => ({ approved: { hash: `h-${id}`, at: 1, by: "host" }, runs: [{ sessionId: `s-${id}`, host, at: 2, by: "host" }] });
+const letGo = (id: string): Pick<PlanThread, "approved"> => ({ approved: { hash: `h-${id}`, at: 1, by: "host" } });
+
+/** A plan with a thread in every state: round one done, round two running, round three waiting, and two its master started itself. */
+export function everyState(): { answer: PlanAnswer; facts: PlanFacts } {
+  const plan: RunPlan = {
+    masterId: "m1",
+    rev: 9,
+    seq: 30,
+    itself: true,
+    rounds: [
+      { id: "r1", name: "Looks", begins: "rest", releasedAt: 2, releasedBy: "host" },
+      { id: "r2", name: "Builds", begins: "rest", releasedAt: 5, releasedBy: "host" },
+      { id: "r3", name: "Last pass", begins: "landed" },
+    ],
+    threads: [
+      planThread("a1", "r1", "The trail picker", "prototype", ran("a1")),
+      planThread("a2", "r1", "How other guides sell maps", "research", { ...ran("a2"), runs: [{ sessionId: "s-a2", host: "box", at: 2, by: "host", pick: OPUS }] }),
+      planThread("b1", "r2", "Offline maps: download", "implementation", ran("b1")),
+      planThread("b2", "r2", "Hut bookings: payment", "implementation", ran("b2")),
+      planThread("b3", "r2", "Photo resize on upload", "implementation", { ...ran("b3", "env_studio"), pick: ASTRA }),
+      planThread("b4", "r2", "Fix the ferry times", "implementation", ran("b4")),
+      planThread("b5", "r2", "Trail data import", "implementation", ran("b5")),
+      planThread("b6", "r2", "Phone app: the map", "implementation", { ...ran("b6", "env_studio"), pick: ASTRA }),
+      planThread("b7", "r2", "Error pages", "implementation", ran("b7")),
+      planThread("b8", "r2", "Offline maps: updates", "implementation", { ...letGo("b8"), after: ["b1", "b2"] }),
+      planThread("b9", "r2", "Sign in on the phone", "implementation", { ...letGo("b9"), held: { why: "That computer has no Xcode.", at: 6 } }),
+      planThread("c1", "r3", "Speed pass on the site", "implementation", letGo("c1")),
+      planThread("c2", "r3", "Check every page", "implementation", { ...letGo("c2"), review: { mode: "own", recipe: "council" } }),
+    ],
+  };
+  const marks: Record<string, RowMark> = { a1: MARKS.done, a2: MARKS.done, b1: MARKS.working, b2: MARKS.needs, b3: MARKS.busy, b4: MARKS.failed, b5: MARKS.queued, b6: MARKS.away, b7: MARKS.landed, j1: MARKS.working, j2: MARKS.landed };
+  const alone = readAlone(plan, fixtureFacts().recipe);
+  const view = {
+    ...alone,
+    threads: alone.threads.map((t): HostThread => (t.id === "b8" ? { ...t, waits: { after: ["b1", "b2"] } } : t)),
+    rounds: alone.rounds.map((r) => (r.id === "r3" ? { ...r, holding: ["b1", "b2", "b3"] } : r)),
+  };
+  return {
+    answer: { plan, view, begins: "now", joined: [joinedThread("j1", "r2", "Search the index again"), joinedThread("j2", "r2", "Ferry times on the cover")], shown: "x" },
+    facts: fixtureFacts({ stateOf: ({ sessionId }) => marks[sessionId.replace(/^s-/, "")] ?? null }),
+  };
+}
+
+export const joinedThread = (id: string, round: string | null, title: string, rest: Partial<JoinedView> = {}): JoinedView => ({ sessionId: `s-${id}`, host: "box", title, threadType: "implementation", pick: FABLE, round, at: 6, status: "running", ...rest });
 
 /** One round, five threads: no round heading. */
 export function oneRoundPlan(): RunPlan {

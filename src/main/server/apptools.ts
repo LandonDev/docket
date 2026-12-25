@@ -1142,7 +1142,7 @@ async function linkedTaskTool(reg: SessionRegistry, caller: SessionMeta, args: S
 
 /** What a master that keeps a run plan hears when it starts a thread itself: its batch starts from the plan. */
 export const PLAN_FIRST_REFUSAL =
-  'refused: your batch runs from its run plan, and its threads start at his press. Add this one with plan_threads {changes: [{op: "add", id, thread: {…}}]}: it waits for his Start on the card, and what he approved keeps running meanwhile. End your turn.'
+  'refused: your batch runs from its run plan. Add this one with plan_threads {changes: [{op: "add", thread: {…}}]}: the host starts it in its turn. End your turn.'
 
 /**
  * Whether `planFirstRefusal` holds: off in this build (P3's switch). The master of round seven turns it on once the
@@ -1155,7 +1155,7 @@ export function setPlanFirst(on: boolean): void {
 
 /**
  * A master with a run plan starts no thread of its own (docs/agents/run-plan.md "Additions"): every new thread is an
- * addition that waits for his press, even while he is away. A master with no run plan starts as before (slice P3 makes
+ * addition the host starts in its turn. A master with no run plan starts as before (slice P3 makes
  * the plan every master's). The host's own start (`fromPlan`) passes; nothing a master sends can set it.
  */
 export function planFirstRefusal(caller: Pick<SessionMeta, 'id' | 'isMaster'>, plans = runPlans()): string | null {
@@ -2111,7 +2111,7 @@ export { PLAN_THREADS_SHAPE } from '@shared/contract-runplan'
  * `plan_threads` for any harness: a run plan call goes to the host's run plans (runPlan/index.ts), a call in today's
  * form (titles alone) to the ETA's list of what is coming, as before.
  */
-export function planThreadsTool(caller: SessionMeta, args: PlanThreadsArgs): string {
+export function planThreadsTool(caller: SessionMeta, args: PlanThreadsArgs): string | Promise<string> {
   if (isRunPlanCall(args)) {
     const plans = runPlans()
     return plans ? plans.propose(caller, args) : 'refused: run plans are not available here'
@@ -2874,9 +2874,9 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
                 text(playbookFor(registry?.get(session.id) ?? session, args.chapter))
               )
             ),
-            // plan_threads: the master's run plan, which waits for his Start (runPlan/), or titles alone for the board (eta/host.ts).
+            // plan_threads: the master's run plan, which begins as it is filed or on his word (runPlan/), or titles alone for the board (eta/host.ts).
             batchTool(
-              tool(PLAN_THREADS_TOOL, PLAN_THREADS_DESCRIPTION, PLAN_THREADS_SHAPE, async (args) => text(planThreadsTool(registry?.get(session.id) ?? session, args)))
+              tool(PLAN_THREADS_TOOL, PLAN_THREADS_DESCRIPTION, PLAN_THREADS_SHAPE, async (args) => text(await planThreadsTool(registry?.get(session.id) ?? session, args)))
             )
           ]
         : []),

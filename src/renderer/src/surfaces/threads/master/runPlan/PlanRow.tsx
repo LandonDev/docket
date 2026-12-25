@@ -1,30 +1,40 @@
+import { memo } from "react";
 import type { RolePick } from "@server/shared/standingRules";
 import { HarnessIcon } from "../../../../chrome/HarnessIcon";
 import { HOST_ICON } from "../../../../chrome/HostGlyph";
 import { ChevronRight } from "../../../../chrome/icons";
-import { Tip } from "../../../../components/tip";
 import { Button } from "../../../../components/ui/button";
 import { DISCLOSURE_CHEVRON } from "../../../../components/ui/disclosure";
-import { TableCell, TableRow } from "../../../../components/ui/table";
+import { StatusMark } from "../../../../components/ui/status";
 import { cn } from "../../../../lib/cn";
+import { tallyRender } from "../../../../lib/devRenders";
 import { effortWord } from "../../../../lib/models";
 import { asHarness } from "../../../../lib/tcserver/store";
 import { modelVendor } from "../../../../lib/threads/agents";
-import { Facts } from "../../../settings/hosts/Facts";
 import { modelMarkName } from "../../ModelMark";
 import { TypeGlyph } from "../../TypeGlyph";
 import type { Computer, GroupRow, ThreadRow } from "./planModel";
-import { kindWord, reviewInSentence } from "./planWords";
+import { kindWord } from "./planWords";
 
 /**
- * One line of the run plan's table (look A): a thread, or a group of threads that run the same way, with its model,
- * review and computer each in its own column; in a narrow card, the name over its facts as one sentence. Every value
- * is words in slice P2; slice P4 makes each one the quiet picker the look draws, cell by cell.
+ * One line of the run plan. Every row, and every round's heading, stands on the same edges: the glyph (its state; the
+ * kind of thread while it is still to start), the name with what it waits for after it in a quieter ink, the state's
+ * word, the model, the computer. What all of a round's threads share is in its heading's cells and in no row's. Under
+ * 680px of the card's own width the model and the computer go under the name, on its edge. One DOM for both shapes: a
+ * container query moves the cells.
  */
+
+/** Which facts a round's rows carry: one every thread shares is said by the round's heading instead. */
+export type Cols = "none" | "model" | "computer" | "both";
+
+/** The card's five columns, one set for every row and heading; three in a narrow card. */
+export const PLAN_GRID = "grid grid-cols-[14px_minmax(0,1fr)_auto] gap-x-2 @min-[680px]/plan:grid-cols-[14px_minmax(0,1fr)_8.5rem_10rem_7.5rem]";
+
+const LINE = cn(PLAN_GRID, "h-auto min-h-8 w-full items-center rounded-md px-2 py-1 text-left text-[13px] leading-5 font-normal aria-expanded:bg-transparent aria-expanded:hover:bg-foreground/5");
 
 /** The model as the app writes it (ModelLine's run): the provider's mark, the short name, the effort. */
 export function ModelWords({ pick }: { pick: RolePick | null }) {
-  if (!pick) return <span className="text-muted-foreground">The master's pick</span>;
+  if (!pick) return <span>The master's pick</span>;
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-1 align-middle whitespace-nowrap" data-model>
       <HarnessIcon harness={modelVendor(pick.provider ?? null, pick.model) ?? asHarness(pick.provider ?? "claude")} className="size-3 shrink-0" />
@@ -34,153 +44,101 @@ export function ModelWords({ pick }: { pick: RolePick | null }) {
   );
 }
 
-export function ComputerWords({ computer, inLine }: { computer: Computer; inLine?: boolean }) {
+export function ComputerWords({ computer }: { computer: Computer }) {
   const Glyph = computer.glyph ? HOST_ICON[computer.glyph] : null;
-  const name = inLine && /^The /.test(computer.name) ? `the ${computer.name.slice(4)}` : computer.name;
   return (
-    <span className="inline-flex min-w-0 items-center gap-1 align-middle">
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1 align-middle">
       {Glyph ? <Glyph aria-hidden className="size-3 shrink-0" /> : null}
-      <span className="min-w-0 truncate">{name}</span>
+      <span className="min-w-0 truncate">{computer.name}</span>
     </span>
   );
 }
 
-/** A thread's kind as its glyph, the word in its tip. */
-function KindGlyph({ row }: { row: Pick<ThreadRow, "kind" | "type"> }) {
+/** The model and the computer of a row, in their columns; under the name in a narrow card. */
+export function Facts({ model, computer, cols, heading }: { model: RolePick | null; computer: Computer | null; cols: Cols; /** A heading's, on its title's own edge. */ heading?: boolean }) {
+  if (cols === "none") return null;
   return (
-    <Tip label={kindWord(row.kind)}>
-      <span className="flex shrink-0">
-        <TypeGlyph type={row.type} className="size-3.5" />
-      </span>
-    </Tip>
-  );
-}
-
-/** The name, then what it waits for in a quieter ink; a thread the host could not start says why in its tip. */
-function ThreadName({ row, glyph }: { row: ThreadRow; glyph: boolean }) {
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      {glyph ? <KindGlyph row={row} /> : null}
-      <Tip label={row.held} disabled={!row.held}>
-        <span className="flex min-w-0 items-baseline gap-1">
-          <span className="min-w-0 truncate">{row.title}</span>
-          {row.notes.length ? <span className="min-w-0 shrink-[2] truncate text-muted-foreground">{row.notes.join(", ")}</span> : null}
+    <span className={cn("row-start-2 flex min-w-0 flex-wrap items-center gap-x-3 text-xs leading-4 text-muted-foreground @min-[680px]/plan:contents", heading ? "col-span-3 col-start-1" : "col-span-2 col-start-2")}>
+      {cols !== "computer" ? (
+        <span className="flex min-w-0 text-xs text-muted-foreground @min-[680px]/plan:col-start-4 @min-[680px]/plan:row-start-1">
+          <ModelWords pick={model} />
         </span>
-      </Tip>
+      ) : null}
+      {cols !== "model" ? (
+        <span className="flex min-w-0 text-xs text-muted-foreground @min-[680px]/plan:col-start-5 @min-[680px]/plan:row-start-1">
+          <ComputerWords computer={computer!} />
+        </span>
+      ) : null}
     </span>
   );
 }
 
-/**
- * Where the row differs from his ways (his answer 8), under its name on the name's own edge. A row that runs his way
- * has none, so the line is rare and means something. `indent`: past the kind glyph, where the name starts.
- */
-function WaysNote({ row, indent }: { row: ThreadRow; indent: string }) {
-  if (!row.ways.length && !row.changed.length) return null;
-  return (
-    <>
-      {row.changed.length ? (
-        // What the master moved since his Start, with the value he approved: the new one sits in its column.
-        // Both lines wrap: each field moved, and each of his ways, is read whole, at any width.
-        <span data-plan-changed className={cn("block text-xs leading-4 whitespace-normal text-pretty text-foreground", indent)}>
-          Changed: {row.changed.join(", ")}
-        </span>
-      ) : null}
-      {row.ways.length ? (
-        <span data-plan-ways className={cn("block text-xs leading-4 whitespace-normal text-pretty text-muted-foreground", indent)}>
-          {row.ways.join(" ")}
-        </span>
-      ) : null}
-    </>
-  );
-}
+/** What a press on a row opens: the thread, or the brief of one still to start. */
+export type RowPress = (row: Pick<ThreadRow, "id" | "sessionId" | "title">) => void;
 
-/** A group's label: its chevron, its kind and its count, one press that opens it to its threads. */
-function GroupLabel({ group, open, onToggle }: { group: GroupRow; open: boolean; onToggle: () => void }) {
+/** Rows are drawn anew at every answer: one that says what it said keeps its drawing. */
+const sameRow = (a: ThreadRow, b: ThreadRow): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+export const ThreadLine = memo(
+  function ThreadLine({ row, cols, onPress, quiet, inGroup }: { row: ThreadRow; cols: Cols; onPress: RowPress; quiet?: boolean; inGroup?: boolean }) {
+    tallyRender(`planRow:${row.id}`);
+    const { mark } = row;
+    // What stops it is read whole; what it waits for is cut before its name is.
+    const stopped = mark?.state === "failed" && !row.begun;
+    return (
+      <Button
+        variant="ghost"
+        data-plan-thread={row.id}
+        onClick={() => onPress(row)}
+        className={cn(LINE, "whitespace-normal", inGroup && "ps-7.5")}
+      >
+        <span className="grid size-3.5 place-items-center">
+          {mark ? <StatusMark aria-hidden state={mark.state} word={false} /> : inGroup ? null : <TypeGlyph type={row.type} className="size-3.5" />}
+        </span>
+        <span className="flex min-w-0 flex-col">
+          <span className="flex min-w-0 flex-col items-baseline gap-x-1.5 @min-[680px]/plan:flex-row">
+            <span className={cn("max-w-full min-w-0 truncate", quiet && "text-muted-foreground")}>{row.title}</span>
+            {row.notes.length && !stopped ? <span className="max-w-full min-w-0 shrink-[4] truncate text-muted-foreground @max-[680px]/plan:text-xs @max-[680px]/plan:leading-4">{row.notes.join(", ")}</span> : null}
+          </span>
+          {stopped && row.notes.length ? <span className="text-xs leading-4 text-pretty text-muted-foreground">{row.notes.join(", ")}</span> : null}
+          {row.asks.map((line) => (
+            <span key={line} data-plan-asks className="text-xs leading-4 text-pretty text-muted-foreground">
+              {line}
+            </span>
+          ))}
+        </span>
+        <span className="min-w-0 justify-self-end @min-[680px]/plan:justify-self-start">{mark ? <StatusMark state={mark.state} word={mark.word} glyph={false} /> : null}</span>
+        <Facts model={row.model} computer={row.computer} cols={cols} />
+      </Button>
+    );
+  },
+  (a, b) => a.cols === b.cols && a.onPress === b.onPress && a.quiet === b.quiet && a.inGroup === b.inGroup && sameRow(a.row, b.row),
+);
+
+/** The threads of a long round that run the same way: the kind and the count, one press that opens it to its threads. */
+export function GroupLine({ group, cols, open, onToggle }: { group: GroupRow; cols: Cols; open: boolean; onToggle: () => void }) {
   return (
-    <Button variant="ghost" size="xs" aria-expanded={open} onClick={onToggle} className="-mx-1.5 min-w-0 justify-start gap-2 px-1.5 text-[13px] font-normal">
-      <ChevronRight aria-hidden className={cn("size-3 shrink-0 text-muted-foreground", DISCLOSURE_CHEVRON, open && "rotate-90")} />
-      <TypeGlyph type={group.type} className="size-3.5" />
-      <span className="flex min-w-0 items-baseline gap-1">
-        <span className="font-medium">{kindWord(group.kind, group.threads.length)}</span>
+    <Button variant="ghost" data-plan-group={group.key} aria-expanded={open} onClick={onToggle} className={LINE}>
+      <ChevronRight aria-hidden className={cn("size-3 justify-self-center text-muted-foreground", DISCLOSURE_CHEVRON, open && "rotate-90")} />
+      <span className="flex min-w-0 items-center gap-1.5">
+        <TypeGlyph type={group.type} className="size-3.5" />
+        <span>{kindWord(group.kind, group.threads.length)}</span>
         <span className="text-muted-foreground tabular-nums">{group.threads.length}</span>
       </span>
+      <Facts model={group.model} computer={group.computer} cols={cols} />
     </Button>
   );
 }
 
-/** A value's cell: a long value ("GPT-6.3 Astra Extra high") ends in its own column, its name cut, never in the next. */
-const CELL = "h-8 overflow-hidden px-2 text-muted-foreground";
-const LEAD = "h-8 pr-2 pl-4 first:pl-4";
-
-/** The three values of a row in their columns. */
-function ValueCells({ model, review, computer }: { model: RolePick | null; review: string; computer: Computer }) {
+/** A quiet line that folds what is done: its words and how many threads, one press. On the rows' own edges. */
+export function DoneLine({ words, count, open, onToggle }: { words: string; count: number; open: boolean; onToggle: () => void }) {
   return (
-    <>
-      <TableCell className={CELL}>
-        <ModelWords pick={model} />
-      </TableCell>
-      <TableCell className={CELL}>
-        <span className="block truncate">{review}</span>
-      </TableCell>
-      <TableCell className={cn(CELL, "pr-4 last:pr-4")}>
-        <ComputerWords computer={computer} />
-      </TableCell>
-    </>
-  );
-}
-
-/** A thread's row. `inGroup`: under its open group, no glyph. `aligned`: alone in a round that lists groups, its glyph
- *  on the groups' glyphs, past the chevrons' column. */
-export function ThreadLine({ row, inGroup, aligned }: { row: ThreadRow; inGroup?: boolean; aligned?: boolean }) {
-  return (
-    <TableRow data-plan-thread={row.id}>
-      <TableCell className={cn(LEAD, (row.ways.length > 0 || row.changed.length > 0) && "h-auto py-1.5")}>
-        <span className={cn("flex min-w-0", (inGroup || aligned) && "pl-5")}>
-          <ThreadName row={row} glyph={!inGroup} />
-        </span>
-        <WaysNote row={row} indent={cn(!inGroup && "ps-5.5", (inGroup || aligned) && "ms-5")} />
-      </TableCell>
-      <ValueCells model={row.model} review={row.review} computer={row.computer} />
-    </TableRow>
-  );
-}
-
-export function GroupLine({ group, open, onToggle }: { group: GroupRow; open: boolean; onToggle: () => void }) {
-  return (
-    <TableRow data-plan-group={group.key}>
-      <TableCell className={LEAD}>
-        <GroupLabel group={group} open={open} onToggle={onToggle} />
-      </TableCell>
-      <ValueCells model={group.model} review={group.review} computer={group.computer} />
-    </TableRow>
-  );
-}
-
-/** The three values as one sentence, for the narrow card: "Fable 5.2 High, Opus at 9, the box". */
-function FactWords({ model, review, computer, className }: { model: RolePick | null; review: string; computer: Computer; className?: string }) {
-  return <Facts className={cn("items-center gap-x-1.5 text-xs leading-5 text-muted-foreground", className)} parts={[<ModelWords key="m" pick={model} />, <span key="r" className="inline-flex items-center align-middle">{reviewInSentence(review)}</span>, <ComputerWords key="c" computer={computer} inLine />]} />;
-}
-
-export function ThreadItem({ row, inGroup, aligned }: { row: ThreadRow; inGroup?: boolean; aligned?: boolean }) {
-  return (
-    <div data-plan-thread={row.id} className={cn("flex flex-col gap-0.5 py-1.5 pr-4 pl-4", (inGroup || aligned) && "pl-9")}>
-      <span className="flex min-h-6 min-w-0 items-center">
-        <ThreadName row={row} glyph={!inGroup} />
+    <Button variant="ghost" data-plan-done aria-expanded={open} aria-label={`${words}, ${count === 1 ? "1 thread" : `${count} threads`}`} onClick={onToggle} className={cn(LINE, "text-muted-foreground")}>
+      <ChevronRight aria-hidden className={cn("size-3 justify-self-center", DISCLOSURE_CHEVRON, open && "rotate-90")} />
+      <span className="flex min-w-0 gap-1.5">
+        <span className="min-w-0 truncate">{words}</span>
+        <span className="tabular-nums">{count}</span>
       </span>
-      {inGroup ? null : <FactWords model={row.model} review={row.review} computer={row.computer} className="pl-5.5" />}
-      <WaysNote row={row} indent={inGroup ? "" : "ps-5.5"} />
-    </div>
-  );
-}
-
-export function GroupItem({ group, open, onToggle }: { group: GroupRow; open: boolean; onToggle: () => void }) {
-  return (
-    <div data-plan-group={group.key} className="flex flex-col gap-0.5 py-1.5 pr-4 pl-4">
-      <span className="flex min-h-6 items-center">
-        <GroupLabel group={group} open={open} onToggle={onToggle} />
-      </span>
-      <FactWords model={group.model} review={group.review} computer={group.computer} className="pl-10.5" />
-    </div>
+    </Button>
   );
 }
