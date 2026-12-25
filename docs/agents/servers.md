@@ -1090,12 +1090,14 @@ toolText.ts (a server's words made plain, marked and cut), tools.ts (`followServ
   packet that opens the channel, before anyone listens. The engine reads what ssh2 kept (`hold`, connection.ts).
 - **Tests:** tools.test.ts, over the fake and over real sshds. **Proof with real threads:** agents.live.test.ts, run by
   hand (its head says how), on machines whose logins are shut in a namespace with a home of their own
-  (scripts/servers-agents/machine.sh). On 2026-12-25 Claude threads (Opus 5.6) and Muse ones (Spark 1.3) did
-  all five on the box, with no `ssh` of their own: used a server that was added while they were open (13 s, 38 s); found
-  why an app was down and mended its config file (22 s, 43 s); added a server from nothing with a new key, the password
-  typed by him once and in no answer (30 s, 138 s); stopped when he refused a restart (15 s, 39 s); and left a server
-  that is Off alone (15 s, 27 s). Codex and Antigravity get the same list and calls over the same bridge; no live thread
-  of theirs was tried.
+  (scripts/servers-agents/machine.sh). On 2026-12-25 real
+  threads of Claude, Codex and Muse did all eight on the box, with no `ssh` of their own (Claude and Codex in seconds as
+  given): used a server that was added while they were open (13, 25); found why an app was down and mended its config
+  file (18, 37); added a server from nothing with a new key, the password typed by him once and in no answer (30, 63);
+  stopped when he refused (21, 34); left a server that is Off alone (14, 15); linked one server to another (20, 31); ran
+  a command with a lent key that left nothing behind (44, 60); opened a web app only the server reaches (12, 23).
+  Muse took 23 to 180. Antigravity gets the same list and calls over the same bridge; none of its threads could be
+  tried, since its Google sign-in on the box had lapsed.
 - **The proof's threads get an empty home**, no key and of his sign-ins Muse's alone. One that had none of that and no
   server tools listed the real home and read his game servers through his own connector.
 - Muse's driver showed any tool with a `command` as a shell row; a `server_*` call keeps its name and says its server.
