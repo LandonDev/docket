@@ -483,7 +483,7 @@ import { SkillMaterializer, configureMaterializedSkills } from './skills/materia
 import { SkillPointers, configureSkillPointers } from './skills/pointers'
 import { configureClaudeSkillRoots, personClaudeDir, personClaudeJson } from './skills/claudeRoots'
 import { UserServerRules, configureUserServers } from './userServers'
-import { hostLoadSampler } from './load/host'
+import { hostLoadSampler, hostSlotWatch } from './load/host'
 import type { RunningBook } from './running/book'
 import { runningBook, runningStop } from './running/host'
 import { codexLiveRoots, configureCodexSkills } from './skills/codexSkills'
@@ -4981,6 +4981,7 @@ export async function startServer(
   registry.settleSteersAtBoot()
   // The running cap (admission.ts): sized from memory unless pinned; the
   // scheduler holds every start past it.
+  const slotsTick = hostSlotWatch()
   const admission = new Admission({
     getSetting: (key) => store.getSetting(key),
     setSetting: (key, value) => store.setSetting(key, value),
@@ -4990,6 +4991,7 @@ export async function startServer(
     onRead: () => {
       hostFacts.tick()
       updateIdle?.tick()
+      void slotsTick?.()
     },
     // The cap moved, or memory fell under the floor or came back: the scheduler admits more, fewer or none, and
     // every forecast that counts on a slot here is looked at again.

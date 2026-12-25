@@ -1,5 +1,6 @@
 import { coresWords, costWeight, sizeWords } from "@shared/hostLoad";
-import type { RunningLine, RunningReport, RunningThing } from "@shared/running";
+import type { RunningLine, RunningReport, RunningService, RunningThing } from "@shared/running";
+import { heldWords } from "@shared/runningWords";
 
 /**
  * The Running screens' arithmetic, pure (docs/agents/what-is-running.md "The screens"): things grouped under
@@ -116,6 +117,12 @@ export function sumLines(lines: readonly RunningLine[]): { cpu: number | null; m
   return lines.reduce((s, l) => ({ cpu: addCpu(s.cpu, l.cpu), memory: s.memory + l.memory }), { cpu: null as number | null, memory: 0 });
 }
 
+/** What a computer's services hold together, as their one line says it: "9.8 GB in swap, 1,704 process slots". */
+export function servicesHeld(services: readonly RunningService[]): string {
+  const sum = (of: "swap" | "slots"): number => services.reduce((all, s) => all + (s.detail[of] ?? 0), 0);
+  return heldWords({ swap: sum("swap"), slots: sum("slots") }).join(", ");
+}
+
 /** "This thread 11.2 cores" and "This thread 7.8 GB": the scope's share under a meter. */
 export const shareWords = (who: string, sum: { cpu: number | null; memory: number }): { cpu: string; memory: string } => ({
   cpu: sum.cpu === null ? `${who}: not measured` : `${who} ${coresWords(sum.cpu)}`,
@@ -179,6 +186,9 @@ export const thingRow = (thing: RunningThing): OrderRow => ({
   cpu: thing.state === "ended" ? null : thing.cpu,
   memory: thing.state === "ended" ? 0 : thing.memory,
 });
+
+/** A service's place among the services: what it holds in swap weighs as its memory does. */
+export const serviceRow = (service: RunningService): OrderRow => ({ key: service.id, tier: 0, cpu: service.cpu, memory: service.memory + (service.detail.swap ?? 0) });
 
 /** A thread's line's place among the threads. */
 export const groupRow = (group: ThreadGroup): OrderRow => ({ key: group.key, tier: 0, cpu: group.cpu, memory: group.memory });

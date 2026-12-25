@@ -43,7 +43,11 @@ export const RunningDetailSchema = z.object({
   /** An agent app's MCP servers, summed into its cost. */
   helpers: z.number().int().optional(),
   /** A browser's pages. */
-  pages: z.number().int().optional()
+  pages: z.number().int().optional(),
+  /** Bytes of its memory moved out to disk; a service's only. */
+  swap: z.number().optional(),
+  /** Process slots it holds (threads count, not only processes); a service's only. */
+  slots: z.number().int().optional()
 })
 export type RunningDetail = z.infer<typeof RunningDetailSchema>
 
@@ -124,6 +128,13 @@ export const RunningThingSchema = z.object({
 })
 export type RunningThing = z.infer<typeof RunningThingSchema>
 
+/**
+ * One of this user's own services (`systemd --user`; Linux only): what a thread started to outlive it. No thread
+ * holds it, so it carries none; `running.stop` takes its id, from a computer's scope alone.
+ */
+export const RunningServiceSchema = RunningThingSchema.pick({ id: true, kind: true, name: true, detail: true, state: true, since: true, cpu: true, memory: true, processes: true, tail: true, stop: true })
+export type RunningService = z.infer<typeof RunningServiceSchema>
+
 /** One line of what is no thread's: a part of Docket itself, or another program. */
 export const RunningLineSchema = z.object({ name: z.string(), cpu: Cpu, memory: z.number(), processes: z.number().int() })
 export type RunningLine = z.infer<typeof RunningLineSchema>
@@ -156,7 +167,9 @@ export const RunningReportSchema = z.object({
   /** Docket itself, part by part; a computer's scope only. */
   docket: z.array(RunningLineSchema),
   /** Other programs of this user, by program; a computer's scope only. */
-  others: z.array(RunningLineSchema)
+  others: z.array(RunningLineSchema),
+  /** This user's services, the one that holds the most first; a computer's scope only, absent with none. */
+  services: z.array(RunningServiceSchema).optional()
 })
 export type RunningReport = z.infer<typeof RunningReportSchema>
 

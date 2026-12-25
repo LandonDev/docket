@@ -2,10 +2,13 @@ import type { ComputerSessionRow } from '@shared/contract-computer'
 import type { DevRun } from '@shared/contract-devservers'
 import type { ThreadResource } from '@shared/contract-resources'
 import type { BackgroundWork } from '@shared/events'
-import type { RunningReport, RunningScope, RunningStopAnswer } from '@shared/running'
+import type { RunningReport, RunningScope, RunningService, RunningStopAnswer } from '@shared/running'
+import { smallFiles } from '../load/host'
 import type { HostLoadSampler } from '../load/sampler'
-import { readProcWrites } from '../procScan'
+import { bootTimeMs, readProcWrites } from '../procScan'
 import { killTree } from '../procTree'
+import { execFileOffBudget } from '../spawnBudget'
+import { managerEnv, serviceReader, stopService } from './services'
 import { stopThing, type StopDeps } from './stop'
 import { RunningBook, type BookInput, type ThreadFacts } from './book'
 import { linuxMarks } from './marks'
@@ -47,7 +50,19 @@ const ancestorsOf =
     return out
   }
 
-/** His Stop over this computer's book (running/stop.ts): signals through `process.kill`, a tree on Windows. */
+/** This user's services as this computer has them; null off Linux. */
+function hostServices(platform: NodeJS.Platform): (() => Promise<RunningService[]>) | null {
+  const uid = process.getuid?.()
+  if (platform !== 'linux' || uid === undefined) return null
+  return serviceReader({
+    ...smallFiles,
+    bootMs: () => bootTimeMs(),
+    clock: () => performance.now(),
+    uid
+  })
+}
+
+/** His Stop over this computer's book (running/stop.ts, services.ts): signals through `process.kill`, a tree on Windows, a service by `systemctl`. */
 export function runningStop(book: RunningBook, deps: Pick<RunningHostDeps, 'platform' | 'server' | 'sampler' | 'thread'>): (request: { thing: string; scope?: RunningScope }) => Promise<RunningStopAnswer> {
   const stop: StopDeps = {
     known: (id) => book.known(id),
@@ -67,7 +82,19 @@ export function runningStop(book: RunningBook, deps: Pick<RunningHostDeps, 'plat
     killTree: (pid) => killTree(pid, 'SIGKILL'),
     later: (ms, run) => void setTimeout(run, ms).unref?.()
   }
-  return (request) => stopThing(stop, request)
+  const services = hostServices(deps.platform)
+  return (request) =>
+    services && book.service(request.thing)
+      ? stopService(
+          {
+            known: (id) => book.service(id),
+            read: services,
+            stopping: (id, on) => book.stoppingService(id, on),
+            systemctl: (args) => execFileOffBudget('systemctl', ['--user', ...args], { env: managerEnv(process.env, process.getuid!()), timeout: 10_000 })
+          },
+          request
+        )
+      : stopThing(stop, request)
 }
 
 /** How long a group's call mark is kept: while its top process lives (a key by pid and start). */
@@ -75,6 +102,7 @@ const CALLS_MAX = 5_000
 
 export function runningBook(deps: RunningHostDeps): RunningBook {
   const linux = deps.platform === 'linux'
+  const services = hostServices(deps.platform)
   const calls = new Map<string, string | null>()
   const facts = (id: string): ThreadFacts | null => {
     const row = deps.thread(id)
@@ -127,7 +155,8 @@ export function runningBook(deps: RunningHostDeps): RunningBook {
           .filter((s) => !s.idle && s.driver !== 'owner')
           .map((s) => ({ threadId: s.threadId, since: s.since, app: s.apps[0]?.name ?? null, computer: s.computer ?? null })),
         callOf: (pid) => tops.get(pid) ?? null,
-        writes
+        writes,
+        services: (await services?.()) ?? []
       }
     }
   })

@@ -63,6 +63,19 @@ with a `short` form for where the figures already stand beside it),
 `sizeWords`, `ofWords`, `coresWords`. CPU is said in cores busy, the unit of
 the whole it is drawn in, never in percent of one core.
 
+## Process slots
+
+The cap on process slots is shared by every group under it, so what fills it
+may be no part of Docket's. `slotWatch` (load/slots.ts) asks on the running
+cap's own 15 s read (admission.ts `onRead`), on no timer of its own. When the
+slots pass `PIDS_TIGHT` (80%) of the nearest cap, it writes one log line with
+the three groups that hold the most, each by where it sits:
+`[slots] 13,112 of 16,000 process slots in agents.slice. Most:
+user@999.service/app.slice/lab.service 9,900, temp-code.service/jobs 3,000, …`.
+It says it again only after the count fell under 75%. Under the line it reads
+at most two small files per group above the unit; over it, one walk of the
+capped group (2 to 5 ms on the box). Linux only.
+
 ## The sampler
 
 src/main/server/load/. Nothing runs while no one is looking: there is no
