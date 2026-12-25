@@ -2,13 +2,15 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { ServersMethod, ServersParams, ServersPush, ServersState } from '@shared/contract-servers'
+import type { ServersMethod, ServersParams, ServersPush, ServersState, StreamOpenAnswer } from '@shared/contract-servers'
 import { FakeServers, sampleServers, type FakeOptions } from '@shared/servers/fake'
 import { applyServers } from '@shared/servers/state'
 import type { StreamFrame } from '@shared/servers/wire'
 import { openDoor, type Door } from '../../servers/door'
 import { PeerCallDropped } from '../remote/peerCalls'
 import { ServersHost, type ServersCaller, type ServersHostDeps } from './host'
+import { STREAM_CLOSE } from './streams'
+import { streamHost, Window } from './streams.testkit'
 import { judgeFile } from './threads'
 
 /** Two computers of his, each with a host and a service of its own on a real socket: the box is home, the Mac is reached by its link. */
@@ -22,6 +24,7 @@ interface Side {
   host: ServersHost
   fake: FakeServers
   door: Door
+  net: Awaited<ReturnType<typeof streamHost>>
   woke: string[]
   raised: string[]
   marked: string[][]
@@ -40,7 +43,9 @@ async function side(env: string, o: FakeOptions, deps: Partial<ServersHostDeps>)
   const fake = new FakeServers({ ids: `${env}_`, ...o })
   const socket = join(dir, 's.sock')
   const door = await openDoor(fake, socket)
-  const out = { env, fake, door, woke: [] as string[], raised: [] as string[], marked: [] as string[][] }
+  // the box is dialed on its listener by key holders; each has its stream sockets on a port of its own
+  const net = await streamHost(env === HOME ? 'remote' : 'local')
+  const out = { env, fake, door, net, woke: [] as string[], raised: [] as string[], marked: [] as string[][] }
   const host = new ServersHost({
     env, build: '1.0.2', runtime: { place: { by: 'unit', socket, dir }, carried: () => null }, home: () => null,
     far: { mayServe: () => false, online: () => false, name: (id) => id, call: () => Promise.reject(new Error('no')) },
@@ -48,12 +53,12 @@ async function side(env: string, o: FakeOptions, deps: Partial<ServersHostDeps>)
       root: (id) => (id === 'gone' ? null : id.replace(/\.child$/, '')), barred: (id) => id.startsWith('barred'),
       wake: (id, line) => void out.woke.push(`${id}: ${line}`), raise: (id, line) => void out.raised.push(`${id}: ${line}`), mark: (ids) => void out.marked.push(ids)
     },
-    ticket: (stream) => `host-ticket-${stream}`,
+    streams: net.streams,
     judgeFile: (real, by) => judgeFile({ managed: () => [realpathSync(root) + '/managed'], threadRoots: (id) => [`${realpathSync(root)}/${id}`], fenced: (id) => id.startsWith('job'), denied: [], secret: (p) => p.includes('secret'), holds: () => false }, real, by),
     log: () => {},
     ...deps
   })
-  closing.push(() => host.close(), () => door.close())
+  closing.push(() => host.close(), () => net.stop(), () => door.close())
   return { ...out, host }
 }
 const caller = (o: Partial<ServersCaller> = {}): ServersCaller => ({ press: () => ({ via: 'window' }), wide: () => true, connection: {}, holder: { local: '1' }, push: () => {}, alive: () => true, ...o })
@@ -69,7 +74,7 @@ beforeEach(async () => {
   let b: Side
   const m = await side(MAC, {}, {
     home: () => ({
-      env: HOME, name: 'Box',
+      env: HOME, name: 'Box', url: b.net.url,
       request: linked ? (_m, params) => b.host.peer(MAC, wire(params) as never).then(wire, (e: Error) => Promise.reject(new Error(e.message))) : null
     })
   })
@@ -188,7 +193,7 @@ async function sideOn(was: Side): Promise<{ host: ServersHost; raised: string[] 
     env: was.env, build: '1.0.3', runtime: { place: { by: 'unit', socket: join(root, was.env, 's.sock'), dir: join(root, was.env) }, carried: () => null }, home: () => null,
     far: { mayServe: () => false, online: () => false, name: (id) => id, call: () => Promise.reject(new Error('no')) },
     threads: { root: (id) => id, barred: () => false, wake: () => {}, raise: (id, line) => void raised.push(`${id}: ${line}`), mark: () => {} },
-    ticket: () => '', judgeFile: () => {}, log: () => {}
+    streams: { offer: (a) => a, expect: () => Promise.reject(new Error('no')) as never, dial: () => Promise.reject(new Error('no')) }, judgeFile: () => {}, log: () => {}
   })
   closing.push(() => host.close())
   host.start()
@@ -359,18 +364,89 @@ describe('a file of this computer', () => {
 })
 
 describe('a terminal’s stream', () => {
+  const phone = (): ServersCaller => caller({ holder: { keyId: 'phone' } })
+  const attach = (s: Side, terminalId: string, drive = true): Promise<StreamOpenAnswer> => s.host.call('servers.terminal.attach', { terminalId, drive }, phone()) as Promise<StreamOpenAnswer>
+  const openAt = async (serverId: string): Promise<string> => (await me(box, 'servers.terminal.open', { serverId, cols: 80, rows: 24 })).id
+
   it("is opened with this host's ticket, once, and never with the service's", async () => {
-    const t = await me(box, 'servers.terminal.open', { serverId: 'server_c', cols: 80, rows: 24 })
-    const w = caller()
-    const a = (await box.host.call('servers.terminal.attach', { terminalId: t.id }, w)) as { stream: string; ticket: string }
-    expect(a.ticket).toBe(`host-ticket-${a.stream}`)
-    const s = await box.host.joinStream(a.stream)
-    const first = await new Promise<StreamFrame>((r) => s.onFrame(r))
-    expect(first).toMatchObject({ type: 'screen', cols: 80 })
+    const id = await openAt('server_c')
+    const a = await attach(box, id)
+    expect(a).toMatchObject({ on: null, drive: true })
+    expect(a.ticket).toMatch(/^ticket-/)
+    const w = new Window(box.net.port, a)
+    await until(() => w.frames.length > 1)
+    w.type('echo here\r')
+    await until(() => w.text.includes('\r\nhere'))
     await expect(box.host.joinStream(a.stream)).rejects.toMatchObject({ code: 'ended' })
-    s.close()
-    const b = (await box.host.call('servers.terminal.attach', { terminalId: t.id }, w)) as { stream: string }
-    box.host.dropConnection(w.connection)
-    await expect(box.host.joinStream(b.stream)).rejects.toMatchObject({ code: 'ended' })
+    // the socket that asked went before the stream was joined
+    const gone = phone()
+    const b = (await box.host.call('servers.terminal.attach', { terminalId: id }, gone)) as StreamOpenAnswer
+    box.host.dropConnection(gone.connection)
+    const late = new Window(box.net.port, b)
+    await until(() => late.closed !== null)
+    expect(late.frames).toEqual([])
+  })
+
+  it('of a server the Mac reaches opens through home, and comes back after the Mac dropped with nothing lost or twice', async () => {
+    const id = await openAt(await onMac('free'))
+    await until(() => box.host.state().terminals.some((t) => t.id === id))
+    const a = await attach(box, id)
+    expect(a).toMatchObject({ on: MAC, drive: true })
+    let w = new Window(box.net.port, a)
+    await until(() => w.frames.length > 1)
+    expect(w.frames[0].type).toBe('screen')
+    w.type('echo far\r')
+    await until(() => w.text.includes('\r\nfar'))
+    const have = w.have
+    // the Mac's Docket goes mid-stream; its service and the shell go on
+    mac.net.streams.close()
+    linked = false
+    box.host.farDown(MAC)
+    await until(() => w.closed !== null)
+    expect(w.closed).toBe(STREAM_CLOSE.away)
+    mac.fake.print(id, 'while it was away\n')
+    await expect(attach(box, id)).rejects.toMatchObject({ code: 'unreachable' })
+    linked = true
+    box.host.farUp(MAC)
+    await until(() => box.host.state().live.every((l) => l.error?.code !== 'unreachable' || l.serverId === 'server_b'))
+    w = new Window(box.net.port, await attach(box, id))
+    await until(() => w.frames.length > 1)
+    expect(w.have).toBeGreaterThan(have)
+    for (const word of ['\r\nfar', 'while it was away']) expect(w.text.split(word)).toHaveLength(2)
+    w.type('echo again\r')
+    await until(() => w.text.includes('\r\nagain'))
+    expect(w.gaps).toBe(0)
+    w.ws.close()
+    await until(() => mac.fake.state().terminals.find((t) => t.id === id)?.viewers === 0)
+  })
+
+  it('carries a stream of any kind between home and another computer', async () => {
+    const leg = await box.host.farLeg(MAC, 'file', async (up) => void mac.host.legHome(up, 'file').then((s) => s.send({ type: 'data', offset: 0, bytes: new Uint8Array([7]) })))
+    const here = await leg.stream
+    const got = await new Promise<StreamFrame>((r) => here.onFrame(r))
+    expect(got).toMatchObject({ type: 'data', offset: 0 })
+    here.close()
+    await expect(box.host.farLeg(MAC, 'file', () => Promise.reject(new Error('no')))).rejects.toThrow('no')
+  })
+
+  it('that he took from a thread and hands back is told to that thread in one line, wherever it runs', async () => {
+    const far = await onMac('free')
+    const ask = async (s: Side, serverId: string): Promise<string> => ((await s.host.agent('t1', 'servers.terminal.open', { serverId, cols: 80, rows: 24 })) as { done: { id: string } }).done.id
+    for (const [s, serverId, said] of [[box, 'server_c', box.woke], [mac, far, mac.woke]] as const) {
+      const id = await ask(s, serverId)
+      await until(() => box.host.state().terminals.some((t) => t.id === id))
+      const a = await attach(box, id, false)
+      const w = new Window(box.net.port, a)
+      await until(() => w.frames.length > 1)
+      const drive = (take: boolean): Promise<unknown> => me(box, 'servers.terminal.drive', { terminalId: id, stream: a.stream, take })
+      // a press that changes nothing says nothing
+      await drive(false)
+      await drive(true)
+      await until(() => box.host.state().terminals.find((t) => t.id === id)?.driver?.who === 'owner')
+      expect(said).toEqual([])
+      await drive(false)
+      await until(() => said.length)
+      expect(said).toEqual([expect.stringMatching(new RegExp(`^t1: The owner handed the terminal ".+" on .+ \\(${id}\\) back to you\\. Read its screen before you type`))])
+    }
   })
 })

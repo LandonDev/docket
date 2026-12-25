@@ -1,14 +1,19 @@
 /** `@xterm/xterm` for the dom project: a terminal that renders nothing. */
+const nothing = (): { dispose: () => void } => ({ dispose: () => {} })
+
 export class Terminal {
   element: HTMLElement | undefined
   cols = 80
   rows = 24
   options: Record<string, unknown> = {}
-  buffer = { active: { cursorY: 0, cursorX: 0, length: 0, getLine: () => undefined } }
+  buffer = { active: { type: 'normal', cursorY: 0, cursorX: 0, viewportY: 0, baseY: 0, length: 0, getLine: () => undefined } }
+  parser = { registerCsiHandler: nothing, registerDcsHandler: nothing, registerOscHandler: nothing }
   open(parent: HTMLElement): void {
     this.element = parent
   }
-  write(): void {}
+  write(_data?: unknown, done?: () => void): void {
+    done?.()
+  }
   writeln(): void {}
   resize(cols: number, rows: number): void {
     this.cols = cols
@@ -21,6 +26,18 @@ export class Terminal {
   dispose(): void {}
   loadAddon(): void {}
   attachCustomKeyEventHandler(): void {}
+  attachCustomWheelEventHandler(): void {}
+  registerLinkProvider = nothing
+  onBinary = nothing
+  onRender = nothing
+  onScroll = nothing
+  hasSelection(): boolean {
+    return false
+  }
+  getSelection(): string {
+    return ''
+  }
+  clearSelection(): void {}
   onData(): { dispose: () => void } {
     return { dispose: () => {} }
   }

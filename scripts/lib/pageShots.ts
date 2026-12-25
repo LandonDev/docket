@@ -26,7 +26,7 @@ export function chromePath(): string | null {
   return null
 }
 
-type Send = <T>(method: string, params?: Record<string, unknown>) => Promise<T>
+export type Send = <T>(method: string, params?: Record<string, unknown>) => Promise<T>
 
 export interface PageBrowser {
   /** Loads `html` at `width` in `theme` and waits for it to settle. */
@@ -41,6 +41,8 @@ export interface PageBrowser {
   reach(): string[]
   /** Runs an expression in the page. */
   eval<T>(expression: string): Promise<T>
+  /** Any call of the browser's own protocol, for a proof that types or loads a page of its own. */
+  send: Send
   close(): Promise<void>
 }
 
@@ -130,6 +132,7 @@ export async function openPageBrowser(chrome = chromePath()): Promise<PageBrowse
     lint: (mode) => evaluate<PageFacts>(`${LINT_SCRIPT}(${JSON.stringify(mode)})`),
     reach: () => [...asked.values()],
     eval: evaluate,
+    send,
     async close() {
       ws.close()
       // Chrome writes its profile as it quits: the folder goes once it has.

@@ -5,7 +5,7 @@ export type TerminalFitMode = "shell" | "tui";
 const DEFAULT_SCROLLBAR_WIDTH = 14;
 const MIN_TUI_SCROLLBAR_WIDTH = 1;
 
-type CellSize = { width: number; height: number };
+export type CellSize = { width: number; height: number };
 
 export function terminalScrollbarWidth(
   overviewRuler?: { width?: number },
@@ -14,7 +14,8 @@ export function terminalScrollbarWidth(
   return width === undefined ? DEFAULT_SCROLLBAR_WIDTH : width;
 }
 
-function cellSize(term: Terminal): CellSize | null {
+/** One cell as drawn, in CSS pixels; null before the first paint. */
+export function cellSize(term: Terminal): CellSize | null {
   const dims = (
     term as unknown as {
       _core?: {

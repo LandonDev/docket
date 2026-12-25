@@ -1,0 +1,71 @@
+import { registry } from "./connection/registry";
+import { TerminalStream, type StreamSocket, type TerminalStreamDeps } from "./serverStream";
+
+/**
+ * The window's open terminals, one stream each however many places show or speak of it: the terminal itself and the bar
+ * that holds its Take over (surfaces/servers/ServerTerminal.tsx). `env` is home, whose host answers for
+ * every server, those another computer reaches too.
+ */
+
+/** A terminal moved to another split is let go and taken up in one breath: its stream is kept that long. */
+export const LINGER_MS = 1_500;
+
+interface Entry {
+  stream: TerminalStream;
+  users: number;
+  linger: ReturnType<typeof setTimeout> | null;
+}
+
+export class ServerTerminals {
+  private readonly open = new Map<string, Entry>();
+  private readonly listeners = new Set<() => void>();
+
+  constructor(private readonly deps: (env: string) => TerminalStreamDeps) {}
+
+  /** The terminal's stream, opened when there is none. `release` lets go of it once. */
+  take(env: string, terminalId: string, drive: boolean): { stream: TerminalStream; release(): void } {
+    const key = `${env}\n${terminalId}`;
+    let entry = this.open.get(key);
+    if (!entry) {
+      entry = { stream: new TerminalStream({ terminalId, drive }, this.deps(env)), users: 0, linger: null };
+      this.open.set(key, entry);
+      this.told();
+    }
+    const mine = entry;
+    if (mine.linger) clearTimeout(mine.linger);
+    mine.linger = null;
+    mine.users++;
+    let held = true;
+    return {
+      stream: mine.stream,
+      release: () => {
+        if (!held) return;
+        held = false;
+        if (--mine.users) return;
+        mine.linger = setTimeout(() => {
+          this.open.delete(key);
+          mine.stream.close();
+          this.told();
+        }, LINGER_MS);
+      },
+    };
+  }
+
+  /** The stream of a terminal this window shows, for a control beside it; null when it shows none. */
+  of(env: string, terminalId: string): TerminalStream | null {
+    return this.open.get(`${env}\n${terminalId}`)?.stream ?? null;
+  }
+  subscribe = (fn: () => void): (() => void) => {
+    this.listeners.add(fn);
+    return () => void this.listeners.delete(fn);
+  };
+  private told(): void {
+    for (const fn of [...this.listeners]) fn();
+  }
+}
+
+export const serverTerminals = new ServerTerminals((env) => ({
+  link: () => registry.link(env) ?? null,
+  // the frames it sends are never over shared memory, which is all its type leaves open
+  socket: (url, protocols) => new WebSocket(url, protocols) as StreamSocket,
+}));

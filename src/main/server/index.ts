@@ -3552,6 +3552,7 @@ export async function startServer(
   const videoRelay = new VideoRelay()
   const videoSockets = new VideoSockets(videoRelay, remoteAuth)
   // Servers (servers/): his external machines, kept by a service of their own.
+  const serverStreams = new ServerStreams(remoteAuth)
   const serversHost = new ServersHost({
     env: environmentId,
     build: build.version,
@@ -3560,7 +3561,7 @@ export async function startServer(
     home: () => {
       const box = isHeadless() ? undefined : (peers.all().find((l) => l.env.caps.includes('admin') && !l.env.caps.includes('device')) ?? peers.all().find((l) => !!given?.isBox(l.id)))
       const request = box ? peerRequest(box.id) : null
-      return box ? { env: box.id, name: box.env.name, request: request && ((method, params) => request(method, params, { timeoutMs: FAR_CALL_MS + 5_000 })) } : null
+      return box ? { env: box.id, name: box.env.name, url: box.env.routes[0]?.url ?? null, request: request && ((method, params) => request(method, params, { timeoutMs: FAR_CALL_MS + 5_000 })) } : null
     },
     far: {
       mayServe: (id) => ['giver', 'own', 'admin'].includes(kindHere(id)?.kind ?? ''),
@@ -3578,7 +3579,7 @@ export async function startServer(
       raise: (id, line) => needsNotifier.current?.needsYou(registry.rootSessionOf(id), line),
       mark: (ids) => registry.refreshMeta(ids)
     },
-    ticket: (stream, holder) => remoteAuth.mintStreamTicket({ stream, scope: 'drive', holder }).ticket,
+    streams: serverStreams,
     judgeFile: (real, by) =>
       judgeFile(
         {
@@ -3602,7 +3603,6 @@ export async function startServer(
   peerCalls.onRegister((id) => serversHost.farUp(id))
   peerCalls.onDrop((id) => serversHost.farDown(id))
   registry.asksElsewhere = (id) => serversHost.waitsFor(id)
-  const serverStreams = new ServerStreams()
   // The watch rule (shared/video/watchRule.ts) reads a viewer's key as its computer's kind on the box: a live binding's,
   // else the giver's, else an old full key. No giver on file names no giver viewer: a full key then watches as given.
   const watchKindOfKey = (keyId: string): KeyKind => {

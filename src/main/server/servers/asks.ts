@@ -1,4 +1,4 @@
-import type { ServerAct, ServersState, ServerWait } from '@shared/contract-servers'
+import type { ServerAct, ServersState, ServerTerminal, ServerWait } from '@shared/contract-servers'
 import { plainDetail, serversErrorOf } from '@shared/servers/words'
 
 /**
@@ -30,6 +30,10 @@ export function outcomeLine(push: { wait: ServerWait; allowed: boolean; error: s
   if (push.wait.act === 'run') return `The owner allowed ${what}. ${r.state === 'running' ? `It runs${id}.` : `It ended${id}${typeof r.exit === 'number' ? ` with exit code ${r.exit}` : ''}.`}`
   return `The owner allowed ${what}. It is done${id}.`
 }
+
+/** He took a thread's terminal over and gives it back. */
+export const handedLine = (t: Pick<ServerTerminal, 'id' | 'title' | 'serverId'>, state: Pick<ServersState, 'servers'>): string =>
+  `The owner handed the terminal "${plain(t.title, 80)}" on ${plain(state.servers.find((s) => s.id === t.serverId)?.name ?? 'a server', 60)} (${t.id}) back to you. Read its screen before you type: he typed there.`
 
 export interface Ask {
   wait: ServerWait

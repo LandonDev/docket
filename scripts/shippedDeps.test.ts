@@ -55,7 +55,7 @@ function walk(dir: string, keep: (file: string) => boolean, out: string[] = []):
 }
 
 const sources = ['src/main', 'src/preload'].flatMap((dir) =>
-  walk(join(root, dir), (f) => /\.(ts|mts|js|mjs)$/.test(f) && !/\.test\.|\.d\.ts$|\/fixtures\//.test(f))
+  walk(join(root, dir), (f) => /\.(ts|mts|js|mjs)$/.test(f) && !/\.(test|testkit)\.|\.d\.ts$|\/fixtures\//.test(f))
 ).map((file) => ({ file: relative(root, file), text: readFileSync(file, 'utf8') }))
   // Test doubles that load under vitest alone.
   .filter(({ text }) => !/from ['"]vitest['"]/.test(text))

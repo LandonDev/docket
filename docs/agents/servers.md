@@ -7,7 +7,8 @@ threads work on them while he watches. The name is **Servers**: "Computers" are 
 private protocol (`src/shared/servers/`), the socket both ends speak over (`src/main/servers/door.ts`,
 `src/main/server/servers/client.ts`), a fake service, a test SSH server, and mounted stubs at every shared file.
 The keys (section 2) are built too: kept, made, installed, replaced. So are the service itself (section 1: the engine,
-its process, and the box's stage, which root has not run yet) and Docket's host side (section 3).
+its process, and the box's stage, which root has not run yet), Docket's host side (section 3) and
+terminals, from the shell to the window (section 4).
 **Not built:** everything a person can see or use. `servers.state` answers `absent`, every other call is refused with
 "Servers is not set up on this computer.", threads are listed no tool, and no page is reachable.
 
@@ -48,9 +49,9 @@ A server only a Mac or a PC can reach has `reachFrom` set to that computer. Its 
   list, `failed`, with the reason.
 - **A key never moves.** It is held where it was made (`heldAt`). A server reached from the Mac needs a key made on the
   Mac. Installing any other says `key-elsewhere`.
-- `StreamOpenAnswer.on` names the computer that serves a stream. A window on that same computer opens it at its own
-  host, over no link. Any other window takes it through home, which the far host dials as live video's publish leg does
-  ([live-video.md](live-video.md) "From his other devices").
+- A window takes every stream through home. For one another computer serves (`StreamOpenAnswer.on`), that computer dials
+  home (section 4, "The far leg"), so its bytes cross two links, also to a window on that very computer: home alone
+  takes his presses, and a terminal is opened by one.
 
 ## The process
 
@@ -267,10 +268,11 @@ it, so a thread's shell reaches none of them on Docket's own port.
 - **The service keeps the screen** with `@xterm/headless` and writes it out with `@xterm/addon-serialize`, 5,000 lines
   above it (`TERMINAL_SCROLLBACK`). `servers.terminal.text` reads the same screen as words.
 - **A slow viewer slows nobody.** Viewers `ack` what they drew. One that holds 512 KiB unacknowledged
-  (`TERMINAL_BEHIND_BYTES`) is sent a new screen in place of the backlog. The SSH channel itself is paused only while
+  (`TERMINAL_BEHIND_BYTES`) is sent nothing more until it has drawn that, then a new screen in place of the backlog. A
+  hidden one acks nothing, and asks `redraw` when it shows. The SSH channel itself is paused only while
   the headless terminal has more than a frame's worth to take in.
-- **One drives.** `drive` in `attach` gives the keyboard when nobody holds it. `servers.terminal.drive {take: true}` is
-  his Take over, from an agent or from his own other window; `take: false` hands back to the thread that opened it.
+- **One drives.** `drive` in `attach` gives the keyboard when nobody holds it, or when the window that held it is gone.
+  `servers.terminal.drive {take: true}` is   his Take over, from an agent or from his own other window; `take: false` hands back to the thread that opened it.
   Input and resize from anyone else are dropped. The terminal has the driver's size; a watcher letterboxes.
 - **Files and web connections** use `data`, `ack` and `end` both ways, at most 4 MiB unacknowledged.
 
@@ -362,17 +364,17 @@ them. Distances come from `delayProxy`.
 
 | | Budget | Measured (loopback, busy box) |
 |---|---|---|
-| keystroke to its echo, server to a window on home | 5 ms | 0.1 ms to the service and back |
+| keystroke to its echo, server to a window on home | 5 ms | 0.1 ms to the service and back; Docket's whole path adds 0.8 ms at the median, 1.2 at the 95th centile; 1.9 and 5.3 at 40 ms |
 | a command on a warm connection, to its first byte | 20 ms and two round trips | 3.9 ms; 96 ms at 40 ms |
 | first connection to a command's first byte, at 40 ms | 1 s | 0.35 to 0.40 s; 0.07 s near |
 | second terminal, at 40 ms | 150 ms | |
-| an open terminal, from press to its screen | 100 ms | |
+| an open terminal, from press to its screen | 100 ms | 35 ms |
 | list 500 files, at 40 ms | 500 ms | 394 ms |
 | 500 small files as a folder, at 40 ms | 500 ms | 160 ms |
 | one large file, at 40 ms | 14 MB/s | 14–19 MB/s |
-| keystroke while another terminal prints without end | 20 ms | 13 ms to the service with three commands printing 480 MB/s together |
+| keystroke while another terminal prints without end | 20 ms | 13 ms to the service with three commands printing 480 MB/s together; 1.3 ms at the median and 11 at the 95th centile through Docket, with ten terminals printing |
 | Docket's main loop | no SSH, no file bytes in memory beyond a stream's window | |
-| the service's memory | 80 MB, and 6 MB a terminal with a full scrollback | 84 MB with nothing open |
+| the service's memory | 80 MB, and 6 MB a terminal with a full scrollback | 84 MB with nothing open; 8.9 MB a terminal of 120 columns with 5,000 lines (over: xterm holds 12 bytes a cell) |
 
 `scripts/measure-servers-engine.ts` measured the engine's rows. 25 more servers were connected, and a command run on
 each, in 0.35 s together. Under a flood the service held 250 MB, and no more as it went on.
@@ -540,19 +542,101 @@ Otherwise the store says that what it kept no longer opens, and takes new keys b
 
 **For the parts after it:**
 
-- **4**: `ServersHost.joinStream(stream)` gives the service's end of a stream once, after `ServerStreams` took the ticket
-  `attach` answered. A terminal another computer reaches is refused `not-built` until 4 builds the far leg.
 - **5**: a copy between a server and a computer other than the one it is reached from is refused `not-built`: its bytes
-  need the same far leg. That is his Mac's files to a server the box reaches, so it matters. Only files are piped, not
-  folders: the push has no way to list one.
+  need the far leg, which is built (section 4, "The far leg"). That is his Mac's files to a server the box reaches, so
+  it matters. Only files are piped, not folders: the push has no way to list one.
 - **12**: `ServersHost.openStream({kind: 'tcp', webId})`.
 
 ### 4. Terminal stream
 
-Files: `src/main/servers/terminals/`, `src/main/server/servers/streams.ts`,
-`src/renderer/src/lib/serverStream.ts` (the window's end: socket, `newOutput`, acks, reopening), and
-`src/renderer/src/surfaces/servers/ServerTerminal.tsx` (xterm over it; the look of `TerminalView`).
-Export `ServerTerminal {env, terminalId, drive}`: 6 and 9 draw it.
+**Built (2026-12-24)**, and used in a real browser over real SSH (`bun scripts/e2e-servers-terminal.ts`).
+
+| File | Does |
+|---|---|
+| `src/main/servers/terminals/` | `terminals.ts` the shells and who drives, `screen.ts` the kept screen, `cut.ts` where bytes may be cut, `viewer.ts` one window, `shell.ts` the start command and tmux |
+| `src/main/server/servers/streams.ts` `ServerStreams` | the sockets: a window's (`offer`), and the far leg's two ends (`expect`, `dial`) |
+| `src/shared/servers/turns.ts` | how terminals share a loop, in the service and in the window |
+| `src/renderer/src/lib/serverStream.ts` `TerminalStream` | the window's end: opening again, joining, acks, his keys. No DOM |
+| `src/renderer/src/lib/serverTerminals.ts` | one stream a terminal in a window, kept 1.5 s through a move |
+| `src/renderer/src/surfaces/servers/ServerTerminal.tsx`, `serverXterm.ts` | what is seen, and what a server's output may do |
+
+**For 6 and 9.** `<ServerTerminal env terminalId drive shown focus label onFocus after>` fills its box. `env` is home.
+`drive` takes the keyboard while nobody has it: true on the page, false for a thread's. `shown={false}` behind another
+tab. `after` is what can be done about one that ended. `<TerminalVerb env terminalId agent>` is Take over and Hand back
+for the bar above it, and draws nothing where neither can be pressed. Tests of either draw on
+`src/renderer/src/test/fakeServerStream.testkit.ts`.
+
+**The screen and its bytes**
+
+- Bytes go to the windows the moment they come, and to the kept screen behind them. A window that comes is sent the
+  screen as it stands and what it has not taken yet, so the count joins. `screen.test.ts` cuts an evening's output at
+  every awkward byte and compares.
+- The kept screen takes bytes only up to a whole letter outside any escape sequence (`Cut`), and no xterm is given half a
+  letter (`wholeLetters`): xterm 6.0 loses one cut after a byte of 0x80, which every dash and curly quote has.
+- `@xterm/addon-serialize` leaves out a hidden cursor and its shape, the mouse's encoding and the scrolling lines, and
+  gets the style wrong after a link and before a full-screen program. `KeptScreen.leftOut` and `written` mend that from
+  xterm's private fields; both versions are pinned.
+- The bundler cannot find `@xterm/headless` by name (its `module` names a file it does not ship): import the path in
+  `screen.ts`.
+- A window back with everything the screen stands for repaints nothing: his place and his selection stay. After a drop it
+  tries at once, then up to every 8 s, for ever. A socket that does not answer a ping in 5 s is given up, or in 1.5 s
+  when the computer's own link has just come back, as after a sleep.
+- What he types into a gap goes when the link is back, unless it is over 5 s old.
+
+**Who drives**
+
+- The keyboard stays with a window that dropped for 10 s, so an agent does not type into the gap. That window takes it
+  back when it returns; another of his that asks for it has it at once.
+- A window that watches draws the driver's whole screen, in smaller letters when it must. It never sends a size.
+- **Hand back tells the agent**: the host sends its thread one line (`handedLine`), as for a wait that ended.
+
+**What a server's output may do in his window: be drawn.** The service answers what a program asks of its terminal, once
+for all windows; a window's xterm answers nothing but the colours on its screen, and only while it drives. Titles, the
+clipboard (OSC 52) and notices are dropped. A link opens on ⌘ or Ctrl with the press, http and https alone, and its
+real address shows first. A paste is bracketed when the program takes it so, and holds no control character.
+
+**Speed**
+
+- Four terminals at most parse at once, 16 KB each, in turns; the one he types in waits for no turn. The SSH channel
+  pauses with 128 KB still to parse.
+- Hidden: nothing is parsed, painted or acked. After a minute its xterm goes; its stream stays.
+- Never make a function beside an xterm and keep it (a ref's reset in an effect's cleanup): it holds the xterm, 8 MB.
+
+Measured 2026-12-24 on the box, load 30, 60 keys, in ms at the median and the 95th centile, less the network:
+
+| | SSH alone | through Docket | drawn in Chrome |
+|---|---|---|---|
+| loopback | 0.7 / 3.6 | 1.5 / 4.8 | 25.5 / 34.9 |
+| the server 40 ms away | 1.1 / 2.9 | 3.0 / 8.2 | 11.2 / 23.7 |
+| ten others print without end | 0.2 / 0.3 | 1.5 / 11.7 | 26.9 / 34.6 hidden, 28.5 / 38.2 all on screen |
+| ten print on the same connection | 0.3 / 0.5 | 2.2 / 9.8 | 26.3 / 32.9 |
+
+A bare xterm that echoes itself is drawn in 8.6 / 16.6. The other 17 ms on loopback are one frame of 60 Hz that Chrome
+holds back: after a key it leaves what a socket brings until the next frame. With
+`--disable-features=DeferRendererTasksAfterInput` the same key is drawn in 8.5 / 17.4. Docket does not set that switch: it is one for the whole window, and 15 decides.
+An open terminal shows 35 ms after its press. Thirty open, 5,000 lines of 120 columns each: the service holds 8.9 MB a
+terminal, Docket's host none, the window 19 MB with one shown, 265 MB just after all thirty were looked at and 19 MB a
+minute later.
+
+**tmux** was proved with a stand-in: the box has none. A session is joined again with `reconnect` while someone looks.
+
+#### The far leg
+
+A stream of any kind between home and another of his computers, made for a call home asks of it. That computer dials
+home on the stream sockets' own path, with a one-use ticket the call carried (`up`, peer.ts `UpStream`). Each end has a
+`ServerStream` of the kind named; what comes before anyone listens waits; closing one closes the other.
+
+- **At home**: `const leg = await this.farLeg(env, 'file', (up) => this.askFar(env, {op: …, up}, ms))`, then
+  `await leg.stream`. `leg.drop()` lets go of one nobody wants.
+- **There**, in `serveFar`: `await this.legHome(args.up, 'file')`, the same stream's other end.
+- `joinStreams(a, b)` makes two into one: at home, the service's `file` stream with the leg. There, `pipeFile` takes the
+  leg as it takes the service's stream.
+- **For 5**, a file of the Mac for a server the box reaches: in `serveFile`, a push whose `env` is another computer opens
+  the service's stream as now, asks that computer through `farLeg` with an op of its own in `FarArgsSchema` (the push's
+  fields and `up`), and joins the two. The Mac judges the path itself before it opens it.
+- `send` answers false with 4 MiB unsent and `onDrain` says when there is room; a `file`'s own acks bound the rest.
+- A terminal goes this way whole (`attachFar`, `sendTerminal`). When that computer drops, the window's socket closes as
+  "away" and it asks again until the computer is back. Proved on a pair of hosts with real sockets (`host.test.ts`).
 
 ### 5. Files engine
 

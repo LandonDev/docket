@@ -333,6 +333,9 @@ Read the file a task touches before changing that subject.
   link.ts `ServiceLink`, launch.ts `serviceRuntime`, place.ts `servicePlace`, join.ts `whereOf`, `agentView`, asks.ts `outcomeLine`, files.ts
   `pipeFile`, threads.ts `serversBarred`, `judgeFile`; servers/peer.ts `FarArgsSchema`, `peer.servers`, `servers.far`; src/main/serversBoot.ts),
   (  client.ts `connectService`, streams.ts `ServerStreams`, tools.ts `serverTools`; the bridge's `TEMP_CODE_SERVERS`).
+  Terminals: src/main/servers/terminals/ (`Terminals`, `KeptScreen`, `Cut`, `Viewer`), src/main/server/servers/streams.ts (`ServerStreams`,
+  `joinStreams`), src/shared/servers/turns.ts (`Turns`, `OutputLine`), src/renderer/src/lib/serverStream.ts (`TerminalStream`), serverTerminals.ts,
+  surfaces/servers/ServerTerminal.tsx (`ServerTerminal`, `TerminalVerb`), serverXterm.ts, surfaces/FindField.tsx; `bun scripts/e2e-servers-terminal.ts`.
   Screens: src/renderer/src/surfaces/servers/ (parts.ts `SERVERS_PARTS`, canvas.ts, canvas kind `terminal`). Tests:
   scripts/lib/testSshd.ts (`startTestSshd`, `delayProxy`); ssh2's native parts stay off by package.json `trustedDependencies`.
   (`docs/agents/servers.md`)

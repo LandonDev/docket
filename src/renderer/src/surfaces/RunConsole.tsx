@@ -1,19 +1,20 @@
 import { Terminal } from "@xterm/xterm";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { TaskLog } from "@server/shared/contract";
-import { ArrowDownLong, Check, ChevronDown, ChevronUp, Copy, Search, X } from "../chrome/icons";
+import { ArrowDownLong, Check, Copy, Search } from "../chrome/icons";
 import { Tip } from "../components/tip";
 import { Button } from "../components/ui/button";
-import { GroupInput, InputGroup } from "../components/ui/input";
 import { SCHEME_CHANGE_EVENT } from "../lib/appearance";
 import { COPIED_MS, copyText } from "../lib/clipboard";
 import { dayTime } from "../lib/duration";
 import { FRESH_MS } from "@server/shared/runWords";
 import { keyHint, modOrCtrl } from "../lib/keys";
-import { cellAt, consoleText, findCount, findHits, stepHit, type ConsoleCell, type ConsoleLine, type FindHit } from "../lib/runConsole";
+import { consoleText, findHits, stepHit, type ConsoleLine, type FindHit } from "../lib/runConsole";
 import { taskLog } from "../lib/tcserver/commands";
+import { selectHit, terminalLines } from "../lib/terminalFind";
 import { fitTerminal } from "../lib/terminalLayout";
 import { SwapIcon } from "../motion/IconSwap";
+import { FindField } from "./FindField";
 import { consoleScheme, monoFont } from "./TerminalView";
 import "@xterm/xterm/css/xterm.css";
 
@@ -314,44 +315,12 @@ export function RunConsole({
   );
 
   /** The buffer's rows as text, top to bottom. */
-  const lines = useCallback((): ConsoleLine[] => {
-    const buffer = termRef.current?.buffer.active;
-    if (!buffer) return [];
-    const out: ConsoleLine[] = [];
-    for (let i = 0; i < buffer.length; i++) {
-      const line = buffer.getLine(i);
-      // A row the next one continues is kept whole, a printed blank at its end with it; a cell left unused there (a
-      // wide character that did not fit went to the next row) was never printed and is cut.
-      const continued = !!buffer.getLine(i + 1)?.isWrapped;
-      let text = line?.translateToString(!continued) ?? "";
-      if (line && continued) {
-        let unused = 0;
-        for (let x = line.length - 1; x >= 0 && line.getCell(x)?.getChars() === "" && line.getCell(x)?.getWidth() === 1; x--) unused++;
-        if (unused) text = text.slice(0, text.length - unused);
-      }
-      out.push({ text, wrapped: !!line?.isWrapped });
-    }
-    return out;
-  }, []);
+  const lines = useCallback((): ConsoleLine[] => (termRef.current ? terminalLines(termRef.current) : []), []);
 
-  /** Select a hit, from its first cell to its last (a wide character is two; a hit may run on to the next row), and
-   *  bring it to the middle of the console. */
   const show = useCallback((found: FindHit) => {
     const term = termRef.current;
     if (!term) return;
-    const cell = (row: number, offset: number): number => {
-      const line = term.buffer.active.getLine(row);
-      const cells: ConsoleCell[] = [];
-      for (let x = 0; line && x < term.cols; x++) {
-        const c = line.getCell(x);
-        cells.push({ chars: c?.getChars() ?? "", width: c?.getWidth() ?? 1 });
-      }
-      return cellAt(cells, offset);
-    };
-    const from = cell(found.row, found.col);
-    const to = cell(found.endRow, found.endCol);
-    term.select(from, found.row, (found.endRow - found.row) * term.cols + to - from);
-    term.scrollToLine(Math.max(0, found.row - Math.floor(term.rows / 2)));
+    selectHit(term, found);
     const buffer = term.buffer.active;
     setBehind(buffer.viewportY < buffer.baseY);
   }, []);
@@ -396,50 +365,20 @@ export function RunConsole({
           never moves or changes size (a resize would drop the hit's selection). */}
       <div className="flex h-8 shrink-0 items-center gap-1 ps-3 pe-2 text-xs text-muted-foreground">
         {finding ? (
-          <InputGroup
+          <FindField
+            ref={findField}
             className="-ms-1 h-7 min-w-0 flex-1"
-            leading={<Search className="size-3.5 text-muted-foreground" />}
-            trailing={
-              <>
-                <span aria-live="polite" className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                  {findCount(hit.count, hit.at, query)}
-                </span>
-                <Button variant="ghost" size="icon-xs" aria-label="Previous match" disabled={hit.count === 0} onClick={() => step(true)}>
-                  <ChevronUp />
-                </Button>
-                <Button variant="ghost" size="icon-xs" aria-label="Next match" disabled={hit.count === 0} onClick={() => step(false)}>
-                  <ChevronDown />
-                </Button>
-                <Button variant="ghost" size="icon-xs" aria-label="Close Find" onClick={closeFind}>
-                  <X />
-                </Button>
-              </>
-            }
-          >
-            <GroupInput
-              ref={findField}
-              aria-label="Find in the output"
-              placeholder="Find"
-              value={query}
-              spellCheck={false}
-              onChange={(e) => {
-                const text = e.target.value;
-                setQuery(text);
-                // A new word starts from the newest output, which is what a reader looks for first.
-                step(true, text, -1);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  step(!e.shiftKey);
-                } else if (e.key === "Escape") {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  closeFind();
-                }
-              }}
-            />
-          </InputGroup>
+            label="Find in the output"
+            query={query}
+            hit={hit}
+            onQuery={(text) => {
+              setQuery(text);
+              // A new word starts from the newest output, which is what a reader looks for first.
+              step(true, text, -1);
+            }}
+            onStep={step}
+            onClose={closeFind}
+          />
         ) : (
           <>
             <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">

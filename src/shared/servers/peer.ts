@@ -8,14 +8,18 @@ import { MirrorRowsSchema } from './service'
  * computer answers it, and says what moved there by `peer.servers` on the same link, so neither end polls.
  */
 
+/** Where the computer asked is to dial home with a stream, on the stream sockets' own path: one use, 30 seconds. */
+export const UpStreamSchema = z.object({ stream: z.string().min(8).max(64), ticket: z.string().min(1).max(200) })
+export type UpStream = z.infer<typeof UpStreamSchema>
+
 const envId = z.string().min(1).max(200)
 export const FarArgsSchema = z.discriminatedUnion('op', [
   /** → ServersState of that computer's own service, which now holds `rows` and says each change by `peer.servers` until the link ends */
   z.object({ op: z.literal('rows'), rows: MirrorRowsSchema }),
   /** → ServersState: the same with no change, after a missed push */
   z.object({ op: z.literal('state') }),
-  /** → ServiceAnswer: one call, judged again there. `by` is home's word on who asked, as a relayed press is the box's */
-  z.object({ op: z.literal('call'), call: z.object({ method: z.enum(SERVERS_METHODS as [ServersMethod, ...ServersMethod[]]), params: z.unknown(), by: ServerActorSchema }) }),
+  /** → ServiceAnswer: one call, judged again there. `by` is home's word on who asked, as a relayed press is the box's. `up` goes with one whose answer is a stream */
+  z.object({ op: z.literal('call'), call: z.object({ method: z.enum(SERVERS_METHODS as [ServersMethod, ...ServersMethod[]]), params: z.unknown(), by: ServerActorSchema }), up: UpStreamSchema.optional() }),
   /** → null: every act of that computer's own threads that waits for him, whole */
   z.object({ op: z.literal('asks'), asks: z.array(z.object({ wait: ServerWaitSchema, line: z.string().max(300) })).max(1000) }),
   /** → null: how such an act ended, one line for the thread */

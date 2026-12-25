@@ -11,20 +11,23 @@ import {
   type ServersRequest,
   type ServersServiceState,
   type ServersState,
+  type ServerTerminal,
   type StreamOpenAnswer
 } from '@shared/contract-servers'
-import { FAR_CALL_MS, FAR_ROWS_MS, FarParamsSchema, farThread, threadPlace, type FarArgs } from '@shared/servers/peer'
+import { FAR_CALL_MS, FAR_ROWS_MS, FarParamsSchema, farThread, threadPlace, type FarArgs, type UpStream } from '@shared/servers/peer'
 import { needsHisPress } from '@shared/servers/rules'
 import type { ServerStream, ServiceAnswer, ServicePush, ServiceStreamAsk, StreamGrant } from '@shared/servers/service'
 import { applyServers } from '@shared/servers/state'
+import type { StreamKind } from '@shared/servers/wire'
 import { asServersError, serversWords, ServersError, serversErrorOf } from '@shared/servers/words'
 import type { Press } from '../hisPress'
 import { answerLost, PeerOfflineError } from '../remote/peerCalls'
 import type { ServersClient } from './client'
-import { askLine, outcomeLine, ServerAsks, type Ask } from './asks'
+import { askLine, handedLine, outcomeLine, ServerAsks, type Ask } from './asks'
 import { copyOf, pipeFile, realFile, type FileBy } from './files'
 import { agentView, joinList, joinLists, LISTS, placesHere, rowsFor, whereOf, type FarView, type Lists, type ListName } from './join'
 import { ServiceLink, type ServiceRuntime } from './link'
+import { joinStreams, type ServerStreams } from './streams'
 
 /**
  * `servers.*` on this host (docs/agents/servers.md "3. Host side"): the calls of a window, the phone and a thread's
@@ -55,6 +58,8 @@ export interface ServersCaller {
 export interface ServersHome {
   env: string
   name: string
+  /** the address of this computer's link there, for a stream it sends up; null when none is saved */
+  url: string | null
   request: ((method: 'peer.servers', params: unknown) => Promise<unknown>) | null
 }
 
@@ -85,8 +90,8 @@ export interface ServersHostDeps {
     /** these threads' rows moved */
     mark(sessionIds: string[]): void
   }
-  /** a stream's ticket for one asking socket (remote/auth.ts `mintStreamTicket`) */
-  ticket(stream: string, holder: ServersCaller['holder']): string
+  /** the sockets of this host's streams, to a window and to another computer (streams.ts) */
+  streams: Pick<ServerStreams, 'offer' | 'expect' | 'dial'>
   /** throws a plain error for a real path this copy may not touch */
   judgeFile(real: string, by: FileBy, write: boolean): void
   log?(line: string): void
@@ -282,9 +287,19 @@ export class ServersHost {
     if (method === 'servers.state') return this.watch(params as ServersParams<'servers.state'>, caller)
     if (this.deps.home()) throw new ServersError('not-set-up', {}, this.service().why!)
     if (method === 'servers.terminal.attach') return this.attach(params as ServersParams<'servers.terminal.attach'>, by, caller)
+    const had = method === 'servers.terminal.drive' ? this.driverOf((params as ServersParams<'servers.terminal.drive'>).terminalId) : null
     const answer = await this.route(method, params as never, by, caller.wide?.() ?? false)
     if ('waits' in answer) throw new ServersError('failed', { detail: 'his own act waits for him' })
+    if (had === 'owner') this.handedBack(answer.done as ServerTerminal)
     return answer.done
+  }
+
+  private driverOf(terminalId: string): 'owner' | 'agent' | null {
+    return this.state().terminals.find((t) => t.id === terminalId)?.driver?.who ?? null
+  }
+  /** He typed there and gave it back: the thread that has it now is told, since what is on its screen may have changed. */
+  private handedBack(t: ServerTerminal): void {
+    if (t.driver?.who === 'agent') this.tellThread(t.driver.sessionId, handedLine(t, this.lists))
   }
 
   private async watch(params: ServersParams<'servers.state'>, caller: ServersCaller): Promise<ServersState> {
@@ -297,14 +312,44 @@ export class ServersHost {
 
   private async attach(params: ServersParams<'servers.terminal.attach'>, by: ServerActor, caller: ServersCaller): Promise<StreamOpenAnswer> {
     await this.link.need()
-    // the far leg is the stream's own part (docs/agents/servers.md "4. Terminal stream")
-    if (whereOf('servers.terminal.attach', params, this.state(), this.far) !== null) throw new ServersError('not-built', { what: 'show a terminal another computer reaches' })
+    const env = whereOf('servers.terminal.attach', params, this.state(), this.far)
+    if (env !== null) return this.attachFar(env, params, by, caller)
     const a = await this.ask('servers.terminal.attach', params, by)
     if (!('done' in a)) throw new ServersError('failed')
-    const { stream, ticket, kind, drive } = a.done
+    const { stream, ticket, kind } = a.done
     this.grants.set(stream, { grant: { stream, ticket, kind }, connection: caller.connection })
     // the service's own ticket stays here: a viewer gets this host's, bound to who asked
-    return { stream, kind, drive, on: null, ticket: this.deps.ticket(stream, caller.holder) }
+    return this.deps.streams.offer({ ...a.done, on: null }, caller.holder, () => this.joinStream(stream))
+  }
+  /** One that another computer reaches: it dials here with the stream, and the window has it through this host. */
+  private async attachFar(env: string, params: ServersParams<'servers.terminal.attach'>, by: ServerActor, caller: ServersCaller): Promise<StreamOpenAnswer> {
+    let answer!: StreamOpenAnswer
+    const leg = await this.farLeg(env, 'terminal', async (up) => {
+      const a = (await this.askFar(env, { op: 'call', call: { method: 'servers.terminal.attach', params, by }, up }, FAR_CALL_MS)) as ServiceAnswer<'servers.terminal.attach'>
+      if (!('done' in a)) throw new ServersError('failed')
+      answer = a.done
+    })
+    return this.deps.streams.offer({ ...answer, on: env }, caller.holder, () => leg.stream, leg.drop)
+  }
+
+  /**
+   * A stream of any kind between this host, which is home, and another computer. `ask` is the call that has it dial in:
+   * it carries `up`, and the other end takes it with `legHome(up, kind)`. `stream` settles when it has come.
+   */
+  async farLeg(env: string, kind: StreamKind, ask: (up: UpStream) => Promise<unknown>): Promise<{ stream: Promise<ServerStream>; drop(): void }> {
+    const { up, stream, drop } = this.deps.streams.expect(env, kind)
+    try {
+      await ask(up)
+    } catch (err) {
+      drop()
+      throw err
+    }
+    return { stream, drop }
+  }
+  /** The other computer's end of `farLeg`. */
+  legHome(up: UpStream, kind: StreamKind): Promise<ServerStream> {
+    const url = this.deps.home()?.url
+    return url ? this.deps.streams.dial(url, up, kind) : Promise.reject(new ServersError('unreachable', { on: 'home', detail: 'it has no address here' }))
   }
 
   /** The service's end of a stream a viewer was given a ticket for, once; streams.ts asks when its socket is taken. */
@@ -397,8 +442,11 @@ export class ServersHost {
   }
 
   private settled(push: Extract<ServicePush, { push: 'settled' }>): void {
-    const line = outcomeLine(push, this.lists)
-    const { env, id } = threadPlace(push.wait.sessionId)
+    this.tellThread(push.wait.sessionId, outcomeLine(push, this.lists))
+  }
+  /** One line that starts a thread's next turn, on whichever computer it runs. */
+  private tellThread(sessionId: string, line: string): void {
+    const { env, id } = threadPlace(sessionId)
     if (env === null) return this.deps.threads.wake(id, line)
     this.owed.set(env, [...(this.owed.get(env) ?? []), { sessionId: id, line }].slice(-OWED_MAX))
     void this.payOwed(env)
@@ -560,10 +608,30 @@ export class ServersHost {
       case 'call': {
         const { method, params: p, by } = args.call
         const asked = requestOf(method, p)
-        if (asked.method === 'servers.service.restart' || asked.method === 'servers.terminal.attach') throw new ServersError('not-built', { what: asked.method })
-        return this.here(asked.method, asked.params as never, by)
+        if (asked.method === 'servers.service.restart') throw new ServersError('his-press')
+        const answer = await this.here(asked.method, asked.params as never, by)
+        return asked.method === 'servers.terminal.attach' ? this.sendTerminal(answer as ServiceAnswer<'servers.terminal.attach'>, args.up) : answer
       }
     }
+  }
+
+  /** A terminal of this computer's service goes up to home; its own ticket stays here. */
+  private sendTerminal(answer: ServiceAnswer<'servers.terminal.attach'>, up: UpStream | undefined): ServiceAnswer<'servers.terminal.attach'> {
+    if (!('done' in answer) || !up) throw new ServersError('bad-request', { detail: 'a terminal needs a place to be sent' })
+    const c = this.link.now()
+    const { stream, ticket, kind } = answer.done
+    void this.legHome(up, kind)
+      .then(async (home) => {
+        try {
+          if (!c) throw new ServersError('service-away')
+          joinStreams(await c.joinStream({ stream, ticket, kind }), home)
+        } catch (err) {
+          home.close()
+          throw err
+        }
+      })
+      .catch((err: unknown) => this.log(`a terminal did not reach home: ${asServersError(err).code}`))
+    return { done: { ...answer.done, ticket: '' } }
   }
 
   private sayHome(push: ServicePush | { push: 'again' }): void {
