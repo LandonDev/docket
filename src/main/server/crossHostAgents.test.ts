@@ -6,7 +6,7 @@ import type { MacBridgePush } from '@shared/contract-macbridge'
 import { CROSS_HOST_OFFER, CROSS_HOST_REACH, THREAD_LIST_MAX, encodeAgentId, type CrossHostCallParams } from '@shared/contract-crosshost'
 import type { SessionMeta } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
-import { BATCH_PREFIX, CROSS_HOST_MAX_PER_THREAD, LEFT_PREFIX, PAST_PREFIX, PICKED_KEPT_MS, CHILDREN_PREFIX, CrossHostAgents, type RemoteChildRecord, placingWords, type RemoteLanding } from './crossHostAgents'
+import { BATCH_PREFIX, CROSS_HOST_MAX_PER_THREAD, HEARD_WITHIN_MS, LEFT_PREFIX, PAST_PREFIX, PICKED_KEPT_MS, CHILDREN_PREFIX, CrossHostAgents, type RemoteChildRecord, placingWords, type RemoteLanding } from './crossHostAgents'
 import { CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS, placeStart, setBatchOwnerLookup } from './orchestration'
 import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { BatchTimeline } from './batchTimeline'
@@ -535,14 +535,14 @@ describe('CrossHostAgents: placement (E2)', () => {
 
       it('fills each computer to a thread a core, its own picks counted on every one, then goes on by his order', async () => {
         expect(await burst(idle(64), 60)).toEqual([32, 10, 18])
-        // Past a thread a core everywhere: the first open one, as before. None is held.
+        // Past a thread a core everywhere, with no load said since: the rest run where they were asked. No Mac is filled on.
         expect(await burst(idle(64), 74)).toEqual([46, 10, 18])
       })
 
       it('works with any running cap: one under the cores is met first, one over them is used last', async () => {
         expect(await burst(idle(16), 44)).toEqual([16, 10, 18])
         expect(await burst(idle(36), 60)).toEqual([32, 10, 18])
-        expect(await burst(idle(36), 66)).toEqual([36, 12, 18])
+        expect(await burst(idle(36), 66)).toEqual([38, 10, 18])
       })
 
       it('a computer that goes offline, or holds no copy of the project, takes none of it', async () => {
@@ -553,11 +553,62 @@ describe('CrossHostAgents: placement (E2)', () => {
         expect(await burst(lacks, 60)).toEqual([42, 0, 18])
       })
 
+      it('past a thread a core, a computer takes one start a minute, so its load can show the last one', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        try {
+          vi.setSystemTime(1_000_000)
+          // The two Macs run a thread a core by their own word; the box, which asks, is tight.
+          const full = (h: HostEntry): HostEntry => ({ ...h, facts: { ...h.facts, threads: { ...h.facts.threads!, running: h.facts.load!.cores } } })
+          const [, small, large] = idle(64)
+          const { agents } = balanced([box(NIGHT), full(small), full(large)])
+          const pick = async (): Promise<string | undefined> => (await agents.placeBalanced({ project: P, serves: all }))?.host
+          expect([await pick(), await pick(), await pick(), await pick()]).toEqual([MINI, MAC, BOX, BOX])
+          vi.setSystemTime(1_000_000 + PICKED_KEPT_MS + 1)
+          expect([await pick(), await pick(), await pick()]).toEqual([MINI, MAC, BOX])
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+
       it('goes back to a computer whose own count, said again, is under its cores', async () => {
         const rows = idle(64)
         const said = { ...rows[0], facts: { ...rows[0].facts, threads: { at: 2, running: 30, waiting: 0, cap: 64, free: 34 } } }
         expect(await burst(rows, 40, (i) => i === 36 && (rows[0] = said))).toEqual([34, 6, 0])
       })
+    })
+
+    it('never a computer that is offline, whose link just dropped, or that has not been heard from in a minute and a half', async () => {
+      const pick = async (made: ReturnType<typeof balanced>): Promise<string | undefined> => (await made.agents.placeBalanced({ project: P, serves: all }))?.host
+      const at = (h: HostEntry, lastSeenAt: number, over: Partial<HostEntry> = {}): HostEntry => ({ ...h, lastSeenAt, ...over })
+      const now = 10_000_000
+      const asks = at(box(NIGHT), now)
+      expect(await pick(balanced([asks, at(mini(), now, { link: 'down' }), at(book(), now)]))).toBe(MAC)
+      // The link drops between two starts, its row still "up": the next one passes it.
+      const drops = balanced([asks, at(mini(), now), at(book(), now)])
+      expect(await pick(drops)).toBe(MINI)
+      drops.calls.drop(3)
+      expect(await pick(drops)).toBe(MAC)
+      // It fell off the network and its link still reads "up": idle by its last report, and passed for its age.
+      expect(await pick(balanced([asks, at(mini(), now - HEARD_WITHIN_MS), at(book(), now)]))).toBe(MINI)
+      expect(await pick(balanced([asks, at(mini(), now - HEARD_WITHIN_MS - 1), at(book(), now)]))).toBe(MAC)
+      // Both quiet: the start stays where it was asked, tight or not.
+      expect(await pick(balanced([asks, at(mini(), 1), at(book(), 1)]))).toBe(BOX)
+    })
+
+    it("a desktop reads a computer's age by the box's clock, not its own", async () => {
+      const boxNow = Date.now() + 7 * 86_400_000
+      const me = { ...loaded(MAC2, { kind: 'own', here: true }, NIGHT), own: true as const, lastSeenAt: Date.now() }
+      const theBox = { ...loaded(BOX2, { has: { display: false, computer: false }, platform: 'linux' }, NIGHT), own: true as const, lastSeenAt: boxNow }
+      const place = async (seen: number): Promise<unknown> => {
+        const answer = { hosts: [theBox, { ...mini(), lastSeenAt: seen }], order: [] }
+        const request = (async () => answer) as unknown as LinkRequest
+        const made = setup({ linked: { [BOX2]: request }, hosts: () => ({ hosts: [{ ...me, environmentId: BOX }], order: [] }) })
+        made.calls.drop(1)
+        mac(made.calls, MINI, async () => ({}), 3, true, { platform: 'darwin' })
+        return (await made.agents.placeBalanced({ project: P, serves: all }))?.host
+      }
+      expect(await place(boxNow - 60_000)).toBe(MINI)
+      expect(await place(boxNow - HEARD_WITHIN_MS - 1)).toBe(BOX)
     })
 
     it("counts a pick by the stamp the computer's own fact carried, never by comparing two computers' clocks", async () => {

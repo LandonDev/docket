@@ -1177,7 +1177,11 @@ build thread that names no computer and no need is placed by the app, not by the
   screen first, the box; then those he is not at; then the one he is at; no name is written anywhere). The first
   that is open (a free slot and nothing tight, host-load.md "Tight, measured") and runs fewer threads than it has
   cores (`coresTaken`): load and memory are read after a burst has landed, a count of threads before it. Every open
-  one past that line: the first open one, so the line holds no start, whatever the running cap. Each pick counts as a
+  one past that line: the first that was given no start within the minute, so none is filled on a load read before the
+  burst; with none left the start stays where it was asked. Tight is read here from the numbers of the newest report
+  alone (`openNow`), though a computer calls itself tight only once two reads agree. A computer not heard from in 90 s
+  (`HEARD_WITHIN_MS`: each says it is alive once a minute) reads as down, by the clock of the host that wrote the
+  table: one that fell off the network keeps its link "up" until its socket ends. Each pick counts as a
   thread running on that computer, and against its free slots, while its `threads` fact still carries the stamp it had at the pick (a minute at most,
   `PICKED_KEPT_MS`; the stamp is that computer's clock and is compared only with itself), so a burst of starts in one
   turn does not land on one stale "free". None open: no pick, and the start stays where it was asked, where the

@@ -299,6 +299,18 @@ export const MOVABLE_PREFIX = 'balance.movable.'
 /** How a start's refusal begins when he (or the master) took the thread out while its answer was on the way: the
  *  thread is gone by his word, so nothing starts it again anywhere (apptools.ts, a start the app placed). */
 export const TAKEN_OUT_WORDS = 'it was taken out of the batch before'
+/** A computer not heard from in this long is not placed on: each says it is alive once a minute, and one that fell off
+ *  the network keeps its link "up" until its socket ends. Its load and threads are then that old too. */
+export const HEARD_WITHIN_MS = 90_000
+
+/** The answer with each computer that went quiet read as down, by the clock of the host that wrote it (its own row is
+ *  stamped as it answers). */
+const heard = (answer: HostsAnswer): HostsAnswer => {
+  const asOf = answer.hosts.find((h) => h.own)?.lastSeenAt
+  if (asOf == null) return answer
+  return { ...answer, hosts: answer.hosts.map((h) => (h.link === 'up' && h.lastSeenAt !== null && asOf - h.lastSeenAt > HEARD_WITHIN_MS ? { ...h, link: 'down' } : h)) }
+}
+
 /** How long a pick counts against a computer's slots and cores when its `threads` fact has not moved: four quick reads. */
 export const PICKED_KEPT_MS = 60_000
 
@@ -583,15 +595,16 @@ export class CrossHostAgents {
   }
 
   private async fleetTable(): Promise<HostsAnswer | null> {
-    const local = this.deps.hosts?.()
-    if (!local) return null
+    const said = this.deps.hosts?.()
+    if (!said) return null
+    const local = heard(said)
     const self = this.deps.environmentId
     const linked = this.deps.links.reachable().filter((r) => r.via === 'link')
     const box = linked.length === 1 ? linked[0].id : null
     const request = box ? this.deps.link?.(box) : null
     if (!box || !request) return local
     if (!this.fleetAsked || this.fleetAsked.box !== box || this.now() - this.fleetAsked.at > FLEET_ASK_MS)
-      this.fleetAsked = { box, at: this.now(), answer: (request('hosts.facts', {}, { timeoutMs: 2500 }) as Promise<HostsAnswer>).then((a) => (a && Array.isArray(a.hosts) ? a : null), () => null) }
+      this.fleetAsked = { box, at: this.now(), answer: (request('hosts.facts', {}, { timeoutMs: 2500 }) as Promise<HostsAnswer>).then((a) => (a && Array.isArray(a.hosts) ? heard(a) : null), () => null) }
     const answer = await this.fleetAsked.answer
     if (!answer || !answer.hosts.some((h) => h.own && h.environmentId === box)) return local
     return {
@@ -636,7 +649,8 @@ export class CrossHostAgents {
       const since = t ? (this.picked.get(h.environmentId) ?? []).filter((p) => p.stamp === t.at && now - p.at < PICKED_KEPT_MS).length : 0
       return since && t ? { ...h, facts: { ...h.facts, threads: { ...t, running: t.running + since, free: Math.max(0, t.free - since) } } } : h
     })
-    const placed = pickHost({ asker: true, balance: true }, counted, table.order, self)
+    const recent = new Set([...this.picked].filter(([, picks]) => picks.some((p) => now - p.at < PICKED_KEPT_MS)).map(([id]) => id))
+    const placed = pickHost({ asker: true, balance: true, recent }, counted, table.order, self)
     // None open: the start stays with its starter, and its answer says why it was not spread.
     if (!placed.host) return { host: self, why: `this computer: ${placed.why}`, here: true, stays: true }
     const stamp = rows.find((h) => h.environmentId === placed.host)?.facts.threads?.at ?? 0
