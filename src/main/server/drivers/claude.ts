@@ -33,6 +33,7 @@ import { currentLag } from '../stalls'
 import type { DriverCtx, DriverHandle, HarnessDriver, SendOpts } from './types'
 import { SendStoodDown } from './types'
 import { FIRST_OUTPUT_SILENCE } from './silence'
+import { longSleepHook } from './longSleep'
 import { parsePartialJson } from './partial-json'
 import { toolDisplay } from './display'
 import {
@@ -2417,6 +2418,7 @@ export const claudeDriver: HarnessDriver = {
           // question waits for its answer for as long as a timer can hold.
           { matcher: 'AskUserQuestion', hooks: [askUserQuestionHook], timeout: QUESTION_HOOK_TIMEOUT_S },
           { matcher: EDIT_TOOLS.join('|'), hooks: [masterEditHook] },
+          { matcher: 'Bash', hooks: [longSleepHook] },
           { matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: [baselineHook] },
           ...(session.permission === 'auto' ? [{ matcher: 'Bash', hooks: [guardHook] }] : [])
         ],

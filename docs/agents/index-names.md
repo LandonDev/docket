@@ -336,7 +336,7 @@ Read the file a task touches before changing that subject.
   (steerMove.ts); his Stop with a steer waiting answers it once, a press is
   one press, `/compact` queues as the command (the composer's Compact / Queue compact / Compact queued, first in the queue,
   run at the turn's end, a watch's too), ⌥⏎ compacts then sends
-  (stopSteer.ts; box.md "Stop with a steer waiting").
+  (stopSteer.ts; box.md "Stop with a steer waiting"); a long foreground `sleep` is refused (drivers/longSleep.ts `longSleepHook`).
   docs/agents/background-work-and-watching.md (`docs/agents/background-work-and-watching.md`)
 - **Review before merge** — `merge_branch`: review, then typecheck and the repo's `guards` in the app's checkout of the commit (`treeAt`), steer, `cancel`, a ref-bound fast-forward; a line per repo (`lineOf`), a landing's place kept over a restart. A conflict at the call (`conflictsNow`, `tryRebase`); a landing in line frees its call (`inLine`); waiting landings share one check (`landStack`, `GateQueue.take`, `Rider`, `STACK_MAX`); the expected times count a stack as one check (eta/host.ts `gateAheadMs`) and learn no land phase from a call that let go (track.ts `Run.letGo`). The box keeps global Reviews. docs/agents/review-before-merge.md (`docs/agents/review-before-merge.md`)
 - **Reviews: his kinds** — src/shared/reviewBook.ts (`ReviewBook`, `SEED_BOOK`, `recipeFor`, `forEngine`, `bookProblem`), src/main/server/reviews/recipes.ts (`recipePressRefusal`, `staleRefusal`, `bookForEngine`), `reviewRecipes.get`/`.set`, rulesSync's `recipes` kind, `MasterRules.ownReviewOf`, `reviews.skip`, surfaces/settings/reviews/ (`ReviewKinds`, `RecipeDialog`). docs/agents/reviews.md (`docs/agents/reviews.md`)

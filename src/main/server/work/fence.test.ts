@@ -439,7 +439,7 @@ describe('Claude: the driver\'s spawn', () => {
   it('a code thread, a code subagent and a code master carry none of the fence', async () => {
     for (const over of [{}, { id: 'wf-2', threadType: null, parentId: 'p' }, { id: 'wf-3', agentType: 'orchestrator' as const }, { id: 'wf-4', scope: 'code' as const }]) {
       const options = await spawnOptions(over)
-      expect(fenceOf(options), JSON.stringify(over)).toEqual({ strict: undefined, sources: undefined, connectors: process.env.ENABLE_CLAUDEAI_MCP_SERVERS, flagSettings: undefined, denied: [], hooks: 4, standing: false })
+      expect(fenceOf(options), JSON.stringify(over)).toEqual({ strict: undefined, sources: undefined, connectors: process.env.ENABLE_CLAUDEAI_MCP_SERVERS, flagSettings: undefined, denied: [], hooks: 5, standing: false })
     }
   })
 
@@ -451,7 +451,7 @@ describe('Claude: the driver\'s spawn', () => {
       // a job's thread keeps Claude's own timers (a wake-up acts as the thread itself): the rest of the list stays denied
       // Purdue keeps the whole list: its own rules stand until he opens its fence (openServers.ts `ownRulesAtStart`).
       const denied = over.linkFrom ? [...WORK_DENIED_TOOLS] : WORK_DENIED_TOOLS.filter((t) => !CLAUDE_TIMER_TOOLS.includes(t))
-      expect(fenceOf(options), JSON.stringify(over)).toEqual({ strict: true, sources: [], connectors: 'false', flagSettings: true, denied, hooks: 5, standing: true })
+      expect(fenceOf(options), JSON.stringify(over)).toEqual({ strict: true, sources: [], connectors: 'false', flagSettings: true, denied, hooks: 6, standing: true })
       // every server it mounts is one this app serves in process
       for (const [name, server] of Object.entries(options.mcpServers ?? {})) expect((server as { type?: string }).type, name).toBe('sdk')
       const fence = options.hooks!.PreToolUse![0].hooks[0]
@@ -478,7 +478,7 @@ describe('Claude: the driver\'s spawn', () => {
       orchestrator: toolsOf(options, 'orchestrator')
     })
     const chat = await spawnOptions({ id: 'wt-chat', scope: 'work', threadType: 'chat' })
-    expect(facts(chat).fence).toEqual({ strict: true, sources: [], connectors: 'false', flagSettings: true, denied: WORK_DENIED_TOOLS.filter((t) => !CLAUDE_TIMER_TOOLS.includes(t)), hooks: 5, standing: true })
+    expect(facts(chat).fence).toEqual({ strict: true, sources: [], connectors: 'false', flagSettings: true, denied: WORK_DENIED_TOOLS.filter((t) => !CLAUDE_TIMER_TOOLS.includes(t)), hooks: 6, standing: true })
     // The app tools a type adds are its own deliverable's, each acting on the thread's own folder or starting a thread by the scope rule.
     const own: Record<string, string[]> = { research: [], planning: ['plan_complete'], 'project-plan': ['plan_complete'], implementation: [], prototype: ['build_look', 'pin_look'] }
     for (const threadType of ['research', 'planning', 'project-plan', 'implementation', 'prototype'] as const) {
