@@ -86,7 +86,7 @@ function fakeDeploy() {
 /** A fake Mac publish: lines fed by hand, the outcome resolved by hand. `waitFor` makes the Mac unreachable (the
  *  step waits); `macBack` links it again and tells the listeners, as a peer's registration does. */
 function fakePublish() {
-  const calls: { sessionId: string; args: { sha: string; branch: string; version: string; notes: string; leaveWindows?: true } }[] = []
+  const calls: { sessionId: string; args: { sha: string; branch: string; version: string; notes: string; leaveWindows?: true; relay?: true } }[] = []
   let feed: ((line: string) => void) | null = null
   let settle: { resolve: (r: PublishRun) => void; reject: (e: Error) => void } | null = null
   let mac: string | (() => never) = 'env_mac'
@@ -117,7 +117,7 @@ function fakePublish() {
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
-    start: (sessionId: string, args: { sha: string; branch: string; version: string; notes: string; leaveWindows?: true }, onLine: (line: string) => void) => {
+    start: (sessionId: string, args: { sha: string; branch: string; version: string; notes: string; leaveWindows?: true; relay?: true }, onLine: (line: string) => void) => {
       calls.push({ sessionId, args })
       feed = onLine
       const done = new Promise<PublishRun>((resolve, reject) => (settle = { resolve, reject }))
@@ -2186,6 +2186,77 @@ describe('Batches: the publish and the deploy side by side', () => {
     w.publish.macBack()
     await until(() => w.publish.calls.length === 2)
     expect(asked).toEqual(['ahead', 'stop', 'ahead'])
+    b.dispose()
+  })
+
+  /** The Mac's zip built here beside its publish (publishRelay.ts), asked for: what was asked of it, and its end by hand. */
+  const withRelay = async () => {
+    const asked: string[] = []
+    let ended!: () => void
+    const relay: BatchesDeps['relay'] = {
+      start: (job, onLine) => {
+        asked.push(`${job.version} from ${job.from} at ${job.sha.slice(0, 7)}`)
+        onLine('relay: the blocks are here')
+        return { done: new Promise((resolve) => (ended = resolve)), stop: () => void asked.push('stop') }
+      }
+    }
+    const at = await bothOut({ deps: () => ({ relay }) })
+    // Another version's ask, then its own, twice.
+    for (const line of ['relay › 1.0.200 from 1.0.199', 'relay › 1.0.277 from 1.0.276', 'relay › 1.0.277 from 1.0.276']) at.w.publish.line(line)
+    return { ...at, asked, ended: () => ended() }
+  }
+  const RELAYED = '1.0.277 from 1.0.276 at c0ffee0'
+
+  it("the Mac's zip built here is part of the publish step: asked for once, and a restart waits until it is over", async () => {
+    const { w, b, asked, ended } = await withRelay()
+    expect([asked, w.publish.calls[0]!.args.relay]).toEqual([[RELAYED], true])
+    expect(b.get('m').steps.find((s) => s.id === 'publish')!.log).toContain('relay: the blocks are here')
+    expect(b.heldSteps()).toEqual([{ kind: 'publish', of: 'T m' }])
+    w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'the check failed' })
+    await until(() => steps(b.get('m')).publish[0] === 'failed')
+    // The step is over, and its build still takes its file off the draft: that too is waited for.
+    expect(asked).toEqual([RELAYED, 'stop'])
+    expect(b.heldSteps()).toEqual([{ kind: 'publish' }])
+    ended()
+    await until(() => b.heldSteps().length === 0)
+    b.dispose()
+  })
+
+  it('his Stop ends the zip being built here at once, before the Mac has answered', async () => {
+    const { w, b, asked, ended } = await withRelay()
+    expect(await b.stopStep('m', 'publish')).toEqual({ stopped: true })
+    expect(asked).toEqual([RELAYED, 'stop'])
+    ended()
+    w.publish.finish({ ok: false, exit: null, version: '1.0.277', text: 'stopped' })
+    await until(() => steps(b.get('m')).publish[0] === 'failed')
+    expect(b.heldSteps()).toEqual([])
+    b.dispose()
+  })
+
+  it('a publish that goes back to waiting for a Mac ends it, and the next Mac may ask again', async () => {
+    const { w, b, asked, ended } = await withRelay()
+    w.publish.waitFor('MacBook Pro', 'it is asleep')
+    w.publish.fail(new MacCannotSign('env_mac', 'no signing identity'))
+    await until(() => !!saved(w).publishWait)
+    expect(asked).toEqual([RELAYED, 'stop'])
+    ended()
+    await until(() => b.heldSteps().length === 0)
+    w.publish.macBack()
+    await until(() => w.publish.calls.length === 2)
+    w.publish.line('relay › 1.0.277 from 1.0.276')
+    expect(asked).toEqual([RELAYED, 'stop', RELAYED])
+    b.dispose()
+    expect(asked).toEqual([RELAYED, 'stop', RELAYED, 'stop'])
+  })
+
+  it('a Mac that only dropped off the link publishes on, so the zip is still built for it until the release is live', async () => {
+    const { w, b, feed, asked } = await withRelay()
+    w.publish.fail(new MacWentOffline())
+    await flush()
+    expect(asked).toEqual([RELAYED])
+    feed.live('1.0.277', 'live')
+    await until(() => steps(b.get('m')).publish[0] === 'passed')
+    expect(asked).toEqual([RELAYED, 'stop'])
     b.dispose()
   })
 })

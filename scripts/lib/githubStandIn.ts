@@ -40,6 +40,8 @@ export interface StandIn {
   /** what a file's next uploads answer, first to last */
   faults: Map<string, Fault[]>
   files: Map<string, Held>
+  /** the files of releases already out, by "<tag>/<name>" */
+  older: Map<string, Buffer>
   /** the tag GitHub calls Latest */
   latest: string
   /** each tag Latest was put back on */
@@ -69,7 +71,7 @@ export async function githubStandIn(opts: { tag: string; draft?: boolean; latest
   let nextId = 100
   const ids = new Map<string, number>([[opts.tag, 7]])
   const idOf = (tag: string): number => ids.get(tag) ?? (ids.set(tag, ids.size + 7), ids.get(tag)!)
-  const state: StandIn = { url: '', draft: !!opts.draft, asked: [], faults: new Map(), files: new Map(), latest: opts.latest ?? opts.tag, madeLatest: [], close: async () => {} }
+  const state: StandIn = { url: '', draft: !!opts.draft, asked: [], faults: new Map(), files: new Map(), older: new Map(), latest: opts.latest ?? opts.tag, madeLatest: [], close: async () => {} }
   const asset = (held: Held): Record<string, unknown> => ({
     id: held.id,
     name: held.name,
@@ -122,8 +124,15 @@ export async function githubStandIn(opts: { tag: string; draft?: boolean; latest
         const held = [...state.files.values()].find((f) => f.id === Number(one[1]))
         if (!held) return json(404, { message: 'Not Found' })
         if (method === 'PATCH') {
-          const wants = JSON.parse((await body(req)).toString()) as { label?: string }
+          const wants = JSON.parse((await body(req)).toString()) as { label?: string; name?: string }
+          if (wants.name && state.files.has(wants.name)) return json(422, { message: 'Validation Failed', errors: [{ code: 'already_exists' }] })
           if (wants.label !== undefined) held.label = wants.label
+          if (wants.name) {
+            state.asked.push(`RENAME ${held.name} ${wants.name}`)
+            state.files.delete(held.name)
+            held.name = wants.name
+            state.files.set(held.name, held)
+          }
           return json(200, asset(held))
         }
         if (method === 'DELETE') {
@@ -163,6 +172,11 @@ export async function githubStandIn(opts: { tag: string; draft?: boolean; latest
       // The public side: what an install, and the publish step, read.
       const own = new RegExp(`^${WEB}/download/([^/]+)/(.+)$`).exec(path)
       const newest = new RegExp(`^${WEB}/latest/download/(.+)$`).exec(path)
+      const old = own && method === 'GET' ? state.older.get(`${own[1]}/${decodeURIComponent(own[2])}`) : undefined
+      if (old) {
+        res.writeHead(200, { 'content-length': old.length })
+        return void res.end(old)
+      }
       const wanted = own ? (own[1] === opts.tag ? own[2] : null) : newest && state.latest === opts.tag ? newest[1] : null
       const held = wanted && !state.draft ? state.files.get(decodeURIComponent(wanted)) : undefined
       if ((own || newest) && (method === 'GET' || method === 'HEAD')) {

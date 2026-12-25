@@ -203,7 +203,7 @@ for an older release shows “No release notes for this version”.
    still being signed. The zip, its blockmap, latest-mac.yml and the installers from nothing
    (`install.sh` stamped with the signing team in place of `@DOCKET_TEAM@`, and `install.ps1`;
    scripts/install/, docs/agents/pc-setup.md "From nothing") go up to
-   the draft while the zip is checked the way Squirrel's ShipIt will
+   the draft, the zip last and on a slow network only its changed blocks ("The zip, in blocks" below), while the zip is checked the way Squirrel's ShipIt will
    (the `check` phase: against every installed copy of the app on this Mac,
    "The ShipIt check and the installed app" below; scripts/sqrlcheck.swift compiled once per version
    into ~/Library/Caches/temp-code-release) and refused
@@ -518,6 +518,55 @@ ENOENT"), and two masters published at once twice. Each false failure made a mas
   (the cut in the checkout, the publish in the tree, each failure), macPublish, peerPublish and macChoice tests, scripts/releaseUpload.test.ts against a stand-in for GitHub on
   loopback (a 408 on the installer then success; the feed file last; the Mac's pass adding the files mid-build), and
   releasePublish.test.ts running release-publish.sh against a fake gh. No real release is read or touched by them.
+
+## The zip, in blocks
+
+About nine tenths of a release's zip is the release before it, byte for byte: Electron, the Claude binary and most of
+node_modules. Over 26 pairs of releases (1.0.420 to 1.0.567) 28 to 37 MB of 255 to 316 MB had changed. A Mac on a
+slow network used to send all of it, 440 s for 1.0.568. Now, on a batch's publish, it sends what changed
+(scripts/release-relay.ts):
+
+1. The box's `publish.start` says `relay: true`; the Mac's app gives the script `TEMP_CODE_RELAY=1`. An older app on
+   either side leaves it out, and the zip goes up whole.
+2. After the sign, the Mac reads the last release's blockmap and compares it with the new one. It sends
+   `<zip>.blocks` to the draft: one line of JSON (the runs to copy, the zip's size, sha256 and sha512), then the
+   changed bytes. Its output says `relay › 1.0.N from 1.0.M` (`readRelayAsk`).
+3. The box's publish step reads that line and runs the release commit's own release-relay.ts `build` in a scratch
+   folder, as the app's user with its own GitHub sign-in (src/main/server/publishRelay.ts). It fetches the last zip
+   while the blocks travel, builds the new zip, holds it to both hashes and uploads it as `<zip>.relayed`.
+4. The Mac takes that copy only when GitHub's sha256 and size of it are the signed zip's, and then gives it the zip's name.
+   Nobody else ever writes that name, so two uploads never meet.
+
+Nothing opens a link between the two, no key or token moves, and the Mac asks nothing of the box but that line.
+
+- **Whole instead.** With no box behind the publish (his own Publish button, a batch on the Mac), no last blockmap,
+  over half the zip changed, or a network that would save less than the box's own 45 s (`BUILD_MS`; about 6 MB/s and
+  up), nothing is sent and `gh` uploads the zip as before. The network's rate is that of the box tarball, uploaded
+  minutes earlier in the same run.
+- **A box that fails or is silent.** The whole upload starts the moment the blocks are up, while the box works, and is
+  stopped only once the box's copy is proved. So a bad case costs the blocks' own time, about a tenth of a whole
+  upload. A box that cannot build removes the blocks, which tells the Mac.
+- **Nothing stays.** The Mac removes both working files when it is done. The box looks for the blocks before its upload
+  and after it, and removes its copy if they are gone. Right before the draft goes live, `settle` removes
+  both again, by those two names alone, and holds the zip to GitHub's sha256, whichever way it went up; a mismatch
+  refuses the publish. The Windows files' claim (scripts/lib/releaseClaim.ts) is on the same draft and stays: neither
+  pass touches the other's files.
+- **Stopped.** The box's build lives as its Windows files do (batch.ts `startRelay`, `dropRelay`): his Stop, a failed
+  publish or one that goes back to waiting for a Mac ends it, and it takes its copy and the blocks off the draft on
+  the way out. A Mac that only dropped off the link publishes on, so the box builds on too, until the feed serves the
+  release. A restart waits until it is over (`heldSteps`), its clean-up included. On the Mac, a stop while the script
+  waits for the upload now deletes the draft; before, the script left with 0 there and the draft stayed.
+  electron-updater reads only the file latest-mac.yml names.
+- **Off:** `export TEMP_CODE_RELAY=0` in the publishing Mac's shell profile.
+
+Measured 2026-12-24, 1.0.568 against 1.0.567 to a draft in a scratch repo: 29.1 MB sent of 316.3,
+in 92.5, 105.7 and 111.3 s at about 0.5 MB/s, GitHub's sha256 the published zip's each time; the whole zip on the
+same network took 485 s, and 543 s with the blocks sent first and no box listening. No publish has run it yet.
+Not taken: Electron's language files (11.8 MB of the zip) could go, but they are among the bytes no longer sent; and
+the box tarball (56 MB) still goes up whole from the Mac during the sign: the Mac's release does not wait for it, but
+the box's Windows build does, since it is made from it. Proofs:
+scripts/releaseRelay.test.ts (against the stand-in for GitHub), publishRelay, batch, hostJobs, releasePhases and
+releasePublish tests.
 
 ## The keeper and an update
 

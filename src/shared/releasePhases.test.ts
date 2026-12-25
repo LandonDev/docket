@@ -10,6 +10,7 @@ import {
   parseDuration,
   parsePhaseLine,
   parseProofLine,
+  readRelayAsk,
   redProofsNotice
 } from './releasePhases'
 
@@ -144,6 +145,11 @@ describe('deploy stages', () => {
     expect(deployStageOf('WARN: could not prune')).toBeNull()
     expect(deployStageOf('== box-update v1.0.283 (2026-10-21T10:00:00Z)')).toBeNull()
     expect(deployStageOf('plain output')).toBeNull()
+  })
+
+  it("reads a publish's ask for its zip, and no other line", () => {
+    expect(readRelayAsk('relay › 1.0.568 from 1.0.567')).toEqual({ version: '1.0.568', from: '1.0.567' })
+    for (const line of ['relay: sending 29.1 MB', 'relay › 1.0.568 from 1.0.567; id', 'phase › upload']) expect(readRelayAsk(line)).toBeNull()
   })
 
   it('counts the stages seen of the whole list with the latest as the label', () => {

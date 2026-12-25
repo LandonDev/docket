@@ -498,11 +498,11 @@ describe('Publisher', () => {
     })
     // The button still refuses that checkout: its cut commits there.
     await expect(publisher.publish('notes')).rejects.toThrow('uncommitted changes')
-    const status = await publisher.publish('notes', { train: false, at: { sha, version: '1.0.544' } })
+    const status = await publisher.publish('notes', { train: false, at: { sha, version: '1.0.544' }, relay: true })
     expect(status.target).toBe('v1.0.544')
     await vi.waitFor(() => expect(spawned).toHaveLength(1))
     expect(t.made).toEqual([{ repo: checkout, sha, name: 'publish-1.0.544' }])
-    expect(spawned[0]).toMatchObject({ cwd: join(root, 'trees', 'publish-1.0.544'), step: 'publish' })
+    expect(spawned[0]).toMatchObject({ cwd: join(root, 'trees', 'publish-1.0.544'), step: 'publish', env: { TEMP_CODE_RELAY: '1' } })
     spawned[0].child.stdout.emit('data', 'phase ✓ total 4m12s 1.0.544\n')
     spawned[0].child.emit('exit', 0, null)
     await vi.waitFor(() => expect(publisher.log.status.phase).toBe('done'))

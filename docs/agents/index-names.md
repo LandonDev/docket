@@ -83,7 +83,8 @@ Read the file a task touches before changing that subject.
   `dependencies` alone, the packages out/main and out/preload load;
   everything else is a devDependency compiled into out/
   (scripts/shippedDeps.test.ts). No AI attribution trailers in commits.
-  What's New uses `release.json` or the feed.
+  What's New uses `release.json` or the feed. On a slow network a batch's publish sends the zip as its changed blocks
+  (scripts/release-relay.ts, src/main/server/publishRelay.ts `PublishRelay`, `readRelayAsk`, `TEMP_CODE_RELAY`).
   docs/agents/releases.md (`docs/agents/releases.md`)
 - **Code-only updates** — a green commit's `out/` in the owner's Mac app in minutes, no signed
   bundle: release.ts packs it after the tag and the push (scripts/code-pack.ts, the base stamp

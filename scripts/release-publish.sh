@@ -49,6 +49,10 @@
 #               Mac's release is live, not beside it (the old way)
 #   --pack-only [dist-dir]               the box packing step alone, from
 #               the out/ already built: nothing signed or uploaded
+#   TEMP_CODE_RELAY=1                    set by the app when the host that asked for this
+#               publish can build the zip from its changed blocks
+#               (scripts/release-relay.ts): a slow network then carries about
+#               a tenth of it. 0 in this Mac's shell profile turns it off
 #   --gated     or TEMP_CODE_GATED=1     the publish tier runs BESIDE the
 #               build, whole, and a red row stops the release (the old way)
 #   --dry-run                            every local phase (install, build, sign,
@@ -155,7 +159,7 @@ on_exit() {
   status=$1
   if [ "$status" -ne 0 ]; then
     [ -z "$PH" ] || echo "phase ✗ $PH $(fmt $(( $(now) - PH0 )))"
-    for pid in $GATE_PID $PACK_PID $UPLOAD_PID; do pkill -P "$pid" 2>/dev/null || true; kill "$pid" 2>/dev/null || true; done
+    for pid in $GATE_PID $PACK_PID $UPLOAD_PID; do kill_tree "$pid"; done
     [ -z "$WIN_PID" ] || kill_tree "$WIN_PID"
     # Drop the draft so a fixed build can run again; nothing reached the feed.
     if [ "$DRAFTED" = 1 ]; then
@@ -167,6 +171,9 @@ on_exit() {
   rm -rf "$STAGE"
 }
 trap 'on_exit $?' EXIT
+# Stopped while it waits (for the upload, most of a slow publish), the shell would leave with the last command's 0, and
+# the draft would stay.
+trap 'exit 143' TERM INT HUP
 
 # ── the checks ──────────────────────────────────────────────────────────
 IDENTITY=$(security find-identity -v -p codesigning | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')
@@ -388,9 +395,12 @@ mkdir -p dist
 pack_and_upload() {
   bg_phase pack "$STAGE/pack.log" scripts/release-pack-out.sh --dist dist --sha "$SHA" || return 1
   [ "$DRY" = 0 ] || return 0
+  pu0=$(now)
   gh release upload "v$VERSION" --repo "$REPO" --clobber \
     "dist/temp-code-out-$VERSION.tar.gz" "dist/temp-code-out-$VERSION.tar.gz.sha256" >"$STAGE/pack-upload.log" 2>&1 ||
     { echo "the tarball upload failed:" >&2; tail -5 "$STAGE/pack-upload.log" >&2; return 1; }
+  # What this network carries now, in bytes a second: the zip's upload chooses its way by it.
+  echo $(($(wc -c <"dist/temp-code-out-$VERSION.tar.gz") / ($(now) - pu0 + 1))) >"$STAGE/rate"
 }
 pack_and_upload &
 PACK_PID=$!
@@ -449,7 +459,7 @@ end
 # copy gives the README a download link that never goes stale. A draft is
 # nobody's feed, so the files go up while the zip is checked; a refusal
 # deletes the draft with them.
-set -- "$ZIP" dist/latest-mac.yml
+set -- dist/latest-mac.yml
 # The installers from nothing (scripts/install/, docs/agents/pc-setup.md "From nothing"): install.sh stamped
 # with the team that signed this app, which it checks before it installs; install.ps1 as it is.
 sed "s/@DOCKET_TEAM@/$TEAM/" scripts/install/install.sh >dist/install.sh
@@ -461,8 +471,19 @@ if [ "$DMG" = 1 ]; then
   set -- "$@" "dist/$PRODUCT-$VERSION-arm64.dmg" "dist/$PRODUCT-arm64.dmg"
   [ -f "dist/$PRODUCT-$VERSION-arm64.dmg.blockmap" ] && set -- "$@" "dist/$PRODUCT-$VERSION-arm64.dmg.blockmap"
 fi
+# The zip last, and alone: about nine tenths of it is the last release's, so when the host that asked for this
+# publish can put it together (TEMP_CODE_RELAY=1) and the network is slow, only the changed blocks are sent
+# (scripts/release-relay.ts; docs/agents/releases.md "The zip, in blocks"). Any trouble there, and it goes up whole.
+upload_release() {
+  gh release upload "v$VERSION" --repo "$REPO" --clobber "$@" || return 1
+  if [ "${TEMP_CODE_RELAY:-0}" = 1 ] &&
+    bun scripts/release-relay.ts send --tag "v$VERSION" --from "$FEED_NOW" --zip "$ZIP" --rate "$(cat "$STAGE/rate" 2>/dev/null)" >&3; then
+    return 0
+  fi
+  gh release upload "v$VERSION" --repo "$REPO" --clobber "$ZIP"
+}
 if [ "$DRY" = 0 ]; then
-  bg_phase upload "$STAGE/upload.log" gh release upload "v$VERSION" --repo "$REPO" --clobber "$@" &
+  bg_phase upload "$STAGE/upload.log" upload_release "$@" 3>&1 &
   UPLOAD_PID=$!
 fi
 
@@ -541,6 +562,8 @@ fi
 
 wait "$UPLOAD_PID" || { tail -10 "$STAGE/upload.log" >&2; exit 1; }
 UPLOAD_PID=
+# Whichever way it went up: GitHub's own sha256 of the zip is the signed file's, and no working file stays.
+bun scripts/release-relay.ts settle --tag "v$VERSION" --zip "$ZIP" || refuse "the zip on the draft is not the one signed here"
 
 # ── feed ────────────────────────────────────────────────────────────────
 # Out of draft, then what the app will actually fetch, read once a second

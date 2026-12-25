@@ -53,8 +53,28 @@ describe('release-publish.sh', () => {
     expect(upload).toBeLessThan(check)
     const live = at('--draft=false')
     expect(at('wait "$UPLOAD_PID"')).toBeLessThan(live)
+    expect(at('release-relay.ts settle')).toBeLessThan(live)
     expect(at('refuse "the new zip does not satisfy the designated requirement of the installed app')).toBeLessThan(live)
     expect(code).toContain('for pid in $GATE_PID $PACK_PID $UPLOAD_PID; do')
+  })
+
+  it('sends the zip by its changed blocks only when the app says a host can build it, and whole on any trouble; its ask reaches the publish’s own output', () => {
+    const fn = code.slice(at('upload_release() {'), code.indexOf('\n}\n', at('upload_release() {')) + 3)
+    const run = (relay: string, sent: number): string[][] => {
+      const fakes = `gh() { shift 6; echo "whole: $*"; }\nbun() { echo "ask"; return ${sent}; }\nVERSION=1.0.9 REPO=r FEED_NOW=1.0.8 ZIP=the.zip STAGE=/nowhere\n`
+      const { stdout, stderr } = spawnSync('sh', ['-c', `${fakes}${fn}upload_release feed map 3>&1 >&2`], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', TEMP_CODE_RELAY: relay } })
+      return [stdout, stderr].map((text) => text.split('\n').filter(Boolean))
+    }
+    expect(run('1', 0)).toEqual([['ask'], ['whole: feed map']])
+    expect(run('1', 1)).toEqual([['ask'], ['whole: feed map', 'whole: the.zip']])
+    expect(run('', 0)).toEqual([[], ['whole: feed map', 'whole: the.zip']])
+  })
+
+  it('stopped while it waits for the upload, it leaves with a failure, so the draft goes', () => {
+    // The script's own traps over a stand-in for its clean-up: without the second, sh leaves with the last command's 0.
+    const traps = code.split('\n').filter((line) => line.startsWith('trap '))
+    const { stdout } = spawnSync('sh', ['-c', `on_exit() { echo "left with $1"; }\n${traps.join('\n')}\n(sleep 0.3; kill $$) &\nsleep 3 >/dev/null 2>&1 &\nwait $!`], { encoding: 'utf8' })
+    expect(stdout).toBe('left with 143\n')
   })
 
   it('uploads the installers from nothing with the release, install.sh stamped with the signing team', () => {
