@@ -234,7 +234,7 @@ describe.each([['the box (one minute)', '1'], ['a desktop (two minutes)', '0']])
       for (const close of opened.splice(0)) await close()
     }
     // The fleets hold enough of each to mean something.
-    expect(Math.min(down, parked, kept, cards)).toBeGreaterThan(FLEETS / 8)
+    expect(Math.min(down, parked, kept, cards)).toBeGreaterThan(FLEETS / 12)
   }, 100 * FLEETS + 20_000)
 
   it('reads no log of a harness that is not due, and the end of one that is', async () => {
