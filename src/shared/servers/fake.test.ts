@@ -145,6 +145,15 @@ describe('the fake service', () => {
     expect(second.frames.at(-1)).toEqual({ type: 'end', end: { code: 3, error: null, words: null } })
   })
 
+  it('opens a terminal in the folder he names, and its row follows the shell', async () => {
+    const { fake, me } = start()
+    fake.file('server_a', '/var/www/index.html', 'hi')
+    const t = await me('servers.terminal.open', { serverId: 'server_a', cols: 80, rows: 24, folder: '/var/www' })
+    expect(t.folder).toBe('/var/www')
+    await me('servers.terminal.type', { terminalId: t.id, text: 'cd /var\r' })
+    expect(fake.state().terminals[0].folder).toBe('/var')
+  })
+
   it('counts each change and pushes the lists that moved, whole', async () => {
     const { fake, pushes, me } = start()
     const before = fake.state().rev

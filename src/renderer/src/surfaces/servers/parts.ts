@@ -18,6 +18,12 @@ export interface ServersPartProps {
   serverId: string | null;
   /** goes to a server, or back to the list */
   onServer(serverId: string | null): void;
+  /** the tab this body stands in: the files screen keeps its folders and an unsaved file by it. Absent: one a server */
+  seat?: string;
+  /** the folder the files screen starts in ("Files here" of a terminal: its row's `folder`); absent, where it last was, else the server's `startIn` */
+  folder?: string | null;
+  /** "Open a terminal here": the page opens a tab with a terminal in that folder. Absent: the files screen offers none */
+  onTerminal?(serverId: string, folder: string): void;
 }
 export interface ServersPartModule {
   Body(props: ServersPartProps): ReactNode;

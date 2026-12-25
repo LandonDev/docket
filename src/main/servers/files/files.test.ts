@@ -159,6 +159,11 @@ describe.skipIf(!hasSshd)('files on a server', () => {
     execFileSync('truncate', ['-s', '9M', at])
     await expect(call('servers.files.read', { file: at })).rejects.toThrow(/^servers\/too-large/)
     expect(await call('servers.files.read', { file: at, offset: 0, length: 1 })).toMatchObject({ data: b64('3'), size: 9 * 1024 * 1024 })
+    // a log that grows: the bytes of this moment, of the file as it is now
+    writeFileSync(at, 'one\n')
+    await call('servers.files.read', { file: at, length: 1 })
+    writeFileSync(at, 'one\ntwo\n')
+    expect(await call('servers.files.read', { file: at, offset: 4, now: true })).toMatchObject({ data: b64('two\n'), size: 8 })
     expect(text(await call('servers.files.read', { file: '/proc/self/status' }))).toContain('State:')
     await expect(call('servers.files.read', { file: '/dev/zero' })).rejects.toThrow(/it is no file/)
   })

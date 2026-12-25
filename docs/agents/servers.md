@@ -594,7 +594,8 @@ for the bar above it, and draws nothing where neither can be pressed. Tests of e
 **What a server's output may do in his window: be drawn.** The service answers what a program asks of its terminal, once
 for all windows; a window's xterm answers nothing but the colours on its screen, and only while it drives. Titles, the
 clipboard (OSC 52) and notices are dropped. A link opens on ⌘ or Ctrl with the press, http and https alone, and its
-real address shows first. A paste is bracketed when the program takes it so, and holds no control character.
+real address shows first. The service alone reads one thing from a title or an OSC 7: the folder the shell stands in
+(the row's `folder`, for "Files here"). A paste is bracketed when the program takes it so, and holds no control character.
 
 **Speed**
 
