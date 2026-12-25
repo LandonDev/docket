@@ -71,7 +71,7 @@ it.skipIf(process.platform === 'win32')('starts a service again that ended for i
   const said = join(root, 'said')
   writeFileSync(file, `require('fs').appendFileSync(${JSON.stringify(said)}, (process.env.${SERVICE_AGAIN_ENV} ?? '0') + process.pid + '\\n'); process.exit(${SERVICE_AGAIN_EXIT})`)
   const place = servicePlace({ platform: process.platform, headless: false, hisData: false, userData: root })
-  serviceRuntime({ place, program: process.execPath, args: [file], file })!.launch()
+  serviceRuntime({ place, program: process.execPath, args: [file], file })!.launch!()
   const starts = (): string[] => (existsSync(said) ? readFileSync(said, 'utf8').trim().split('\n') : [])
   await expect.poll(starts, { timeout: 10_000 }).toHaveLength(2)
   await new Promise((r) => setTimeout(r, 500))
