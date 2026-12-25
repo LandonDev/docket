@@ -12609,8 +12609,8 @@ export class SessionRegistry {
   }
 
   /** Whose word a thread's message to `meta` is (threadWord.ts): its batch's master's, the thread's that started it
-   *  (a subagent's parent; a thread on another host, which that host's `own` let through), or another thread's (a
-   *  linked workspace's), which is never wrapped as his. Null for the person and the app. */
+   *  (a subagent's parent; a thread on another host, which that host's `own` let through), a thread's of the
+   *  batch `meta` runs, or another thread's (a linked workspace's), which is never wrapped as his. Null for the person and the app. */
   private wordFrom(meta: SessionMeta, by: UserTextBy | undefined): WordFrom | null {
     if (by?.kind !== 'thread') return null
     const title = this.row(by.sessionId)?.title
@@ -12619,6 +12619,9 @@ export class SessionRegistry {
     // master's message is its starter's.
     const isMaster = by.environmentId ? by.master === true : this.row(by.sessionId)?.isMaster !== false
     if (!meta.parentId && meta.masterId === by.sessionId && isMaster) return { kind: 'master', ...(title ? { title } : {}) }
+    // A thread of this master's own batch, writing to it (orchestration.ts `ownMaster`), whoever started whom.
+    const writer = by.environmentId ? null : this.row(by.sessionId)
+    if (meta.isMaster && writer && !writer.parentId && writer.masterId === meta.id) return { kind: 'batch', ...(title ? { title } : {}) }
     if (meta.parentId === by.sessionId || meta.startedBy === by.sessionId || by.environmentId) return { kind: 'starter', ...(title ? { title } : {}) }
     return { kind: 'thread', ...(title ? { title } : {}) }
   }

@@ -410,7 +410,7 @@ export const TOOLS = [
   },
   {
     name: 'send_to_agent',
-    description: 'Send a follow-up message to a subagent you spawned or a batch thread.',
+    description: 'Send a message to a subagent you spawned or a thread of your batch; or, from a batch thread, to your master, only what it must act on before your turn ends (your last reply reaches it by itself).',
     inputSchema: {
       type: 'object',
       properties: { agentId: { type: 'string' }, message: { type: 'string' } },

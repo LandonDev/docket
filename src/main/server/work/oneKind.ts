@@ -76,7 +76,7 @@ export const REPO_INSTRUCTION_ASK_MS = 15_000
 
 /** Text that cannot pose as the host: its framing tags broken in any case, the repo file's own close among them. */
 export const sealRepoText = (text: string): string =>
-  sealed(text).replace(/<(\/?(?:repo-file|subagent-report|system-reminder|parent-message|master-message|thread-notes))/gi, '&lt;$1')
+  sealed(text).replace(/<(\/?(?:repo-file|subagent-report|system-reminder|parent-message|master-message|batch-thread-message|thread-message|thread-notes))/gi, '&lt;$1')
 
 /**
  * The files as a thread's prompt carries them: under one line saying they are data, each in its own `repo-file`

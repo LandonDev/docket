@@ -1467,19 +1467,37 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
 /** A thread never briefs, steers or stops its own reviewers: the host runs them (reviews/engine.ts). */
 export const REVIEW_SEAT_REFUSAL = 'refused: that agent is a reviewer the host runs for a review; review_request cancel: true stops the review.'
 
+/** Whether `agentId` names the master of the batch `thread` is in: its plain id, or the id it has on its own host. */
+const namesMaster = (thread: SessionMeta, agentId: string): boolean =>
+  !thread.parentId && !!thread.masterId && (agentId === thread.masterId || agentId.endsWith(`:${thread.masterId}`))
+
+/** A batch thread's own master as the thread to write to, or why no message reaches it. */
+function ownMaster(thread: SessionMeta, agentId: string): SessionMeta | string {
+  const master = registry!.get(thread.masterId!)
+  const instead = 'Your last reply reaches it by itself when your turn ends: put it there.'
+  if (!master || master.id !== agentId) return `refused: your master is on another computer, and a message to it cannot go from here yet. ${instead}`
+  if (batchGone(master)) return `refused: your master runs no batch any more. Say it in your last reply, to the person.`
+  if (outsideFence(thread, master, 'write')) return `refused: ${agentId} ${fenceWords(thread, master, 'write')}. ${instead}`
+  return master
+}
+
 export async function orchSendToAgent(
   parent: SessionMeta,
   agentId: string,
   message: string
 ): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
-  if (crossHost?.isRemote(agentId)) return crossHost.send(parent, agentId, message)
+  // Read live: the tool holds the row the harness booted with, and a thread may have joined a batch since.
+  const caller = registry.get(parent.id) ?? parent
+  const master = namesMaster(caller, agentId) ? ownMaster(caller, agentId) : null
+  if (typeof master === 'string') return master
+  if (!master && crossHost?.isRemote(agentId)) return crossHost.send(parent, agentId, message)
   if (isReviewSeat(agentId)) return REVIEW_SEAT_REFUSAL
-  if (!childOf(parent, agentId, 'write')) return refusedAgent(parent, agentId, 'write')
-  const child = registry.get(agentId)
+  if (!master && !childOf(parent, agentId, 'write')) return refusedAgent(parent, agentId, 'write')
+  const child = master ?? registry.get(agentId)
   if (!child) return refusedAgent(parent, agentId, 'write')
   // As his own composer sends: into a live turn by the tracked steer path (an id, the running command moved aside),
-  // its <master-message> or <parent-message> wrap kept on a queued retry (deliver.ts).
+  // its wrap (threadWord.ts) kept on a queued retry (deliver.ts).
   // Sent only on the host's record that the harness took it; stopped while it booted, nothing went.
   const kind = await deliverAsPerson(registry, child, message, { kind: 'thread', sessionId: parent.id }).catch((err: unknown) => (err instanceof Error && err.message.includes('not delivered') ? null : Promise.reject(err)))
   if (!kind) return 'failed: the message was not delivered (the thread was stopped before its harness started); send it again'
@@ -1640,7 +1658,7 @@ async function waitForAgent(
   const steerReport = ({ text, ask, from, fromTitle, order }: SteerHeard): string =>
     JSON.stringify({
       status: 'steered',
-      ...(from ? { from: from === 'master' ? 'your master' : from === 'starter' ? 'the thread that started you' : `another thread${fromTitle ? `: ${fromTitle}` : ''}` } : {}),
+      ...(from ? { from: from === 'master' ? 'your master' : from === 'starter' ? 'the thread that started you' : from === 'batch' ? `a thread of your batch${fromTitle ? `: ${fromTitle}` : ''}` : `another thread${fromTitle ? `: ${fromTitle}` : ''}` } : {}),
       ...(order
         ? { note: 'a board order of the person came into your turn as a message of its own: act on it there, once, then wait_for_agent again for the agents still running' }
         : { message: text, note: steerNote(from, ask, fromTitle) })
@@ -1950,7 +1968,7 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
       ),
       tool(
         'send_to_agent',
-        'Send a follow-up message to a subagent you spawned or a thread of your batch.',
+        'Send a message to a subagent you spawned or a thread of your batch; or, from a batch thread, to your master, only what it must act on before your turn ends (your last reply reaches it by itself).',
         { agentId: z.string(), message: z.string() },
         async (args) => text(await orchSendToAgent(parent, args.agentId, args.message))
       ),

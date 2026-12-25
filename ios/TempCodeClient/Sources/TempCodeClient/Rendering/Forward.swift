@@ -90,7 +90,7 @@ public enum ForwardText {
     static let tag = "forwarded-message"
     /// The tags that bound a message as a harness reads it: this block, a steer's and a question's wrappers, and those a
     /// master's, a parent's or another thread's message goes in (the desktop's shared/forward.ts BOUNDS).
-    private static let bounds = "\(tag)|user-steer|user-question|master-message|parent-message|thread-message"
+    private static let bounds = "\(tag)|user-steer|user-question|master-message|parent-message|batch-thread-message|thread-message"
     // `$` in the desktop's pattern is the end of the text (no `m` flag): `\z` here.
     private static let block = try! NSRegularExpression(pattern: "(?:^|\\n)<\(tag) ([^>\\n]*)>\\n([\\s\\S]*?)\\n</\(tag)>(?:\\n[^\\n]*)?\\z")
     private static let sealedTag = try! NSRegularExpression(pattern: "&lt;(/?(?:\(bounds)))")

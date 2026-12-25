@@ -15,7 +15,7 @@
  * (`parseForward`) and draws the quote apart from his words.
  */
 
-import { MASTER_TAG, STARTER_TAG, THREAD_TAG } from './threadWord'
+import { BATCH_TAG, MASTER_TAG, STARTER_TAG, THREAD_TAG } from './threadWord'
 
 const TAG = 'forwarded-message'
 
@@ -55,9 +55,9 @@ const attr = (value: string): string =>
     .trim()
 
 /** The tags that bound a message as a harness reads it: this block, the wrappers a steer or a question of his goes in
- *  (notesPrompts.ts), and those a master's or a parent's message goes in (threadWord.ts), which a quote must never
+ *  (notesPrompts.ts), and those a master's, a parent's or a batch thread's message goes in (threadWord.ts), which a quote must never
  *  pass for. */
-const BOUNDS = `${TAG}|user-steer|user-question|${MASTER_TAG}|${STARTER_TAG}|${THREAD_TAG}`
+const BOUNDS = `${TAG}|user-steer|user-question|${MASTER_TAG}|${STARTER_TAG}|${BATCH_TAG}|${THREAD_TAG}`
 /** Text that cannot open or close the block or the wrapper round the whole message: a quote that holds one of the tags (a forward of a forward, hostile text) stays inside its own block. */
 /** The host's own tags in quoted words broken (`&lt;`), in any case, so a quote can never end his steer or read as host framing. */
 export const sealed = (text: string): string => text.replace(new RegExp(`<(/?(?:${BOUNDS}))`, 'gi'), '&lt;$1')
