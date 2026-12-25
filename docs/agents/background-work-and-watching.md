@@ -403,6 +403,16 @@ docs/agents/provider-traffic.md "What Codex 0.177.1 sends".
   flow and 1 more" (`waitingOnLine`, `statusWordsOf`; an id `env_…:<sid>` reads by its bare
   `<sid>`), and a parent below the root re-words when its child's title
   lands.
+- A long empty wait is refused. On Claude Code a Bash call that starts with
+  a `sleep` of 30 s or more in the foreground does not run, in any
+  permission mode (`longSleepHook`, src/main/server/drivers/longSleep.ts):
+  the refusal tells the model to end its turn if the job already runs in
+  the background, else to start it, or a loop that checks for it, with
+  `run_in_background`. Never refused: a shorter sleep, a loop, a sleep
+  further into the command or in a script, `sleep N &`, a sleep of a
+  variable, a background call, and a call of a subagent inside the CLI
+  (`agent_id`: the end of its turn is the end of it). The prompt says
+  nothing of it.
 - A steer moves the running command into this state. While a person's
   message, or a master's or a parent's to its thread, sits unread in a live turn, the registry sends each top-level
   shell command or subagent call that has run for 5 s to the background
