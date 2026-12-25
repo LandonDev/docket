@@ -350,6 +350,12 @@ it, so a thread's shell reaches none of them on Docket's own port.
   up to a minute; ten times as long for a refused login, which is what gets an address locked out. His own Test asks at
   once. What must come back by itself uses `reconnect`: 1 s, 2 s, up to a minute, until the server answers or only he
   can mend it.
+- **Changes are told together.** Rows that move within 30 ms go to Docket in one push (`JOIN_MS`), before any answer and
+  before any other push, so nobody hears of a thing out of turn. One command on 50 servers was 401 pushes.
+- **The round trip shown** is the least of the last four, and moves when it is 3 ms and a fifth away (`tripShown`): a
+  busy moment is no news, and 50 servers at rest push almost nothing.
+- **A terminal and its shell are asked for in one breath** (`askAtOnce`, `engine/pty.ts`), as `ssh` does. ssh2 alone
+  waits a round trip between the two.
 - **More sessions than a server allows** (sshd's `MaxSessions` is 10 as shipped): a further SSH connection to it is
   opened by itself, up to four. They count as one, and drop as one.
 - **Host keys**: the first is trusted and shown; another stops everything with `host-key-changed` until he accepts that
@@ -705,24 +711,20 @@ real address shows first. The service alone reads one thing from a title or an O
 
 - Four terminals at most parse at once, 16 KB each, in turns; the one he types in waits for no turn. The SSH channel
   pauses with 128 KB still to parse.
+- **The lines above a kept screen are held packed** (`pack.ts`): xterm takes 12 bytes a cell whatever stands in it. A
+  screen still for a second, or one that has printed for ten, gives up its lines' cells for their text and runs of
+  colour. Whoever touches a line finds its cells again as they were, so a resize, a search and a new window need know
+  nothing of it. It leans on private fields of the pinned xterm; `pack.test.ts` compares every cell.
+- **The cursor blinks by a timer** (`cursorBlink.ts`). xterm's own blink is an endless animation: Chrome drew 60 frames
+  a second for it in an idle window. And while a frame is asked for, Chrome holds what a socket brings after a key until
+  that frame is out (`DeferRendererTasksAfterInput`), so each echo came a frame late. Without the animation nothing asks.
+  Docket leaves the switch alone: it would do the same to every key and press of the whole window, whose answer that
+  hold protects. An animation that never ends, anywhere in the window, brings the hold back.
 - Hidden: nothing is parsed, painted or acked. After a minute its xterm goes; its stream stays.
 - Never make a function beside an xterm and keep it (a ref's reset in an effect's cleanup): it holds the xterm, 8 MB.
 
-Measured 2026-12-24 on the box, load 30, 60 keys, in ms at the median and the 95th centile, less the network:
-
-| | SSH alone | through Docket | drawn in Chrome |
-|---|---|---|---|
-| loopback | 0.7 / 3.6 | 1.5 / 4.8 | 25.5 / 34.9 |
-| the server 40 ms away | 1.1 / 2.9 | 3.0 / 8.2 | 11.2 / 23.7 |
-| ten others print without end | 0.2 / 0.3 | 1.5 / 11.7 | 26.9 / 34.6 hidden, 28.5 / 38.2 all on screen |
-| ten print on the same connection | 0.3 / 0.5 | 2.2 / 9.8 | 26.3 / 32.9 |
-
-A bare xterm that echoes itself is drawn in 8.6 / 16.6. The other 17 ms on loopback are one frame of 60 Hz that Chrome
-holds back: after a key it leaves what a socket brings until the next frame. With
-`--disable-features=DeferRendererTasksAfterInput` the same key is drawn in 8.5 / 17.4. Docket does not set that switch: it is one for the whole window, and 15 decides.
-An open terminal shows 35 ms after its press. Thirty open, 5,000 lines of 120 columns each: the service holds 8.9 MB a
-terminal, Docket's host none, the window 19 MB with one shown, 265 MB just after all thirty were looked at and 19 MB a
-minute later.
+Section 15 has the numbers. An open terminal shows 35 ms after its press. The window holds 19 MB with one shown, 265 MB
+just after thirty were looked at and 19 MB a minute later.
 
 **tmux** was proved with a stand-in: the box has none. A session is joined again with `reconnect` while someone looks.
 
@@ -741,7 +743,8 @@ home on the stream sockets' own path, with a one-use ticket the call carried (`u
   the service's stream as now, asks that computer through `farLeg` with an op of its own in `FarArgsSchema` (the push's
   fields and `up`), and joins the two. The Mac judges the path itself before it opens it.
 - `send` answers false with 4 MiB unsent and `onDrain` says when there is room; a `file`'s own acks bound the rest.
-- A terminal goes this way whole (`attachFar`, `sendTerminal`). When that computer drops, the window's socket closes as
+- A terminal goes this way whole (`attachFar`, `sendTerminal`), unless it goes straight ("Home, and servers another
+  computer reaches"). When that computer drops, the window's socket closes as
   "away" and it asks again until the computer is back. Proved on a pair of hosts with real sockets (`host.test.ts`).
 
 ### 5. Files engine
@@ -1255,7 +1258,9 @@ push merged by its `rev`, asked again after a gap), and the answer to an act tha
 
 ### 15 to 17. Proofs
 
-- **15, speed**: `scripts/e2e-servers-speed.ts`: each row of the table above on test servers and the delay proxy.
+- **15, speed**: `scripts/e2e-servers-speed.ts` measures the rows of "Speed budgets" on test servers and the delay proxy,
+  beside `ssh`, `scp` and `sftp` on the same links and, with `--old <checkout>`, beside another tree by turns.
+  `bun run perf --family servers` holds the budgets that load cannot fail (`scripts/perf/servers.ts`).
 - **16, safety**: attacked by hand on 2026-12-25; each attack that worked is a test beside the code. Below.
 - **17, the whole walk**: `scripts/e2e-servers.ts`: a box and a Mac, a Docket restart and an update with a terminal
   open, a Mac-reached server, two windows and a thread on one terminal.
