@@ -3,7 +3,7 @@ import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { boxProtection, openSecretStore, safeStorageProtection, type Protection, type SafeStorageLike } from './secretStore'
+import { boxProtection, openSecretStore, safeStorageProtection, windowsKeyKept, type Protection, type SafeStorageLike } from './secretStore'
 
 const SECRET = 'correct horse battery staple'
 let dir: string
@@ -52,6 +52,19 @@ describe('the sealed store', () => {
     expect(() => store(safeStorageProtection(keychain('me', false), 'darwin')).set('key:a', Buffer.from(SECRET), true)).toThrow(/the Keychain is not open/)
     expect(() => store(safeStorageProtection(keychain('me', false), 'win32')).set('key:a', Buffer.from(SECRET), true)).toThrow(/Windows/)
     expect(() => store(safeStorageProtection(keychain('me'), 'linux')).set('key:a', Buffer.from(SECRET), true)).toThrow(/no Keychain/)
+  })
+
+  it("keeps nothing on Windows until the key that seals is on the disk, since a kill before that loses all of it", () => {
+    const kept = (): boolean => windowsKeyKept(dir)
+    const s = store(safeStorageProtection(keychain('me'), 'win32', kept))
+    const states = [null, '', '{"os_crypt":{}}', '{"os_crypt":{"encrypted_key":""}}']
+    for (const state of states) {
+      if (state !== null) writeFileSync(join(dir, 'Local State'), state)
+      expect(() => s.set('key:a', Buffer.from(SECRET), true)).toThrow(/its own key is not on the disk yet/)
+    }
+    writeFileSync(join(dir, 'Local State'), '{"os_crypt":{"encrypted_key":"RFBBUEkB"}}')
+    s.set('key:a', Buffer.from(SECRET), true)
+    expect(s.get('key:a')?.toString()).toBe(SECRET)
   })
 
   it('says so when the folder came from another computer, seals anew there, and opens the old again at home', () => {

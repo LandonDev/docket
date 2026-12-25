@@ -23,6 +23,12 @@ export const SERVICE_FEATURES: readonly string[] = ['each', 'ended', 'asks', 'li
 export const SERVICE_FLAG = '--docket-servers'
 export const SERVICE_DIR_ENV = 'DOCKET_SERVERS_DIR'
 export const SERVICE_SOCKET_ENV = 'DOCKET_SERVERS_SOCKET'
+/**
+ * How the service ends when Windows' own key was not on the disk yet (keys/secretStore.ts `windowsKeyKept`): Docket
+ * starts it again at once, with the variable set, so it never goes round twice.
+ */
+export const SERVICE_AGAIN_EXIT = 75
+export const SERVICE_AGAIN_ENV = 'DOCKET_SERVERS_AGAIN'
 /** The service's file as built, under `out/`. */
 export const SERVICE_FILE = 'main/serversServiceProcess.js'
 

@@ -44,12 +44,27 @@ export interface SafeStorageLike {
   decryptString(sealed: Buffer): string
 }
 
-/** A Mac's Keychain or a PC's DPAPI. On Linux `safeStorage` may seal with a fixed password, so there it is refused. */
-export function safeStorageProtection(store: SafeStorageLike, platform: NodeJS.Platform = process.platform): Protection {
+/**
+ * On Windows `safeStorage` seals with a key of its profile's, which DPAPI wraps, and Chromium writes that key down ten
+ * seconds after it made it, or as the process ends. A service that was killed before, by a crash or by Docket's own
+ * installer, left keys that nothing could open (seen on Windows 11, 2026-12-25).
+ */
+export function windowsKeyKept(profile: string): boolean {
+  try {
+    const key = (JSON.parse(readFileSync(join(profile, 'Local State'), 'utf8')) as { os_crypt?: { encrypted_key?: unknown } }).os_crypt?.encrypted_key
+    return typeof key === 'string' && key.length > 0
+  } catch {
+    return false
+  }
+}
+
+/** A Mac's Keychain or a PC's DPAPI. On Linux `safeStorage` may seal with a fixed password, so there it is refused. `kept`: whether what seals is on the disk. */
+export function safeStorageProtection(store: SafeStorageLike, platform: NodeJS.Platform = process.platform, kept: () => boolean = () => true): Protection {
   return {
     refusal: () => {
       if (platform !== 'darwin' && platform !== 'win32') return 'this computer has no Keychain'
-      return store.isEncryptionAvailable() ? null : platform === 'darwin' ? 'the Keychain is not open' : 'Windows did not offer its protection'
+      if (!store.isEncryptionAvailable()) return platform === 'darwin' ? 'the Keychain is not open' : 'Windows did not offer its protection'
+      return kept() ? null : 'its own key is not on the disk yet. Try again in a few seconds'
     },
     wrap: (key) => store.encryptString(key.toString('base64')),
     unwrap: (wrapped) => Buffer.from(store.decryptString(wrapped), 'base64')

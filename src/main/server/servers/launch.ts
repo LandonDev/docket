@@ -2,7 +2,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { codeFeature, SERVICE_DIR_ENV, SERVICE_FLAG, SERVICE_SOCKET_ENV } from '@shared/servers/service'
+import { codeFeature, SERVICE_AGAIN_ENV, SERVICE_AGAIN_EXIT, SERVICE_DIR_ENV, SERVICE_FLAG, SERVICE_SOCKET_ENV } from '@shared/servers/service'
 import { namedHome, SSH_AGENT_ENV, SSH_HOME_ENV, SSH_PROGRAM_ENV } from '../../servers/openssh/config'
 import type { ServiceRuntime } from './link'
 import type { ServicePlace } from './place'
@@ -59,28 +59,31 @@ export function serviceRuntime(o: LaunchOptions): ServiceRuntime | undefined {
   }
   if (place.by === 'unit') return runtime
   const pidFile = join(place.dir, 'service.pid')
+  const launch = (again: boolean): void => {
+    mkdirSync(place.dir, { recursive: true, mode: 0o700 })
+    const log = join(place.dir, 'service.log')
+    let size = 0
+    try {
+      size = statSync(log).size
+    } catch {
+      // the first start
+    }
+    const out = openSync(log, size > LOG_MAX ? 'w' : 'a', 0o600)
+    try {
+      // its own process group and no pipe to this one: Docket's end, a crash or an update of its code ends nothing of it
+      const child = spawn(o.program, [...o.args, SERVICE_FLAG], { detached: true, stdio: ['ignore', out, out], env: { ...serviceEnv(o.env ?? process.env, place, o.tree ?? undefined), ...(again ? { [SERVICE_AGAIN_ENV]: '1' } : {}) }, windowsHide: true })
+      child.on('error', (err) => console.log(`[servers] the service did not start: ${err.message}`))
+      // its first start on Windows: it made the key that seals its keys, and ended to have it written down
+      child.once('exit', (code) => void (code === SERVICE_AGAIN_EXIT && !again && launch(true)))
+      child.unref()
+      if (child.pid) writeFileSync(pidFile, String(child.pid), { mode: 0o600 })
+    } finally {
+      closeSync(out)
+    }
+  }
   return {
     ...runtime,
-    launch: () => {
-      mkdirSync(place.dir, { recursive: true, mode: 0o700 })
-      const log = join(place.dir, 'service.log')
-      let size = 0
-      try {
-        size = statSync(log).size
-      } catch {
-        // the first start
-      }
-      const out = openSync(log, size > LOG_MAX ? 'w' : 'a', 0o600)
-      try {
-        // its own process group and no pipe to this one: Docket's end, a crash or an update of its code ends nothing of it
-        const child = spawn(o.program, [...o.args, SERVICE_FLAG], { detached: true, stdio: ['ignore', out, out], env: serviceEnv(o.env ?? process.env, place, o.tree ?? undefined), windowsHide: true })
-        child.on('error', (err) => console.log(`[servers] the service did not start: ${err.message}`))
-        child.unref()
-        if (child.pid) writeFileSync(pidFile, String(child.pid), { mode: 0o600 })
-      } finally {
-        closeSync(out)
-      }
-    },
+    launch: () => launch(false),
     kill: () => {
       let pid = 0
       try {

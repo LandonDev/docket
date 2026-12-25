@@ -1,7 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
+import { SERVICE_AGAIN_ENV, SERVICE_AGAIN_EXIT } from '@shared/servers/service'
 import { bundleServersService } from '../../../../scripts/lib/serversServiceBuild'
 import { serviceRuntime } from './launch'
 import { ServiceLink } from './link'
@@ -61,3 +62,19 @@ it.skipIf(process.platform === 'win32')('starts the real service, finds it again
   third.endForInstall()
   await expect.poll(() => alive(last), { timeout: 10_000 }).toBe(false)
 }, 60_000)
+
+// Windows' first start: it ends to have its key written down, is started again at once, and goes round no second time.
+it.skipIf(process.platform === 'win32')('starts a service again that ended for it, once', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsl-'))
+  ends.push(() => rmSync(root, { recursive: true, force: true }))
+  const file = join(root, 'service.js')
+  const said = join(root, 'said')
+  writeFileSync(file, `require('fs').appendFileSync(${JSON.stringify(said)}, (process.env.${SERVICE_AGAIN_ENV} ?? '0') + process.pid + '\\n'); process.exit(${SERVICE_AGAIN_EXIT})`)
+  const place = servicePlace({ platform: process.platform, headless: false, hisData: false, userData: root })
+  serviceRuntime({ place, program: process.execPath, args: [file], file })!.launch()
+  const starts = (): string[] => (existsSync(said) ? readFileSync(said, 'utf8').trim().split('\n') : [])
+  await expect.poll(starts, { timeout: 10_000 }).toHaveLength(2)
+  await new Promise((r) => setTimeout(r, 500))
+  expect(starts().map((s) => s[0])).toEqual(['0', '1'])
+  expect(readFileSync(join(place.dir, 'service.pid'), 'utf8')).toBe(starts()[1].slice(1))
+}, 20_000)
