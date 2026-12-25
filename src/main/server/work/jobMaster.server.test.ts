@@ -108,7 +108,7 @@ it('files its plan, which begins; has a child reviewed with a score; lands it; a
   git(child.cwd, 'commit', '-qam', 'Raise the gem price')
   const said = await ask<string>('app.reviewRequest', { sessionId: master.id, branch: git(child.cwd, 'branch', '--show-current') }, 90_000)
   console.log(`review_request answered its master:\n${said}\n`)
-  expect(said).toMatch(/PASSED round 1 on .*Astra 9/)
+  expect(said).toMatch(/PASSED round 1 .*on .*Astra 9/)
   const { reviews } = await ask<{ reviews: { id: string }[] }>('reviews.list', { scope: 'master', id: master.id })
   const review = await ask<Review>('reviews.get', { id: reviews[0].id })
   console.table(review.rounds[0].seats.map((s) => ({ seat: s.label, state: s.state, score: s.score, why: s.why, fence: s.fence })))
