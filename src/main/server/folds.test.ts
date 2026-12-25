@@ -302,6 +302,7 @@ describe('warm-up off the loop', () => {
     await reg.whenFoldWarm('a')
     expect(reads).not.toHaveBeenCalled()
     expect(walks).not.toHaveBeenCalled()
+    reg.flushFolds()
     expect(outputs(store.getFold('a'))).toEqual(outputs(reference('a')))
   })
 

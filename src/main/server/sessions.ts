@@ -142,12 +142,10 @@ export const PAUSED_TREE_REFUSAL = 'its tree is paused'
 
 export const CONTINUE_AFTER_COMPACT = 'the conversation outgrowing its context window; it has just been compacted to make room'
 
-/** How long a delta-only stream may run before its fold watermark lands. */
+/** How long a fold's watermark may lag its log on disk while no output of it moved. */
 const FOLD_LAND_MS = 10_000
 /** The account provider whose picture says when a thread's limit lifts. */
 const limitProviderOf = (meta: Pick<SessionMeta, 'provider' | 'model'>): AccountProvider | null => pickedProviderOf(meta.provider, meta.model)
-const isDelta = (event: AgentEvent): boolean =>
-  (event.type === 'assistant-text' || event.type === 'thinking') && event.delta
 import {
   WORKSPACE_NAME_MAX,
   type ProjectCleanup,
@@ -1569,9 +1567,9 @@ export class SessionRegistry {
    *  persisted session_folds rows, loaded once at construction and kept
    *  current by append(). list() reads these and never the event log. */
   private folds = new Map<string, FoldRow>()
-  /** Sessions whose in-memory fold is ahead of its stored row: a streamed
-   *  delta moves only the watermark, so the write waits for the next
-   *  non-delta event or the timer instead of running once per token. */
+  /** Sessions whose in-memory fold is ahead of its stored row: most rows
+   *  move only the watermark, so the write waits for the next row that
+   *  moves an output or the timer instead of committing once per row. */
   private foldDirty = new Set<string>()
   private foldTimer: ReturnType<typeof setTimeout> | null = null
   /** The richer in-memory task fold (list, call bookkeeping, turn state)
@@ -2509,11 +2507,13 @@ export class SessionRegistry {
     if (!this.foldTimer) this.foldTimer = setTimeout(() => this.flushFolds(), FOLD_LAND_MS)
   }
 
-  /** Write every deferred fold row now in a single SQLite transaction. */
+  /** Write every deferred fold row now in a single SQLite transaction, after the rows they folded: a stored fold
+   *  never stands ahead of its log. */
   flushFolds(): void {
     if (this.foldTimer) clearTimeout(this.foldTimer)
     this.foldTimer = null
     if (this.foldDirty.size === 0) return
+    this.store.flushEvents()
     const batch: FoldRow[] = []
     for (const id of this.foldDirty) {
       const fold = this.folds.get(id)
@@ -2542,8 +2542,8 @@ export class SessionRegistry {
   /**
    * The in-memory task fold, or null while it is being read. A session first
    * appended to in this process starts from its stored fold row: when the row
-   * and its task snapshot stand at the log's last row (the usual case: every
-   * non-delta append writes them) the fold is warm at once, with no read. A
+   * and its task snapshot stand at the log's last row (a turn that ended before
+   * a clean stop) the fold is warm at once, with no read. A
    * row behind the log, or none, is caught up off the loop (warmFold): the
    * rows through the log's last seq now are read on the reader worker, and
    * every row appended from here on waits in `warming` and folds in after
@@ -11085,11 +11085,13 @@ export class SessionRegistry {
         failure: afterFailure,
         todo: snapshot ? serializeTodo(warm, row.seq) : (prev.todo ?? null)
       }
-      // A streamed delta changes no fold output, only the watermark: it
-      // waits for the next non-delta event (a tool call, a status) or the
-      // timer, so a token stream costs no fold writes.
-      if (tasksMoved || goalMoved || recoveryMoved || failureMoved || !isDelta(event)) this.putFold(next)
-      else this.deferFold(next)
+      // Nearly every row changes no fold output, only the watermark and the
+      // task snapshot, which says its own seq: those wait for the timer, and
+      // after a crash the boot sweep reads the log again. A moved output
+      // (what the sidebar shows) lands in the transaction of the row that
+      // moved it, so neither is ever stored without the other.
+      this.deferFold(next)
+      if (tasksMoved || goalMoved || recoveryMoved || failureMoved) this.store.flushEvents(() => this.putFold(next))
     } else this.warming.get(sessionId)?.live.push(row)
     // A finished first turn upgrades the sliced-first-message title to a
     // generated one (fire-and-forget; the slice stays if the call fails).
@@ -14466,6 +14468,8 @@ export class SessionRegistry {
     for (const id of [...this.heldQuestions.keys()]) this.dropHeldQuestions(id)
     await Promise.allSettled([...this.handles.values()].map((h) => h.dispose()))
     this.handles.clear()
+    // The rows the harnesses wrote on their way out.
+    this.flushFolds()
     // The harnesses took their calls with them.
     this.runsInFlight.clear()
     this.callTasks.clear()

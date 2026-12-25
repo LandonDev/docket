@@ -3734,11 +3734,13 @@ export class Store {
   /** Write a batch of fold rows in one SQLite transaction (flushFolds). */
   putFolds(folds: readonly FoldRow[]): void {
     if (folds.length === 0) return
-    if (folds.length === 1) {
-      this.putFold(folds[0]!)
-      return
+    try {
+      this.db.exec('BEGIN')
+    } catch (error) {
+      // Closed under the timer: the folds stand behind their logs, and the next boot reads the rest.
+      if ((error as NodeJS.ErrnoException).code === 'ERR_INVALID_STATE') return
+      throw error
     }
-    this.db.exec('BEGIN')
     try {
       for (const fold of folds) this.putFold(fold)
       this.db.exec('COMMIT')

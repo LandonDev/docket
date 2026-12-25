@@ -1970,7 +1970,10 @@ export async function startServer(
         self: isHeadless() ? 'box' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver',
         turnedOn: !!asker.environmentId && fenceOpen.of(asker.environmentId)
       }),
-    flush: () => store.flushEvents()
+    flush: () => {
+      registry.flushFolds()
+      store.flushEvents()
+    }
   })
   sessionMover.thawStale()
   const peerCalls = new PeerCalls(environmentId)
@@ -9721,6 +9724,7 @@ export async function startServer(
       // deletes the WAL only when it is the last connection.
       await reader.stop()
       await checkpointWorker.stop()
+      registry.flushFolds()
       store.flushEvents()
       db.close()
     }

@@ -268,7 +268,10 @@ What keeps SQLite off the loop and a long thread off an agent's tool call. The n
   `delta: true`) now waits up to 500 ms or 512 rows (db.ts `PIECE_FLUSH_MS`, `PIECE_FLUSH_ROWS`; raised from 40 ms / 64 rows
   so many concurrent streaming threads share leaf pages per transaction); any other row
   lands on the next tick and takes the waiting pieces with it, and every read flushes first, so no reader sees a
-  gap. Deferred fold watermarks commit in one transaction every 10 s (`Store.putFolds`, sessions.ts `FOLD_LAND_MS`).
+  gap. A thread's fold row lands with the row that moves one of its outputs (tally, goal, error), in that
+  row's transaction; every other row moves only the watermark, and those commit together every 10 s
+  (`Store.putFolds`, sessions.ts `FOLD_LAND_MS`). After a crash the
+  boot sweep reads those threads' logs again; no output it finds stored is wrong.
   The checkpoint worker waits for 8,000 frames (dbWorkers.ts `CHECKPOINT_FRAMES`; 20,000 is still "behind") and backs off
   from 100 ms to 1 s when the WAL is quiet (`CHECKPOINT_IDLE_POLL_MS`).
   The initial 40 ms / 64-row setting (2026-12-10, 20 threads streaming for 20 s) cut 4,626–5,605 transactions at
