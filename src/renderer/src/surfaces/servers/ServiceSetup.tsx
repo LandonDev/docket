@@ -1,5 +1,5 @@
 /** What this computer needs before Servers works: one line and its one act (docs/agents/servers.md "The process"). */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ServersServiceState } from "@shared/contract-servers";
 import { ErrorLine } from "../../chrome/ConfirmDialog";
 import { BusyLabel, Button } from "../../components/ui/button";
@@ -24,6 +24,13 @@ export function setupFace(why: string | null, on: { name: string; headless: bool
 export function ServiceSetup({ env, service, call }: { env: string; service: ServersServiceState; call: ServersPartProps["call"] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // home looks for its service only when it is asked: here, and as he comes back from the terminal he set it up in. The page then turns by home's push.
+  useEffect(() => {
+    const ask = () => void call("servers.state", {}).catch(() => undefined);
+    ask();
+    window.addEventListener("focus", ask);
+    return () => window.removeEventListener("focus", ask);
+  }, [call]);
   const setUp = () => {
     setBusy(true);
     setError(null);

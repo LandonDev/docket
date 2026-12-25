@@ -118,4 +118,11 @@ describe('the unit', () => {
     expect(update).toMatch(/docket-servers-update "\$built_version" \|\| /)
     expect(read('restic-backup.sh')).toContain('"$servers/backup"')
   })
+
+  it('brings the snapshot script before the box-update and box-backup that call it', () => {
+    const at = (name: string): number => stage.indexOf(`put /usr/local/sbin/${name} `)
+    expect(at('box-sqlite-snapshot')).toBeGreaterThan(0)
+    expect(at('box-sqlite-restore')).toBeGreaterThan(0)
+    expect(at('box-sqlite-snapshot')).toBeLessThan(Math.min(at('box-backup'), at('box-update')))
+  })
 })

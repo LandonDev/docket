@@ -434,6 +434,17 @@ describe("setting the service up", () => {
     expect(call).toHaveBeenCalledWith("servers.service.restart", {});
     await waitFor(() => expect(document.body.textContent).toMatch(/no room/i));
   });
+
+  it("looks for the service as it opens and as he comes back to the window", () => {
+    const call = vi.fn().mockResolvedValue({});
+    const { unmount } = render(<ServiceSetup env="env_box" service={{ state: "absent", why: null, build: null, updateWaits: false, startedAt: null }} call={call as never} />);
+    expect(call.mock.calls).toEqual([["servers.state", {}]]);
+    fireEvent.focus(window);
+    expect(call).toHaveBeenCalledTimes(2);
+    unmount();
+    fireEvent.focus(window);
+    expect(call).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("his ssh config", () => {

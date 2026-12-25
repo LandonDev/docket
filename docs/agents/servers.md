@@ -135,7 +135,9 @@ An isolated copy (`TEMP_CODE_USER_DATA`) has a service of its own in its own fol
 socket.
 
 **On the box until root installs the unit** the feature says it is not set up and stores no key. There is no fallback
-that keeps a key as `agents`. No thread installs it: `sudo` is his.
+that keeps a key as `agents`. No thread installs it unless he says so: `sudo` is his. The page looks again as it opens
+and as he comes back to the window, so it turns by itself once the unit runs. Stage 86 also brings the snapshot and
+restore scripts of its release, since the box-update it installs calls the snapshot with an argument older ones refuse.
 
 **The unit** has `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp`, no view of `/srv`, no
 capability, `LimitCORE=1` (at 0 the kernel still hands a core, keys and all, to a program such as Ubuntu's apport), `UMask=0077`, `Group=agents` (for the socket alone; its folder is 0700), `Restart=always`, at

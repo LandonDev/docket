@@ -89,7 +89,10 @@ EOF
 if ((FILE_CHANGED)); then systemctl daemon-reload; changed 'docket-servers unit loaded'; fi
 systemd-analyze verify /etc/systemd/system/docket-servers.service
 
-# -- what lives elsewhere and knows of it: the nightly backup takes its folder, box-update brings its newer code.
+# -- what lives elsewhere and knows of it: the nightly backup takes its folder, box-update brings its newer code. Both
+#    call the snapshot script of their own release, so it comes first: an older one refuses box-update's third argument.
+put /usr/local/sbin/box-sqlite-snapshot 750 < "$BOX_DIR/sqlite-snapshot.sh"
+put /usr/local/sbin/box-sqlite-restore 755 < "$BOX_DIR/sqlite-restore.py"
 put /usr/local/sbin/box-backup 750 < "$BOX_DIR/restic-backup.sh"
 put /usr/local/sbin/box-update 755 < "$BOX_DIR/box-update.sh"
 
