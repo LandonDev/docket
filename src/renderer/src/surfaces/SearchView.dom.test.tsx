@@ -28,6 +28,7 @@ const h = vi.hoisted(() => {
     listProjectFiles: vi.fn(),
     recentFiles: [] as string[],
     metaListeners: new Set<() => void>(),
+    namedBy: vi.fn(async (_env: string, _ids: string[]): Promise<void> => {}),
     metas: [
       { id: "s-local", environmentId: "local", parentId: null, archived: false, cwd: "/Users/me/app", provider: "claude", title: "Gateway trace", updatedAt: 5 },
       { id: "s-box", environmentId: "env_box", parentId: null, archived: false, cwd: "/work/app", provider: "codex", title: "Box thread", updatedAt: 6 },
@@ -54,7 +55,7 @@ vi.mock("../lib/tcserver/store", async () => {
     return () => h.metaListeners.delete(l);
   };
   return {
-    sessionStore: { metaOf: (id: string) => h.metas.find(m => m.id === id), get: () => undefined, metas: () => h.metas, getSnapshot: () => [], onMetaChange: subscribe },
+    sessionStore: { metaOf: (id: string) => h.metas.find(m => m.id === id), get: () => undefined, metas: () => h.metas, getSnapshot: () => [], onMetaChange: subscribe, namedBy: h.namedBy },
     useServerSessions: () => [],
     useSessionMetas: () => useSyncExternalStore(subscribe, () => h.metas),
   };
@@ -653,6 +654,40 @@ describe("SearchView across hosts", () => {
     expect(messages[0].textContent).not.toMatch(/##|\*\*/);
     expect(messages[0].querySelector("[data-more]")?.textContent).toBe("+2 more");
     expect(messages[0].textContent?.match(/Box thread/g)).toHaveLength(1);
+    view.unmount();
+  });
+
+  it("a hit in an archived thread is a row once its computer named the thread, and holds no other row back", async () => {
+    const before = h.metas;
+    let answer = () => {};
+    h.namedBy.mockImplementation((env, ids) => {
+      if (env !== "env_box") return Promise.resolve();
+      expect(ids).toEqual(["s-old", "s-agent", "s-gone"]);
+      return new Promise<void>((resolve) => {
+        answer = () => {
+          const old = { ...before[1], id: "s-old", archived: true, title: "Old plan" };
+          h.metas = [...before, old, { ...old, id: "s-agent", parentId: "s-old" } as unknown as typeof old];
+          resolve();
+        };
+      });
+    });
+    h.invokeOn.mockImplementation((env: string, method: string) =>
+      Promise.resolve({
+        hits:
+          method === "search_sessions" && env === "env_box"
+            ? ["s-box", "s-old", "s-old", "s-agent", "s-gone"].map((sessionId, i) => ({ sessionId, seq: i, role: "assistant", snippet: `the gateway in ${sessionId}`, ts: 1, rank: i - 9 }))
+            : [],
+        truncated: false,
+      }),
+    );
+    const view = render(<SearchView open cwd="/Users/me/app" recents={recents} {...props()} />);
+    await search(view, "gateway type:thread");
+    const messages = () => rows(view).filter((row) => row.dataset.kind === "message").map((row) => row.textContent);
+    expect(messages()).toEqual([expect.stringContaining("Box thread")]);
+    await act(async () => answer());
+    expect(messages()).toEqual([expect.stringContaining("Box thread"), expect.stringContaining("Old plan")]);
+    h.metas = before;
+    h.namedBy.mockReset().mockResolvedValue(undefined);
     view.unmount();
   });
 
