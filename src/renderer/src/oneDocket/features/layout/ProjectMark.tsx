@@ -26,6 +26,11 @@ export const projectLook = (group: WorkspaceGroup) => {
 };
 
 const copiesOf = (group: WorkspaceGroup, repo: boolean) => repo && group.kind === "code" ? [group.leader, ...group.copies] : NONE_ROWS;
+// A repo's copies come with the catalog, their images apart from it.
+const onIcons = (listener: () => void) => {
+  const offs = [workspaceStore.subscribe(listener), workspaceStore.subscribeIcons(listener)];
+  return () => offs.forEach((off) => off());
+};
 const reachable = (id: string) => !!workspaceStore.linkOfWorkspace(id);
 const iconOf = (group: WorkspaceGroup, repo: boolean) =>
   projectIcon(copiesOf(group, repo), workspaceStore.getSnapshot().icons, reachable);
@@ -49,8 +54,8 @@ export function ProjectMark({ group, size = "md", repoImage = false, className }
   useTabGroupLogos();
   const repo = repoImage || !look.mascotName;
   // One arriving image draws its own mark again and no other.
-  const icon = useSyncExternalStore(workspaceStore.subscribe, () => iconOf(group, repo).icon);
-  const ask = useSyncExternalStore(workspaceStore.subscribe, () => iconOf(group, repo).ask);
+  const icon = useSyncExternalStore(onIcons, () => iconOf(group, repo).icon);
+  const ask = useSyncExternalStore(onIcons, () => iconOf(group, repo).ask);
   useEffect(() => {
     if (ask) workspaceStore.icon(ask);
   }, [ask]);
