@@ -604,7 +604,7 @@ describe('threads across a workspace link, on two hosts', () => {
       expect(child.cwd).not.toBe(code.path)
       expect(child.cwd).not.toBe(far.cwd)
       expect(agentsOf(box).children(thread.id).map((c) => c.fenced)).toEqual([true, true])
-      for (const h of [box, mac]) { h.threads.close(); await h.registry.close(); hosts.delete(h.id); await rm(h.dir, { recursive: true, force: true }) }
+      for (const h of [box, mac]) { h.threads.close(); await h.registry.close(); hosts.delete(h.id); await rm(h.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) }
     }
   }, 60_000)
 
