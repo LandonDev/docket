@@ -24,7 +24,8 @@ fi
 # Files' previews are pictures made again on demand (docs/agents/work-files.md "Previews"): never backed up.
 # Since the move to Docket's names (docket-move.sh) the real folders are docket-*; restic keeps the old names as links.
 # The copies before each update are for a restore on this machine: the nightly copy, taken by the backup itself, is the one sent away.
-for path in /srv/agents/backups/pre-update /srv/agents/temp-code-data/work-files/previews /srv/agents/temp-code-data/work-files/preview-scratch \
+# What `next dev` builds is made again at its next start, and its files come and go while restic reads.
+for path in '**/.next/dev' /srv/agents/backups/pre-update /srv/agents/temp-code-data/work-files/previews /srv/agents/temp-code-data/work-files/preview-scratch \
   /srv/agents/docket-builds /srv/agents/docket-data/work-files/previews /srv/agents/docket-data/work-files/preview-scratch; do
   if ! grep -qxF "$path" /etc/restic/excludes; then
     printf '%s\n' "$path" >> /etc/restic/excludes
