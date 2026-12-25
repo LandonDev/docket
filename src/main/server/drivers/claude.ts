@@ -1817,8 +1817,10 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
             parentCallId,
             display: toolDisplay(block.name, block.input)
           }
-          // The stream mostly sent this call a moment ago. The CLI may have changed it since (a Bash's leading
-          // cd, an Edit's replace_all): then this row is the one that counts.
+          // The CLI sends this message a few ms before the stream's own stop of the block, and what it says is what
+          // runs (a Bash without its leading cd): close the block, so the stop sends no second copy. Where the stop
+          // came first, only a copy that differs is sent.
+          for (const [key, t] of state.toolInput) if (t.callId === block.id) state.toolInput.delete(key)
           if (state.sentCalls.get(block.id) !== JSON.stringify(call)) emit(call)
           state.sentCalls.delete(block.id)
           // A tool input naming a live task (TaskOutput, TaskStop, a Read

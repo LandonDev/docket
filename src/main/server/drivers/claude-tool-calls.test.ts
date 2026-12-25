@@ -15,9 +15,10 @@ vi.mock('./display', async (real) => {
 const { handleMessage, newStreamState } = await import('./claude')
 
 /**
- * A finished tool call comes twice over the SDK stream: once its input is
- * complete, and again in the whole assistant message. An equal copy is not
- * sent on; one that differs in any field is, and the last row counts.
+ * A finished tool call comes twice over the SDK stream: in the whole assistant
+ * message, and at its block's stop. The CLI sends the message first, and then
+ * the stop sends nothing. The other order holds too: an equal copy is not sent
+ * on; one that differs in any field is, and the last row counts.
  */
 
 let events: AgentEvent[]
@@ -38,11 +39,15 @@ beforeEach(() => {
 
 const feed = (m: Record<string, unknown>): void => handleMessage(ctx, state, m as unknown as SDKMessage)
 const stream = (event: Record<string, unknown>): void => feed({ type: 'stream_event', event, parent_tool_use_id: null })
-/** One call's block over the stream: its start, its input in one piece, its stop. */
-const streamed = (id: string, name: string, json: string, index = 0): void => {
+/** One call's block over the stream, up to its stop: its start, its input in one piece. */
+const opened = (id: string, name: string, json: string, index = 0): void => {
   stream({ type: 'content_block_start', index, content_block: { type: 'tool_use', id, name } })
   stream({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: json } })
-  stream({ type: 'content_block_stop', index })
+}
+const stop = (index = 0): void => stream({ type: 'content_block_stop', index })
+const streamed = (id: string, name: string, json: string, index = 0): void => {
+  opened(id, name, json, index)
+  stop(index)
 }
 const whole = (calls: { id: string; name: string; input: unknown }[], parent: string | null = null): void =>
   feed({
@@ -53,6 +58,26 @@ const whole = (calls: { id: string; name: string; input: unknown }[], parent: st
 const result = (): void => feed({ type: 'result', subtype: 'success', total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 } })
 /** The stored rows that carry a call's whole input: no start, no live preview. */
 const finished = () => events.flatMap((e) => (e.type === 'tool-call' && !e.partial && e.input !== undefined ? [{ id: e.callId, input: e.input }] : []))
+
+it.each([
+  ['the same input', { command: 'ls' }],
+  ['an input the CLI changed', { command: 'cd /repo && ls' }]
+])("a whole message before the block's stop, with %s, is the call's one full row", (_, before) => {
+  opened('t1', 'Bash', JSON.stringify(before))
+  whole([{ id: 't1', name: 'Bash', input: { command: 'ls' } }])
+  stop()
+  expect(finished()).toEqual([{ id: 't1', input: { command: 'ls' } }])
+  expect([state.toolInput.size, state.sentCalls.size]).toEqual([0, 0])
+})
+
+it("a whole message closes its own call's block and no other", () => {
+  opened('t1', 'Bash', '{"command":"ls"}', 0)
+  opened('t2', 'Bash', '{"command":"pwd"}', 1)
+  whole([{ id: 't1', name: 'Bash', input: { command: 'ls' } }])
+  stop(0)
+  stop(1)
+  expect(finished()).toEqual([{ id: 't1', input: { command: 'ls' } }, { id: 't2', input: { command: 'pwd' } }])
+})
 
 it('a call whose whole message says the same input is one full row', () => {
   const input = { command: 'ls', description: 'List' }
