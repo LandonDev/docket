@@ -1175,8 +1175,14 @@ build thread that names no computer and no need is placed by the app, not by the
   stays on itself when the box does not answer.
 - **The pick.** `pickHost` with `balance`: his order, and where he set none `defaultOrder` (a computer with no
   screen first, the box; then those he is not at; then the one he is at; no name is written anywhere). The first
-  that is open (a free slot and nothing tight, host-load.md "Tight, measured"). Each pick counts against that
-  computer's free slots while its `threads` fact still carries the stamp it had at the pick (a minute at most,
+  that is open (a free slot and nothing tight, host-load.md "Tight, measured") and runs fewer threads than it has
+  cores (`coresTaken`): load and memory are read after a burst has landed, a count of threads before it. Every open
+  one past that line: the first that was given no start within the minute, so none is filled on a load read before the
+  burst; with none left the start stays where it was asked. Tight is read here from the numbers of the newest report
+  alone (`openNow`), though a computer calls itself tight only once two reads agree. A computer not heard from in 90 s
+  (`HEARD_WITHIN_MS`: each says it is alive once a minute) reads as down, by the clock of the host that wrote the
+  table: one that fell off the network keeps its link "up" until its socket ends. Each pick counts as a
+  thread running on that computer, and against its free slots, while its `threads` fact still carries the stamp it had at the pick (a minute at most,
   `PICKED_KEPT_MS`; the stamp is that computer's clock and is compared only with itself), so a burst of starts in one
   turn does not land on one stale "free". None open: no pick, and the start stays where it was asked, where the
   running cap may hold it; its answer's `placed` says why it was not spread ("this computer: no computer of his is
@@ -1214,7 +1220,7 @@ build thread that names no computer and no need is placed by the app, not by the
   answers (`getHostSettings`), so off and then on again reaches every follower; only a set from an older Docket
   leaves it out, and that keeps what is stored.
 
-Tests: `placement.test.ts` ("a batch start placed by load": the night of 2026-12-21, a need beats load, none open,
+Tests: `placement.test.ts` ("a batch start placed by load": the night of 2026-12-21, a thread a core, a need beats load, none open,
 kinds), `crossHostAgents.test.ts` ("placement by load"), `placeBatchStart.test.ts` (which starts, the switch, the
 master's line), `rulesSync.test.ts` (the switch kept), `ThreadDefaults.dom.test.tsx`. 
 
