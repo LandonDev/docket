@@ -375,6 +375,25 @@ export function gitRef(ref: string): string {
   if (!ref || ref.startsWith('-') || ref.includes(':') || /\s/.test(ref)) throw new Error('Invalid ref')
   return ref
 }
+/** Which of `files` (names below `cwd`) HEAD holds, a submodule too. cat-file answers for each by name, a missing one as
+ *  well, so a "no" is git's word and never its silence: throws unless every one is answered. HEAD's tree must say no as
+ *  well, since cat-file calls a submodule missing, and a file whose bytes a partial clone lacks. */
+export async function gitHeadFiles(cwd: string, files: readonly string[]): Promise<Set<string>> {
+  if (!files.length) return new Set()
+  const asks = files.map((file) => `HEAD:./${file}`)
+  const answers = (await run(cwd, ['cat-file', '--batch-check=%(objecttype)'], `${asks.join('\n')}\n`)).toString('utf8').split('\n')
+  if (answers.pop() !== '' || answers.length !== asks.length) throw new Error('git cat-file gave no whole answer')
+  const held = new Set<string>()
+  for (const [i, answer] of answers.entries()) {
+    if (answer === 'blob') held.add(files[i])
+    else if (answer !== `${asks[i]} missing` && !/^[a-z]+$/.test(answer)) throw new Error('git cat-file gave no whole answer')
+  }
+  const rest = files.filter((file) => !held.has(file))
+  // A HEAD with no commit has no tree to ask; that it has none is the status's word.
+  if (!rest.length || wholeStatus(await text(cwd, ['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=no'])).startsWith('# branch.oid (initial)\0')) return held
+  for (const name of (await text(cwd, ['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', ...rest])).split('\0')) if (rest.includes(name)) held.add(name)
+  return held
+}
 export async function gitFileDiff(cwd: string, relative: string, base = 'index'): Promise<GitFileDiff> {
   relative = repoPath(relative)
   gitRef(base)

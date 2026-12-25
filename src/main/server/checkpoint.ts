@@ -1,10 +1,10 @@
 import { execFileBudgeted, statusBudget, withBudget } from './spawnBudget'
 import { lstat, mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, relative as relativePath, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative as relativePath, resolve, sep } from 'node:path'
 import type { CheckpointFile, CheckpointStatus } from '@shared/contract-checkpoint'
 import type { GitChangedFile } from '@shared/contract-fsgit'
-import { gitDiffIndex, gitDirs } from './gitops'
+import { gitDiffIndex, gitDirs, gitHeadFiles } from './gitops'
 
 /**
  * Per-session undo checkpoints (port of the donor's checkpoint.rs).
@@ -30,6 +30,8 @@ import { gitDiffIndex, gitDirs } from './gitops'
  * `status` lists touched paths that still differ from their baseline and
  * counts the `skipped` ones a turn changed, which Undo leaves (`left`);
  * `undo` restores bytes, missing state or HEAD and resets the index entry;
+ * it reads the whole checkout first, and with no whole answer from git it
+ * throws and changes nothing;
  * `keep` advances the baseline (one path) or drops the checkpoint (all).
  *
  * Layout: `<root>/<sessionId>/manifest.json` plus `files/<relative>` blobs.
@@ -231,13 +233,10 @@ export class CheckpointStore {
       if (!manifest) return empty()
       const root = await projectRoot(cwd)
       const dir = this.sessionDir(sessionId)
-      if (relative != null) {
-        // Only what a turn touched: any other path is the person's, or another thread's.
-        if (manifest.touched.has(repoPath(relative))) await restoreOne(dir, root, manifest, repoPath(relative))
-        return this.statusUnlocked(sessionId, cwd)
-      }
-      const changed = await diffFromManifest(dir, root, manifest)
-      for (const file of changed.files) await restoreOne(dir, root, manifest, file.relative)
+      const one = relative == null ? null : repoPath(relative)
+      const plan = await planUndo(dir, root, manifest, one).catch(unchanged(root))
+      await restoreAll(dir, root, manifest, plan)
+      if (one !== null) return this.statusUnlocked(sessionId, cwd)
       await this.drop(sessionId)
       return empty()
     })
@@ -357,7 +356,8 @@ async function diffFromManifest(
   dir: string,
   root: string,
   manifest: Manifest,
-  readIndex: (root: string) => Promise<GitChangedFile[]> = async (r) => (await gitDiffIndex(r)).files
+  readIndex: (root: string) => Promise<GitChangedFile[]>,
+  inHead: (root: string, relatives: string[]) => Promise<Set<string>> = inHeadMany
 ): Promise<CheckpointStatus> {
   const index = await readIndex(root)
   const byRelative = new Map(index.map((file) => [file.relative, file]))
@@ -366,7 +366,7 @@ async function diffFromManifest(
   // (clean against the index, not yet known tracked), not one per file: a
   // status with sixty touched files used to queue sixty spawns behind the
   // app's shared child budget.
-  const head = await inHeadMany(
+  const head = await inHead(
     root,
     [...manifest.touched].filter((relative) => !gitDirty.has(relative) && !manifest.tracked.has(relative) && manifest.files.get(relative) !== 'skipped')
   )
@@ -411,12 +411,41 @@ async function describeChange(root: string, relative: string, git: GitChangedFil
 
 // ── restore ──────────────────────────────────────────────────────────
 
-async function restoreOne(dir: string, root: string, manifest: Manifest, relative: string): Promise<void> {
-  const rel = repoPath(relative)
-  const kind = manifest.files.get(rel)
-  if (kind === 'skipped') return
-  if (kind) return restoreSnapshot(dir, root, rel, kind)
-  return revertNewChange(root, rel)
+/** The words the person reads when git failed before Undo had touched a file. */
+const unchanged = (root: string) => (error: unknown): never => {
+  throw new Error(`Git failed in ${basename(root)}, so nothing there was changed (${error instanceof Error ? error.message : String(error)})`)
+}
+
+interface UndoPlan {
+  /** Back to HEAD, by git. */
+  toHead: string[]
+  /** Back to the person's bytes, or their absence. */
+  toSnapshot: string[]
+  /** Made by the thread: git says HEAD has none of them. */
+  toRemove: string[]
+}
+
+/** What Undo does, of every file the thread changed or of `one`, from whole answers of git's alone; it changes nothing. */
+async function planUndo(dir: string, root: string, manifest: Manifest, one: string | null): Promise<UndoPlan> {
+  const index = await wholeIndex(root)
+  const inRepo = (await gitDirs(root)) !== null
+  const headFiles = async (r: string, relatives: string[]): Promise<Set<string>> => (inRepo ? gitHeadFiles(r, relatives) : new Set())
+  const changed = (await diffFromManifest(dir, root, manifest, async () => index, headFiles)).files.map((file) => file.relative)
+  const paths = one === null ? changed : changed.filter((relative) => relative === one)
+  const toSnapshot = paths.filter((relative) => manifest.files.has(relative))
+  const others = paths.filter((relative) => !manifest.files.has(relative))
+  const head = await headFiles(root, others)
+  return { toHead: others.filter((relative) => head.has(relative)), toSnapshot, toRemove: others.filter((relative) => !head.has(relative)) }
+}
+
+/** git first and in one child: when it fails, the disk is as it was. What follows asks git for nothing it needs. */
+async function restoreAll(dir: string, root: string, manifest: Manifest, plan: UndoPlan): Promise<void> {
+  if (plan.toHead.length) await git(root, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...plan.toHead]).catch(unchanged(root))
+  for (const relative of plan.toSnapshot) await restoreSnapshot(dir, root, relative, manifest.files.get(relative)!)
+  for (const relative of plan.toRemove) {
+    await git(root, ['reset', '-q', 'HEAD', '--', relative]).catch(() => {})
+    await removeWorktree(root, relative)
+  }
 }
 
 async function restoreSnapshot(dir: string, root: string, relative: string, kind: SnapshotKind): Promise<void> {
@@ -429,15 +458,6 @@ async function restoreSnapshot(dir: string, root: string, relative: string, kind
   if (state.kind !== 'contents') return
   await writeWorktree(join(root, relative), state.bytes)
   await git(root, ['reset', '-q', 'HEAD', '--', relative]).catch(() => {})
-}
-
-async function revertNewChange(root: string, relative: string): Promise<void> {
-  if (await inHead(root, relative)) {
-    await git(root, ['restore', '--source=HEAD', '--staged', '--worktree', '--', relative])
-    return
-  }
-  await git(root, ['reset', '-q', 'HEAD', '--', relative]).catch(() => {})
-  await removeWorktree(root, relative)
 }
 
 // ── snapshots ────────────────────────────────────────────────────────
@@ -479,14 +499,21 @@ async function markTouched(root: string, manifest: Manifest, touched: readonly T
   return dirty
 }
 
+/** Every changed file of the checkout; none outside a repository. Throws when git gave no whole answer in one. */
+async function wholeIndex(root: string): Promise<GitChangedFile[]> {
+  return gitDiffIndex(root, { whole: true }).then(
+    (index) => index.files,
+    async (error: unknown) => {
+      if (await gitDirs(root)) throw error
+      return []
+    }
+  )
+}
+
 /** Every repo-relative path dirty against HEAD; none outside a repository. Throws when git gave no whole answer in one. */
 async function dirtyPaths(root: string): Promise<string[]> {
   const paths: string[] = []
-  const index = await gitDiffIndex(root, { whole: true }).catch(async (error: unknown) => {
-    if (await gitDirs(root)) throw error
-    return { files: [] }
-  })
-  for (const file of index.files) {
+  for (const file of await wholeIndex(root)) {
     const relative = tryRepoPath(file.relative)
     if (relative !== null) paths.push(relative)
   }
@@ -713,6 +740,3 @@ export async function listTracked(root: string): Promise<Set<string>> {
   const out = await git(root, ['ls-files', '-z']).catch(() => '')
   return new Set(out.split('\0').filter(Boolean))
 }
-
-const inHead = (root: string, relative: string): Promise<boolean> =>
-  inHeadMany(root, [relative]).then((head) => head.has(relative))

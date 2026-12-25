@@ -18,6 +18,7 @@ vi.mock('./spawnBudget', async (importOriginal) => {
   }
 })
 vi.mock('./gitops', () => ({
+  gitDirs: async () => null,
   gitDiffIndex: async (root: string) => {
     git.diffs += 1
     const files = git.dirty.map((relative) => ({

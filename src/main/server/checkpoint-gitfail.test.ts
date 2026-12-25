@@ -145,6 +145,86 @@ for (const [what, script] of Object.entries(BAD)) {
   })
 }
 
+/** How git answers badly at Undo itself: each of its commands, or the one named. */
+const AT_UNDO = {
+  ...BAD,
+  'only its look at HEAD fails': `case " $* " in *" cat-file "*|*" ls-tree "*) exit 128;; *) exec ${real} "$@";; esac`,
+  'its look at HEAD is empty': `case " $* " in *" cat-file "*|*" ls-tree "*) exit 0;; *) exec ${real} "$@";; esac`,
+  'its look at HEAD is cut': `case " $* " in *" cat-file "*|*" ls-tree "*) ${real} "$@" | head -c 3;; *) exec ${real} "$@";; esac`,
+  'only putting files back fails': `case " $* " in *" restore "*) exit 128;; *) exec ${real} "$@";; esac`
+}
+
+for (const [what, script] of Object.entries(AT_UNDO)) {
+  it(`Undo when ${what} changes nothing on disk, says so, and works once git answers`, async () => {
+    const t = setup()
+    t.write('his-edit.txt', 'his his-edit.txt\n')
+    const store = t.open()
+    await store.ensure('s1', t.repo)
+    // An edit, a new file, one the agent committed, one staged, a deleted one, and the person's edited after them.
+    for (const name of ['a.txt', 'new.txt', 'staged.txt', 'committed.txt', 'his-edit.txt']) t.write(name, 'agent\n')
+    execFileSync(real, ['-C', t.repo, 'add', 'staged.txt', 'committed.txt'])
+    execFileSync(real, ['-C', t.repo, 'commit', '-q', '-m', 'agent', 'committed.txt'])
+    rmSync(join(t.repo, 'b.txt'))
+    await store.record('s1', t.repo, ['a.txt', 'new.txt', 'staged.txt', 'committed.txt', 'his-edit.txt', 'b.txt'].map((relative) => ({ relative, inHead: null })), { sync: true })
+    const names = ['a.txt', 'b.txt', 'new.txt', 'staged.txt', 'committed.txt', 'his-edit.txt']
+    const agents = names.map((name) => t.read(name))
+    expect(agents).toEqual(['agent\n', null, 'agent\n', 'agent\n', 'agent\n', 'agent\n'])
+    const status = (): string => execFileSync(real, ['-C', t.repo, 'status', '--porcelain'], { encoding: 'utf8' })
+    const staged = status()
+
+    await t.without(script, async () => {
+      for (const one of ['a.txt', 'b.txt', undefined]) {
+        await expect(store.undo('s1', t.repo, one), String(one)).rejects.toThrow('Git failed in repo, so nothing there was changed')
+        expect([names.map((name) => t.read(name)), status()], String(one)).toEqual([agents, staged])
+      }
+      // The committed file is no change any more: at worst nothing is said of it, and it stays.
+      await store.undo('s1', t.repo, 'committed.txt').catch(() => null)
+      expect(t.read('committed.txt')).toBe('agent\n')
+    })
+    expect((await t.shown(store)).files).toEqual(['a.txt', 'b.txt', 'his-edit.txt', 'new.txt', 'staged.txt'])
+    await store.undo('s1', t.repo)
+    expect(names.map((name) => t.read(name))).toEqual(['committed\n', 'committed\n', null, null, 'agent\n', 'his his-edit.txt\n'])
+    expect(status()).toBe(' M his-edit.txt\n')
+  })
+}
+
+it('the refusal names the folder and says nothing there was changed', async () => {
+  const t = setup()
+  const store = t.open()
+  await store.ensure('s1', t.repo)
+  t.write('a.txt', 'agent\n')
+  await store.sync('s1', t.repo)
+  await t.without('echo "fatal: disk" >&2; exit 128', () => expect(store.undo('s1', t.repo)).rejects.toThrow('Git failed in repo, so nothing there was changed (fatal: disk)'))
+})
+
+it('Undo knows what HEAD holds: a submodule stays, a file marked for adding goes, with no commit all new ones go', async () => {
+  const t = setup()
+  const lib = setup()
+  const git = (...args: string[]): string => execFileSync(real, ['-C', t.repo, '-c', 'protocol.file.allow=always', ...args], { encoding: 'utf8', stdio: 'pipe' })
+  git('submodule', '--quiet', 'add', lib.repo, 'sub')
+  git('commit', '-q', '-m', 'sub')
+  const store = t.open()
+  await store.ensure('s1', t.repo)
+  t.write('sub/a.txt', 'agent\n')
+  t.write('intent.txt', 'agent\n')
+  git('add', '-N', 'intent.txt')
+  await store.sync('s1', t.repo)
+  expect((await t.shown(store)).files).toEqual(['intent.txt', 'sub'])
+  await store.undo('s1', t.repo)
+  expect([t.read('intent.txt'), t.read('sub/a.txt')]).toEqual([null, 'agent\n'])
+
+  const base = mkdtempSync(join(tmpdir(), 'tc-cp-gitfail-'))
+  roots.push(base)
+  mkdirSync(join(base, 'dir'))
+  execFileSync(real, ['-C', join(base, 'dir'), 'init', '-q'])
+  const fresh = new CheckpointStore(join(base, 'checkpoints'))
+  await fresh.ensure('s1', join(base, 'dir'))
+  writeFileSync(join(base, 'dir', 'new.txt'), 'agent\n')
+  await fresh.sync('s1', join(base, 'dir'))
+  await fresh.undo('s1', join(base, 'dir'))
+  expect(existsSync(join(base, 'dir', 'new.txt'))).toBe(false)
+})
+
 it('nothing changed is an answer: a clean checkout, one with no commit, and a folder of no repository are whole', async () => {
   const t = setup()
   await t.open().ensure('s1', t.repo)
