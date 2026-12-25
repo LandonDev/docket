@@ -4578,9 +4578,10 @@ macOS, two elsewhere, is put down (`IDLE_DISPOSE_MS`, sessions.ts
 it. A thread still starting, or with a card waiting on him, is never put
 down, and a harness booted ahead of a send (`focusBoot`) counts from that
 boot. A driver may keep its own time (`idleDisposeMs`: Pi's 30 minutes, its
-sessions are costly to rebuild). A harness whose tree listens on a port (a
-dev server it started, threadPorts.ts `listensUnder`; not the harness's own
-port, nor a test runner's) is kept until the port closes. The box's headed
+sessions are costly to rebuild). The sweep asks a thread's status and rest before
+its log's last rows, and puts down five a turn of the loop. A harness whose tree
+listens on a port (a dev server it started, threadPorts.ts `listensUnder`; not
+the harness's own port, nor a test runner's) is kept until the port closes. The box's headed
 browser stops after 5 idle minutes (chromium.ts `IDLE_STOP_MS`), or 90 s after
 the Outlook busy report when only the report used it (`BRIEF_STOP_MS`).
 
