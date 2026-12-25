@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { endGroups, STEPS, TIER_PATHS, LANE_AFTER, formatReport, gateDir, matchPath, parseArgs, readStoredHash, runSteps, selectSteps, shouldSkipTypecheck, storeHash, tiersForPaths, typecheckHash, type Step, macOnlySkips, judgeReport, spawnStep, stepArgs, atPublishSkips, fmtCap, SOAK_CAP_MS, BUILD_WAIT_MS, proofCap, STORE_MEASURED_MS, STORE_CAP_MS, COMPUTER_MEASURED_MS, COMPUTER_CAP_MS, buildBarrier, gate, screenOnlySkips, EVERY_ROW_PATHS, rowTouched, rowSkips, readRowsGreen, storeRowsGreen, proofLines, proofsPhaseLine, fmtPhase, PASSED_BEFORE, SECOND_TRY_PASSED, SECOND_TRY_FAILED, whenAskedSkips, askedSkips, ASK_COMPUTER, computerChange, readDue, GUARD_TESTS, rerunVerdict, type Report, commitPathSkips, computerDueLine, failedTests, unrunFiles, judgeFiles } from './gate'
 import { failedTestsOf } from '../src/shared/gate'
 import { SCREEN_ROWS } from '../src/shared/computerProofsDue'
@@ -1047,6 +1047,17 @@ describe('the proofs after a release', () => {
     const win = STEPS.find((s) => s.name === 'computer-win')
     expect(win).toMatchObject({ tier: 'commit', cmd: 'sh', args: ['scripts/computer-win-test.sh'] })
     expect(win?.paths).toContain('native/tc-computer-win/**')
+  })
+
+  it('the Windows service\'s row runs on every path its crate reads: its own, and those its sources name outside it', () => {
+    const steps = STEPS.filter((s) => s.name === 'computer-win')
+    const runs = (path: string): boolean => commitPathSkips(steps, 'release-1', [path]).size === 0
+    const crate = join(__dirname, '../native/tc-computer-win')
+    const files = execFileSync('git', ['ls-files', '--', '.'], { cwd: crate, encoding: 'utf8' }).split('\n').filter((f) => f.endsWith('.rs'))
+    const outside = files.flatMap((f) => [...readFileSync(join(crate, f), 'utf8').matchAll(/"((?:\.\.\/)+[^"]+)"/g)].map((m) => relative(join(__dirname, '..'), join(crate, m[1]))))
+    expect(outside).toContain('src/main/server/computer/fixtures/wire')
+    for (const path of [...outside.map((p) => `${p}/a.json`), 'native/tc-computer-win/src/main.rs', 'native/tc-computer-win/Cargo.lock', 'scripts/computer-win-test.sh']) expect([path, runs(path)]).toEqual([path, true])
+    expect(runs('src/main/server/batch.ts')).toBe(false)
   })
 
   it('keeps each publish row’s last pass by HEAD, and never a commit row’s', () => {
