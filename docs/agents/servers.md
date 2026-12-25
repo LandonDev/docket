@@ -476,7 +476,9 @@ them. Distances come from `delayProxy`.
 | keystroke while a large file comes from the same server, at 40 ms | 100 ms | 64 ms; 41 ms quiet |
 | keystroke while another terminal prints without end | 20 ms | 13 ms to the service with three commands printing 480 MB/s together; 1.3 ms at the median and 11 at the 95th centile through Docket, with ten terminals printing |
 | Docket's main loop | no SSH, no file bytes in memory beyond a stream's window | |
-| the service's memory | 80 MB, and 6 MB a terminal with a full scrollback | 84 MB with nothing open; 8.9 MB a terminal of 120 columns with 5,000 lines (over: xterm holds 12 bytes a cell) |
+| the service's memory | 80 MB, and 6 MB a terminal with a full scrollback | 78 MB with nothing open; 2.4 MB a terminal of 120 columns with 5,000 lines, 9.3 before its lines were packed |
+| a key to the screen in Chrome, near | a frame, 17 ms | 3.6 ms at the median, 17 at the 95th centile; 28 and 36 before the cursor blinked by a timer |
+| a key to a server the Mac reaches, in a window on that Mac, home 50 ms away | no trip to home | 0.2 ms; 102 to 105 through home |
 
 `scripts/measure-servers-engine.ts` measured the engine's rows, `scripts/measure-servers-files.ts` those of files. 25 more servers were connected, and a command run on
 each, in 0.35 s together. Under a flood the service held 250 MB, and no more as it went on.
