@@ -1,5 +1,7 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { connect } from 'node:net'
+import { userInfo } from 'node:os'
+import { join } from 'node:path'
 import { Client, type ClientChannel } from 'ssh2'
 import { afterEach, describe, expect, it } from 'vitest'
 import { delayProxy, hasSshd, startTestSshd, type DelayProxy, type TestSshd } from './testSshd'
@@ -54,12 +56,34 @@ describe.skipIf(!hasSshd)('a test SSH server', () => {
     const names = await new Promise<string[]>((resolve, reject) =>
       client.sftp((err, sftp) => (err ? reject(err) : sftp.readdir(sshd.dir, (e, list) => (e ? reject(e) : resolve(list.map((f) => f.filename))))))
     )
-    expect(names).toContain('authorized_keys')
+    expect(names).toContain('host.pub')
     const ended = new Promise((resolve) => client.once('close', resolve))
     await sshd.stop()
     await ended
     expect(existsSync(sshd.dir)).toBe(false)
     await expect(signIn(sshd)).rejects.toThrow()
+  }, 30_000)
+
+  it('gives its login a home of its own, and starts a command, a shell and SFTP there', async () => {
+    const sshd = keep(await startTestSshd({ config: ['SetEnv COLOUR=blue'] }))
+    const { client } = await signIn(sshd)
+    expect((await exec(client, 'echo "$HOME $PWD $COLOUR $HISTFILE"')).out).toBe(`${sshd.home} ${sshd.home} blue ${sshd.home}/.history\n`)
+    expect(await new Promise((resolve, reject) => client.sftp((err, sftp) => (err ? reject(err) : sftp.realpath('.', (e, at) => (e ? reject(e) : resolve(at))))))).toBe(sshd.home)
+    // a shell on a terminal, as he opens one: what it writes by a bare name, and its history, stay there
+    const shell = await new Promise<ClientChannel>((resolve, reject) => client.shell((err, ch) => (err ? reject(err) : resolve(ch))))
+    const ended = new Promise((resolve) => shell.once('close', resolve))
+    shell.resume()
+    shell.end('echo here > bare; echo ~/x > tilde\nexit\n')
+    await ended
+    expect(readFileSync(join(sshd.home, 'bare'), 'utf8')).toBe('here\n')
+    expect(readFileSync(join(sshd.home, 'tilde'), 'utf8')).toBe(`${sshd.home}/x\n`)
+    expect(readdirSync(sshd.home)).toContain('.history')
+    expect(sshd.allowed()).toEqual(readFileSync(join(sshd.home, '.ssh/authorized_keys'), 'utf8').trim().split('\n'))
+  }, 30_000)
+
+  it('does not start with a login whose home is the real one', async () => {
+    await expect(startTestSshd({ config: [`SetEnv HOME=${userInfo().homedir}`] })).rejects.toThrow("the test login's home is")
+    await expect(startTestSshd({ config: [`ForceCommand env HOME=${userInfo().homedir} sh -c 'echo $HOME'`] })).rejects.toThrow("the test login's home is")
   }, 30_000)
 
   it('refuses a key that was taken off, and comes back as another machine', async () => {

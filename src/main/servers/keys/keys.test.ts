@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect as dial, type AddressInfo, type Socket } from 'node:net'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
@@ -163,17 +163,12 @@ afterEach(async () => {
   else process.env.SSH_AUTH_SOCK = oldAgent
 })
 
-/** The system's sshd, whose login has a home of its own here: the scripts must never reach the list of whoever runs the tests. */
-async function sshd(options: TestSshdOptions = {}, linked = true): Promise<TestSshd & { home: string; list(): string }> {
-  const home = mkdtempSync(join(tmpdir(), 'docket-home-'))
-  const s = await startTestSshd({ ...options, config: [`SetEnv HOME=${home}`, ...(options.config ?? [])] })
-  ends.push(() => s.stop(), () => rmSync(home, { recursive: true, force: true }))
-  if (linked) symlinkSync(s.dir, join(home, '.ssh'))
-  writeFileSync(join(home, 'here'), '')
-  const seen = execFileSync('ssh', ['-F', 'none', '-i', s.userKeyFile, '-p', String(s.port), '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'IdentitiesOnly=yes', '127.0.0.1', 'ls "$HOME/here"'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-  if (seen.trim() !== join(home, 'here')) throw new Error(`the test login's home is ${seen}`)
+/** The system's sshd, and the list of keys in its login's home. */
+async function sshd(options: TestSshdOptions = {}): Promise<TestSshd & { list(): string }> {
+  const s = await startTestSshd(options)
+  ends.push(() => s.stop())
   // the fields that change are getters
-  return Object.assign(Object.create(s) as TestSshd, { home, list: () => (existsSync(join(home, '.ssh/authorized_keys')) ? readFileSync(join(home, '.ssh/authorized_keys'), 'utf8') : '') })
+  return Object.assign(Object.create(s) as TestSshd, { list: () => (existsSync(join(s.home, '.ssh/authorized_keys')) ? readFileSync(join(s.home, '.ssh/authorized_keys'), 'utf8') : '') })
 }
 
 /** A server that takes a password too, which the system's sshd cannot check for a user who is not root. Its login has a home of its own. */
@@ -385,7 +380,7 @@ describe.skipIf(!hasSshd)('on a real sshd', () => {
   }, 30_000)
 
   it('takes the line off again where sshd reads its keys from another place, and says so', async () => {
-    const s = await sshd({}, false)
+    const s = await sshd({ keysElsewhere: true })
     const { server } = await withKey(s)
     const key = await svc.call('servers.keys.make', { name: 'main' })
     await expect(svc.call('servers.keys.install', { id: key.id, serverId: server.id, use: true })).rejects.toThrow('servers/wrong-login: web did not take the key after it was added. Its SSH server may read its keys from another place.')
@@ -547,7 +542,7 @@ describe.skipIf(!hasSshd)('no secret anywhere', () => {
     await svc.call('servers.keys.replace', { id: made.id })
     svc.hangUp()
     await svc.call('servers.keys.remove', { id: imported.id })
-    disk.push(...files(svc.dir), s.log(), readFileSync(join(s.dir, 'authorized_keys'), 'utf8'), far.list())
+    disk.push(...files(svc.dir), s.log(), s.list(), far.list())
     svc.restart()
     disk.push(...files(svc.dir))
     for (const spy of spies) spy.mockRestore()

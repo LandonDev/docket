@@ -8,6 +8,11 @@
  * Each has a temp folder of its own with a host key and a user key made on the spot, reads no file of the machine's
  * own ssh setup, and takes a login by that key alone as the user who runs the test. It never listens beyond 127.0.0.1.
  *
+ * That login has a throwaway home, `home`: a proof that put keys on such servers once wrote them into the real
+ * `~/.ssh/authorized_keys` of whoever ran it (2026-12-25). `$HOME`, the list of keys, the shell's history, and the
+ * folder a shell, a command and SFTP start in are all there, and a server whose `$HOME` is not does not start. The
+ * user's entry in the system still names the real one: `~name`, and what asks the system for the home, go there.
+ *
  * The sshd is the system's, one process, run with `-r -D`: in an agent's shell on the box the usual re-exec of each
  * connection's child fails and every connection is reset (2026-12-24), and `-r` is what turns it off.
  *
@@ -17,7 +22,7 @@
  * distance, not for a bad line; `cut` ends every connection through it, as a lost link does.
  */
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
@@ -37,6 +42,8 @@ export interface TestSshd {
   user: string
   /** its temp folder: keys, config, log */
   dir: string
+  /** the login's home, in `dir`; its `.ssh/authorized_keys` is the list sshd reads */
+  home: string
   /** the login's private key, as text, and its file */
   userKey: string
   userKeyFile: string
@@ -57,8 +64,10 @@ export interface TestSshd {
 }
 
 export interface TestSshdOptions {
-  /** lines for the end of sshd_config: `AllowTcpForwarding no` */
+  /** lines for the end of sshd_config: `AllowTcpForwarding no`; a `SetEnv` is added to the server's own */
   config?: string[]
+  /** sshd reads its keys from another place than the login's home, as some machines are set up */
+  keysElsewhere?: boolean
   /** leave SFTP out, as some machines do */
   noSftp?: boolean
 }
@@ -106,6 +115,14 @@ async function makeKey(file: string): Promise<string> {
   return (await run('ssh-keygen', ['-l', '-E', 'sha256', '-f', `${file}.pub`])).stdout.split(' ')[1]
 }
 
+/** The one `SetEnv` line, for sshd heeds only the first: the login's own home, and what the caller sets. */
+function setEnv(home: string, config: string[]): string {
+  const theirs = config.filter((l) => SET_ENV.test(l)).map((l) => l.replace(SET_ENV, ''))
+  const own = Object.entries({ HOME: home, HISTFILE: join(home, '.history') }).filter(([name]) => !theirs.some((t) => ` ${t}`.includes(` ${name}=`)))
+  return ['SetEnv', ...own.map(([name, value]) => `${name}=${value}`), ...theirs].join(' ')
+}
+const SET_ENV = /^\s*SetEnv\s+/i
+
 /** Whether the port answers as SSH does: a listener alone may be another process's. */
 const answers = (port: number): Promise<boolean> =>
   new Promise((resolve) => {
@@ -124,6 +141,9 @@ export async function startTestSshd(options: TestSshdOptions = {}): Promise<Test
   endWithProcess()
   const dir = mkdtempSync(join(tmpdir(), 'docket-sshd-'))
   const at = (name: string): string => join(dir, name)
+  const home = at('home')
+  const list = options.keysElsewhere ? at('authorized_keys') : join(home, '.ssh/authorized_keys')
+  const config = options.config ?? []
   let child: ChildProcess | null = null
   let stopped = false
   const killNow = (): void => {
@@ -150,7 +170,8 @@ export async function startTestSshd(options: TestSshdOptions = {}): Promise<Test
         'ListenAddress 127.0.0.1',
         `HostKey ${at('host')}`,
         `PidFile ${at('pid')}`,
-        `AuthorizedKeysFile ${at('authorized_keys')}`,
+        `AuthorizedKeysFile ${list}`,
+        setEnv(home, config),
         // the temp folder's modes are not a home's
         'StrictModes no',
         'UsePAM no',
@@ -162,8 +183,8 @@ export async function startTestSshd(options: TestSshdOptions = {}): Promise<Test
         'PrintMotd no',
         'MaxStartups 100',
         'MaxSessions 100',
-        ...(SFTP && !options.noSftp ? [`Subsystem sftp ${SFTP}`] : []),
-        ...(options.config ?? []),
+        ...(SFTP && !options.noSftp ? [`Subsystem sftp ${SFTP} -d ${home}`] : []),
+        ...config.filter((l) => !SET_ENV.test(l)),
         ''
       ].join('\n')
     )
@@ -179,11 +200,24 @@ export async function startTestSshd(options: TestSshdOptions = {}): Promise<Test
     return false
   }
 
+  /** Signs in once: nothing may run here for a login that would write into the real home. */
+  const checkHome = async (port: number): Promise<void> => {
+    const { stdout } = await run('ssh', ['-F', 'none', '-i', at('user'), '-p', String(port), '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR', '127.0.0.1', 'echo "$HOME"'])
+    const said = stdout.trim()
+    const wanted = /(?:^|\s)HOME=(\S+)/.exec(setEnv(home, config))![1]
+    // a command of the caller's own may put the login on a machine of its own, with a home there
+    const elsewhere = config.some((l) => /^\s*ForceCommand\s/i.test(l))
+    if (!said || said === userInfo().homedir || (said !== wanted && !elsewhere)) throw new Error(`the test login's home is ${said || 'unknown'}, not ${wanted}`)
+  }
+
   try {
+    mkdirSync(join(home, '.ssh'), { recursive: true, mode: 0o700 })
+    // sshd starts every shell in the home the system knows; bash and zsh read these first, and leave it
+    for (const file of ['.bashrc', '.profile', '.zshenv']) writeFileSync(join(home, file), 'cd\n')
     let hostFingerprint = await makeKey(at('host'))
     await makeKey(at('user'))
     const userPublicKey = readFileSync(at('user.pub'), 'utf8').trim()
-    writeFileSync(at('authorized_keys'), `${userPublicKey}\n`, { mode: 0o600 })
+    writeFileSync(list, `${userPublicKey}\n`, { mode: 0o600 })
     let port = 0
     // a free port may be taken before sshd binds it: another is tried
     for (let i = 0; !port && i < 5; i++) {
@@ -192,13 +226,15 @@ export async function startTestSshd(options: TestSshdOptions = {}): Promise<Test
       else await end()
     }
     if (!port) throw new Error(`sshd did not start:\n${log().slice(-2000)}`)
-    const allowed = (): string[] => readFileSync(at('authorized_keys'), 'utf8').split('\n').filter(Boolean)
-    const setAllowed = (lines: string[]): void => writeFileSync(at('authorized_keys'), lines.map((l) => `${l}\n`).join(''), { mode: 0o600 })
+    await checkHome(port)
+    const allowed = (): string[] => readFileSync(list, 'utf8').split('\n').filter(Boolean)
+    const setAllowed = (lines: string[]): void => writeFileSync(list, lines.map((l) => `${l}\n`).join(''), { mode: 0o600 })
     return {
       host: '127.0.0.1',
       port,
       user: userInfo().username,
       dir,
+      home,
       userKey: readFileSync(at('user'), 'utf8'),
       userKeyFile: at('user'),
       userPublicKey,

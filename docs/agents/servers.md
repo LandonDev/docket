@@ -399,6 +399,9 @@ fake grows in the same commit: `fake.test.ts` asks it every method and checks ea
 folder of its own, and `stop()` ends it with every connection and removes the folder. `allow`, `setAllowed` and
 `newHostKey` change it under a client. `delayProxy(port, ms)` puts it further away; `cut()` drops the line.
 
+- Its login has a throwaway home, `home`, with the list of keys sshd reads; a command, a shell and SFTP start there. The
+  login is the user who runs the test, and a proof once wrote its keys into the real `~/.ssh/authorized_keys`
+  (2026-12-25): a server whose `$HOME` is the real one does not start. `~name` still goes to the real home.
 - In an agent's shell on the box sshd needs `-r -D`, or each connection is reset. The helper passes them.
 - Skip where there is none: `describe.skipIf(!hasSshd)`. Always stop it: `afterEach`.
 - Run by a user who is not root it cannot check a password, nor sign in another user. Prove a password login with
