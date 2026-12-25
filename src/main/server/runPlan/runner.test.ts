@@ -163,7 +163,7 @@ describe('a plan that begins by itself (his words: "queue/start everything prope
     await w.runner.tick('m')
     expect(w.calls).toEqual([])
     // His limit asks him; the wait for the batch above does not.
-    expect(w.needs.map((n) => n?.title ?? null)).toEqual([null, expect.stringMatching(/waits for your Start/)])
+    expect(w.needs.map((n) => n?.title ?? null)).toEqual([null, 'Tell the master to start its plan'])
     how = 'now'
     await w.runner.tick('m')
     expect(w.calls.map(([t]) => t)).toEqual(['A'])
@@ -172,7 +172,7 @@ describe('a plan that begins by itself (his words: "queue/start everything prope
     propose(old, [['r1', 'rest']], [['A', 'r1']])
     await old.runner.tick('m')
     expect(old.calls).toEqual([])
-    expect(old.needs.at(-1)?.title).toMatch(/waits for your Start/)
+    expect(old.needs.at(-1)?.title).toBe('Tell the master to start its plan')
   })
 
   it('what the host let go stays the master\'s to move, change and drop until it begins; what he pressed Start on does not', async () => {
@@ -373,7 +373,7 @@ describe('RunPlanRunner', () => {
     expect(w.calls.map(([t]) => t)).toEqual(['A', 'B'])
     expect(thread(w, 'Late').approved).toBeUndefined()
     // He sees one plain line of what waits; nothing the batch was running stops for it.
-    expect(w.needs.filter(Boolean)).toEqual([{ title: '1 added thread waits for you', detail: 'Late' }])
+    expect(w.needs.filter(Boolean)).toEqual([{ title: 'Tell the master to start 1 added thread', detail: 'Late' }])
     // His Start on the addition alone starts it and ends the line.
     w.runner.start('m', rev(w), { items: ['Late'] }, 'window')
     await w.runner.tick('m')
@@ -406,7 +406,7 @@ describe('RunPlanRunner', () => {
     settle(w, 'A', {})
     await w.runner.tick('m')
     expect(w.calls.map(([t]) => t)).toEqual(['A'])
-    expect(w.needs[w.needs.length - 1]).toEqual({ title: 'Round 3 waits for you' })
+    expect(w.needs[w.needs.length - 1]).toEqual({ title: 'Tell the master to start round 3' })
   })
 
   it('a round he held waits past its rule until he lets it go', async () => {

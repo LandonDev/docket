@@ -63,6 +63,15 @@ export function taskProgress(meta: Pick<SessionMeta, "threadType">, digest: Pick
   return { done: tasks.filter((t) => t.status === "completed").length, total: tasks.length };
 }
 
+/**
+ * The status a row is judged by. A turn that failed leaves its thread idle with the failure still to continue
+ * (`treeCanContinue`): the bar, the side column and the tab read that as failed (threadStripModel.ts), and so does the
+ * board, never as a thread that finished.
+ */
+export function judgedStatus(meta: Pick<SessionMeta, "status"> & Partial<Pick<SessionMeta, "treeCanContinue" | "treeHasPaused">>): SessionMeta["status"] {
+  return (meta.status === "idle" || meta.status === "done") && meta.treeCanContinue && !meta.treeHasPaused ? "error" : meta.status;
+}
+
 /** A row's state and its detail. An idle thread on the board has had a
  *  turn, so it is done; one whose subagents still work is watching them
  *  (the strip's rule, threadStatus). The detail: while working the thread's
@@ -81,15 +90,16 @@ export function taskProgress(meta: Pick<SessionMeta, "threadType">, digest: Pick
  *  with its capital, a name or a count as it is) and ends without a full
  *  stop (docs/DESIGN.md "Status vocabulary"). */
 export function rowStatus(
-  meta: Pick<SessionMeta, "status" | "activity" | "statusDetail" | "failure" | "updatedAt" | "threadType" | "background"> & Partial<Pick<SessionMeta, "busyWith">>,
+  meta: Pick<SessionMeta, "status" | "activity" | "statusDetail" | "failure" | "updatedAt" | "threadType" | "background"> & Partial<Pick<SessionMeta, "busyWith" | "treeCanContinue" | "treeHasPaused">>,
   digest: Pick<BoardDigest, "todos" | "state" | "last" | "question" | "failure"> & Partial<Pick<BoardDigest, "eta">>,
   landed: boolean,
   blocked: string | null = null,
 ): RowStatus {
-  const own = threadStateOf(meta.status, { settled: meta.status === "idle" });
+  const status = judgedStatus(meta);
+  const own = threadStateOf(status, { settled: status === "idle" });
   // At rest between the turns of a job still open (in review, waiting to land), it is not done: its own status
   // says where it stands, and its stage stands under its finish (`rowStage`).
-  if (openJob(meta, digest.eta?.job?.between)) return { state: "watching", detail: detailText(digest.state) ?? "" };
+  if (own !== "failed" && openJob(meta, digest.eta?.job?.between)) return { state: "watching", detail: detailText(digest.state) ?? "" };
   const state = settledWithAgents(own, meta.background) ? "watching" : own;
   const activity = meta.activity?.trim() ?? "";
   const said = (detail: string | null | undefined): RowStatus => ({ state, detail: detailText(detail) ?? "" });

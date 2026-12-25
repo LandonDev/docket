@@ -177,6 +177,8 @@ export interface RemoteChildRecord {
    *  wait (batch.ts `members`). Set and cleared by every full read. */
   byHand?: true
   seenAt: number
+  /** When this host first recorded it: the start of a thread started from here. Absent on a record from before it was kept. */
+  recordedAt?: number
   /** A batch's start whose host has not answered it yet (its answer lost, or still out). Sent again, the same start
    *  under the same id, at every read of that host until it answers (`resendStarts`); the batch keeps it meanwhile. */
   pending?: true
@@ -765,6 +767,12 @@ export class CrossHostAgents {
     return this.children(parentId).find(mine) ?? this.records(PAST_PREFIX, parentId).findLast(mine)
   }
 
+  /** The far threads a master started that left its batch at rest (archived, gone from their computer), newest last.
+   *  One started again elsewhere is the thread that goes on with its work, not this one. */
+  pastOf(masterId: string): RemoteChildRecord[] {
+    return this.records(PAST_PREFIX, masterId).filter((r) => r.kind === 'started' && !r.again)
+  }
+
   /** The thread a far thread's work goes on in: itself, or the one it was started again as, elsewhere or on this host
    *  (`here`: with no row, that one is deleted). */
   nowAs(parentId: string, sessionId: string): { id: string; here?: true } {
@@ -831,8 +839,10 @@ export class CrossHostAgents {
   }
 
   private record(parentId: string, rec: RemoteChildRecord): void {
-    const list = this.children(parentId).filter((r) => !(r.environmentId === rec.environmentId && r.sessionId === rec.sessionId))
-    this.saveChildren(parentId, [...list, rec])
+    const all = this.children(parentId)
+    const had = all.find((r) => r.environmentId === rec.environmentId && r.sessionId === rec.sessionId)
+    const recordedAt = rec.recordedAt ?? had?.recordedAt ?? (had ? undefined : this.now())
+    this.saveChildren(parentId, [...all.filter((r) => r !== had), { ...rec, ...(recordedAt !== undefined ? { recordedAt } : {}) }])
     if (rec.masterId) {
       // An explicit start or adoption naming the batch is the one readoption: a recorded removal (`leftBatch`) ends
       // here, never on an implicit path (`recordBuild`, which refuses a left id before it reaches this). An archive

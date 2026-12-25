@@ -15,6 +15,7 @@ import {
   type NeedsYou,
 } from "@server/shared/contract-batch";
 import type { BatchEta } from "@server/shared/contract-eta";
+import { judgedStatus } from "./rowBody";
 import { BOARD_GROUPS, boardGroupOf, waitOf, type BoardGroupId } from "./boardModel";
 import { archiveToasts, batchThreadId, names, type ArchiveWhich, type HostIdOf } from "./boardActions";
 import { loadToast } from "../../../components/ui/toaster";
@@ -1031,14 +1032,17 @@ export const LAYOUT_FIELDS = [
   "updatedAt",
   "environmentId",
   "status",
+  "treeCanContinue",
+  "treeHasPaused",
   "failure",
   "after",
   "threadType",
   "background",
 ] as const satisfies readonly (keyof SessionMeta)[];
 
+type LandingOf = (meta: SessionMeta) => string | undefined;
 /** The landed id that names a row: the first of `landed` that does, as `names` reads one (its bare id, or under its slot or its host's own id). */
-function landingsOf(landed: readonly string[] | undefined, hostIdOf?: HostIdOf): (meta: SessionMeta) => string | undefined {
+export function landingsOf(landed: readonly string[] | undefined, hostIdOf?: HostIdOf): LandingOf {
   if (!landed?.length) return () => undefined;
   const at = new Map<string, number>();
   landed.forEach((id, i) => {
@@ -1057,6 +1061,28 @@ function landingsOf(landed: readonly string[] | undefined, hostIdOf?: HostIdOf):
 /** When a thread stopped on a usage limit has room again, by its host (`failure.limit.resetsAt`); 0 when it cannot say. */
 function resetOf(meta: SessionMeta): number {
   return meta.failure?.limit?.resetsAt ?? 0;
+}
+
+/**
+ * Where one thread of the batch sits and why it waits, from its meta, its digest and the batch's word on it. The one
+ * decision behind every row of the board and of the run plan (rowState.ts), so the two never say a thread stands
+ * in two places. A failure or a stop that a landing or the batch's finish has ended needs nobody (`needEnds.thread`).
+ * `landingOf`: the batch's landings by thread, looked up once for all its rows. `down`: the batch cannot reach its computer.
+ */
+export function rowPlace(row: SessionMeta, digest: ReturnType<NonNullable<LayoutFacts["digestOf"]>>, facts: LayoutFacts, landingOf: LandingOf, down: boolean): { group: BoardGroupId; wait: BoardWait | null; landing: string | undefined; blocks: boolean } {
+  const { blocked } = facts;
+  const status = judgedStatus(row);
+  const meta = status === row.status ? row : { ...row, status };
+  const landing = landingOf(meta);
+  const resolved = needEnds.thread(
+    meta.status, meta.archived, landing ? (facts.landedAt?.[landing] ?? 0) : undefined,
+    meta.failure?.at ?? digest?.since ?? meta.updatedAt, facts.finishedAt,
+  );
+  const wait = resolved && (meta.status === "error" || meta.status === "stopped") ? null : waitOf(meta, digest?.wait, down);
+  // The batch's blocker by its id here or as `<env>:<session>`; a host out of reach is a wait, never his to fix.
+  const blocks = !!blocked && blocked.why !== "unreachable" && !staleFailureBlock(blocked.why, meta.status) && names(blocked.sessionId, meta, facts.hostIdOf);
+  const group = boardGroupOf(meta, { wait: wait?.kind ?? null, blocked: blocks, resolved, showing: !!digest?.looks?.showing, asks: !!facts.asks?.(meta.id), between: digest?.eta?.job?.between });
+  return { group, wait, landing, blocks };
 }
 
 /**
@@ -1081,7 +1107,6 @@ export function boardLayout(
   facts: LayoutFacts = NO_FACTS,
 ): BoardLayout {
   const down = new Set(listed.filter((c) => c.linkDown).map((c) => c.sessionId));
-  const { blocked } = facts;
   listed = listed.filter((c) => {
     const held = metaOf(c.sessionId);
     // A child deleted since the list was answered leaves at once, not at the next answer.
@@ -1098,15 +1123,7 @@ export function boardLayout(
   const refs = rows.map((row, i): BoardRowRef => {
     const stored = metaOf(row.meta.id);
     const digest = facts.digestOf?.(row.meta.id);
-    const landing = landingOf(row.meta);
-    const resolved = needEnds.thread(
-      row.meta.status, row.meta.archived, landing ? (facts.landedAt?.[landing] ?? 0) : undefined,
-      row.meta.failure?.at ?? digest?.since ?? row.meta.updatedAt, facts.finishedAt,
-    );
-    const wait = resolved && (row.meta.status === "error" || row.meta.status === "stopped") ? null : waitOf(row.meta, digest?.wait, down.has(row.meta.id));
-    // The batch's blocker by its id here or as `<env>:<session>`; a host out of reach is a wait, never his to fix.
-    const blocks = !!blocked && blocked.why !== "unreachable" && !staleFailureBlock(blocked.why, row.meta.status) && names(blocked.sessionId, row.meta, facts.hostIdOf);
-    const group = boardGroupOf(row.meta, { wait: wait?.kind ?? null, blocked: blocks, resolved, showing: !!digest?.looks?.showing, asks: !!facts.asks?.(row.meta.id), between: digest?.eta?.job?.between });
+    const { group, wait } = rowPlace(row.meta, digest, facts, landingOf, down.has(row.meta.id));
     const ref: BoardRowRef = {
       key: row.key,
       id: row.meta.id,
@@ -1215,7 +1232,7 @@ export function rowModels(layout: BoardLayout): MasterRowModel[] {
 }
 
 /** Whether a live subagent under a row waits on him: read with the layout, which every meta change already reads. */
-function agentAsks(id: string): boolean {
+export function agentAsks(id: string): boolean {
   return subtreeOf({ get: sessionStore.childrenOf }, id).some((m) => m.status === "waiting");
 }
 

@@ -36,15 +36,13 @@ describe("computerNamer", () => {
   it("names the computer a started build runs on, and Docket picks only before it starts", () => {
     const facts = {
       recipe: {},
-      review: null,
-      steps: [],
       computerOf: computerNamer("env_box", [{ id: "env_box", name: "tempcode-box", platform: "linux" }, { id: "env_mini", name: "Mac mini", platform: "darwin" }], true),
       stateOf: () => null,
     };
     const thread = { id: "t", title: "Build", threadType: "implementation", runs: [] };
     const plan = (runs: { sessionId: string; host: string; at: number; by: "host" }[]) =>
       planView({ plan: { rev: 1, rounds: [{ id: "r1", title: "Round" }], threads: [{ ...thread, round: "r1", runs }] }, host: null } as never, facts as never);
-    const computerOf = (view: ReturnType<typeof plan>) => view?.rounds[0]?.rows.flatMap((row) => ("thread" in row ? [row.thread.computer.name] : []))[0];
+    const computerOf = (view: ReturnType<typeof plan>) => [...(view?.now ?? []), ...(view?.next ?? []), ...(view?.past ?? [])][0]?.rows.flatMap((row) => ("thread" in row ? [row.thread.computer.name] : []))[0];
     expect(computerOf(plan([]))).toBe("Docket picks");
     expect(computerOf(plan([{ sessionId: "s1", host: "env_mini", at: 1, by: "host" }]))).toBe("Mac mini");
     expect(computerOf(plan([{ sessionId: "s1", host: "here", at: 1, by: "host" }]))).toBe("tempcode-box");
@@ -61,15 +59,13 @@ describe("computerNamer", () => {
   it("a start under way keeps Docket picks, and a changed computer is named as he approved it", () => {
     const facts = {
       recipe: {},
-      review: null,
-      steps: [],
       computerOf: computerNamer("env_box", [{ id: "env_box", name: "tempcode-box", platform: "linux" }, { id: "env_mini", name: "Mac mini", platform: "darwin" }], true),
       stateOf: () => null,
     };
     const base = { id: "t", title: "Build", threadType: "implementation", round: "r1", runs: [] };
     const rowOf = (thread: object) => {
       const view = planView({ plan: { rev: 2, rounds: [{ id: "r1", title: "Round" }], threads: [thread] }, host: null } as never, facts as never);
-      return view?.rounds[0]?.rows.flatMap((row) => ("thread" in row ? [row.thread] : []))[0];
+      return [...(view?.now ?? []), ...(view?.next ?? []), ...(view?.past ?? [])][0]?.rows.flatMap((row) => ("thread" in row ? [row.thread] : []))[0];
     };
     // Starting, not yet run: which computer is still Docket's to pick.
     expect(rowOf({ ...base, starting: { sessionId: "s1", host: "here", at: 1 } })?.computer.name).toBe("Docket picks");

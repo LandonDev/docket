@@ -1,13 +1,14 @@
 import type { ThreadType } from './domain'
+import type { SessionStatus } from './events'
 import { pickLabel, type RolePick, type RuleRole } from './standingRules'
 import type { BatchStepSpec } from './contract-batch'
 import { parseForward } from './forward'
 
 /**
  * The run plan (docs/agents/run-plan.md): what a master means to start, kept by the master's host as one document
- * with a rev and a change log. The master proposes and revises it with `plan_threads`; he presses Start in his
- * window (`runPlan.start`); the host then starts each thread itself, in the plan's order, when its round is
- * released and everything it waits for is met (server/runPlan/runner.ts).
+ * with a rev and a change log. The master proposes, revises and steers it with `plan_threads`; it begins as it is
+ * filed, or once his own message reached the master where it waits for him; the host then starts each thread itself,
+ * in the plan's order, when its round is released and everything it waits for is met (server/runPlan/runner.ts).
  *
  * This file is the plain shape and the pure rules. Nothing here reads a clock, a database or a socket: the host
  * gathers the facts (`PlanFacts`) and asks. The wire's zod is contract-runplan.ts.
@@ -47,7 +48,7 @@ export interface PlanRound {
   /** set once, when the round is let go: by his press, or by the host when the round's rule is met */
   releasedAt?: number
   releasedBy?: Who
-  /** his Hold: the round does not begin by its rule until he lets it go (his press of release, or Hold again) */
+  /** held by its master: the round does not begin by its rule until the hold is taken off or it is started */
   holdAt?: number
 }
 
@@ -122,6 +123,8 @@ export interface PlanThread {
   /** his consent to this content: `hash` is the content he saw (`contentOf`), `via` how he pressed */
   approved?: { hash: string; at: number; by: 'him' | 'host'; via?: string; /** the round he approved it in: it holds that round's place */ round?: string }
   dropped?: { by: Who; at: number }
+  /** held by its master: it does not start until the hold is taken off */
+  holdAt?: number
   /** the host's mark that a start is under way: the session's id, named before the session is made */
   starting?: { sessionId: string; host: string; at: number }
   /** a start the host could not make, and why; cleared by the next change to the thread or the next press */
@@ -203,6 +206,10 @@ export interface RunPlan {
   go?: PlanGo
   /** filed where a plan begins by itself (`beginItself`): what is added or changed is let go the same way. Absent on a plan that waits for his Start, one filed before plans began by themselves among them. */
   itself?: true
+  /** when the master last changed what the plan says: his word counts for a plan that waits only when it came after */
+  filedAt?: number
+  /** the time of his message the master last began something on: one message begins what waited then, never what comes later */
+  wordAt?: number
   /** the rev of his last change, and the rev the master last read: the master cannot write over an edit it has not read */
   hisRev?: number
   masterSaw?: number
@@ -223,6 +230,29 @@ export interface RunFact {
   landed?: boolean
   /** a thread on another computer whose state is the last one heard: its computer is out of reach */
   stale?: boolean
+  /** the thread as it stands: itself, or the one its work goes on in (moved, or started again elsewhere) */
+  sessionId?: string
+  /** the environment id of the computer it is on; `here` for the master's own */
+  host?: string
+  status?: SessionStatus
+  title?: string
+  archived?: boolean
+}
+
+/**
+ * A thread of the master's batch that no row of the plan names: one the master started or adopted itself. Read from
+ * the batch at every look and never written into the document, so it cannot be left behind.
+ */
+export interface JoinedThread {
+  sessionId: string
+  host: string
+  title: string
+  threadType: ThreadType
+  master?: true
+  pick: RolePick | null
+  /** when it started, or absent where this host does not know */
+  at?: number
+  fact: RunFact
 }
 
 export interface PlanFacts {
@@ -429,9 +459,16 @@ export function roundsToRelease(plan: RunPlan, facts: PlanFacts): string[] {
     .map((r) => r.id)
 }
 
-/** His Hold on a round that has not begun, or his Hold taken off. A held round begins only by his press. */
-export function hold(plan: RunPlan, roundId: string, on: boolean, at: number): RunPlan {
-  const round = plan.rounds.find((r) => r.id === roundId) ?? refuse(`"${roundId}" names no round of this plan.`)
+/** A hold on a round or a thread that has not begun, or the hold taken off. A held one starts only once it is off, or it is started by name. */
+export function hold(plan: RunPlan, id: string, on: boolean, at: number): RunPlan {
+  const thread = plan.threads.find((t) => t.id === id && !t.dropped)
+  if (thread) {
+    if (begun(thread)) refuse(`"${thread.title}" has started: there is nothing left to hold.`)
+    if (!!thread.holdAt === on) return plan
+    return { ...plan, threads: plan.threads.map((t) => (t.id !== id ? t : on ? { ...t, holdAt: at } : (({ holdAt: _h, ...rest }) => rest)(t))) }
+  }
+  const roundId = id
+  const round = plan.rounds.find((r) => r.id === roundId) ?? refuse(`"${roundId}" names no round or thread of this plan.`)
   if (round.releasedAt) refuse(`round "${round.name ?? round.id}" has begun: there is nothing left to hold.`)
   if (!!round.holdAt === on) return plan
   return { ...plan, rounds: plan.rounds.map((r) => (r.id !== roundId ? r : on ? { ...r, holdAt: at } : (({ holdAt: _h, ...rest }) => rest)(r))) }
@@ -447,48 +484,86 @@ const count = (n: number, one: string, many: string): string => `${n} ${n === 1 
 const andJoin = (parts: string[]): string => (parts.length < 2 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`)
 
 /** Whether a plan starts what is in it with no press of his: only what he pressed Start on himself still waits for him. */
-const startsItself = (plan: RunPlan, facts: PlanFacts): boolean => !!plan.itself && !!facts.begins && facts.begins !== 'ask'
+export const startsItself = (plan: RunPlan, facts: Pick<PlanFacts, 'begins'>): boolean => !!plan.itself && !!facts.begins && facts.begins !== 'ask'
+
+/** What waits for his word in a plan: the threads he has not said go to, and the rounds that begin on his word. */
+export interface AsksHim {
+  /** nothing of the plan has begun or been let go */
+  whole: boolean
+  added: PlanThread[]
+  changed: PlanThread[]
+  rounds: PlanRound[]
+}
+
+export function asksHim(plan: RunPlan, facts: PlanFacts): AsksHim {
+  const threads = plan.threads.filter((t) => live(t) && !begun(t) && !t.held)
+  const itself = startsItself(plan, facts)
+  if (!plan.threads.some((t) => !!t.approved || begun(t))) return { whole: true, added: itself ? [] : threads, changed: [], rounds: [] }
+  const dropped = new Set(plan.threads.filter((t) => t.dropped && t.dropped.by !== 'him' && holdsRound(t) && !begun(t)).map((t) => t.id))
+  return {
+    whole: false,
+    added: itself ? [] : threads.filter((t) => !t.approved),
+    changed: threads.filter((t) => t.approved && !approvedNow(t, facts) && !(itself && t.approved.by !== 'him')),
+    rounds: plan.rounds.filter((r, at) => {
+      if (at === 0 || r.releasedAt || r.holdAt || !plan.threads.some((t) => t.round === r.id && live(t) && approvedNow(t, facts))) return false
+      const rule = roundRule(plan, r.id, facts)
+      // On his word with its rule met, or held by a thread the master dropped after he said go to it.
+      return (r.begins === 'press' && rule.met) || (rule.holding.length > 0 && rule.holding.every((id) => dropped.has(id)))
+    })
+  }
+}
 
 /**
- * The one line saying what waits for him, or null when nothing does. A start the host could not make comes first;
- * then, before his first Start, the plan itself; after it, the threads the master added or changed since he
- * pressed, and a round that is ready and begins on his word. A round he held himself is his own and is not said. A
- * plan that begins by itself, or once the batch above it has begun, waits for him only where he pressed Start himself.
+ * The one line saying what waits for him, and what to do about it, or null when nothing does. A start the host could
+ * not make comes first; then what waits for his word (`asksHim`). The plan has no button: he tells its master.
  */
 export function waitLineOf(plan: RunPlan, facts: PlanFacts): WaitLine | null {
-  const threads = plan.threads.filter((t) => live(t) && !begun(t))
-  const stuck = threads.filter((t) => !!t.held)
+  const stuck = plan.threads.filter((t) => live(t) && !begun(t) && !!t.held)
   if (stuck.length) return { title: stuck.length === 1 ? 'Look at the run plan: a thread could not start' : `Look at the run plan: ${stuck.length} threads could not start`, detail: stuck[0].held!.why.slice(0, 80) }
-  const started = plan.threads.some((t) => !!t.approved || begun(t))
-  const itself = startsItself(plan, facts)
-  if (!started) return threads.length && !itself ? { title: `The run plan waits for your Start: ${count(threads.length, 'thread', 'threads')}` } : null
-  const added = itself ? [] : threads.filter((t) => !t.approved)
-  const changed = threads.filter((t) => t.approved && !approvedNow(t, facts) && !(itself && t.approved.by !== 'him'))
-  const dropped = new Set(plan.threads.filter((t) => t.dropped && t.dropped.by !== 'him' && holdsRound(t) && !begun(t)).map((t) => t.id))
-  const rounds = plan.rounds.filter((r, at) => {
-    if (at === 0 || r.releasedAt || r.holdAt || !plan.threads.some((t) => t.round === r.id && live(t) && approvedNow(t, facts))) return false
-    const rule = roundRule(plan, r.id, facts)
-    // On his word with its rule met, or held by a thread the master dropped after he approved it: only his press frees it.
-    return (r.begins === 'press' && rule.met) || (rule.holding.length > 0 && rule.holding.every((id) => dropped.has(id)))
-  })
+  const { whole, added, changed, rounds } = asksHim(plan, facts)
+  if (whole) return added.length ? { title: 'Tell the master to start its plan', detail: count(added.length, 'thread waits', 'threads wait') } : null
   const parts = [
     ...(added.length ? [count(added.length, 'added thread', 'added threads')] : []),
     ...(changed.length ? [count(changed.length, 'changed thread', 'changed threads')] : []),
     ...rounds.map((r) => roundName(plan, r))
   ]
   if (!parts.length) return null
-  const one = added.length + changed.length + rounds.length === 1
-  const title = `${capital(andJoin(parts))} ${one ? 'waits' : 'wait'} for you`
   const names = [...added, ...changed].map((t) => t.title)
-  return { title, ...(names.length ? { detail: names.join(', ').slice(0, 80) } : {}) }
+  return { title: `Tell the master to start ${andJoin(parts)}`, ...(names.length ? { detail: names.join(', ').slice(0, 80) } : {}) }
 }
 
-const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
+/**
+ * Whether a message of his can be the word a waiting plan needs: his own typing, so nothing with a quoted line (`>`,
+ * as every draft a tool writes for him carries) and no forwarded block. The host asks it of the stored row, beside
+ * who wrote it (server/runPlan/word.ts).
+ */
+export const ownWords = (text: string): boolean =>
+  !!text.trim() && !text.split('\n').some((line) => /^\s*>/.test(line)) && parseForward(text) === null && !/<forwarded-message[\s>]/i.test(text)
+
+/**
+ * A plan that will not move by itself: threads let go still wait, nothing of it is at work, and what they wait for is
+ * a thread that ended without what the rule asks (a build that never landed, one that failed or stopped). The master
+ * must start the round, or move or drop what waits. Null while anything can still move, or while it waits for him or
+ * is held on purpose.
+ */
+export function stuckOn(plan: RunPlan, facts: PlanFacts): { waiting: PlanThread[]; on: PlanThread[] } | null {
+  if (liveCount(plan, facts) > 0 || waitLineOf(plan, facts)) return null
+  const waiting = plan.threads.filter((t) => live(t) && !begun(t) && !t.held && !t.holdAt && approvedNow(t, facts))
+  if (!waiting.length || dueItems(plan, facts).length || roundsToRelease(plan, facts).length) return null
+  const next = plan.rounds.find((r) => !r.releasedAt)
+  if (next?.holdAt) return null
+  const on = new Set([...(next ? roundRule(plan, next.id, facts).holding : []), ...waiting.flatMap((t) => unmetAfter(plan, t, facts))])
+  const ended = plan.threads.filter((t) => on.has(t.id) && hasRun(t))
+  return ended.length ? { waiting, on: ended } : null
+}
+
 /** A round as the wait line names it: its own name, else its place. */
 const roundName = (plan: RunPlan, r: PlanRound): string => r.name ?? `round ${plan.rounds.indexOf(r) + 1}`
 
 /** Why an approved thread is not starting yet. */
 export interface Waits {
+  /** it, or its round, is held by its master */
+  held?: true
   round?: true
   after?: string[]
   atOnce?: true
@@ -497,7 +572,7 @@ export interface Waits {
 export function waitsOf(plan: RunPlan, thread: PlanThread, facts: PlanFacts): Waits {
   const round = plan.rounds.find((r) => r.id === thread.round)
   const after = unmetAfter(plan, thread, facts)
-  return { ...(round?.releasedAt ? {} : { round: true as const }), ...(after.length ? { after } : {}) }
+  return { ...(thread.holdAt || (round?.holdAt && !round.releasedAt) ? { held: true as const } : {}), ...(round?.releasedAt ? {} : { round: true as const }), ...(after.length ? { after } : {}) }
 }
 
 /**
@@ -511,7 +586,7 @@ export function dueItems(plan: RunPlan, facts: PlanFacts): string[] {
   const inOrder = plan.threads.map((t, at) => ({ t, at })).sort((a, b) => (order.get(a.t.round) ?? 0) - (order.get(b.t.round) ?? 0) || a.at - b.at)
   for (const { t } of inOrder) {
     if (room <= 0) break
-    if (!live(t) || begun(t) || t.held || !approvedNow(t, facts)) continue
+    if (!live(t) || begun(t) || t.held || t.holdAt || !approvedNow(t, facts)) continue
     const waits = waitsOf(plan, t, facts)
     if (waits.round || waits.after) continue
     due.push(t.id)
@@ -621,6 +696,8 @@ export type PlanOp =
   | { op: 'setRound'; id: string; name?: string | null; note?: string | null; begins?: RoundBegins }
   /** An empty round only: its threads are moved or dropped first. */
   | { op: 'dropRound'; id: string }
+  /** a round's or a thread's hold, on or off */
+  | { op: 'hold' | 'release'; id: string }
   | { op: 'plan'; note?: string | null; atOnce?: number | null; ifLimited?: RolePick | null; end?: Omit<PlanEnd, 'by' | 'at'> | null }
 
 export class PlanRefused extends Error {}
@@ -668,8 +745,7 @@ function markChanged(before: PlanThread, after: PlanThread, fields: readonly str
  * - Nobody changes, moves or drops a thread that has begun: it has a session.
  * - The master may change anything that has not begun. A change to a thread he approved leaves a `changed` mark;
  *   the approval itself is judged by the content's hash, never cleared here, so no path can forget to.
- * - The master sets the plan's own fields (`atOnce`, `ifLimited`) only before the first approval: after it they
- *   are his.
+ * - The master sets the fallback model (`ifLimited`) only before his first word: after it, it is his.
  * - A change of his clears the thread's `changed` and `held` marks. The store approves his own edit again.
  */
 export function applyOps(plan: RunPlan, ops: readonly PlanOp[], by: Who, at: number): { plan: RunPlan; touched: string[] } {
@@ -738,8 +814,8 @@ export function applyOps(plan: RunPlan, ops: readonly PlanOp[], by: Who, at: num
       }
       case 'move': {
         const t = free(thread(op.id))
-        // A thread he approved stays where he approved it: a master moving it could empty a round and free the next.
-        if (by === 'master' && t.approved?.by === 'him') refuse(`he has approved "${t.title}": where it runs is his to change now, on the card.`)
+        // One he said go to waits for his word again once moved (its round is part of what he approved), and still
+        // holds the place of the round he approved it in (`heldRound`): moving it frees no later round.
         const into = op.round ? round(op.round) : round(t.round)
         const movedTo = { ...t, round: into.id }
         place(t.round === into.id ? movedTo : markChanged(t, movedTo, ['round'], by, at), op.before)
@@ -758,8 +834,6 @@ export function applyOps(plan: RunPlan, ops: readonly PlanOp[], by: Who, at: num
       case 'setRound': {
         const r = round(op.id)
         if (op.begins && op.begins !== r.begins && r.releasedAt) refuse(`round "${r.name ?? r.id}" has begun: how it begins no longer changes.`)
-        // How a round begins is his once he has pressed Start: a master changing it could free the rounds after it.
-        if (by === 'master' && op.begins && op.begins !== r.begins && anyApproved()) refuse('he has pressed Start: how a round begins is his to change now, on the card.')
         const made: PlanRound = { ...r, ...(op.begins ? { begins: op.begins } : {}) }
         if (op.name !== undefined) op.name ? (made.name = op.name) : delete made.name
         if (op.note !== undefined) op.note ? (made.note = op.note) : delete made.note
@@ -773,9 +847,14 @@ export function applyOps(plan: RunPlan, ops: readonly PlanOp[], by: Who, at: num
         next.rounds = next.rounds.filter((x) => x.id !== r.id)
         break
       }
+      case 'hold':
+      case 'release':
+        next = hold(next, op.id, op.op === 'hold', at)
+        if (next.threads.some((t) => t.id === op.id)) touched.add(op.id)
+        break
       case 'plan': {
-        const mine = op.atOnce !== undefined || op.ifLimited !== undefined
-        if (by === 'master' && mine && anyApproved()) refuse('he has pressed Start: atOnce and ifLimited are his to change now, on the card.')
+        // A model he has not seen never runs in place of one he said go to.
+        if (by === 'master' && op.ifLimited !== undefined && anyApproved()) refuse('he has said go to this plan: ifLimited no longer changes. Name the model on the thread itself.')
         const made: RunPlan = { ...next }
         if (op.note !== undefined) op.note ? (made.note = op.note) : delete made.note
         if (op.atOnce !== undefined) op.atOnce ? (made.atOnce = op.atOnce) : delete made.atOnce
@@ -833,11 +912,11 @@ export function beginItself(plan: RunPlan, hash: (thread: PlanThread) => string,
   return approve(plan, { items }, hash, at, 'host', 'itself')
 }
 
-/** His press on a later round, past its rule. Approves nothing: only what he approved in it starts. */
+/** A later round begins now, past its rule, its hold taken off. Approves nothing: only what is approved in it starts. */
 export function release(plan: RunPlan, roundId: string, at: number, by: Who): RunPlan {
   const round = plan.rounds.find((r) => r.id === roundId) ?? refuse(`"${roundId}" names no round of this plan.`)
   if (round.releasedAt) return plan
-  return { ...plan, rounds: plan.rounds.map((r) => (r.id === roundId ? { ...r, releasedAt: at, releasedBy: by } : r)) }
+  return { ...plan, rounds: plan.rounds.map((r) => (r.id === roundId ? { ...(({ holdAt: _h, ...rest }) => rest)(r), releasedAt: at, releasedBy: by } : r)) }
 }
 
 // ── His ways beside a row (his answer 8) ────────────────────────────────────────────────────────────────────────
@@ -880,8 +959,37 @@ export interface ThreadView {
   /** the newest session that ran it */
   sessionId?: string
   host?: string
-  /** where it differs from his ways, in words (`waysNotes`): beside the row, never a block on Start */
+  /** where it differs from his ways, in words (`waysNotes`) */
   notes?: string[]
+  /** the thread as it stands, once it has run: what a window that holds no row of it draws its state from */
+  status?: SessionStatus
+  /** the thread's own name now, where it was renamed */
+  title?: string
+  lands?: boolean
+  landed?: boolean
+  /** its computer is out of reach: `status` is the last one heard */
+  stale?: boolean
+  /** the thread was deleted: the card leaves it out */
+  gone?: boolean
+  archived?: boolean
+}
+
+/** A thread of the batch no plan row names (`JoinedThread`), as the card draws it. */
+export interface JoinedView {
+  sessionId: string
+  host: string
+  title: string
+  threadType: ThreadType
+  master?: true
+  pick: RolePick | null
+  /** the round that was running when it started; null outside every round */
+  round: string | null
+  at?: number
+  status?: SessionStatus
+  lands?: boolean
+  landed?: boolean
+  stale?: boolean
+  archived?: boolean
 }
 
 export interface RoundView {
@@ -906,19 +1014,57 @@ export interface PlanView {
   waitLine?: WaitLine
 }
 
+const standsAs = (fact: RunFact | undefined): Pick<ThreadView, 'status' | 'lands' | 'landed' | 'stale' | 'gone' | 'archived'> =>
+  fact ? { ...(fact.archived ? { archived: true } : {}), ...(fact.at === 'gone' ? { gone: true } : {}), ...(fact.status ? { status: fact.status } : {}), ...(fact.lands ? { lands: true } : {}), ...(fact.landed ? { landed: true } : {}), ...(fact.stale ? { stale: true } : {}) } : {}
+
+/** The round that was running at `at`: the last one let go by then. Null before the first, with no rounds or no time. */
+export function roundAt(plan: Pick<RunPlan, 'rounds'> | null, at: number | undefined): string | null {
+  if (!plan || at === undefined) return null
+  return plan.rounds.filter((r) => r.releasedAt !== undefined && r.releasedAt <= at).sort((a, b) => a.releasedAt! - b.releasedAt!).at(-1)?.id ?? null
+}
+
+/** The batch's threads the plan does not name, each in the round that ran as it started. */
+export const joinedViews = (plan: RunPlan | null, joined: readonly JoinedThread[]): JoinedView[] =>
+  joined.map(({ fact, at, ...t }) => ({ ...t, round: roundAt(plan, at), ...(at !== undefined ? { at } : {}), ...standsAs(fact) }))
+
+const sameWords = (title: string): string => title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/**
+ * The plan rows a thread its master started itself stands for: the same words as the title of a thread not begun, or
+ * of one whose last run failed, stopped or is gone (a restart). Tied as that row's run, it is shown once and the host
+ * never starts the work a second time.
+ */
+export function tiesOf(plan: RunPlan, joined: readonly JoinedThread[], facts: PlanFacts): { id: string; thread: JoinedThread }[] {
+  const taken = new Set<string>()
+  return joined.flatMap((j) => {
+    if (j.at === undefined || j.fact.at === 'gone') return []
+    const row = plan.threads.find((t) => {
+      if (t.dropped || t.starting || taken.has(t.id) || sameWords(t.title) !== sameWords(j.title) || !sameWords(t.title) || t.at > j.at!) return false
+      const last = lastRun(t)
+      if (!last) return true
+      const fact = facts.run(last)
+      return last.at < j.at! && !!fact && !fact.landed && (fact.at === 'gone' || fact.status === 'error' || fact.status === 'stopped')
+    })
+    if (!row) return []
+    taken.add(row.id)
+    return [{ id: row.id, thread: j }]
+  })
+}
+
 export function viewOf(plan: RunPlan, facts: PlanFacts, pickOf: (thread: PlanThread) => RolePick | null, bar: ReviewBar | null = null): PlanView {
   const due = new Set(dueItems(plan, facts))
   const threads = plan.threads.map((t): ThreadView => {
     const state = threadStateOf(plan, t, facts, due)
     const run = lastRun(t) ?? t.starting
+    const fact = hasRun(t) ? runState(t, facts) : undefined
     const own = state === 'waiting' ? waitsOf(plan, t, facts) : undefined
     // Approved, its round let go and nothing to wait for, yet not due: only `atOnce` holds it.
-    const waits = own && !own.round && !own.after ? { atOnce: true as const } : own
+    const waits = own && !own.round && !own.after && !own.held ? { atOnce: true as const } : own
     const pick = lastRun(t)?.pick ?? pickOf(t)
     const review = resolvedReview(t, bar)
     // His ways are noted only on what is still to start: a thread that ran is history.
     const notes = begun(t) || t.dropped ? [] : waysNotes(pick, t.pick ? pickOf({ ...t, pick: undefined }) : null, !!t.pick, review, bar, t.threadType === 'implementation')
-    return { id: t.id, state, pick, ownPick: !!t.pick, review, ...(waits ? { waits } : {}), ...(run ? { sessionId: run.sessionId, host: run.host } : {}), ...(notes.length ? { notes } : {}) }
+    return { id: t.id, state, pick, ownPick: !!t.pick, review, ...(waits ? { waits } : {}), ...(run ? { sessionId: fact?.sessionId ?? run.sessionId, host: fact?.host ?? run.host } : {}), ...(notes.length ? { notes } : {}), ...standsAs(fact), ...(fact?.title && fact.title !== t.title ? { title: fact.title } : {}) }
   })
   const itself = startsItself(plan, facts)
   const waiting = (roundId: string): number =>

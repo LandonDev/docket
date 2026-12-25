@@ -3,10 +3,11 @@ import { hearChoices, loadStamps, saveStamp } from "./appearanceStamps";
 import { registry } from "./connection/registry";
 import type { EnvLink } from "./connection/link";
 import { DEFAULT_MODELS_KEY, FAVORITES_KEY, loadDefaultModels, loadFavoriteModels } from "./models";
+import { PLAN_FOLD_KEY, planOpen } from "./threads/planFold";
 import { WORK_LOG_KEY, workLogShown } from "./threads/workLog";
 
 /**
- * The composer's models and the master page's Work log, the same on every computer
+ * The composer's models, the master page's Work log and whether its run plan stands open, the same on every computer
  * (docs/agents/appearance.md "On every computer"). The record's Code and Work
  * themes are the phone's alone now: the desktop's light or dark is each
  * workspace's (lib/workspaceScheme.ts), and it sends and takes neither. This window's own host
@@ -34,6 +35,7 @@ export function localAppearance(): Appearance {
   if (Object.keys(defaults).length) out.defaultModels = { value: defaults as Record<string, string>, at: at("defaultModels") };
   if (stored(FAVORITES_KEY)) out.favorites = { value: loadFavoriteModels(), at: at("favorites") };
   if (stored(WORK_LOG_KEY)) out.workLog = { value: workLogShown(), at: at("workLog") };
+  if (planOpen() !== null) out.runPlan = { value: planOpen()!, at: at("runPlan") };
   return out;
 }
 
@@ -45,6 +47,7 @@ export function takeAppearance(appearance: Appearance): AppearanceField[] {
     ["defaultModels", DEFAULT_MODELS_KEY, appearance.defaultModels && JSON.stringify(appearance.defaultModels.value)],
     ["favorites", FAVORITES_KEY, appearance.favorites && JSON.stringify(appearance.favorites.value)],
     ["workLog", WORK_LOG_KEY, appearance.workLog && String(appearance.workLog.value)],
+    ["runPlan", PLAN_FOLD_KEY, appearance.runPlan && String(appearance.runPlan.value)],
   ] as const) {
     const theirs = appearance[field];
     if (!theirs || raw === undefined || theirs.at <= (stamps[field] ?? 0)) continue;

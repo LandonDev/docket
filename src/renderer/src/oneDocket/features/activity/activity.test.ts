@@ -1,3 +1,5 @@
+import { rowStateOf } from '../../../surfaces/threads/master/rowState'
+import { boardLayout, type LayoutFacts } from '../../../surfaces/threads/master/useMasterModel'
 import { describe, expect, it } from 'vitest'
 import type { HeldMaster } from '@shared/mastersRules'
 import { briefOfMeta, foldMasterPush, type MastersByHost } from '@shared/mastersMenu'
@@ -390,6 +392,22 @@ it('drops a stopped child when its batch lands it or finishes, keeping a new que
   expect(needs({ landedAt: { c: now } }, { ...child, updatedAt: now + 1 })).toBe(true)
   expect(needs({ landed: { titles: [], count: 0, at: now } })).toBe(false)
   expect(needs({ landedAt: { c: now } }, { ...child, status: 'waiting' })).toBe(true)
+})
+
+it.each([
+  ['a failure, open', { status: 'error' }, {}, true, 'Failed'],
+  ['a failure its landing ended', { status: 'error' }, { landed: ['c'], landedAt: { c: now } }, false, 'Landed'],
+  ['a failure after its landing', { status: 'error', updatedAt: now + 1 }, { landed: ['c'], landedAt: { c: now } }, true, 'Failed'],
+  ['a stop its landing ended', { status: 'stopped' }, { landed: ['c'], landedAt: { c: now } }, false, 'Landed'],
+  ['a stop the batch finished past', { status: 'stopped' }, { finishedAt: now }, false, 'Not landed'],
+  ['a turn left to continue that its landing ended', { status: 'idle', treeCanContinue: true }, { landed: ['c'], landedAt: { c: now } }, false, 'Landed']
+] as [string, Partial<SessionMeta>, LayoutFacts, boolean, string][])('%s: the board, the run plan and the row here agree', (_name, patch, facts, needs, word) => {
+  const child = meta('c', { masterId: 'm', threadType: 'implementation', ...patch })
+  const board = boardLayout('m', [child], () => child, [], [], undefined, () => true, () => false, facts).rows[0].group
+  expect(board).toBe(needs ? 'needs' : 'landed')
+  expect(rowStateOf(child, undefined, facts)).toMatchObject({ group: board, word })
+  const brief = { needs: [], threads: [], landedAt: facts.landedAt, ...(facts.finishedAt ? { landed: { titles: [], count: 0, at: facts.finishedAt } } : {}) } as unknown as HeldMaster
+  expect(snapshot([meta('m', { isMaster: true }), child], { briefs: new Map([[threadKey(ref('m')), brief]]) }).rows[1].needsYou).toBe(needs)
 })
 
 it('drops the pending action with a resolved blocker but keeps a later failure', () => {

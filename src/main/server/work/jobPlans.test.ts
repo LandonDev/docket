@@ -197,7 +197,7 @@ describe('a run plan of a job\'s master', () => {
         { id: 'c', title: 'Third', round: 'two', brief: 'Do c.', after: ['b'], ...where }
       ]
     } as never)
-    expect(said).toContain('It waits for his Start')
+    expect(said).toContain('It waits for his word')
     const made = (): string[] => store.listSessions().filter((s) => s.masterId === m.id).sort((x, y) => x.createdAt - y.createdAt).map((s) => s.title)
     await plans.runner.tick(m.id)
     expect(made()).toEqual([])

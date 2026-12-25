@@ -15,7 +15,6 @@ const h = vi.hoisted(() => ({
   setThreadRules: vi.fn(async () => {}),
   setBatchRules: vi.fn(async () => {}),
   request: vi.fn(),
-  reread: vi.fn(),
 }));
 
 vi.mock("../../../lib/threads/agents", () => ({ useMetaById: (id: string) => h.metas.get(id) ?? null }));
@@ -24,7 +23,6 @@ vi.mock("../../../lib/linkMay", () => ({ useLinkMay: (_env: string, method: stri
 vi.mock("../../../lib/connection/status", () => ({ useEnvironmentStatus: () => ({ lastHello: { features: h.features } }) }));
 vi.mock("../../../lib/tcserver/commands", () => ({ setThreadRules: (...args: unknown[]) => h.setThreadRules(...(args as [])) }));
 vi.mock("../../../lib/connection", () => ({ registry: { link: () => ({ request: (...args: unknown[]) => h.request(...args) }) } }));
-vi.mock("./runPlan/usePlan", () => ({ rereadPlan: (id: string) => h.reread(id) }));
 vi.mock("./useMasterModel", () => ({ setBatchRules: (...args: unknown[]) => h.setBatchRules(...(args as [])) }));
 vi.mock("../../../chrome/ModelPicker", () => ({ ModelPicker: ({ model }: { model: string }) => <span data-picker={model} /> }));
 
@@ -46,7 +44,6 @@ beforeEach(() => {
   h.setThreadRules.mockClear();
   h.setBatchRules.mockClear();
   h.request.mockReset();
-  h.reread.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -163,8 +160,6 @@ describe("MasterRulesDialog", () => {
     fireEvent.click(at("Starts by itself"));
     await save();
     expect(h.setThreadRules).toHaveBeenCalledWith("m", { standing: { askPlan: false } });
-    // The card on the page drew the old answer.
-    expect(h.reread).toHaveBeenCalledWith("m");
   });
 
   it("the run plan's row unread leaves a save of the rest alone", async () => {
@@ -175,7 +170,6 @@ describe("MasterRulesDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Allowed" }));
     await save();
     expect(h.setThreadRules).toHaveBeenCalledWith("m", { standing: { ask: "interview" } });
-    expect(h.reread).not.toHaveBeenCalled();
   });
 
   it("a job's master that runs in no repo has the reviews and tests rows too: its threads work in the job's repos", () => {

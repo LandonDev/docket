@@ -19,7 +19,6 @@ import { nameCleanUp } from "../../lib/threadMenu";
 import { drawOpenedRepos } from "../../lib/openedRepos";
 import { bindBrowserPane } from "../features/browser";
 import { bindWorktreeSeat, warmWorktreeChunk } from "../features/project/bindWorktreeSeat";
-import { GoActions } from "../features/justGo";
 import { bindActivityCommand } from "../features/doors/activityCommand";
 import { bindRunning, warmRunningChunks } from "../features/running/bind";
 import Frame from "../frame/Frame";
@@ -63,7 +62,6 @@ export function OneLayout({ rail, titleBar, panes, overlays }: ShellParts) {
   // gives it that room and stays live on the right; in a narrow pane the thread shows under the board's header.
   const board = useSyncExternalStore(subscribeBoard, boardLayoutNow);
   return (
-    <GoActions>
     <div className="one-window grid h-full min-h-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] bg-background text-foreground">
       <Frame
         rail={rail}
@@ -105,7 +103,6 @@ export function OneLayout({ rail, titleBar, panes, overlays }: ShellParts) {
         />
       </div>
     </div>
-    </GoActions>
   );
 }
 

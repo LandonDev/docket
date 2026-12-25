@@ -1292,7 +1292,7 @@ export const MASTER_TOOLS = [
     // src/shared/contract-runplan.ts (PLAN_THREADS_SHAPE); app-bridge.test.ts keeps them equal.
     name: 'plan_threads',
     description:
-      'Master only. Your run plan: threads in rounds, each with a brief, and its model, review or computer where your rules differ. Filed, it begins by itself, or at his Start where he asks first; the host starts them in order and tells you their ids. Titles with no brief only list what is coming.',
+      'Master only. Your run plan: threads in rounds, each with a brief, and its model, review or computer where your rules differ. Filed, it begins by itself; where he asks first, you start it once he says go. The host starts them in order and tells you their ids. Titles with no brief only list what is coming.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1312,7 +1312,7 @@ export const MASTER_TOOLS = [
         },
         changes: {
           type: 'array',
-          description: 'In place of threads, by id: {op: add|drop|set|move|addRound|setRound|dropRound, id, thread, round, before, name, begins}.',
+          description: 'In place of threads, by id: {op: add|drop|set|move|addRound|setRound|dropRound|start|hold|release, id, thread, round, before, name, begins}. start: a round or thread now; with no id, all that waits. hold keeps one back, release lets it go.',
           items: { type: 'object', required: ['op'] }
         },
         end: { type: 'object', description: 'End steps, as batch_rules takes them.' },
