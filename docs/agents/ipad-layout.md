@@ -212,8 +212,9 @@ proof forwards each as `SIMCTL_CHILD_<name>` (scripts/ios-sim-proof.sh
   `sidebar`) in `Documents/pad-command`, which the app reads and removes
   (`pad_press` in scripts/ios-sim-proof.sh). The proof sets it under
   `TC_PAD`.
-- `TC_TEST_HARDWARE_KEYBOARD=1`: the app takes a hardware keyboard as
-  attached (`HardwareKeyboard.assumed`).
+- `TC_TEST_HARDWARE_KEYBOARD=1` or `0`: the app takes a hardware keyboard as
+  attached or as absent (`HardwareKeyboard.attached`); a simulator counts the
+  Mac's own as its own.
 - `TC_TEST_DESK_FLAGS=returnSends,settingsKey` (either or both): the launch
   runs under the key flags a test proves.
 - `TC_TEST_KEYLOG=<path>`: each Return the composer's field hears is a line

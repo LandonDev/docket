@@ -1371,6 +1371,10 @@ on throwaway servers and a host of its own (`scripts/ios-servers-host.ts`; an ag
   keyboard is one resize. His own shell takes his keys at once; an agent's is watched until Take Over.
 - **No key is lost or out of order.** A socket sends its first screen before it says who drives, so his keys and size wait
   in order for that word, on a first open, after a drop and after a sleep (`toldDriver`).
+- **The keys a phone lacks** (Esc, Tab, Ctrl, the arrows) stand over the software keyboard, and stay with it away unless a
+  keyboard is attached. An attached one's Return and arrows are the terminal's before the app's lists'
+  (`TerminalSheet.keyCommands`).
+- **The caret stands still.** SwiftTerm's blink is an endless animation that starts itself again at once where it cannot run.
 - **A server prints to the screen and nothing else**: the sheet answers no query, sets no title, reads or writes no
   clipboard and changes no colour, and a link opens on his press, its whole address shown first. A paste has its control
   characters taken out.
