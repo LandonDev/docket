@@ -52,6 +52,7 @@ import { fencedSession, sessionScopeOf, statusOnlyReport } from '@shared/work/id
 
 export interface PlanFlowRegistry {
   get(sessionId: string): SessionMeta | null
+  /** Every thread here, archived ones too, in no order. Read only. */
   listSessions(): SessionMeta[]
   getSetting(key: string): string | null
   setSetting(key: string, value: string | null): void
@@ -411,7 +412,8 @@ const planSide = (s: SessionMeta, workspaceOf: (s: SessionMeta) => string | null
 /**
  * The planning thread whose plan a build carries out: same file, same side. A marked build binds only to a marked
  * planner, a Work build only to a planner of its own Work home, his own only to his own: a path named across the
- * fence never links, archives or hands notes to the other side.
+ * fence never links, archives or hands notes to the other side. One in use wins over an archived one, then the last
+ * touched, then the newest: the rows come in no order.
  */
 export function plannerOf(sessions: readonly SessionMeta[], build: SessionMeta, workspaceOf: (s: SessionMeta) => string | null = (s) => s.workspaceId ?? null): SessionMeta | null {
   if (!build.planPath) return null
@@ -419,7 +421,7 @@ export function plannerOf(sessions: readonly SessionMeta[], build: SessionMeta, 
   return (
     sessions
       .filter((s) => s.threadType === 'planning' && s.planPath === build.planPath && s.id !== build.id && planSide(s, workspaceOf) === side)
-      .sort((a, b) => Number(a.archived) - Number(b.archived) || b.updatedAt - a.updatedAt)[0] ?? null
+      .sort((a, b) => Number(a.archived) - Number(b.archived) || b.updatedAt - a.updatedAt || b.createdAt - a.createdAt)[0] ?? null
   )
 }
 
