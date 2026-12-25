@@ -760,7 +760,8 @@ describe('a format or a rule an agent proposes on a .tcsheet others can open', (
     const wb = await cold()
     const rules = (JSON.parse(wb.resources?.find((x) => x.name === 'SHEET_CONDITIONAL_FORMATTING_PLUGIN')?.data ?? '{}') as Record<string, unknown[]>).sheet1
     expect(rules).toHaveLength(1)
-    const csv = join(dir, 'list.csv')
+    // outside the host's data folder, where no thread writes by name
+    const csv = join(mkdtempSync(join(tmpdir(), 'tc-sheets-his-')), 'list.csv')
     writeFileSync(csv, 'a,b\n1,2\n')
     const refused = await tool('sheet_format', { file: csv, range: 'A1', format: { bold: true }, because: 'own' })
     expect(refused.isError).toBe(true)

@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,7 +20,8 @@ import { localJobs } from './workerClient'
  * of corpus/moves (made by harness/make_moves.py) or the corpus, and read back: the formulas that
  * point at what moved, with the values LibreOffice calculated; the names, charts, tables, rules,
  * merges, notes and links that should follow; every plain value at the place `mapCell` says; and
- * nothing xmldiff counts lost (harness/check_moves.py, where a python with lxml is here).
+ * nothing xmldiff counts lost (harness/check_moves.py, in a test of its own that skips where no python
+ * here has lxml and openpyxl).
  *
  * The refusals need no LibreOffice: the host refuses before it runs, and the file is left as it was.
  *
@@ -31,7 +32,10 @@ import { localJobs } from './workerClient'
 const CORPUS = join(__dirname, 'harness/corpus')
 const office = existsSync(SOFFICE)
 const PY = process.env.SHEET_HARNESS_PYTHON ?? '/tmp/editors-lab-sheets/py/bin/python'
-const lxml = existsSync(PY)
+/** What check_moves.py imports, tried: a folder in /tmp may be there with half its files swept. */
+const checks = spawnSync(PY, ['-I', '-c', 'import lxml.etree, openpyxl.formula.translate']).status === 0
+/** Each proven case's file before and after, for the check below. */
+const proved: { name: string; before: Uint8Array; after: Uint8Array }[] = []
 const PROOF = process.env.SHEET_MOVES_PROOF
 const scratch = mkdtempSync(join(tmpdir(), 'sheets-moves-'))
 const proofs: { case: string; also?: Record<string, unknown> }[] = []
@@ -191,13 +195,12 @@ function plainValuesFollow(before: Uint8Array, after: Uint8Array, ops: readonly 
   expect(Object.fromEntries(got)).toEqual(Object.fromEntries(want))
 }
 
-function nothingLost(before: Uint8Array, after: Uint8Array): void {
-  if (!lxml) return
+function lostIn(before: Uint8Array, after: Uint8Array): string[] {
   const dir = mkdtempSync(join(scratch, 'x-'))
   writeFileSync(join(dir, 'a.xlsx'), before)
   writeFileSync(join(dir, 'b.xlsx'), after)
   const out = execFileSync(PY, ['-I', join(CORPUS, '..', 'check_moves.py'), join(dir, 'a.xlsx'), join(dir, 'b.xlsx')], { encoding: 'utf8' })
-  expect(JSON.parse(out.trim().split('\n').pop()!)).toEqual({ lost: [] })
+  return (JSON.parse(out.trim().split('\n').pop()!) as { lost: string[] }).lost
 }
 
 /** The cells a case asserts: `Sheet!A1` → [formula or null, the value LibreOffice calculated]. */
@@ -231,7 +234,7 @@ async function proven(name: string, file: string, said: string, move: (id: Ids) 
   const got = await moved(file, move)
   expect(got.ops.length).toBe(1)
   plainValuesFollow(got.before, got.after, got.ops, only)
-  nothingLost(got.before, got.after)
+  proved.push({ name, before: got.before, after: got.after })
   cellsAre(got.after, cells)
   proof(name, said, got.before, got.after, cells, file)
   return got
@@ -492,6 +495,11 @@ describe.skipIf(!office)('moves saved through LibreOffice', { timeout: 600_000 }
     shows('series-names', { seriesNames: 'one chart: Budget; the other: the text in Data!H1 ("From a cell")' })
   })
 
+  // After the cases above: each one's file, before and after.
+  it.skipIf(!checks)('no case above loses a thing xmldiff counts (needs a python with lxml and openpyxl)', () => {
+    expect(proved.length).toBeGreaterThan(0)
+    for (const { name, before, after } of proved) expect({ name, lost: lostIn(before, after) }).toEqual({ name, lost: [] })
+  })
 })
 
 /** Where the rules apply after the block (A1:C3 to J15) and the rows (1:3 to before 13) move: what Excel leaves, and what the file must hold. */

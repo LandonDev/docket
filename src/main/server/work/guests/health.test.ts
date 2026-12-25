@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { ServiceState } from '../service/supervisor'
-import { guestOrigin, guestsRows } from './health'
+// the pillar first, as the host loads it: health.ts reaches it through Files, and its `health` is read as it loads
 import { guests } from './index'
+import { guestOrigin, guestsRows } from './health'
 
 const on = { enabled: () => true }
 const signal = new AbortController().signal
