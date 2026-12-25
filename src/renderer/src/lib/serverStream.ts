@@ -30,6 +30,8 @@ export interface TerminalView {
   /** this window has the keyboard */
   mine: boolean;
   driver: TerminalDriver | null;
+  /** nobody has it, and this window is about to: no Take over is offered for that moment */
+  taking: boolean;
   /** the terminal's size, its driver's; null before the first screen */
   size: { cols: number; rows: number } | null;
 }
@@ -99,7 +101,7 @@ export function streamAddress(rpcUrl: string, stream: string, ticket: string): s
 }
 
 export class TerminalStream {
-  private view: TerminalView = { status: { at: "opening" }, mine: false, driver: null, size: null };
+  private view: TerminalView;
   private readonly listeners = new Set<() => void>();
   private socket: StreamSocket | null = null;
   /** the stream's id at the service, and the one it had before the link dropped */
@@ -140,6 +142,7 @@ export class TerminalStream {
     private readonly o: { terminalId: string; /** takes the keyboard when nobody has it */ drive: boolean },
     private readonly deps: TerminalStreamDeps,
   ) {
+    this.view = { status: { at: "opening" }, mine: false, driver: null, taking: o.drive, size: null };
     void this.open();
   }
 
@@ -316,11 +319,12 @@ export class TerminalStream {
     const left = driver?.who === "owner" && driver.stream === this.before;
     if (!mine && (left || (!driver && this.o.drive))) {
       this.before = null;
-      void this.drive(true).catch(() => this.set({ mine: false, driver }));
+      this.set({ taking: true });
+      void this.drive(true).catch(() => this.set({ mine: false, driver, taking: false }));
       return;
     }
     const was = this.view.mine;
-    this.set({ mine, driver });
+    this.set({ mine, driver, taking: false });
     if (mine) {
       this.before = null;
       if (!was && this.wanted) this.fit(this.wanted.cols, this.wanted.rows);

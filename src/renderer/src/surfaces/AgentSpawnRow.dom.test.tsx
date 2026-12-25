@@ -33,6 +33,8 @@ describe("reportVerb", () => {
     expect(reportVerb("waiting")).toBe("Needs you");
     expect(reportVerb("stopped")).toBe("Stopped");
     expect(reportVerb("paused")).toBe("Paused");
+    // the host's own line, which is no agent's end
+    expect(reportVerb("notice")).toBe("Heard from");
   });
 });
 
@@ -64,6 +66,16 @@ describe("AgentStepRow", () => {
     expect(seen(container)).toBe("FinishedFar child");
     fireEvent.click(container.querySelector('button[aria-label="Finished Far child"]')!);
     expect(open).toHaveBeenCalledWith("far");
+  });
+
+  it("a notice of the host names what spoke and opens nothing: there is no such thread", () => {
+    const { container } = render(
+      <OpenAgentDetailContext.Provider value={vi.fn()}>
+        <AgentStepRow id="servers" status="notice" stamped="Servers" />
+      </OpenAgentDetailContext.Provider>,
+    );
+    expect(seen(container)).toBe("Heard fromServers");
+    expect(container.querySelector("button")).toBeNull();
   });
 
   it("the batch's own report reads the batch and opens nothing", () => {

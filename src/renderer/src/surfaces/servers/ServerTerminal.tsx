@@ -27,7 +27,7 @@ const DROPPED_MS = 1_000;
 /** The smallest a watched screen is drawn, for a window much smaller than the one that drives. */
 const FONT_LEAST = 5;
 
-const NONE: StreamView = { status: { at: "opening" }, mine: false, driver: null, size: null };
+const NONE: StreamView = { status: { at: "opening" }, mine: false, driver: null, taking: true, size: null };
 /** Made here, not where it is set: a function made beside an xterm keeps the whole of it, 8 MB, for as long as it lives. */
 const nothing = (): void => {};
 const never = (): (() => void) => () => {};
@@ -323,9 +323,9 @@ export function TerminalFind({ find, field, onClose }: { find: () => Terminal | 
  */
 export function TerminalVerb({ env, terminalId, agent }: { env: string; terminalId: string; /** a thread opened it */ agent: boolean }) {
   const stream = useSyncExternalStore(serverTerminals.subscribe, () => serverTerminals.of(env, terminalId));
-  const { status, mine } = useStream(stream);
+  const { status, mine, taking } = useStream(stream);
   const [busy, setBusy] = useState(false);
-  if (!stream || status.at !== "live" || (mine && !agent)) return null;
+  if (!stream || status.at !== "live" || taking || (mine && !agent)) return null;
   const press = (): void => {
     setBusy(true);
     void stream

@@ -204,6 +204,8 @@ public enum WaitSteps {
         case "waiting": "Needs you"
         case "stopped": "Stopped"
         case "paused": "Paused"
+        // the host's own line that woke the thread, as on the desktop
+        case "notice": "Heard from"
         default: "Finished"
         }
     }

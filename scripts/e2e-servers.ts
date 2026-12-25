@@ -182,7 +182,7 @@ class Seat {
     await ready()
     // One Docket, as he has it
     if (!(await w.eval<boolean>(`localStorage.getItem('docket.oneDocket.enabled.v2') === 'true'`))) {
-      await w.eval(`localStorage.setItem('docket.oneDocket.enabled.v2', 'true')`)
+      await w.eval(`(localStorage.setItem('docket.oneDocket.enabled.v2', 'true'), localStorage.removeItem('docket.layout.launch'))`)
       await w.reload()
       await ready()
     }
@@ -202,14 +202,15 @@ class Seat {
   press = (text: string, within = PLACE): Promise<void> => this.w.clickOn(within.split(',').map((s) => `${s} button`).join(','), text)
   menu = (id: string): Promise<unknown> => this.w.eval(`window.api.debug.menuClick(${q(id)})`)
   type = (text: string): Promise<unknown> => this.w.send('Input.insertText', { text })
-  /** Puts his words in a field, over what stands there. */
+  /** Puts his words in a field, over what stands there. It is found by the name a screen reader says. */
   async fill(label: string, text: string, within = DIALOG): Promise<void> {
-    await this.w.clickOn(within.split(',').map((s) => `${s} input[aria-label="${label}"], ${s} textarea[aria-label="${label}"]`).join(',')).catch(async () => {
-      // a field named by the label over it
-      const at = await this.w.steadyPoint(label, () =>
-        this.w.eval(`(() => { for (const l of document.querySelectorAll(${q(within)}.split(',').map((s) => s + ' label').join(','))) if (l.textContent.trim().startsWith(${q(label)})) { const f = l.control ?? l.querySelector('input, textarea') ?? l.parentElement.querySelector('input, textarea'); if (f) { const r = f.getBoundingClientRect(); return { x: r.x + Math.min(40, r.width / 2), y: r.y + Math.min(14, r.height / 2) } } } return null })()`), 8_000)
-      await this.w.click(at)
-    })
+    const field = (): Promise<{ x: number; y: number } | null> =>
+      this.w.eval(`(() => {
+        const name = (f) => f.getAttribute('aria-label') ?? (f.getAttribute('aria-labelledby')?.split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ') || f.labels?.[0]?.textContent || '')
+        const f = [...document.querySelectorAll(${q(within.split(',').flatMap((s) => [`${s} input`, `${s} textarea`]).join(','))})].find((f) => f.checkVisibility() && name(f).trim() === ${q(label)})
+        const r = f?.getBoundingClientRect()
+        return r ? { x: r.x + Math.min(40, r.width / 2), y: r.y + Math.min(14, r.height / 2) } : null })()`)
+    await this.w.click(await this.w.steadyPoint(`the field ${label}`, field, 8_000))
     await this.w.key('Control+a')
     await this.type(text)
   }

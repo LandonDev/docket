@@ -64,7 +64,7 @@ function Facts({ row, call, onClose, onTrusted }: Pick<Props, "call" | "onClose"
   return (
     <>
       <p className="text-[13px] leading-5 text-pretty text-muted-foreground">It may have been reinstalled, or another machine may be answering in its place. Docket has not signed in.</p>
-      <dl className="mt-4 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-y-1 text-xs leading-5">
+      <dl className="mt-4 grid grid-cols-[4.75rem_minmax(0,1fr)] gap-y-1 text-xs leading-5">
         <dt className="text-muted-foreground">{dayTime(row.trusted.at)}</dt>
         <dd className="font-mono break-all text-foreground">{row.trusted.fingerprint}</dd>
         <dt className="text-muted-foreground">Now</dt>
@@ -94,7 +94,7 @@ export function ChangedKey(props: Props) {
   if (!row) return null;
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center overflow-x-hidden overflow-y-auto p-6 font-sans">
-      <section role="alert" className="m-auto flex w-full max-w-[460px] flex-col">
+      <section role="alert" className="m-auto flex w-full max-w-[500px] flex-col">
         <h2 className="flex items-start gap-2 text-sm leading-[22px] font-medium text-foreground">
           <CircleAlert aria-hidden className="mt-[3px] size-4 shrink-0 text-warning" />
           <span className="min-w-0 text-pretty [overflow-wrap:anywhere]">{titleOf(props)}</span>

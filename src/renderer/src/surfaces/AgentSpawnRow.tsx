@@ -53,6 +53,9 @@ export function reportVerb(status: string | undefined): string {
       return "Stopped";
     case "paused":
       return "Paused";
+    // the host's own line that woke the thread (Servers, Computer, Browser, Run plan): nobody's work ended
+    case "notice":
+      return "Heard from";
     default:
       return "Finished";
   }
@@ -97,7 +100,7 @@ export function AgentStepRow({
       object={title}
       title={batch ? undefined : name.full}
       label={`${verb} ${title}`}
-      onActivate={!batch && open ? () => open(id) : undefined}
+      onActivate={!batch && status !== "notice" && open ? () => open(id) : undefined}
     />
   );
 }
