@@ -25,7 +25,7 @@ import {
   macCallLine
 } from './macTools'
 import { MAC_AWAY_REFUSAL, MAC_AWAY_REFUSAL_LEGACY } from './awayPrompts'
-import { MAC_JOB_TOOLS, MAC_NOT_FOR_WORKSPACE, type MacToolsDeps } from './macTools'
+import { MAC_BY_NAME_SINCE, MAC_JOB_TOOLS, MAC_NOT_FOR_WORKSPACE, MAC_USED_PREFIX, type MacToolsDeps } from './macTools'
 import { MAC_JOB_TOOL_PARAMS } from '@shared/contract-macjobs'
 import { macBridgeLandingDir } from './macBridgeLanding'
 import { workFloor } from './remote/macBridgeRules'
@@ -575,6 +575,52 @@ describe('withMacTools', () => {
   })
 })
 
+describe('which threads carry the tools whole', () => {
+  /** Each of the mac server's tools that a request carries whole, as withMacTools builds it. */
+  const whole = (id: string): string[] => {
+    const mac = withMacTools({}, meta(id)).mcpServers?.mac as unknown as { instance: { _registeredTools: Record<string, { _meta?: Record<string, unknown> }> } }
+    const all = Object.entries(mac.instance._registeredTools)
+    expect(all).toHaveLength(MAC_TOOLS.length + MAC_JOB_TOOLS.length)
+    return all.filter(([, t]) => t._meta?.['anthropic/alwaysLoad'] !== false).map(([name]) => name)
+  }
+
+  it('its own switch does; an inherited one lists them by name until the thread uses one', async () => {
+    const { tools, tokens, settings, sessions } = setup()
+    macToolsHooks.current = tools
+    sessions.set('started', { ...sessions.get('root')!, id: 'started', startedBy: 'root' })
+    tools.setThread('root', 'env_mac')
+    expect(whole('root')).toHaveLength(8)
+    expect(whole('child')).toEqual([])
+    expect(whole('started')).toEqual([])
+    // Out of the prompt, not out of reach: the same tools, still allowed.
+    expect(withMacTools({}, meta('child')).allowedTools).toEqual([...MAC_TOOLS, ...MAC_JOB_TOOLS])
+    await tools.call('child', tokens.tokenFor('child'), 'mac.listDir', { path: '/x' })
+    expect(whole('child')).toHaveLength(8)
+    await tools.callJob('started', tokens.tokenFor('started'), 'mac.jobRead', { jobId: 'j' })
+    expect(whole('started')).toHaveLength(8)
+    // The thread with its own switch has nothing to remember.
+    await tools.call('root', tokens.tokenFor('root'), 'mac.listDir', { path: '/x' })
+    expect([...settings.keys()].filter((k) => k.startsWith(MAC_USED_PREFIX)).sort()).toEqual([`${MAC_USED_PREFIX}child`, `${MAC_USED_PREFIX}started`])
+    // His own press on a thread that inherited makes the switch its own.
+    sessions.set('pressed', { ...sessions.get('root')!, id: 'pressed', startedBy: 'root' })
+    expect(tools.loadsTools('pressed')).toBe(false)
+    tools.setThread('pressed', 'env_mac')
+    expect(tools.loadsTools('pressed')).toBe(true)
+    macToolsHooks.current = null
+  })
+
+  it('a thread older than the first run of this build keeps what it had', () => {
+    const { tools, settings, sessions } = setup()
+    tools.setThread('root', 'env_mac')
+    const since = Number(settings.get(MAC_BY_NAME_SINCE))
+    expect(since).toBeGreaterThan(0)
+    sessions.set('child', { ...sessions.get('child')!, createdAt: since - 1 })
+    expect(tools.loadsTools('child')).toBe(true)
+    sessions.set('child', { ...sessions.get('child')!, createdAt: since })
+    expect(tools.loadsTools('child')).toBe(false)
+  })
+})
+
 describe('rebootWhenSettled', () => {
   it('drops an idle thread now and a running one once it settles', () => {
     const listeners = new Set<(m: SessionMeta) => void>()
@@ -686,6 +732,8 @@ describe('MacTools: his other computers through the box (lane N3)', () => {
     expect(t.tools.enabled('code')).toBe(true)
     expect(t.tools.enabled('work')).toBe(true)
     expect(t.tools.enabled('linked')).toBe(true)
+    // by name, until the thread uses one
+    expect(t.tools.loadsTools('code')).toBe(false)
     expect(carriedSetup([]).tools.enabled('code')).toBe(false)
   })
 

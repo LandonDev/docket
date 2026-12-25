@@ -3655,6 +3655,7 @@ export async function startServer(
     const bridge = new ComputerBridge({
       calls: peerCalls,
       macPeerOf: (id) => macTools.macPeerOf(id).macPeer,
+      loads: macTools,
       mayUseDesktop: confirmFarDesktop,
       pause: macTools.pause,
       sessions: { get: (id) => registry.get(id), list: () => registry.list() },

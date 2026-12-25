@@ -118,10 +118,11 @@ describe('computerTools', () => {
 })
 
 describe('computerTools on a box thread bridged to its Mac', () => {
-  const stubBridge = (offered: boolean, platform: 'mac' | 'windows' = 'mac') => {
+  const stubBridge = (offered: boolean, platform: 'mac' | 'windows' = 'mac', loaded = offered) => {
     const runs: { threadId: string; tool: string; args: unknown }[] = []
     const bridge = {
       offered: () => offered,
+      loaded: () => loaded,
       platform: () => platform,
       run: async (ctx: { threadId: string }, tool: string, args: unknown) => {
         runs.push({ threadId: ctx.threadId, tool, args })
@@ -142,6 +143,14 @@ describe('computerTools on a box thread bridged to its Mac', () => {
     expect(noted(computerToolList(session, { bridged: true }))).toEqual([REMOTE_NOTE_TOOL])
     expect(noted(computerToolList(session))).toEqual([])
     expect(COMPUTER_REMOTE_NOTE).toBe(COMPUTER_BRIDGE_NOTE)
+  })
+
+  it('lists them by name, the search hint with each, on a thread that only inherited its Mac', async () => {
+    const { bridge } = stubBridge(true, 'mac', false)
+    expect(eagerComputer(session, null, bridge)).toBe(false)
+    const { tools } = await (await connect(null, bridge)).listTools()
+    expect(tools.map((t) => t.name)).toEqual(COMPUTER_TOOLS.map((t) => t.name))
+    for (const t of tools) expect(t._meta).toMatchObject({ 'anthropic/alwaysLoad': false, 'anthropic/searchHint': COMPUTER_SEARCH_HINT })
   })
 
   it('the bridge lists computer_result fifth in both tool shapes when asked, and Claude never gets it', async () => {

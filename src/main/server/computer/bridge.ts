@@ -101,6 +101,8 @@ export interface ComputerBridgeDeps {
   calls: Pick<PeerCalls, 'call' | 'cancel' | 'online' | 'offersOf'>
   /** The Mac a thread's bridge names (macTools.macPeerOf(id).macPeer). */
   macPeerOf: (sessionId: string) => string | null
+  /** Whether the thread's requests carry the bridge's tools whole, and its first use of one (macTools.ts); unset, they always do. */
+  loads?: { loadsTools(sessionId: string): boolean; markUsed(sessionId: string): void }
   mayUseDesktop?: (session: SessionMeta, mac: string) => Promise<boolean>
   pause: Pick<MacPause, 'isPaused' | 'guard' | 'rootOf'>
   sessions: { get(id: string): SessionMeta | null | undefined; list(): SessionMeta[] }
@@ -233,13 +235,18 @@ export class ComputerBridge {
     return this.deps.sessions.get(sessionId) ?? null
   }
 
-  /** The thread's bridge names a Mac whose last peer.register offered computer use to this host; a claude thread then loads the tools at spawn (mcp.ts eagerComputer). */
+  /** The thread's bridge names a Mac whose last peer.register offered computer use to this host. */
   offered(sessionId: string): boolean {
     const mac = this.deps.macPeerOf(sessionId)
     if (!mac) return false
     const live = this.deps.calls.offersOf(mac)
     if (live) return live.has(MAC_COMPUTER_OFFER)
     return this.deps.store.getSetting(`${COMPUTER_OFFER_PREFIX}${mac}`) === 'on'
+  }
+
+  /** A claude thread so offered has them in every request from its spawn (mcp.ts eagerComputer), not by name. */
+  loaded(sessionId: string): boolean {
+    return this.offered(sessionId) && (this.deps.loads?.loadsTools(sessionId) ?? true)
   }
 
   /** The words the thread's tools are listed in: the far host's, a PC's where the bridge names a Windows PC (§29.5). */
@@ -270,6 +277,7 @@ export class ComputerBridge {
     const startedAt = this.clock.now()
     const checked = checkComputerCall(tool, args)
     if (!checked.ok) return Promise.resolve(refusal(checked.line))
+    this.deps.loads?.markUsed(ctx.threadId)
     const choose = this.deps.chooseMac
     if (choose && !this.deps.macPeerOf(ctx.threadId) && !abortedLine(ctx.signal))
       return choose(ctx.threadId, { ...(ctx.callId ? { callId: ctx.callId } : {}), ...(ctx.signal ? { signal: ctx.signal } : {}) }).then((line) =>
