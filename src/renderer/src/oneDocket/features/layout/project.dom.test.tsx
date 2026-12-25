@@ -60,7 +60,7 @@ it("reads a repo's image from any copy and asks one copy at a time, only in reac
 
 it("draws the repo's image alone, else its host's mark, else a folder, and never a colour", () => {
   workspaceStore.hydrate([{ environmentId: "box", workspaces: [job, copies[0]], projects: [] }]);
-  vi.spyOn(workspaceStore, "linkOfWorkspace").mockReturnValue({} as never);
+  vi.spyOn(workspaceStore, "linkOfWorkspace").mockReturnValue({ connected: true } as never);
   const cache = new Map<string, WorkspaceIcon>();
   const ask = vi.spyOn(workspaceStore, "icon").mockImplementation(id => cache.get(id));
   // A colour an older release stored for the repo and one he chose for the tab: neither reaches a mark.
