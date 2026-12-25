@@ -13,7 +13,7 @@ func serversHome(_ registry: ClientRegistry) -> EnvironmentClient? {
 }
 
 /// A thread's waits over its composer, the oldest first. Mounted only while the thread's row says one waits
-/// (`SessionMeta.serverAsks`), so the phone asks for his servers only then. What is known to wait and cannot be shown
+/// (`SessionMeta.serverAsks`), in `ThreadServers`, which asks for them. What is known to wait and cannot be shown
 /// is said, never left out.
 struct ThreadServerWaits: View {
     let sessionId: String
@@ -55,7 +55,6 @@ struct ThreadServerWaits: View {
                 }
             }
         }
-        .task(id: home?.environment.id) { await home?.servers.watch() }
     }
 
     /// Why no card can stand here; nil while the first answer is on its way, or once nothing waits.

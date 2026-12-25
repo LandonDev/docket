@@ -1510,14 +1510,8 @@ private struct DockHost: View {
         let session = client.session(sessionId)
         let work = client.serverWork(of: sessionId)
         VStack(spacing: 0) {
-            // Its open terminals on servers, and an act of its own there that waits for him, stand over the composer.
             if !work.threads.isEmpty || session?.serverAsks == true {
-                VStack(spacing: Layout.rowGap) {
-                    if !work.threads.isEmpty { ThreadTerminals(client: client, work: work) }
-                    if session?.serverAsks == true { ThreadServerWaits(sessionId: sessionId) }
-                }
-                .padding(.horizontal, ComposerBar.edge)
-                .background { DockGround() }
+                ThreadServers(client: client, sessionId: sessionId, work: work, asks: session?.serverAsks == true)
             }
             BottomDock(client: client, sessionId: sessionId, chrome: ComposerChrome(session, pausedBatch: session?.isMaster == true && session?.status == .paused ? client.pausedBatch(of: sessionId) : 0), dock: client.thread(sessionId)?.dock ?? DockState(), focused: $focused, regularWidth: regularWidth, seed: seed)
                 .equatable()

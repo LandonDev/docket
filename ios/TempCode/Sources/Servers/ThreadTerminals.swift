@@ -2,6 +2,29 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
+/// What a thread has on his servers, over its composer: its open shells, then an act that waits for him. Mounted only
+/// for a thread that used one, so the phone asks for his servers only then; the asking hangs on the stack, which stands
+/// before there is an answer to draw.
+struct ThreadServers: View {
+    let client: EnvironmentClient
+    let sessionId: String
+    let work: ServerWork
+    let asks: Bool
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let home = serversHome(model.registry)
+        VStack(spacing: Layout.rowGap) {
+            if !work.threads.isEmpty { ThreadTerminals(client: client, work: work) }
+            if asks { ThreadServerWaits(sessionId: sessionId) }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, ComposerBar.edge)
+        .background { DockGround() }
+        .task(id: home?.environment.id) { await home?.servers.watch() }
+    }
+}
+
 /// The way from a thread to its shells on his servers, over its composer: the server, and whose shell it is. A press
 /// shows it live, where he can take over (`TerminalPage`); several are picked from a menu. Nothing while none is open.
 struct ThreadTerminals: View {
@@ -33,7 +56,6 @@ struct ThreadTerminals: View {
         }
         .buttonStyle(.pressable)
         .accessibilityIdentifier("thread-terminals")
-        .task(id: home?.environment.id) { await home?.servers.watch() }
     }
 
     private func show(_ terminal: ServerWork.Terminal) {

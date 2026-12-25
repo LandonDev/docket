@@ -24,11 +24,14 @@ final class ServersTests: XCTestCase {
     }
 
     @MainActor
-    private func launch(_ extra: [String: String] = ["TC_TEST_ROUTE": "servers"]) -> XCUIApplication {
+    private func launch(_ extra: [String: String] = ["TC_TEST_ROUTE": "servers"], arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["TC_TEST_PAIR_LINK"] = env["TC_TEST_PAIR_LINK"] ?? ""
         app.launchEnvironment["TC_TEST_PAIR_NAME"] = "Studio"
         for (key, value) in extra { app.launchEnvironment[key] = value }
+        app.launchArguments = arguments
+        // a part that failed half way may have left it turned
+        XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
         app.launch()
         return app
     }
@@ -318,11 +321,11 @@ final class ServersTests: XCTestCase {
         check("the card says exactly what would run", app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "rm -rf ./shop/releases/212 && ls")).firstMatch.exists)
         choose(app, "Deny")
         check("denied, it goes, and nothing ran", until { waits().isEmpty && !card.exists }, waits())
-        check("the folder is still there", !text(of: "~/shop/shop.conf", on: "db-1").isEmpty)
+        check("the folder is still there", (call("servers.files.list", ["serverId": db, "folder": "~/shop/releases"])?["files"] as? [[String: Any]])?.contains { $0["name"] as? String == "212" } == true)
 
         _ = run("uptime")
         check("another comes", card.waitForExistence(timeout: 8))
-        choose(app, "Allow")
+        choose(app, "Allow once")
         check("allowed, it runs", until { self.rows("runs").contains { $0["command"] as? String == "uptime" && $0["endedAt"] is Int } }, rows("runs"))
 
         call("servers.access.set", ["of": ["at": "server", "id": db], "access": "free"], thread: "backup")
@@ -343,14 +346,26 @@ final class ServersTests: XCTestCase {
             choose(app, "Save")
             check("saved, the ask is answered", until { waits().isEmpty }, waits())
         }
+    }
 
-        guard wants("notice"), let device = env["TC_SERVERS_DEVICE"] else { return }
-        _ = run("df -h")
-        guard until({ !waits().isEmpty }), let wait = waits().first?["id"] as? String else { return check("one more waits", false) }
-        XCUIDevice.shared.press(.home)
-        self.wait(1)
-        ask("/notice", ["device": device, "thread": "backup", "wait": wait, "body": "Run on db-1: df -h"])
+    /// The same act answered from its notice, with the app in the background.
+    @MainActor
+    func test5Notice() {
+        guard wants("notice"), let device = env["TC_SERVERS_DEVICE"], let db = ids["db-1"] else { return }
+        let app = launch(["TC_TEST_ROUTE": "settings"])
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let notify = app.switches["push-row"].firstMatch
+        guard notify.waitForExistence(timeout: 40) else { return check("Settings has its notices row", false, app.debugDescription.prefix(6000)) }
+        if notify.value as? String != "1" { notify.tap() }
+        let permit = springboard.alerts.buttons["Allow"].firstMatch
+        if permit.waitForExistence(timeout: 6) { permit.tap() }
+        wait(2)
+
+        call("servers.run", ["serverId": db, "command": "df -h"], thread: "backup")
+        guard until({ !self.rows("waits").isEmpty }), let waiting = rows("waits").first?["id"] as? String else { return check("one more waits", false) }
+        XCUIDevice.shared.press(.home)
+        wait(1)
+        ask("/notice", ["device": device, "thread": "backup", "wait": waiting, "body": "Run on db-1: df -h"])
         let notice = springboard.otherElements["NotificationShortLookView"].firstMatch
         check("the notice comes", notice.waitForExistence(timeout: 10), springboard.debugDescription.prefix(4000))
         shot("44-notice", settle: 0.2)
@@ -360,12 +375,12 @@ final class ServersTests: XCTestCase {
         check("it has Allow and Deny", allow.waitForExistence(timeout: 5) && springboard.buttons["Deny"].firstMatch.exists)
         shot("45-notice-open")
         if allow.exists { allow.tap() }
-        check("Allow on the notice runs it", until(15) { waits().isEmpty && self.rows("runs").contains { $0["command"] as? String == "df -h" } }, waits())
+        check("Allow on the notice runs it", until(15) { self.rows("waits").isEmpty && self.rows("runs").contains { $0["command"] as? String == "df -h" } }, rows("waits"))
     }
 
     /// His files there: a folder, an edit, one that changed under him, a picture, a log that grows, and the copies.
     @MainActor
-    func test5Files() {
+    func test6Files() {
         guard wants("files") else { return }
         guard let web = ids["web-1"], let db = ids["db-1"] else { return check("the servers are there", false) }
         let app = launch()
@@ -438,5 +453,36 @@ final class ServersTests: XCTestCase {
         choose(app, "Replace")
         check("answered, it ends", until(15) { self.rows("transfers").contains { $0["state"] as? String == "done" } }, rows("transfers"))
         shot("60-copied")
+    }
+
+    /// The screens in the dark, and at a large reading size: pictures to look at, with nothing cut from the list's names.
+    @MainActor
+    func test7Looks() {
+        guard wants("looks") else { return }
+        defer { XCUIDevice.shared.appearance = .light }
+        let looks: [(String, XCUIDevice.Appearance, [String])] = [
+            ("dark", .dark, []),
+            ("large", .light, ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        ]
+        for (look, appearance, arguments) in looks {
+            XCUIDevice.shared.appearance = appearance
+            let app = launch(arguments: arguments)
+            check("\(look): the list", at(app, "server-row-web-1").waitForExistence(timeout: 40))
+            shot("70-\(look)-list")
+            press(app, "server-row-web-1")
+            shot("71-\(look)-server")
+            press(app, "server-files")
+            press(app, "server-file-shop")
+            _ = at(app, "server-file-releases").waitForExistence(timeout: 8)
+            shot("72-\(look)-folder")
+            back(app)
+            back(app)
+            press(app, "server-new-terminal")
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 8)
+            app.typeText("cd shop && ./deploy.sh\n")
+            wait(6)
+            shot("73-\(look)-terminal")
+            app.terminate()
+        }
     }
 }

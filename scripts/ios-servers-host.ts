@@ -170,7 +170,7 @@ async function launch(): Promise<void> {
     const notice = (n: { device: string; thread: string; wait: string; body: string }): void => {
       const { environmentId } = docket.ready
       const file = join(root, 'notice.json')
-      writeFileSync(file, JSON.stringify(notificationPayload({ event: 'needs_you', kind: 'waiting', title: 'Put release 214 live', body: n.body, hostId: environmentId, environmentId, threadId: n.thread, serverAsk: n.wait, ts: Date.now() })))
+      writeFileSync(file, JSON.stringify(notificationPayload({ event: 'needs_you', kind: 'waiting', title: 'Check the nightly backup', body: n.body, hostId: environmentId, environmentId, threadId: n.thread, serverAsk: n.wait, ts: Date.now() })))
       execFileSync('xcrun', ['simctl', 'push', n.device, 'dev.landon.tempcode.ios', file])
     }
     // one that is off, and one that came back as another machine

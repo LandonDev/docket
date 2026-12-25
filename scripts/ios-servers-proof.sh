@@ -4,7 +4,7 @@
 #
 #   TC_SIM_UDID=<a simulator of your own> scripts/ios-servers-proof.sh [out dir]
 #
-# TC_SERVERS_PART=list,terminal,thread,asks,notice,files picks parts. TC_SERVERS_BUILT=1 uses the last build. The log is
+# TC_SERVERS_PART=list,terminal,thread,asks,notice,files,looks picks parts. TC_SERVERS_BUILT=1 uses the last build. The log is
 # <out>/servers.log, one line a check, with a picture of each step beside it. It ends what it started, by pid.
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -29,6 +29,12 @@ TEST_RUNNER_TC_SERVERS_CONTROL=$(said "['control']")
 TEST_RUNNER_TC_SERVERS_IDS=$(said "['ids']")
 TEST_RUNNER_TC_SERVERS_HOME=$(said "['homes']['web-1']")
 export TEST_RUNNER_TC_SERVERS_OUT=$out TEST_RUNNER_TC_SERVERS_PART=${TC_SERVERS_PART:-} TEST_RUNNER_TC_SERVERS_DEVICE=$device
+# a host paired by an earlier run would be taken for his servers' home
+xcrun simctl boot "$device" 2>/dev/null
+xcrun simctl bootstatus "$device" -b > /dev/null
+xcrun simctl uninstall "$device" dev.landon.tempcode.ios 2>/dev/null
+xcrun simctl status_bar "$device" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3 2>/dev/null
+xcrun simctl spawn "$device" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true 2>/dev/null
 cd ios/TempCode || exit 1
 [ "${TC_SERVERS_BUILT:-}" = 1 ] || xcodegen generate -q || exit 1
 xcodebuild "$([ "${TC_SERVERS_BUILT:-}" = 1 ] && echo test-without-building || echo test)" -project TempCode.xcodeproj -scheme TempCode \
