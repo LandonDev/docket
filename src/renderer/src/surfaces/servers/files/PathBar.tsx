@@ -67,7 +67,7 @@ export function FindInFolder({ field, folder, text, busy, onText, onEnd, onDown 
       leading={<Search aria-hidden className="size-4" />}
       trailing={
         <>
-          {busy ? <Spinner size={14} aria-label="Looking" /> : null}
+          {busy ? <Spinner className="size-3.5" aria-label="Looking" /> : null}
           <Button variant="ghost" size="icon-xs" aria-label="Close find" className="text-muted-foreground" onClick={onEnd}>
             <X />
           </Button>

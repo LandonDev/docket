@@ -128,7 +128,7 @@ socket.
 that keeps a key as `agents`. No thread installs it: `sudo` is his.
 
 **The unit** has `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp`, no view of `/srv`, no
-capability, `LimitCORE=0`, `UMask=0077`, `Group=agents` (for the socket alone; its folder is 0700), `Restart=always`, at
+capability, `LimitCORE=1` (at 0 the kernel still hands a core, keys and all, to a program such as Ubuntu's apport), `UMask=0077`, `Group=agents` (for the socket alone; its folder is 0700), `Restart=always`, at
 most 3 GB of memory, no swap and 64 tasks. It is in `system.slice`, not `agents.slice`, so a busy night of threads slows
 no keystroke.
 
@@ -365,7 +365,8 @@ it, so a thread's shell reaches none of them on Docket's own port.
   measured on loopback, that adds 42 ms to each keystroke (0.2 ms after) and takes a command from 8 ms to 86 ms.
   `scripts/lib/testSshd.test.ts` signs in this way.
 - **No local process a command.** A server on OpenSSH has one `ssh` for its whole connection; on Windows, one a channel (section 13).
-- Keepalive every 15 s, dead after three; 5 s after a sleep. A drop ends the server's terminals and commands with
+- Keepalive every 15 s, dead after three. A jump of the clock, looked at every 2 s, means the computer slept: the line is
+  asked at once and has 5 s, so one that went is known some 7 s after waking. A drop ends the server's terminals and commands with
   `dropped`; the next use connects again. A connection nothing has used for 10 minutes closes. At most 100 stand at
   once: past that the one unused longest closes, and when all are in use the next is refused.
 - **A server that fails rests.** Three tries come as they are asked, then the last answer is given again for 5 s, 10 s,
@@ -389,8 +390,9 @@ it, so a thread's shell reaches none of them on Docket's own port.
   grows nothing. A watcher asks with `waitMs` and is answered as soon as there is more: that is the live copy.
 - **Stop** sends TERM, KILL after 2 s, and closes the channel after 4. An sshd before 7.9 passes no signal on, so there
   the command names its process as it begins and Stop ends that process and its group with a second command (`PidLine`,
-  runs.ts; proved on OpenSSH 7.8). Where nothing says it ended, a program of another user or one in a session of its own,
-  the row, the console and the thread are told it may still run (`MAY_RUN`).
+  runs.ts; proved on OpenSSH 7.8). Dropbear tells the shell alone, so there the shell's children are ended first. What
+  `sudo` started ends too. Where nothing says it ended, as with a program in a session of its own (`setsid`), the row, the
+  console and the thread are told it may still run (`MAY_RUN`).
 - **The folder a command starts in** (`folder`, else the server's `startIn`) is a `cd` before it, quoted for the shell
   there: sh, bash, zsh and fish alike, or Windows' cmd or PowerShell (`engine/quote.ts`).
 - **What a server is** (`facts`) is read at its first connection and once a day.
@@ -772,7 +774,8 @@ just after thirty were looked at and 19 MB a minute later.
 service: the same shell each time, joined again with `reconnect` while someone looks, its lines above there once. Docket's
 sessions stand on a tmux server of their own (`tmux -L docket`), so his config and sessions are left alone. Limits: output
 faster than tmux draws keeps part of its lines above until the session is joined again; in `less` and `vim` the wheel
-scrolls the terminal; no folder is told, so "Files here" opens the login's home.
+scrolls the terminal; no folder is told, so "Files here" opens the login's home. Keys typed while a session is joined
+again wait until it speaks, 5 s at most, and are shown by the session alone.
 
 #### The far leg
 
@@ -848,6 +851,8 @@ loses its links first, for the same reason. A server may also send a path twice,
 a disk that takes them for one: `guard` refuses the first, and `takeFolder` knows its folders by their number on the disk
 and refuses the second. A tree deeper than 1,000 folders, or with more names than 1 GB holds, ends the copy (`weigh`).
 Over SFTP a name with `/` in it, `.` or `..` is dropped.
+busybox's `tar` is enough (Alpine, with OpenSSH and with Dropbear): its sums are matched to the names asked for, since it
+writes a line end in a name as it is, and the folders it would leave open are closed over SFTP at the end.
 
 **Fast.** ssh2 lets a server send 2 MB, and says it may send more only when half is used: over 40 ms that is 25 MB/s
 however wide the link is, and OpenSSH's own 2 MB gives 43. `widen` gives the server more room, and `Pace` asks for twice
