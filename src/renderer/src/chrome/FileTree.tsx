@@ -144,7 +144,7 @@ function useTree(): TreeCtxValue {
 function isDirAt(cwd: string, path: string): boolean {
   if (path === cwd) return true;
   return (
-    peekDir(parentPath(path))?.find((entry) => entry.path === path)?.isDir ??
+    lastListed(parentPath(path))?.find((entry) => entry.path === path)?.isDir ??
     peekDir(path) != null
   );
 }
@@ -235,7 +235,7 @@ export function FileTree({
   const [expanded, setExpanded] = useState(() => loadExpanded(cwd));
   const [selectedPath, setSelectedPath] = useState(() => loadSelected(cwd));
   const [children, setChildren] = useState<FsEntry[] | null>(() =>
-    peekDir(cwd),
+    lastListed(cwd),
   );
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState<Creating | null>(null);
@@ -906,7 +906,7 @@ function TreeNode({ entry, depth }: { entry: FsEntry; depth: number }) {
   } = useTree();
   const open = expanded.has(entry.path);
   const [children, setChildren] = useState<FsEntry[] | null>(() =>
-    entry.isDir ? peekDir(entry.path) : null,
+    entry.isDir ? lastListed(entry.path) : null,
   );
   const [error, setError] = useState<string | null>(null);
   const selected = selectedPath === entry.path;
@@ -925,6 +925,7 @@ function TreeNode({ entry, depth }: { entry: FsEntry; depth: number }) {
       return;
     }
     let cancelled = false;
+    setChildren(lastListed(entry.path));
     void listCachedDir(entry.path)
       .then((entries) => {
         if (!cancelled) {
@@ -949,7 +950,7 @@ function TreeNode({ entry, depth }: { entry: FsEntry; depth: number }) {
     else onOpenFile(entry.path);
   };
 
-  const siblings = (peekDir(parentPath(entry.path)) ?? [])
+  const siblings = (lastListed(parentPath(entry.path)) ?? [])
     .map((child) => child.name)
     .filter((name) => name !== entry.name);
 
