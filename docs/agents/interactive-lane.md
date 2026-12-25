@@ -21,7 +21,7 @@
   mounting, before `session.focus` names it; the word picks a lane and
   nothing else, the fence and the key's capabilities are checked as for
   any ask, it widens no focus set, and an older host ignores it), bulk (project.changes, project.compare, git.diffStats,
-  git.diffIndex, search.project, session.search, github.*, resources.*,
+  git.diffIndex, search.project, session.search, github.*, resources.remove,
   doctor.get, fs.watch, the deploy, publish and sync methods), normal (the
   rest). `checkpoint.status` and `commands.list` are normal: a window asks
   them on connect and focus, and they answer what the host last read at
@@ -29,7 +29,8 @@
   waits 250 ms at most, then answers empty, and a thread's review strip
   hears `checkpoint-changed` when the read lands). In bulk they waited 108 s
   and 104 s at load 30 on 2026-11-23 (docs/box.md "Answers under load").
-  `resources.listAll` is normal too, though `resources.*` is bulk (lane.ts `HELD_METHODS`): every window asks it at
+  `github.inbox` (the stored inbox, lane.ts `HELD_METHODS`) and every `resources.` method but `resources.remove` are
+  normal too: a screen waits for them. `resources.listAll` is asked by every window at
   link-up, and the ledger answers from the live rows it keeps in memory until a write to the table
   (threadResources.ts `liveRows`, dropped by `write`, which every insert and update goes through). In bulk it waited
   up to 20 s behind a sync on 2026-12-21 for a read of under a millisecond. Two
@@ -49,7 +50,8 @@
   loop's mean lag is under 50 ms, joins a duplicate read (method and a
   digest of params, from any socket) to the one waiting or running, runs a
   write or fs.watch each in its turn (dropped if its socket closed first),
-  and runs anything that waited 20 s, up to twice the bulk cap at once. The
+  and runs anything that waited 20 s, up to twice the bulk cap at once. A read counts the syncs with
+  other computers (`SYNC_METHODS`) as one, so two of them leave the reads a slot. The
   path fence runs before the gate. `request.cancel {id}` (capability read)
   names a bulk read the same socket sent: its answer is never sent; once no
   socket waits on it, it leaves the queue, or, running, its signal aborts

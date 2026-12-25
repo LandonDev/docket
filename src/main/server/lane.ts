@@ -12,13 +12,14 @@ import { currentLag } from './stalls'
  *     click: send, approve, answer, stop, pause, resume, start now, archive),
  *     or a `session.events` that says `shown` (the window's open);
  *   - `bulk`: the polls and walks nobody waits on second by second: the git
- *     status reads, the searches, GitHub, thread resources, the doctor,
+ *     status reads, the searches, GitHub, a removal of thread resources, the doctor,
  *     file watches, and the deploy, publish and sync methods;
  *   - `normal`: everything else, among it the two a window asks on connect
  *     and focus that answer from what the host holds (heldAnswer.ts): a
  *     thread's checkpoint state and the command list. In bulk they waited
  *     up to BULK_MAX_WAIT_MS for nothing (2026-11-23: 108 s and 104 s). The
- *     ledger of thread resources (`resources.listAll`) is held too.
+ *     stored inbox (HELD_METHODS) and all of Resources but a removal are
+ *     normal for the same reason.
  * Interactive and normal run at once. Bulk runs at most BULK_RUNNING at a
  * time per host and only while the loop keeps up (`currentLag().meanMs`
  * under BULK_LAG_MS); otherwise it waits in a FIFO, and a duplicate of a
@@ -28,6 +29,11 @@ import { currentLag } from './stalls'
  * always runs, in its turn, so a subscribe, unsubscribe, subscribe never
  * loses the last one. After BULK_MAX_WAIT_MS, lag no longer holds a request; at most twice
  * the normal cap may run.
+ *
+ * The syncs with other computers (SYNC_METHODS) start as any bulk request
+ * does, but a read counts them as one however many run: two that take 45 s,
+ * or wait on a computer that does not answer, leave the reads a slot. So at
+ * most one read runs beside two syncs, and only while the loop keeps up.
  *
  * `request.cancel {id}` (index.ts) names a bulk read the same socket sent: its
  * answer is never sent, and once no asker is left the read leaves the queue,
@@ -66,6 +72,9 @@ const BULK_METHODS: ReadonlySet<string> = new Set([
   'load.get',
   // The same look, read thing by thing (running/book.ts).
   'running.get',
+  // Takes down what a thread left running. The other `resources.` methods are a screen's: the ledger's rows, what
+  // threads made for him, his boards and picture sets. In bulk each waited on the loop's lag or two syncs (up to 20 s).
+  'resources.remove',
   'fs.watch',
   'host.deploy',
   'host.deployStatus',
@@ -82,13 +91,15 @@ const BULK_METHODS: ReadonlySet<string> = new Set([
   'memory.sync',
   'accounts.sync'
 ])
-const BULK_PREFIXES = ['github.', 'resources.']
+const BULK_PREFIXES = ['github.']
 /**
- * Named by a bulk prefix and answered from what the host holds: `resources.listAll` reads the live rows the
- * ledger keeps in memory until a write (threadResources.ts), and every window asks it at link-up. In bulk it
- * waited seconds behind a sync for nothing (2026-12-21: up to 20 s).
+ * Named by a bulk prefix and read from what the host holds: the stored inbox, asked by every window at link-up. Its
+ * refresh, which asks GitHub, stays bulk.
  */
-const HELD_METHODS: ReadonlySet<string> = new Set(['resources.listAll'])
+const HELD_METHODS: ReadonlySet<string> = new Set(['github.inbox'])
+
+/** The syncs with other computers: what one asks of this host, and his press here, which waits on the other. */
+const SYNC_METHODS: ReadonlySet<string> = new Set(['harness.manifest', 'harness.file', 'harness.commit', 'harness.sync', 'memory.exchange', 'memory.files', 'memory.sync', 'accounts.sync'])
 
 /** Subscriptions kept per socket: a duplicate from another socket must run for that socket. */
 const PER_SOCKET: ReadonlySet<string> = new Set(['fs.watch'])
@@ -136,6 +147,8 @@ interface Waiter {
 
 interface Entry {
   key: string | null
+  /** One of SYNC_METHODS. */
+  sync: boolean
   enqueuedAt: number
   run: (signal: AbortSignal) => Promise<unknown>
   waiters: Set<Waiter>
@@ -169,6 +182,8 @@ export class LaneGate {
   private readonly waiting: Entry[] = []
   private readonly byKey = new Map<string, Entry>()
   private running = 0
+  /** How many of `running` are syncs. */
+  private syncs = 0
   private timer: ReturnType<typeof setTimeout> | null = null
   private readonly maxRunning: number
   private readonly lagMs: number
@@ -188,8 +203,9 @@ export class LaneGate {
 
   /** Run `task` in its lane: at once unless bulk; a bulk duplicate of `key`
    *  shares the first one's outcome, and a null key never joins. `owner`
-   *  (`socket\0requestId`) makes a read cancellable by that socket alone. */
-  run<T>(lane: Lane, key: string | null, task: (signal: AbortSignal) => Promise<T>, owner: string | null = null): Promise<T> {
+   *  (`socket\0requestId`) makes a read cancellable by that socket alone;
+   *  `method` tells a sync from a read. */
+  run<T>(lane: Lane, key: string | null, task: (signal: AbortSignal) => Promise<T>, owner: string | null = null, method = ''): Promise<T> {
     if (lane !== 'bulk') return task(NEVER_ABORTED)
     // Only a read that may join (a key) is its socket's to cancel.
     const cancellable = key !== null ? owner : null
@@ -198,7 +214,7 @@ export class LaneGate {
       this.joins++
       return this.wait(known, cancellable) as Promise<T>
     }
-    const entry: Entry = { key, enqueuedAt: this.now(), run: task, waiters: new Set(), controller: new AbortController(), started: false }
+    const entry: Entry = { key, sync: SYNC_METHODS.has(method), enqueuedAt: this.now(), run: task, waiters: new Set(), controller: new AbortController(), started: false }
     const promise = this.wait(entry, cancellable)
     if (key !== null) this.byKey.set(key, entry)
     this.waiting.push(entry)
@@ -263,16 +279,20 @@ export class LaneGate {
     this.timer = null
   }
 
-  /** Start what may start, in order; the head that may not holds the rest. */
+  /** Whether a waiting request may start now: the lag and its cap, a read counting the syncs as one. */
+  private mayStart(entry: Entry, now: number): boolean {
+    if (now - entry.enqueuedAt >= this.maxWaitMs) return this.running < this.maxRunning * 2
+    if (this.lag() >= this.lagMs) return false
+    return this.running - (entry.sync ? 0 : Math.max(0, this.syncs - 1)) < this.maxRunning
+  }
+
+  /** Start what may start, in order: reads never pass reads, nor syncs syncs. */
   private pump(): void {
     const now = this.now()
-    while (this.waiting.length > 0) {
-      const head = this.waiting[0]
-      const overdue = now - head.enqueuedAt >= this.maxWaitMs
-      if (this.running >= (overdue ? this.maxRunning * 2 : this.maxRunning)) break
-      if (!overdue && this.lag() >= this.lagMs) break
-      this.waiting.shift()
-      this.start(head)
+    for (;;) {
+      const next = this.waiting.findIndex((entry) => this.mayStart(entry, now))
+      if (next < 0) break
+      this.start(this.waiting.splice(next, 1)[0])
     }
     if (this.waiting.length === 0 || this.timer) return
     // Blocked by the lag or the cap: look again soon, and by the head's deadline at the latest.
@@ -289,6 +309,7 @@ export class LaneGate {
 
   private start(entry: Entry): void {
     this.running++
+    if (entry.sync) this.syncs++
     entry.started = true
     let settled: Promise<unknown>
     try {
@@ -303,6 +324,7 @@ export class LaneGate {
       )
       .finally(() => {
         this.running--
+        if (entry.sync) this.syncs--
         if (entry.key !== null && this.byKey.get(entry.key) === entry) this.byKey.delete(entry.key)
         this.pump()
       })
