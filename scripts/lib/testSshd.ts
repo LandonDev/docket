@@ -278,28 +278,41 @@ export interface DelayProxy {
   stop(): Promise<void>
 }
 
-/** A TCP proxy to 127.0.0.1:`port` that holds each piece `delayMs` in each direction: a round trip of twice that. */
-export async function delayProxy(port: number, delayMs: number): Promise<DelayProxy> {
+/**
+ * A TCP proxy to 127.0.0.1:`port` that holds each piece `delayMs` in each direction: a round trip of twice that.
+ * `perSecond`: the bytes it carries each way in a second, for a line a copy takes a while over.
+ */
+export async function delayProxy(port: number, delayMs: number, perSecond = Infinity): Promise<DelayProxy> {
   const sockets = new Set<Socket>()
   const carried = { up: 0, down: 0 }
   let shut = false
   const pipe = (from: Socket, to: Socket, way: 'up' | 'down'): void => {
     // what waits is bounded, so a fast sender feels a slow receiver through it
     let waiting = 0
-    const later = (fn: () => void): void => void setTimeout(fn, delayMs)
+    const most = Math.min(32 * 1024 * 1024, perSecond / 4)
+    /** when the line has carried all it was given */
+    let free = 0
+    // timers of unlike lengths may ring out of turn: each lets the oldest piece go
+    const held: (() => void)[] = []
+    const later = (fn: () => void, bytes = 0): void => {
+      const now = performance.now()
+      free = Math.max(free, now) + (bytes / perSecond) * 1000
+      held.push(fn)
+      setTimeout(() => held.shift()!(), delayMs + free - now)
+    }
     from.on('data', (data: Buffer) => {
       waiting += data.length
-      if (waiting > 32 * 1024 * 1024) from.pause()
+      if (waiting > most) from.pause()
       later(() => {
         waiting -= data.length
-        if (waiting < 16 * 1024 * 1024) from.resume()
+        if (waiting <= most / 2) from.resume()
         if (to.destroyed) return
         carried[way] += data.length
         if (!to.write(data)) {
           from.pause()
           to.once('drain', () => from.resume())
         }
-      })
+      }, data.length)
     })
     from.on('end', () => later(() => to.end()))
     from.on('error', () => to.destroy())
