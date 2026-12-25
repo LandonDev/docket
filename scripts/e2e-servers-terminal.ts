@@ -105,9 +105,10 @@ try {
   const show = (panes: { id: string; shown?: boolean; drive?: boolean; agent?: boolean; width?: number; height?: number }[]): Promise<void> => page(`proof.show(${JSON.stringify(panes.map((p) => ({ shown: true, drive: true, ...p })))})`)
   const text = (id: string): Promise<string> => page(`proof.text(${JSON.stringify(id)})`)
   const press = async (key: string): Promise<void> => {
-    const enter = key === '\r'
-    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: enter ? 'Enter' : key, text: key, ...(enter ? { windowsVirtualKeyCode: 13, code: 'Enter' } : {}) })
-    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', key: enter ? 'Enter' : key })
+    // with no code of its own a key goes another way through xterm than a real one does
+    const at = key === '\r' ? { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 } : { key, code: key === ' ' ? 'Space' : /[a-z]/i.test(key) ? `Key${key.toUpperCase()}` : `Digit${key}`, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0) }
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', text: key, ...at })
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyUp', ...at })
   }
   const line = async (words: string): Promise<void> => {
     await browser.send('Input.insertText', { text: words })
