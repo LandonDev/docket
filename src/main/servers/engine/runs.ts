@@ -127,6 +127,8 @@ interface Going {
 
 const seconds = (ms: number): string => (ms % 60_000 === 0 ? `${ms / 60_000} minute${ms === 60_000 ? '' : 's'}` : `${Math.round(ms / 1000)} second${Math.round(ms / 1000) === 1 ? '' : 's'}`)
 
+const UNHEARD = 'The server did not say that it ended, so it may still run there.'
+
 /** One command of a set that waits for its turn. */
 interface Queued {
   row: ServerRun
@@ -327,6 +329,8 @@ export class Runs {
     const { svc } = this
     const limit = timeoutMs ? setTimeout(() => this.cut(row.id, 'late'), timeoutMs) : null
     let patch: Partial<ServerRun>
+    // no signal reached it, as through Windows' ssh or an old sshd: our end is closed, and it may go on there
+    let unheard = false
     try {
       const conn = await this.connections.whole(row.serverId, going.stop.signal)
       let dropped: ServersError | null = null

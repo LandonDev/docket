@@ -409,6 +409,19 @@ describe.skipIf(!hasSshd)('where ssh cannot share a connection, as on Windows', 
     expect(await r.call('servers.test', { id: web.id })).toMatchObject({ ok: false, error: { code: 'host-key-changed' } })
   })
 
+  it('stops a command on our side alone, and says that it may still run there', async () => {
+    const s = await sshd()
+    s.allow(readFileSync(`${home.key('id_ed25519')}.pub`, 'utf8'))
+    const r = rig({ limits: { apart: true, graceMs: 200 } })
+    const web = await add(r, 'web', s)
+    // ends by itself, for nothing here can end it
+    const { id } = await r.call('servers.run', { serverId: web.id, command: 'echo on; sleep 4' })
+    await expect.poll(async () => (await r.call('servers.run.output', { runId: id })).text, { timeout: 5000 }).toContain('on')
+    await r.call('servers.run.stop', { runId: id })
+    const row = async (): Promise<unknown> => (await r.call('servers.run.output', { runId: id })).run
+    await expect.poll(row, { timeout: 3000 }).toMatchObject({ state: 'stopped', error: 'The server did not say that it ended, so it may still run there.' })
+  })
+
   it('believes no server that names the known key in its greeting and shows another', async () => {
     const s = await sshd()
     s.allow(readFileSync(`${home.key('id_ed25519')}.pub`, 'utf8'))
