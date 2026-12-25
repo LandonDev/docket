@@ -21,7 +21,7 @@ import { access, open, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { nativeImage } from 'electron'
-import type { Attachment, BackgroundTask, BackgroundTaskKind, PermissionPolicy } from '@shared/events'
+import type { AgentEvent, Attachment, BackgroundTask, BackgroundTaskKind, PermissionPolicy } from '@shared/events'
 import { BACKGROUND_CHECK_WORDS } from '@shared/statusWords'
 import { runLabel } from '@shared/runWords'
 import { detached } from '../runItems'
@@ -188,6 +188,9 @@ export interface StreamState {
   currentMsgId: Map<string, string>
   /** key: `${lane}:${blockIndex}` → tool input JSON accumulating from deltas */
   toolInput: Map<string, { callId: string; name: string; json: string; lastEmit: number }>
+  /** key: call id → the finished call's event as sent from the stream (JSON), until the whole message brings the
+   *  call again or the turn's result comes: a copy equal in every field is not sent again */
+  sentCalls: Map<string, string>
   /** a turn is in flight (send happened, no result yet) — lets the drain
    *  loop settle the status if the stream dies without one */
   working: boolean
@@ -317,6 +320,7 @@ export function newStreamState(): StreamState {
   return {
     currentMsgId: new Map(),
     toolInput: new Map(),
+    sentCalls: new Map(),
     working: false,
     armedAt: null,
     nudged: false,
@@ -1655,14 +1659,16 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
           state.toolInput.delete(key)
           try {
             const input = JSON.parse(t.json.trim() || '{}')
-            emit({
+            const call: AgentEvent = {
               type: 'tool-call',
               callId: t.callId,
               name: t.name,
               input,
               parentCallId,
               display: toolDisplay(t.name, input)
-            })
+            }
+            emit(call)
+            state.sentCalls.set(t.callId, JSON.stringify(call))
           } catch {
             // Unparseable — the final assistant message will deliver it.
           }
@@ -1769,14 +1775,18 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
             parentCallId
           })
         } else if (block.type === 'tool_use') {
-          emit({
+          const call: AgentEvent = {
             type: 'tool-call',
             callId: block.id,
             name: block.name,
             input: block.input,
             parentCallId,
             display: toolDisplay(block.name, block.input)
-          })
+          }
+          // The stream mostly sent this call a moment ago. The CLI may have changed it since (a Bash's leading
+          // cd, an Edit's replace_all): then this row is the one that counts.
+          if (state.sentCalls.get(block.id) !== JSON.stringify(call)) emit(call)
+          state.sentCalls.delete(block.id)
           // A tool input naming a live task (TaskOutput, TaskStop, a Read
           // of tasks/<id>.output) is the model still using it.
           if (state.tasks.size > 0) {
@@ -1824,6 +1834,7 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
     }
     case 'result':
       state.toolInput.clear()
+      state.sentCalls.clear()
       state.compacting = false
       // A steer the turn ended without reading runs as the next turn.
       for (const steer of state.steers.values()) steer.afterResult = true

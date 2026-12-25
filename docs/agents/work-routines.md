@@ -47,7 +47,7 @@ every thread under it is done, `quiet` (nothing held, nothing asked, no
 failure: its thread is marked read), `held` (`Held N`: acts in
 `work_held_acts` plus the LifeOS drafts still waiting whose origin names
 the run, read from the Outbox's own list while it watches LifeOS, else
-counted from the tree's transcripts; unread), `asked`
+counted from the tree's transcripts, one for each call; unread), `asked`
 (unread), `failed` (unread), `fired` (a watch woke its thread), `skipped`
 (unused yet).
 
