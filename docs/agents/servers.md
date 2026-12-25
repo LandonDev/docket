@@ -10,10 +10,11 @@ The keys (section 2) are built too: kept, made, installed, replaced. So are the 
 its process, and the box's stage, which root has not run yet), Docket's host side (section 3),
 terminals, from the shell to the window (section 4), files and copies (section 5), the Servers page (section 6), the
 screens of keys, access, the record and setup with the card of an act that waits (section 7), the files screen
-(section 8), a server beside the thread that works on it (section 9), the threads' tools (section 10) and links between
-servers (section 11).
-**Not built:** the screens of web apps and import (each has its seat on the page). Where the service does not run, `servers.state` answers `absent`, every other
-call is refused with "Servers is not set up on this computer.", the page says so, and threads are listed no tool.
+(section 8), a server beside the thread that works on it (section 9), the threads' tools (section 10), links between
+servers (section 11) and web apps through a server (section 12).
+**Not built:** the screen of import (it has its seat on the page). Where the service does not run, `servers.state`
+answers `absent`, every other call is refused with "Servers is not set up on this computer.", the page says so, and
+threads are listed no tool.
 
 A thread that builds a part reads this file, then its own section under "Who owns what", and edits only the files named
 there. When a part is built, its section says so in the past tense, with what was measured.
@@ -242,7 +243,7 @@ it, so a thread's shell reaches none of them on Docket's own port.
 | `servers.run`, `.run.each`, `.run.output`, `.run.stop` | commands; `each` runs one on up to 100 servers, 5 at once unless told, a run for each under one `set` |
 | `servers.waits.decide`, `servers.pass.end`, `servers.secret.ask` | his answer to an act that waits, the end of a pass, and a thread's ask for a typed secret |
 | `servers.files.list`, `.stat`, `.find`, `.space`, `.read`, `.write`, `.change`, `servers.transfers.start`, `.act` | files |
-| `servers.web.open`, `.close` | a web app on a server |
+| `servers.web.open`, `.save`, `.close`, `.remove`, `.ports` | a web app or any port of a server, opened on one of his computers; `.save` names it, his press alone; `.ports` reads what listens, when asked |
 | `servers.import.read`, `.take`, `servers.record` | hosts of an ssh config; who did what, by server, thread or word. Each service keeps its own: `env` asks another computer's |
 | `app.serverTools`, `app.server` | the bridge's |
 | `peer.servers` | a computer's own Docket to home: its service's pushes, and its threads' calls |
@@ -374,11 +375,11 @@ by its name or id. No tool takes or answers a secret.
 | `server_setup` | add, change, group, test a server; lower access; ask him for a password, more access, a changed identity, a removal |
 | `server_key` | make, install, take off one server, replace, rename, list keys; ask him for a passphrase or a removal |
 | `server_link` | make, test and remove a lasting link. `lend` on `server_run` and `server_terminal` is the way for one session |
-| `server_web` | with section 12: open a web app on a server in the thread's browser |
+| `server_web` | list the ports that listen, open one on the thread's own computer, close it (section 12) |
 
 - **Every step is a call of the contract**, made as the thread by `ServersHost.agent` and judged by the service. The
   tools decide nothing about access.
-- **Who is listed them** (`offersTo`, host.ts). A server the thread may use: all nine. No server at all: Claude has the
+- **Who is listed them** (`offersTo`, host.ts). A server the thread may use: all ten. No server at all: Claude has the
   name of `server_setup` behind tool search, so a thread can add the first, and a bridge has none. All Off, a job with
   no server of its own, a barred thread (servers/threads.ts) or a reviewer: none. Claude's list follows his while it
   runs. Every other harness reads its list once, as it starts.
@@ -830,7 +831,7 @@ Pointing a server elsewhere is saved and tried in one press.
 
 **Where the others mount.** `parts.ts` lists the bodies other threads build, and `Seat.tsx` seats them: `keys` and
 `record` in a tab, `files` in a tab with `transfers` under it, `access`, `pairs` and `web` as sections of a server's
-settings (with `keys` again, for the keys on it), `waits` over whatever is open while something waits, `importing` in a dialog opened from Add. A body gets
+settings (with `keys` again, for the keys on it), `webPorts` in a dialog ("Open a port…"), `waits` over whatever is open while something waits, `importing` in a dialog opened from Add. A body gets
 `ServersPartProps` and asks the page for the rest: `page.files(id)`, `page.showTerminal(id)`, `page.keys()`. While its
 entry says `"stub"` the page shows no door to it: take the word out as you land. From elsewhere in the app,
 `serversPort.ask({ serverId, terminalId? })` then `shell.openServers()`.
@@ -1050,9 +1051,56 @@ would open the session and lend nothing without a word.
 
 ### 12. Web apps through a server
 
-Files: `src/main/servers/web/`, `src/main/server/servers/web.ts` (the loopback listener), `parts/Web.tsx`.
-A listener on 127.0.0.1 here, a `tcp` stream for each connection. The in-app browser's fence lets a thread reach only
-its own dev server on loopback (browser/fence.ts): add the thread's own web apps to that ticket, and nothing wider.
+**Built (2026-12-25)**, and used in a real browser over real SSH (`bun scripts/e2e-servers-web.ts --shots <dir>`).
+One press opens a port of a server, or of a machine that server reaches, on the computer where he sits.
+
+| File | Does |
+|---|---|
+| `src/shared/servers/web.ts` | the list's moves, what a port is known for, each app's own name and address here |
+| `src/main/servers/web/` | the service's part: the list, what listens (ports.ts), what answers (probe.ts), a connection's far end |
+| `src/main/server/servers/web.ts` (`WebDoors`) | home's host: listens on 127.0.0.1 here, or offers the port to the one computer it opens on |
+| `src/renderer/src/surfaces/servers/webs.ts` | his open, the same from every door |
+| `parts/Web.tsx`, `parts/WebPorts.tsx`, `parts/OpenWeb.tsx` | the section of a server's settings, the dialog of ports, a row's press |
+
+- **The row is the truth.** `ServersState.web` says what is open and `on` which computers. Home reads it and makes it so,
+  so an open app comes back after a restart of Docket. The service listens nowhere: each connection to the port here is
+  a `tcp` stream over the server's one SSH connection, reached through a Mac where `reachFrom` says so.
+- **On another of his computers** the port goes as a dev server's does (`contract-ports.ts`, `ForwardedPort.web`), offered
+  to the computer in `on` alone. That computer's "Its dev sites open here" switch holds for these too. `at` in the answer
+  says the port it got: the same number, else the next free one; one under 1024 moves up by 8000.
+- **Loopback only.** Nothing outside the computer reaches a forward.
+- **A dropped link** ends the connections on it and closes nothing: the next one waits up to 20 s for the line. One with
+  no connection for 30 minutes closes. Disconnect closes all of a server's.
+- **His stay in the list** until he removes them; a thread's go as they close.
+- **What listens** is read with one command (`ss`, `netstat` or `lsof`, then `ps` and `docker ps`) as the dialog opens
+  and on Refresh. A program's command line is read there for its name and goes no further.
+- **A database** is never asked for a page, since a stranger's bytes are an error in its log and enough of them shut its
+  door. A port that shows no page has `scheme: null`, and its press copies `127.0.0.1:<port>`.
+- **Where it opens.** From the Servers page, in his own browser. Beside a thread, in Docket's, where the layout has one.
+  Off for that thread, it opens in his own: a thread reads what stands beside it.
+
+**A web app is a stranger's page**, and is held to its own server:
+
+- **Its own name.** Cookies go by name and never by port, so each server's apps load at `<server>-<hash>.localhost`
+  (`webSite`), which every browser takes for this computer. The hash is of the server's id, address and login and the
+  machine it points at, so a server that takes another's name finds none of its cookies.
+- **Docket's browser** (`siteRefusal`, browser/session.ts): such a port answers to that name alone, and a page of that
+  name asks nothing else of this computer: not another server's port, a dev server or Docket, by a request, a frame, a
+  websocket, a window or a redirect. A page has no bridge, as every page there (`pagePreferences`).
+- A certificate that no authority signed is taken for a name under `.localhost` alone: the connection is SSH's.
+- No look runs at these ports (lookLive.ts), for a look runs with a thread's own pages.
+- **His own browser** keeps the cookies apart by the name. What else a page may ask of this computer is that browser's
+  own rule.
+- **The box's browser** gives each page a context of its own for one address. An https app whose certificate no
+  authority signed does not load there.
+
+**Threads** open one with `server_web`, under the access of that server: `ports` and `list` look, `open` and `close` act.
+It opens where the thread runs, whatever the call says, and is filed under the thread, so `browser_open` takes its port.
+Off closes a thread's at once.
+
+Tests: `src/main/servers/web/web.test.ts` (real sshds), `src/main/server/servers/web.server.test.ts` (two computers),
+`browser/session.test.ts` "a server's web app", `webs.dom.test.tsx`. The small web app they use is
+`scripts/lib/webAppRig.ts`.
 
 ### 13. OpenSSH fallback and import
 

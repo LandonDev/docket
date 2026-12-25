@@ -143,6 +143,8 @@ src/shared/promptBudget.ts. The answer's timing (queue, engine, settle, read, by
   each such request a ticket (port and the asker's address, 30 s); the proxy reaches loopback only on a live ticket,
   at that address, and refuses a port two threads' tickets name at once. A failed lookup is kept by name, so the page
   says "No site at …". A site that asks for a client certificate gets none.
+  A web app of one of his servers has a name of its own on this computer and is held to it (`siteRefusal`; servers.md,
+  section 12).
 - **The page** (`pagePreferences`, `Jars.adopt`): sandboxed, isolated, no Node, no preload, no `<webview>`, no
   DevTools, no plugins, no native dialog (`disableDialogs`), no passkeys or file pickers of its own; every permission
   refused (the clipboard may be written while he drives); WebRTC only through the proxy; muted unless he holds it;

@@ -6,13 +6,15 @@
  *
  * Two throwaway sshds, a small web app with a websocket beside each, the Servers service in a process of its own, the
  * listener he has on 127.0.0.1, and the app's own screens in headless Chrome. One press opens a page; its websocket
- * answers; the other server's app cannot read its cookie; the link drops and the page comes back; Close shuts the port.
+ * answers; the other server's app cannot read its cookie; in Docket's own browser (Electron) the page reaches nothing but
+ * its own server; the link drops and the page comes back; Close shuts the port.
  * With `--shots` it writes the pictures. `--page` keeps the built screens there for the next run, since their build is
  * most of the time and takes gigabytes. Exits 1 when a step fails.
  */
-import { fork, type ChildProcess } from 'node:child_process'
+import { execFile, fork, type ChildProcess } from 'node:child_process'
+import { createServer } from 'node:http'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { connect } from 'node:net'
+import { connect, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -69,7 +71,8 @@ const answers = (port: number): Promise<boolean> =>
 try {
   await Promise.all([
     existsSync(join(built, 'index.html')) || build({ configFile: false, logLevel: 'error', root: join(root, 'scripts/servers-screens'), base: './', worker: { format: 'es' }, resolve: { alias }, plugins: [directIconImports(), react(), tailwindcss()], build: { outDir: built, emptyOutDir: true, minify: false } }),
-    bundle({ absWorkingDir: root, entryPoints: ['scripts/servers-terminal/host.ts'], outfile: join(dir, 'host.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node22', logLevel: 'error', alias: { '@shared': join(root, 'src/shared') }, external: SERVICE_EXTERNAL })
+    bundle({ absWorkingDir: root, entryPoints: ['scripts/servers-terminal/host.ts'], outfile: join(dir, 'host.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node22', logLevel: 'error', alias: { '@shared': join(root, 'src/shared') }, external: SERVICE_EXTERNAL }),
+    bundle({ absWorkingDir: root, entryPoints: ['scripts/servers-screens/browser.ts'], outfile: join(dir, 'browser.cjs'), bundle: true, platform: 'node', format: 'cjs', target: 'node22', logLevel: 'error', alias: { '@shared': join(root, 'src/shared') }, external: ['electron'] })
   ])
   const [shop, garden] = [await startTestSshd(), await startTestSshd()]
   stops.push(() => shop.stop(), () => garden.stop())
@@ -166,6 +169,32 @@ try {
   check('each app reads its own cookie alone', (await cookie()) === 'who=Plants' && (await plants.asked()).every((a) => !a.cookie?.includes('Orders')), [await cookie(), await plants.asked()])
   await visit(first)
   check('and the first still has its own', (await cookie()) === 'who=Orders', await cookie())
+
+  // ── in Docket's own browser ─────────────────────────────────────────────
+  let reached = 0
+  const docket = createServer((_req, res) => (reached++, res.end('Docket')))
+  await new Promise<void>((done) => docket.listen(0, '127.0.0.1', done))
+  stops.push(() => docket.close())
+  const asks = (await plants.asked()).length
+  const electron = join(root, 'node_modules/electron/dist', process.platform === 'darwin' ? 'Electron.app/Contents/MacOS/Electron' : 'electron')
+  const line = [electron, '--no-sandbox', join(dir, 'browser.cjs')]
+  const [program, ...args] = process.platform === 'linux' ? ['xvfb-run', '-a', '-s', '-screen 0 1280x800x24', ...line] : line
+  const { ELECTRON_RUN_AS_NODE: _drop, ...env } = process.env
+  const out = await new Promise<string>((done) => execFile(program, args, { timeout: 90_000, env: { ...env, SERVERS_WEB: JSON.stringify({ first, second, docket: (docket.address() as AddressInfo).port, shot: values.shots ? join(resolve(values.shots), 'docket-browser.png') : null, data: join(dir, 'electron') }) } }, (_err, stdout, stderr) => done(`${stdout}\n${stderr}`)))
+  const said = JSON.parse(/^SAID (.*)$/m.exec(out)?.[1] ?? JSON.stringify({ error: out.slice(-2_000) })) as Record<string, unknown>
+  const is = (what: string, key: string, want: unknown): void => check(`Docket's browser: ${what}`, JSON.stringify(said[key]) === JSON.stringify(want), said.error ?? said[key])
+  check("Docket's browser: the page draws and its websocket answers", String(said.text).includes('Orders heard hello'), said)
+  is('each app has its own cookie alone', 'cookies', ['who=Orders', 'who=Plants'])
+  is('the page has no bridge of Docket and no Node', 'bridge', [])
+  is('it reaches its own server', 'own', ['answered', 'answered'])
+  is('not another server by its name', 'other', ['refused', 'refused'])
+  is('nor by number', 'otherByNumber', ['refused', 'refused'])
+  is('nor another port of this computer', 'docket', ['refused', 'refused'])
+  is('it cannot take its page there', 'stays', first)
+  is('under localhost it does not load', 'shared', 'refused')
+  // its own load, its websocket and its icon are all the second app was asked
+  const more = (await plants.asked()).slice(asks) as { path?: string }[]
+  check("Docket's browser: nothing the first page tried came to the others", reached === 0 && more.every((a) => !/taken|framed|moved/.test(a.path ?? '')), [reached, more])
 
   // ── a dropped link ──────────────────────────────────────────────────────
   link.cut()

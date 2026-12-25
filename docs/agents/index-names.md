@@ -343,6 +343,8 @@ Read the file a task touches before changing that subject.
   surfaces/servers/ServerTerminal.tsx (`ServerTerminal`, `TerminalVerb`), serverXterm.ts, surfaces/FindField.tsx; `bun scripts/e2e-servers-terminal.ts`.
   Beside a thread: src/shared/servers/used.ts (`useOf`, `usedAfter`, `SessionMeta.servers`, `session.server`), src/renderer/src/lib/ (threadServers.ts `SERVER_DRAG`, serverBeside.ts `openServerNamed`,
   serverNames.ts, serverSteps.ts `serverStep`, serverStepAt.ts, serverRuns.ts `RunReader`, `onlyForward`), surfaces/servers/ (`ThreadSeat`, `ServerBody`, `ServerTools`, `RunsConsole`, `quoteOf`), surfaces/ServerLinks.tsx, serverLinksChunk.ts; `bun scripts/e2e-servers-threads.ts`.
+  Web apps: src/shared/servers/web.ts (`webSite`, `webAddress`, `webOpened`, `knownPort`), src/main/servers/web/ (`Webs`, `readPorts`, `probe`, `duplexOver`), src/main/server/servers/web.ts (`WebDoors`),
+  browser/session.ts `siteRefusal`, lookLive.ts `lookWebAt`, `ForwardedPort.web`, surfaces/servers/webs.ts (`openWeb`, `useWebOpen`), scripts/lib/webAppRig.ts (`startWebApp`); `bun scripts/e2e-servers-web.ts`.
   Screens: lib/servers.ts (`servers`, `useServers`, `homeOf`), lib/serversPort.ts (`serversPort`), lib/serverWindows.ts, shell.ts `openServers`;
   src/renderer/src/surfaces/servers/ (`ServersPlace`, tabs.ts `page`, layout.ts, rows.ts, entries.ts `readEntries`, adding.ts, menus.ts, Seat.tsx, parts.ts `SERVERS_PARTS` `isBuilt`, canvas.ts, canvas kind `terminal`). Tests:
   scripts/lib/testSshd.ts (`startTestSshd`, `delayProxy`), agentTap.ts (`agentTap`); ssh2's native parts stay off by package.json `trustedDependencies`.
