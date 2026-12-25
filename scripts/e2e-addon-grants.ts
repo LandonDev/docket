@@ -32,7 +32,7 @@
  *      the peer link, mac mints with the preset client, the grant is handed
  *      to the box, and the thread's tool call goes through it
  *  11. no token, code or key either fake saw in any log
- *  12. cleanup (TC_GRANTS_KEEP=1 keeps the temp dir)
+ *  12. cleanup (a failed run keeps its temp dir, and TC_GRANTS_KEEP=1 any)
  *
  * Run: bun run script:e2e-addon-grants   (after one `electron-vite build`)
  * --gate waits for the gate build; no app build runs here. All children
@@ -451,7 +451,9 @@ try {
     const now = accessOf(mac, fakeId)
     return !!now && now !== beforeMac && (await whoami(mac, macThread.id)) === fake.prefix(now)
   }))
-  check("mac's log names the ask and the box's names the refresh", logOf(mac).includes('fakeoauth: the server refused its copy; asking box to refresh it') && count(logOf(box), 'fakeoauth: refreshed now, after the server refused it') > forcedBefore)
+  // The keeper may rotate first and mac answer on that token; the box still does what mac asked, a moment later.
+  const asked = () => logOf(mac).includes('fakeoauth: the server refused its copy; asking box to refresh it') && count(logOf(box), 'fakeoauth: refreshed now, after the server refused it') > forcedBefore
+  check("mac's log names the ask and the box's names the refresh", await until('the forced refresh', 5_000, asked))
 
   // ── 6. mac follows the box ───────────────────────────────────────────
   step('6 three rotations')
@@ -512,8 +514,7 @@ try {
   // ── 9. the box offline at a sign-in ──────────────────────────────────
   step('9 box offline')
   await down(box)
-  // The link notices the close at once; give it a moment.
-  await sleep(3_000)
+  await until('mac sees the box offline', 10_000, async () => (await rpc<{ home: { online: boolean } | null }>(mac, 'addons.list', { workspaceId: macWs.id })).home?.online === false)
   await rpc(mac, 'addons.grant.signIn', { id: fakeId })
   check('mac owns the grant it signed in with', await until('mac owns', 15_000, () => {
     const g = vaultGrant(mac, fakeId)
@@ -530,7 +531,7 @@ try {
   // ── 10. tombstones ───────────────────────────────────────────────────
   step('10 tombstones')
   check('clearing the values on the box answers true', (await rpc<{ cleared: boolean }>(box, 'addons.grant.clear', { id: keyId })).cleared === true)
-  check("mac's copy is gone within 5 s and both read needs-grant", await until('values gone', 5_000, () => vaultGrant(mac, keyId) === null) && (await until('needs-grant again', 15_000, async () => (await statusOf(mac, 'fakekey'))?.state === 'needs-grant' && (await statusOf(box, 'fakekey'))?.state === 'needs-grant')))
+  check("mac's copy is gone within 5 s and both read needs-grant", await until('values gone', 5_000, () => vaultGrant(mac, keyId) === null) && (await until('needs-grant again', 15_000, async () => (await statusOf(mac, 'fakekey'))?.state === 'needs-grant' && (await statusOf(box, 'fakekey'))?.state === 'needs-grant')), JSON.stringify({ mac: await statusOf(mac, 'fakekey'), box: await statusOf(box, 'fakekey'), macHolds: !!vaultGrant(mac, keyId), boxHolds: !!vaultGrant(box, keyId) }))
   await rpc(box, 'addons.remove', { id: fakeId })
   check('the removed add-on takes its grant from the box at once', await until('grant gone on the box', 5_000, () => vaultGrant(box, fakeId) === null))
   check('and from mac', await until('grant gone on mac', 30_000, () => vaultGrant(mac, fakeId) === null))
@@ -593,8 +594,8 @@ try {
   step('done')
   await cleanup()
   say(`timings: ${timings.slice(0, -1).join(', ')}`)
-  say(`total ${((Date.now() - started) / 1000).toFixed(0)} s; logs ${KEEP ? root : '(removed)'}`)
-  if (!KEEP) rmSync(root, { recursive: true, force: true })
+  say(`total ${((Date.now() - started) / 1000).toFixed(0)} s; logs ${KEEP || failures ? root : '(removed)'}`)
+  if (!KEEP && !failures) rmSync(root, { recursive: true, force: true })
   say(failures ? `${failures} FAILED` : 'ALL PASSED')
   process.exit(failures ? 1 : 0)
 }

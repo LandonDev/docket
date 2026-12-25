@@ -367,7 +367,8 @@ try {
   const removed = await rpc<string>(box, 'app.skillRemove', { sessionId: thread.id, name: 'epsilon', scope: 'global' })
   check('the thread removes its own skill with no card', removed === 'removed epsilon from every workspace', removed)
   check('gone from the box', !(await byName(box, 'epsilon')) && !skillsIn(box, 'claude').includes('epsilon'))
-  check('gone from mac', await until('mac drops epsilon', 60_000, async () => !(await byName(mac, 'epsilon')) && !skillsIn(mac, 'claude').includes('epsilon')))
+  // Each provider's view is written after the one before it: all three, or leg 9 reads a generation still to come.
+  check('gone from mac', await until('mac drops epsilon', 60_000, async () => !(await byName(mac, 'epsilon')) && !['claude', 'codex', 'muse'].some((p) => skillsIn(mac, p).includes('epsilon'))))
 
   // ── 9. mac restarted ──────────────────────────────────────────────────
   const rowsBefore = fingerprint(await listOf(mac))

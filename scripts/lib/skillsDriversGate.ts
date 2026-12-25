@@ -665,6 +665,15 @@ export async function runSkillsDriversGate(repo: string): Promise<number> {
       )
     )
       throw new Error(`no server.json: ${appLog}`)
+    // A thread started before the app has read its accounts runs on none, and the app rightly puts that process down when
+    // they come: the leg that holds a pid to be the same would see another.
+    if (
+      !(await until('the seeded accounts', 60_000, async () => {
+        const { providers } = await rpc<{ providers: Record<string, { profiles: unknown[] }> }>('accounts.list')
+        return ['claude', 'codex'].every((p) => (providers[p]?.profiles.length ?? 0) > 0)
+      }))
+    )
+      throw new Error(`the app never read the seeded accounts: ${appLog}`)
     const store = await rpc<{ skills: { name: string }[] }>('skills.list')
     if (
       !check(

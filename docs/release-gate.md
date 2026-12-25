@@ -370,7 +370,8 @@ Muse Code 1.4.14 lists skills from other harnesses' home folders
 (`~/.agents/skills`, `$CODEX_HOME/skills`): the row prints that as
 `KNOWN GAP` without failing, and fails with `KNOWN GAP CLOSED` once Muse
 stops, so the check is made strict then. e2e-addons' leg 8 times the codex
-first-turn gate with and without add-ons wherever codex is installed: on the
+first-turn gate with and without add-ons, turn about so that a passing load
+falls on both sides, wherever codex is installed: on the
 box (codex 0.163.0, `~/.npm-global/bin/codex`) the medians were 517 ms with
 add-ons and 516 ms without.
 

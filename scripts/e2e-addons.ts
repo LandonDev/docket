@@ -506,15 +506,11 @@ try {
   log(`stdio servers the killed hosts left: ${lost.length}; the guard sweeps them after its 60 s grace`)
 
   // ── 8. the codex first-turn gate ──────────────────────────────────────
+  /** The codex threads leg 8 started, with add-ons in scope and without. */
+  let timed: { withAddons: string[]; without: string[] } | null = null
   const codex = CODEX
   if (!codex) log('SKIP  the codex first-turn gate: no codex binary on this host')
   else {
-    const gateOf = (sessionId: string): number | null => {
-      const stalls = join(mac.data, 'logs', 'stalls.log')
-      const line = existsSync(stalls) ? readFileSync(stalls, 'utf8').split('\n').find((l) => l.includes(`send session=${sessionId} `)) : undefined
-      const m = line ? /delivered=\d+\(mcp=(\d+)\)/.exec(line) : null
-      return m ? Number(m[1]) : null
-    }
     // A proof home holds no Codex sign-in and no account reaches it, so the driver refuses the thread before its
     // harness starts (codexSignIn.ts `CODEX_NO_ACCOUNT`) and no gate line is written. An empty sign-in file, whose
     // presence alone the driver asks, puts it on the path this leg times; the turn still ends for want of a token.
@@ -527,19 +523,15 @@ try {
     mkdirSync(bareProj, { recursive: true })
     const bareWs = await rpc<{ id: string }>(mac, 'workspace.create', { path: bareProj, name: 'bare' })
     const bareProject = await rpc<{ id: string }>(mac, 'project.create', { workspaceId: bareWs.id, name: 'bare', mode: 'local' })
-    const measure = async (projectId: string): Promise<number[]> => {
-      const out: number[] = []
-      for (let i = 0; i < 3; i++) {
-        const s = await rpc<Meta>(mac, 'session.create', { provider: 'codex', projectId, threadType: 'chat', permission: 'auto', firstMessage: 'hi' })
-        if (await until('the gate line', 60_000, () => gateOf(s.id) !== null)) out.push(gateOf(s.id)!)
-      }
-      return out
+    // The answer comes once the send is past the gate, so one codex boots at a time.
+    const start = async (projectId: string): Promise<string> =>
+      (await rpc<Meta>(mac, 'session.create', { provider: 'codex', projectId, threadType: 'chat', permission: 'auto', firstMessage: 'hi' })).id
+    timed = { withAddons: [], without: [] }
+    // Turn about, so a load that comes or goes meanwhile falls on both sides.
+    for (let i = 0; i < 3; i++) {
+      timed.withAddons.push(await start(macProject.id))
+      timed.without.push(await start(bareProject.id))
     }
-    const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? NaN
-    const withAddons = await measure(macProject.id)
-    const without = await measure(bareProject.id)
-    log(`codex mcp gate: with add-ons ${withAddons.join(', ')} ms (median ${median(withAddons)}), without ${without.join(', ')} ms (median ${median(without)})`)
-    check(`the gate grows by at most ${GATE_BUDGET_MS} ms with add-ons in scope`, withAddons.length === 3 && without.length === 3 && median(withAddons) - median(without) <= GATE_BUDGET_MS)
   }
 
   // ── 9. removal from the thread that wrote it ──────────────────────────
@@ -554,6 +546,25 @@ try {
   const swept = await until('no TEMP_CODE_ADDON process of fake', 120_000, () => addonProcesses(fakeId).length === 0)
   check('no process carrying its TEMP_CODE_ADDON is left', swept, JSON.stringify(addonProcesses(fakeId)))
   if (lost.length) log(logOf(box).includes('[guard] orphan thread=addon:') ? 'the box\'s guard swept the server the dead host left' : 'the server the dead host left exited when its stdin closed; the guard had nothing to sweep')
+
+  // ── 8, read. A send's line is written at the model's first words or 15 s on (sendSpans.ts SEND_SPAN_DEADLINE_MS), and the
+  // dead provider has none: the six are waited for together, after leg 9, not one after another.
+  if (timed) {
+    const gateOf = (sessionId: string): number | null => {
+      const stalls = join(mac.data, 'logs', 'stalls.log')
+      const line = existsSync(stalls) ? readFileSync(stalls, 'utf8').split('\n').find((l) => l.includes(`send session=${sessionId} `)) : undefined
+      const m = line ? /delivered=\d+\(mcp=(\d+)\)/.exec(line) : null
+      return m ? Number(m[1]) : null
+    }
+    const read = async (ids: string[]): Promise<number[]> => {
+      await until('the gate lines', 60_000, () => ids.every((id) => gateOf(id) !== null))
+      return ids.map(gateOf).filter((ms) => ms !== null)
+    }
+    const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? NaN
+    const [withAddons, without] = await Promise.all([read(timed.withAddons), read(timed.without)])
+    log(`codex mcp gate: with add-ons ${withAddons.join(', ')} ms (median ${median(withAddons)}), without ${without.join(', ')} ms (median ${median(without)})`)
+    check(`the gate grows by at most ${GATE_BUDGET_MS} ms with add-ons in scope`, withAddons.length === 3 && without.length === 3 && median(withAddons) - median(without) <= GATE_BUDGET_MS)
+  }
 
   await down(mac)
   await down(box)
