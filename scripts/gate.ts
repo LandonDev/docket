@@ -332,7 +332,8 @@ export const STEPS: Step[] = [
     cmd: 'bunx',
     args: ['vitest', 'run', ...GUARD_TESTS],
     lane: 'guards',
-    env: { NODE_ENV: 'test' },
+    // A turn between tests: slow ones in a row kept a worker from hearing the runner (scripts/lib/testTurns.ts).
+    env: { NODE_ENV: 'test', TEMP_CODE_TEST_TURNS: '1' },
     json: true,
     files: GUARD_TESTS,
     why: 'the tests that hold a repo rule (GUARD_TESTS), beside the build and, alone (`bun run guards`), beside a batch thread\'s typecheck at its landing; the whole suite is vitest, when asked'

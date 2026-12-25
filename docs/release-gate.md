@@ -745,6 +745,17 @@ vitest row (the whole suite or the guards) whose only faults are timeouts
 (vitest's worker RPC, a test or a hook past its limit) runs once more, and
 the second run's word stands (`rerunVerdict`).
 
+A worker that never pauses is what times that RPC out: vitest gives it 60 s
+to hear an answer, and tests in a row that never wait add up to one silence.
+On 2026-12-24 the three whole passes of the Swift generator in
+`scripts/gen-swift-contract.test.ts` held their worker 42 s at load 89, and
+two of them alone took 57 and 59 s at its worst: the row went red, on master
+too, with all 645 tests passed. The passes now run in a process of their own
+(`scripts/lib/swiftContractPasses.ts`), and the row sets
+`TEMP_CODE_TEST_TURNS=1`, which gives the worker a turn before each test
+(`scripts/lib/testTurns.ts`). A guard with long work that never waits does it
+in an async child, as `compilerRatchet.test.ts` does.
+
 `bun run typecheck` (2026-11-23, the box) ran tsc for the main process, then
 the renderer, then the two Swift checks: 128 s and 74 s at load 36 to 39,
 117 s together in the gate's last quiet run. It now runs all four at once

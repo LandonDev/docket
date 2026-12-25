@@ -38,7 +38,11 @@ describe("the vertical scroller guard", () => {
   });
 
   it("gives every vertical scroller an explicit horizontal policy", () => {
-    const hits = files(ROOT).flatMap((path) => unboundedScrollers(readFileSync(path, "utf8")).map((line) => `${relative(ROOT, path)}:${line}`));
+    const hits = files(ROOT).flatMap((path) => {
+      const text = readFileSync(path, "utf8");
+      // Tailwind reads the raw text too, so a file without the class in it draws no such scroller and needs no parse.
+      return text.includes("overflow-y-auto") ? unboundedScrollers(text).map((line) => `${relative(ROOT, path)}:${line}`) : [];
+    });
     expect(hits).toEqual([]);
   });
 });

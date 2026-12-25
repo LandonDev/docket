@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process'
+import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { METHOD_CAPABILITY } from '../src/shared/capabilities'
@@ -7,13 +9,21 @@ import { SUBSET, generate, jsonSchemas, method, pascal, type } from './gen-swift
 // The generator's rules, pinned on the generated text: the box cannot build
 // Swift, so the names a sibling codes against are proven here.
 
-// Each full pass walks the whole wire schema. Give setup and each repeated
-// pass their own budget under gate load, without raising other test limits.
-const FULL_GENERATE_MS = 180_000
+// The whole subset is generated in a process of its own, twice
+// (scripts/lib/swiftContractPasses.ts says why); the tests below read the text.
 let files: ReturnType<typeof generate>
-beforeAll(() => {
-  files = generate()
-}, FULL_GENERATE_MS)
+let again: ReturnType<typeof generate>
+beforeAll(async () => {
+  const out = await new Promise<string>((done, fail) => {
+    execFile(
+      process.execPath.endsWith('bun') ? process.execPath : 'bun',
+      ['scripts/lib/swiftContractPasses.ts'],
+      { cwd: resolve(__dirname, '..'), encoding: 'utf8', timeout: 170_000, maxBuffer: 64 * 1024 * 1024 },
+      (err, stdout, stderr) => (err ? fail(new Error(`the generator failed: ${stderr || err.message}`)) : done(stdout))
+    )
+  })
+  ;[files, again] = JSON.parse(out) as [typeof files, typeof files]
+}, 180_000)
 
 const pushNames = W.RemotePushSchema.options.map((o) => o.shape.push.value)
 
@@ -76,8 +86,9 @@ describe('the subset', () => {
   it('refuses a local-only method', () => {
     const subset = [...SUBSET, method('host.publish', z.null())]
     expect(() => jsonSchemas(subset)).toThrow('host.publish is local-only (capabilities.ts); a phone can never call it')
-    expect(() => jsonSchemas()).not.toThrow()
-  }, FULL_GENERATE_MS)
+    // The subset as it stands is not refused: every pass of `generate` starts with `jsonSchemas()`, and `files` is one.
+    expect(files['Methods.swift']).toContain('ContractMethod')
+  })
   it('names a capability a client key can hold for every method', () => {
     for (const entry of SUBSET) {
       if (entry.kind !== 'method') continue
@@ -103,9 +114,9 @@ describe('the subset', () => {
     expect(pushNames).toEqual(expect.arrayContaining(['notes', 'batch', 'resources', 'boot-resume', 'accounts', 'host.devices', 'host-log', 'macBridge.held']))
   })
   it('is deterministic and writes exactly seven files', () => {
-    expect(generate()).toEqual(files)
+    expect(again).toEqual(files)
     expect(Object.keys(files).sort()).toEqual(['AgentEvent.swift', 'CanvasSource.swift', 'Contract.swift', 'Enums.swift', 'Methods.swift', 'ServerPush.swift', 'Types.swift'])
-  }, FULL_GENERATE_MS)
+  })
   it("carries M1's methods and pushes", () => {
     for (const name of [
       'work.tasks.done', 'work.mail.nudge', 'work.messages.unanswered', 'work.money.owed',

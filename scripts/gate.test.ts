@@ -898,7 +898,7 @@ describe('a vitest row whose only faults are timeouts', () => {
 describe('the guards row', () => {
   it('runs every repo-rule test in its own lane beside the build, and a plain commit tier keeps it', () => {
     const guards = STEPS.find((s) => s.name === 'guards')!
-    expect(guards).toMatchObject({ tier: 'commit', lane: 'guards', env: { NODE_ENV: 'test' } })
+    expect(guards).toMatchObject({ tier: 'commit', lane: 'guards', env: { NODE_ENV: 'test', TEMP_CODE_TEST_TURNS: '1' } })
     expect(guards.whenAsked).toBeUndefined()
     expect(guards.args).toEqual(['vitest', 'run', ...GUARD_TESTS])
     expect(whenAskedSkips(selectSteps({ tiers: new Set(['commit']) }), { full: false }).has('guards')).toBe(false)
