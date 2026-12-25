@@ -3,7 +3,7 @@ import { asServersError, ServersError } from '@shared/servers/words'
 import { lendTo } from '../pairs/lend'
 import type { PartCall, ServiceCtx } from '../parts'
 import type { Connections } from './connections'
-import { inFolder } from './quote'
+import { inFolder, oneLineForCmd } from './quote'
 import type { Piece, Store } from './store'
 
 /**
@@ -332,8 +332,8 @@ export class Runs {
       const off = conn.onClose((why) => (dropped = why ?? new ServersError('failed', { what: 'The command', detail: 'it was disconnected while it ran' })))
       try {
         const folder = row.folder ?? svc.state().servers.find((s) => s.id === row.serverId)?.startIn ?? null
-        const far = folder || !conn.takesSignals ? await this.connections.facts(conn) : null
-        const own = folder ? inFolder(far!.shell, folder, row.command) : row.command
+        const far = folder || !conn.takesSignals || /[\r\n]/.test(row.command) ? await this.connections.facts(conn) : null
+        const own = far ? inFolder(far.shell, folder, oneLineForCmd(far.shell, row.command)) : row.command
         let told: 'TERM' | 'KILL' | null = null
         const line = !conn.takesSignals && far!.shell === 'posix' && far!.facts.os !== null ? new PidLine(() => told && tell(told)) : null
         const command = line ? namesItself(own) : own

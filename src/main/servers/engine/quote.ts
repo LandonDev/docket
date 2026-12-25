@@ -1,3 +1,4 @@
+import { ServersError } from '@shared/servers/words'
 import type { FarShell } from './connection'
 
 /**
@@ -19,7 +20,8 @@ export function inFolder(shell: FarShell, folder: string | null, command: string
   if (!folder || folder === '~' || folder === '~/') return command
   if (shell === 'posix') return `cd ${posixPath(folder)} || exit 1\n${command}`
   const home = folder.startsWith('~/')
-  const rest = home ? folder.slice(2) : folder
+  // SFTP writes a disk of Windows `/C:/…`, and so does the files screen; neither shell takes that slash
+  const rest = home ? folder.slice(2) : folder.replace(/^\/(?=[A-Za-z]:)/, '')
   if (shell === 'powershell') {
     const word = `'${rest.replace(/'/g, "''")}'`
     return `Set-Location -LiteralPath ${home ? `(Join-Path $HOME ${word})` : word} -ErrorAction Stop\n${command}`
@@ -27,4 +29,10 @@ export function inFolder(shell: FarShell, folder: string | null, command: string
   // cmd has no quote for a quote, and no Windows path holds one; a percent sign would name a variable
   if (/["%\r\n]/.test(rest)) throw new Error('that folder cannot be named to cmd')
   return `cd /d "${home ? '%USERPROFILE%\\' : ''}${rest.replace(/\//g, '\\')}" && ${command}`
+}
+
+/** cmd reads the first line of what sshd hands it and drops the rest without a word, so more than one is refused. */
+export function oneLineForCmd(shell: FarShell, command: string): string {
+  if (shell !== 'cmd' || !/[\r\n]/.test(command.trim())) return command
+  throw new ServersError('failed', { what: 'The command', detail: 'cmd there runs one line, and this has more. Put & between them, or make PowerShell that server\'s shell' })
 }
