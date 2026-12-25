@@ -218,11 +218,10 @@ beforeAll(async () => {
   const data = join(root, 'data')
   for (const d of [join(app, 'out/renderer'), join(app, 'scripts'), data, process.env.CLAUDE_CONFIG_DIR]) mkdirSync(d, { recursive: true })
   if (LIVE.includes('antigravity')) {
-    // a profile of its own, with the sign-in of the folder TEMP_CODE_AGY_PROFILE names and nothing else of it
+    // a profile of its own as a Work thread has one (antigravityWork.ts): no server, hook or skill in it, and agy's app data, where its sign-in lies, is the folder TEMP_CODE_AGY_PROFILE names
     const slot = join(data, 'antigravity-accounts/g-000000000000')
-    for (const d of ['config', 'antigravity-acp', 'catalog-probe', 'usage-home']) mkdirSync(join(slot, d), { recursive: true })
-    symlinkSync(join(slot, 'antigravity-acp'), join(slot, 'antigravity-cli'))
-    for (const f of ['antigravity-oauth-token', 'installation_id']) symlinkSync(join(process.env.TEMP_CODE_AGY_PROFILE!, 'antigravity-acp', f), join(slot, 'antigravity-acp', f))
+    for (const d of ['config', 'catalog-probe', 'usage-home']) mkdirSync(join(slot, d), { recursive: true })
+    for (const d of ['antigravity-acp', 'antigravity-cli']) symlinkSync(join(process.env.TEMP_CODE_AGY_PROFILE!, 'antigravity-acp'), join(slot, d))
   }
   writeFileSync(join(app, 'out/renderer/index.html'), '<!doctype html><html><body></body></html>')
   copyFileSync(join(REPO, 'scripts/app-mcp-bridge.mjs'), join(app, 'scripts/app-mcp-bridge.mjs'))

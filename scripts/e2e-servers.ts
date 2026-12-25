@@ -32,7 +32,7 @@ import { parseArgs } from 'node:util'
 import { build as bundle } from 'esbuild'
 import type { Server, ServersMethod, ServersState, ServerTransfer } from '../src/shared/contract-servers'
 import { servicePlace } from '../src/main/server/servers/place'
-import { freePort, proofRpc, sleep } from './e2e-work-lib'
+import { attach, freePort, proofRpc, sleep } from './e2e-work-lib'
 import { until, Window } from './journeys/lib/window'
 import { E2E_APP_TOKEN_SEED } from './lib/appToken'
 import { SERVICE_EXTERNAL } from './lib/serversServiceBuild'
@@ -115,6 +115,14 @@ const ownPids = (dir = root): number[] =>
     }
   })
 const portOf = (c: Copy): number => (JSON.parse(readFileSync(join(c.data, 'server.json'), 'utf8')) as { port: number }).port
+/** A copy with a window writes no server.json: its window says the port, kept where the other's lies. */
+async function askPort(c: Copy): Promise<void> {
+  if (!c.windowed || existsSync(join(c.data, 'server.json'))) return
+  const page = await attach(c.debug, 3_000, abort.signal).catch(() => null)
+  const port = await page?.eval<number | null>('window.api.getServerPort()').catch(() => null)
+  page?.close()
+  if (port) writeFileSync(join(c.data, 'server.json'), JSON.stringify({ port }))
+}
 const rpc = <T>(c: Copy, method: string, params: object = {}, ms = 120_000): Promise<T> => proofRpc<T>(portOf(c), method, params, ms)
 
 /** `code`: the file whose hash the service says it runs; another than the app's own is an older build. */
@@ -137,7 +145,7 @@ function launch(c: Copy): void {
   proc.once('exit', (code, signal) => quitting.has(proc) || abort.abort(new Error(`${c.name} ended early (${signal ?? code}); see ${c.log}`)))
   c.proc = proc
 }
-const up = (c: Copy): Promise<void> => wait(`${c.name} up`, 150_000, async () => existsSync(join(c.data, 'server.json')) && !!(await rpc(c, 'remote.status', {}, 3_000).catch(() => null)))
+const up = (c: Copy): Promise<void> => wait(`${c.name} up`, 150_000, async () => (await askPort(c), existsSync(join(c.data, 'server.json'))) && !!(await rpc(c, 'remote.status', {}, 3_000).catch(() => null)))
 /** Ends the app and what it started, and leaves its service, as a quit does. */
 async function end(c: Copy): Promise<void> {
   const proc = c.proc
