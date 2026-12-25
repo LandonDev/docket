@@ -262,8 +262,8 @@ export interface OfficeCarrier {
   updateEvent?(id: string, change: EventChange): Promise<void>
   /** calls a single event off: its people told when he organises it and it is not quiet; one already gone is done */
   cancelEvent?(id: string, opts: { account?: string; quiet?: boolean }): Promise<void>
-  /** his calendar's items that touch `from`..`to`, with how each shows: the live check */
-  busyIn?(from: string, to: string): Promise<BusyItem[]>
+  /** his calendar's items that touch `from`..`to`, with how each shows: the live check, and the busy report, whose `brief` leaves a browser started for it up only a moment */
+  busyIn?(from: string, to: string, opts?: { brief?: boolean }): Promise<BusyItem[]>
   /**
    * A meeting made with a Teams meeting and its join link (Outlook on the web alone). When the Teams part fails and the
    * meeting can still be made, it is made without one and `refused` says why: a booking is never lost over a link.

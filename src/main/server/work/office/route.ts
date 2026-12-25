@@ -41,7 +41,8 @@ export const LEAVE_MS = 120_000
 /**
  * How often his Outlook calendar is reported to LifeOS as busy time (`calendarOps:localBusy`), and over how long: LifeOS
  * reads no Outlook calendar of its own, so a booking page on Outlook offers its open times from this. The live check
- * before each write stays the last word.
+ * before each write stays the last word. The span is whole UTC days, a day back to at least `BUSY_AHEAD_MS` on, so a
+ * day's reports of an unchanged calendar are equal and LifeOS need not write each one.
  */
 export const BUSY_MS = 15 * 60_000
 export const BUSY_AHEAD_MS = 62 * 86_400_000
@@ -206,10 +207,11 @@ export class OutlookRoute {
     const accounts = this.state.accounts
     if (!carrier.busyIn || !accounts.length || this.now - this.busyAt < BUSY_MS) return
     this.busyAt = this.now
-    const from = this.now - DAY_MS
-    const to = this.now + BUSY_AHEAD_MS
+    const today = Math.floor(this.now / DAY_MS) * DAY_MS
+    const from = today - DAY_MS
+    const to = today + DAY_MS + BUSY_AHEAD_MS
     try {
-      const items = await carrier.busyIn(new Date(from).toISOString(), new Date(to).toISOString())
+      const items = await carrier.busyIn(new Date(from).toISOString(), new Date(to).toISOString(), { brief: true })
       const blocks = busyBlocks(items)
       for (const account of accounts) await lifeos().mutation('calendarOps:localBusy', { host, account, from, to, blocks })
     } catch (err) {

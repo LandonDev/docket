@@ -162,7 +162,8 @@ awake. The code is `src/main/server/browser/box/`; the protocol's
   once. Forms and Outlook have a fourth, private slot. Each runs sandboxed
   with its own profile, proxy and, when video runs, private display. The host
   speaks DevTools through inherited pipes. Chromium opens no debugging port.
-  The browser starts on first use and stops after five idle minutes.
+  The browser starts on first use and stops after five idle minutes, or 90 s when Outlook's busy report
+  started it and nothing else used it (`touchBriefly`, work-office.md).
   The idle row can last ten minutes while a page stays live. The host also
   stops a browser whose process tree exceeds 2 GB (every 15 s the tree is
   found from its own threads' children lists and each member's

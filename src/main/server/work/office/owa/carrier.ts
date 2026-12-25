@@ -323,9 +323,9 @@ export class OwaCarrier implements OfficeCarrier {
     await this.call(tell ? ews.cancelEvent(id, held.changeKey) : ews.deleteEvent(id), ews.doneOrGone, again)
   }
 
-  /** His calendar's items over the span, each with how it shows: the live check before a meeting is booked or moved. */
-  async busyIn(from: string, to: string): Promise<BusyItem[]> {
-    return this.call(ews.calendarView(from, to), ews.busyList)
+  /** His calendar's items over the span, each with how it shows: the live check before a meeting is booked or moved, and the busy report (`brief`). */
+  async busyIn(from: string, to: string, opts?: { brief?: boolean }): Promise<BusyItem[]> {
+    return this.call(ews.calendarView(from, to), ews.busyList, opts)
   }
 
   async answerEvent(id: string, answer: EventAnswer, comment?: string): Promise<void> {

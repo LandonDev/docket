@@ -109,7 +109,7 @@ export function withAddin(desktop: OfficeCarrier | null, hub: () => AddinHub | n
     // The route's meeting acts are the desktop carrier's own (the box's Outlook on the web): absent there, absent here, so the route leaves them for a host whose can.
     ...(desktop?.updateEvent ? { updateEvent: (id: string, change: EventChange) => desktop.updateEvent!(id, change) } : {}),
     ...(desktop?.cancelEvent ? { cancelEvent: (id: string, opts: { account?: string; quiet?: boolean }) => desktop.cancelEvent!(id, opts) } : {}),
-    ...(desktop?.busyIn ? { busyIn: (from: string, to: string) => desktop.busyIn!(from, to) } : {}),
+    ...(desktop?.busyIn ? { busyIn: (from: string, to: string, opts?: { brief?: boolean }) => desktop.busyIn!(from, to, opts) } : {}),
     ...(desktop?.createTeamsEvent ? { createTeamsEvent: (e: EventOut) => desktop.createTeamsEvent!(e) } : {}),
 
     async open(app, ref) {
