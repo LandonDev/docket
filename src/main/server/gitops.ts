@@ -1,6 +1,6 @@
 import { execFileChildBudgeted } from './spawnBudget'
 import { constants as fsConstants } from 'node:fs'
-import { access, link, lstat, mkdir, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { access, link, lstat, mkdir, open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { extname, isAbsolute, join, resolve } from 'node:path'
 import { APP_DIR_PATHSPEC } from './appDir'
@@ -485,11 +485,22 @@ export async function gitCheckoutRead(cwd: string): Promise<{ branch: string | n
   return { branch, ahead: counts?.ahead ?? null, behind: counts?.behind ?? null, uncommitted }
 }
 
+async function fetchRemote(cwd: string): Promise<string | null> {
+  const upstream = await value(cwd, ['rev-parse', '--abbrev-ref', '@{upstream}'])
+  return upstream?.includes('/') ? upstream.slice(0, upstream.indexOf('/')) : remoteName(cwd)
+}
+/** What `gitFetchQuiet` brings up to date here: the repository's common folder and the remote. Worktrees with the same
+ *  answer share those refs, so one fetch serves them all. Null outside a repository and with no remote. */
+export async function gitFetchKey(cwd: string): Promise<string | null> {
+  const dirs = await gitDirs(rootPath(cwd))
+  if (!dirs) return null
+  const remote = await fetchRemote(cwd)
+  return remote ? `${await realpath(dirs.commonDir)}\0${remote}` : null
+}
 /** The upstream's remote fetched quietly (L4's fetch each 30 minutes): no prompt, no tags, nothing in the tree moves. */
 export async function gitFetchQuiet(cwd: string): Promise<void> {
   await requireRepo(cwd)
-  const upstream = await value(cwd, ['rev-parse', '--abbrev-ref', '@{upstream}'])
-  const remote = upstream?.includes('/') ? upstream.slice(0, upstream.indexOf('/')) : await remoteName(cwd)
+  const remote = await fetchRemote(cwd)
   if (!remote) throw new Error('No git remote to fetch from')
   await checked(cwd, ['fetch', '--quiet', '--no-tags', '--prune', remote])
 }

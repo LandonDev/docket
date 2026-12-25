@@ -27,6 +27,7 @@ function make(over: Partial<CheckoutsDeps> = {}) {
       if (cwd === '/work/aliax') throw new Error('Not a git repository')
       return { branch: 'master', ahead: 0, behind, uncommitted: 1 }
     },
+    fetchKey: async (cwd) => cwd,
     fetch: async (cwd) => void fetched.push(cwd),
     pull: async (cwd) => {
       pulled.push(cwd)
@@ -147,6 +148,110 @@ describe('Checkouts', () => {
   it('refuses a Pull of a project with no checkout here', async () => {
     const t = make()
     await expect(t.checkouts.pull('p9', false)).rejects.toThrow('No checkout of that project')
+  })
+})
+
+describe('Checkouts that share a repository', () => {
+  // a and b are worktrees of one repository, c is a worktree of it on another remote, d a plain folder, e unreadable
+  const KEYS: Record<string, string | null> = { '/a': 'repo origin', '/b': 'repo origin', '/c': 'repo fork', '/d': null }
+  const shared = (cwds: string[], over: Partial<CheckoutsDeps> = {}) => {
+    const keysRead: string[] = []
+    const t = make({
+      listProjects: () => cwds.map((cwd) => project({ id: cwd, linkId: cwd, name: cwd.slice(1), cwd })),
+      fetchKey: async (cwd) => {
+        keysRead.push(cwd)
+        if (!(cwd in KEYS)) throw new Error('unreadable')
+        return KEYS[cwd]
+      },
+      read: async (cwd) => {
+        if (cwd === '/d') throw new Error('Not a git repository')
+        return { branch: 'master', ahead: 0, behind: 0, uncommitted: 0 }
+      },
+      exists: () => true,
+      ...over
+    })
+    const times = () => Object.fromEntries(t.checkouts.snapshot()!.rows.map((r) => [r.project, r.fetchedAt]))
+    return { ...t, keysRead, times }
+  }
+
+  it('fetches it once a round and once a Sync now, reads every checkout, and gives each the fetch time', async () => {
+    const t = shared(['/a', '/b'])
+    await t.checkouts.round()
+    expect(t.fetched).toEqual(['/a'])
+    expect(t.times()).toEqual({ '/a': 1_000_000, '/b': 1_000_000 })
+    t.later(5)
+    await t.checkouts.syncNow()
+    expect(t.fetched).toEqual(['/a', '/a'])
+    expect(t.times()).toEqual({ '/a': 1_000_005, '/b': 1_000_005 })
+  })
+
+  it('fetches once for each remote', async () => {
+    const t = shared(['/a', '/b', '/c'])
+    await t.checkouts.syncNow()
+    expect(t.fetched).toEqual(['/a', '/c'])
+  })
+
+  it('tries a failing fetch once and names it on every project it serves, and on no other', async () => {
+    const tried: string[] = []
+    const t = shared(['/a', '/b', '/c'], {
+      fetch: async (cwd) => {
+        tried.push(cwd)
+        if (KEYS[cwd] === 'repo origin') throw new Error('no route\nmore')
+      }
+    })
+    await t.checkouts.syncNow()
+    expect(tried).toEqual(['/a', '/c'])
+    expect(t.checkouts.records()[0]).toMatchObject({ state: 'failed', detail: 'Could not fetch a: no route; b: no route' })
+    expect(t.times()).toEqual({ '/a': null, '/b': null, '/c': 1_000_000 })
+  })
+
+  it('fetches one whose key cannot be read alone, and a plain folder still says it is no git project', async () => {
+    const tried: string[] = []
+    const t = shared(['/a', '/d', '/e', '/f'], {
+      fetch: async (cwd) => {
+        tried.push(cwd)
+        if (cwd === '/d') throw new Error('Not a git repository')
+      }
+    })
+    await t.checkouts.round()
+    expect(tried).toEqual(['/a', '/d', '/e', '/f'])
+    expect(t.checkouts.snapshot()!.rows.find((r) => r.project === '/d')).toMatchObject({ notGit: true, fetchedAt: null })
+    expect(t.checkouts.records()[0]).toMatchObject({ state: 'in-step', detail: null })
+    // The folder is due again each round; nothing else is, so no other key is read.
+    t.keysRead.length = 0
+    await t.checkouts.round()
+    expect(t.keysRead).toEqual(['/d'])
+  })
+
+  it('counts a Pull as a fetch for every checkout it serves', async () => {
+    const t = shared(['/a', '/b', '/c'])
+    await t.checkouts.round()
+    t.later(FETCH_EVERY_MS)
+    await t.checkouts.pull('/b', false)
+    expect(t.pulled).toEqual(['/b'])
+    // Only the other remote was still due.
+    expect(t.fetched).toEqual(['/a', '/c', '/c'])
+    const at = 1_000_000 + FETCH_EVERY_MS
+    expect(t.times()).toEqual({ '/a': at, '/b': at, '/c': at })
+  })
+
+  it('brings in a checkout that was not due, before any is read', async () => {
+    const cwds = ['/a']
+    const order: string[] = []
+    const t = shared(cwds, {
+      fetch: async (cwd) => void order.push(`fetch ${cwd}`),
+      read: async (cwd) => {
+        order.push(`read ${cwd}`)
+        return { branch: 'master', ahead: 0, behind: 0, uncommitted: 0 }
+      }
+    })
+    await t.checkouts.round()
+    cwds.push('/b')
+    order.length = 0
+    t.later(5)
+    await t.checkouts.round()
+    expect(order).toEqual(['fetch /b', 'read /a', 'read /b'])
+    expect(t.times()).toEqual({ '/a': 1_000_005, '/b': 1_000_005 })
   })
 })
 
