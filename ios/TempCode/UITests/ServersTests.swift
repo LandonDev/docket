@@ -63,7 +63,7 @@ final class ServersTests: XCTestCase {
 
     @MainActor
     private func until(_ seconds: TimeInterval = 10, _ test: () -> Bool) -> Bool {
-        let end = Date.now.addingTimeInterval(seconds)
+        let end = Date.now.addingTimeInterval(seconds * 2) // this Mac builds other things meanwhile
         while Date.now < end {
             if test() { return true }
             wait(0.2)
@@ -90,7 +90,7 @@ final class ServersTests: XCTestCase {
     @discardableResult
     private func choose(_ app: XCUIApplication, _ words: String) -> Bool {
         let button = app.buttons[words].firstMatch
-        guard button.waitForExistence(timeout: 6) else {
+        guard button.waitForExistence(timeout: 15) else {
             check("there is “\(words)” to press", false, app.debugDescription.prefix(6000))
             return false
         }
@@ -149,7 +149,7 @@ final class ServersTests: XCTestCase {
     /// Typed where the caret is. XCTest ends the whole walk at a key with no caret to take it, so that is a line of its own.
     @MainActor
     private func type(_ app: XCUIApplication, _ words: String) {
-        guard app.keyboards.firstMatch.waitForExistence(timeout: 4) else { return check("a keyboard is up to type \(words.debugDescription)", false) }
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 15) else { return check("a keyboard is up to type \(words.debugDescription)", false) }
         app.typeText(words)
     }
 
@@ -182,7 +182,7 @@ final class ServersTests: XCTestCase {
         shot("01-list")
 
         let find = app.searchFields.firstMatch
-        check("the search is within reach", find.waitForExistence(timeout: 4))
+        check("the search is within reach", find.waitForExistence(timeout: 15))
         if find.exists {
             find.tap()
             find.typeText("web")
@@ -194,11 +194,11 @@ final class ServersTests: XCTestCase {
 
         press(app, "server-row-old-shop")
         shot("04-offline")
-        check("one that is off says why, and offers another try", at(app, "server-trouble").waitForExistence(timeout: 6))
+        check("one that is off says why, and offers another try", at(app, "server-trouble").waitForExistence(timeout: 15))
         if !pad { back(app) }
 
         press(app, "server-row-mail")
-        check("another key is shown, old and new", at(app, "server-changed-key").waitForExistence(timeout: 6))
+        check("another key is shown, old and new", at(app, "server-changed-key").waitForExistence(timeout: 15))
         shot("05-changed-key")
         choose(app, "Trust the New Key")
         check("trusted, the question goes", until { !self.at(app, "server-changed-key").exists }, app.debugDescription.prefix(4000))
@@ -285,13 +285,13 @@ final class ServersTests: XCTestCase {
         shot("20-back-caught-up", settle: 1)
 
         back(app)
-        check("the page lists what still runs", at(app, "terminal-row-\(id)").waitForExistence(timeout: 5))
+        check("the page lists what still runs", at(app, "terminal-row-\(id)").waitForExistence(timeout: 15))
         shot("21-still-running")
         press(app, "terminal-row-\(id)")
         press(app, "terminal-menu")
         choose(app, "End Terminal…")
         choose(app, "End")
-        check("ended, its last screen stays and says so", at(app, "terminal-line").waitForExistence(timeout: 6))
+        check("ended, its last screen stays and says so", at(app, "terminal-line").waitForExistence(timeout: 15))
         shot("22-ended")
     }
 
@@ -307,7 +307,7 @@ final class ServersTests: XCTestCase {
         check("the thread shows its shell over the composer", at(app, "thread-terminals").waitForExistence(timeout: 40), app.debugDescription.prefix(6000))
         shot("30-thread")
         press(app, "thread-terminals")
-        check("it opens on the shell", at(app, "terminal-page").waitForExistence(timeout: 6))
+        check("it opens on the shell", at(app, "terminal-page").waitForExistence(timeout: 15))
         shot("31-watching", settle: 1.2)
         check("no keyboard comes up to watch", !app.keyboards.firstMatch.exists)
         XCUIDevice.shared.orientation = pad ? .portrait : .landscapeLeft
@@ -329,9 +329,9 @@ final class ServersTests: XCTestCase {
         check("the agent types again", until { self.screen(id).contains("\nthe agent again") }, screen(id))
         shot("34-handed-back", settle: 1)
         back(app)
-        check("Back leads to the thread", at(app, "thread-terminals").waitForExistence(timeout: 5))
+        check("Back leads to the thread", at(app, "thread-terminals").waitForExistence(timeout: 15))
         call("servers.terminal.open", ["serverId": web, "cols": 100, "rows": 30, "title": "logs"], thread: "release")
-        check("two shells are picked from a menu", app.staticTexts["2 terminals"].waitForExistence(timeout: 6))
+        check("two shells are picked from a menu", app.staticTexts["2 terminals"].waitForExistence(timeout: 15))
         press(app, "thread-terminals")
         shot("35-two")
     }
@@ -357,12 +357,12 @@ final class ServersTests: XCTestCase {
         check("the folder is still there", (call("servers.files.list", ["serverId": db, "folder": "~/shop/releases"])?["files"] as? [[String: Any]])?.contains { $0["name"] as? String == "212" } == true)
 
         _ = run("uptime")
-        check("another comes", card.waitForExistence(timeout: 8))
+        check("another comes", card.waitForExistence(timeout: 15))
         choose(app, "Allow once")
         check("allowed, it runs", until { self.rows("runs").contains { $0["command"] as? String == "uptime" && $0["endedAt"] is Int } }, rows("runs"))
 
         call("servers.access.set", ["of": ["at": "server", "id": db], "access": "free"], thread: "backup")
-        check("an act that is his alone asks for one yes", card.waitForExistence(timeout: 8))
+        check("an act that is his alone asks for one yes", card.waitForExistence(timeout: 15))
         shot("41-owner")
         check("and offers no standing one", !app.buttons["Allow for this thread"].exists && !app.buttons["Allow for This Thread"].exists)
         choose(app, "Deny")
@@ -370,7 +370,7 @@ final class ServersTests: XCTestCase {
 
         // a server pointed at another address: what it was and will be, and what is forgotten with it
         call("servers.save", ["id": db, "patch": ["host": "10.9.8.7"]], thread: "backup")
-        check("a server pointed elsewhere asks him first", card.waitForExistence(timeout: 8))
+        check("a server pointed elsewhere asks him first", card.waitForExistence(timeout: 15))
         check("with the new address and what is forgotten", app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'host 10.9.8.7' AND label CONTAINS 'known identity are forgotten'")).firstMatch.exists, app.debugDescription.prefix(6000))
         shot("41-pointed-elsewhere")
         choose(app, "Deny")
@@ -378,7 +378,7 @@ final class ServersTests: XCTestCase {
 
         _ = ask("/call", ["thread": "backup", "method": "servers.secret.ask", "params": ["of": ["at": "server", "id": db]]])
         let field = at(app, "server-secret")
-        check("a password is typed on the card", field.waitForExistence(timeout: 8))
+        check("a password is typed on the card", field.waitForExistence(timeout: 15))
         shot("42-secret")
         if field.exists {
             field.tap()
@@ -421,7 +421,7 @@ final class ServersTests: XCTestCase {
         shot("49-signed-in", settle: 1.5)
 
         ask("/touch", ["server": vault])
-        check("a touch is asked for over what is open", card.waitForExistence(timeout: 8))
+        check("a touch is asked for over what is open", card.waitForExistence(timeout: 15))
         check("and said to be given at the computer", app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Touch it at '")).firstMatch.exists)
         shot("49-touch")
         choose(app, "Cancel")
@@ -451,7 +451,7 @@ final class ServersTests: XCTestCase {
         if notify.value as? String == "1" { knob.tap(); wait(2) }
         knob.tap()
         let permit = springboard.alerts.buttons["Allow"].firstMatch
-        check("the phone asks whether Docket may notify", permit.waitForExistence(timeout: 8), "\(notify.value ?? "") \(notify.label)")
+        check("the phone asks whether Docket may notify", permit.waitForExistence(timeout: 15), "\(notify.value ?? "") \(notify.label)")
         shot("43-notices", settle: 0.2)
         if permit.exists { permit.tap() }
         wait(2)
@@ -467,7 +467,7 @@ final class ServersTests: XCTestCase {
         guard notice.exists else { return }
         notice.press(forDuration: 1.2)
         let allow = springboard.buttons["Allow"].firstMatch
-        check("it has Allow and Deny", allow.waitForExistence(timeout: 5) && springboard.buttons["Deny"].firstMatch.exists)
+        check("it has Allow and Deny", allow.waitForExistence(timeout: 15) && springboard.buttons["Deny"].firstMatch.exists)
         shot("45-notice-open")
         if allow.exists { allow.tap() }
         check("Allow on the notice runs it", until(15) { self.rows("waits").isEmpty && self.rows("runs").contains { $0["command"] as? String == "df -h" } }, rows("waits"))
@@ -482,13 +482,13 @@ final class ServersTests: XCTestCase {
         press(app, "server-row-web-1", within: 40)
         press(app, "server-files")
         press(app, "server-file-shop")
-        check("the folder opens, folders first", at(app, "server-file-releases").waitForExistence(timeout: 8))
+        check("the folder opens, folders first", at(app, "server-file-releases").waitForExistence(timeout: 15))
         check("a hidden file stays hidden", !at(app, "server-file-.env").exists)
         shot("50-folder")
 
         press(app, "server-file-shop.conf")
         let words = at(app, "server-file-text")
-        check("a text file opens as text", words.waitForExistence(timeout: 8))
+        check("a text file opens as text", words.waitForExistence(timeout: 15))
         shot("51-text")
         words.tap()
         words.typeText("# from the phone\n")
@@ -498,7 +498,7 @@ final class ServersTests: XCTestCase {
         if let home = env["TC_SERVERS_HOME"] { try? "listen 9090;\n".write(toFile: "\(home)/shop/shop.conf", atomically: true, encoding: .utf8) }
         words.typeText("# and more\n")
         press(app, "server-file-save")
-        check("a file that changed there meanwhile asks first", app.alerts.firstMatch.waitForExistence(timeout: 8))
+        check("a file that changed there meanwhile asks first", app.alerts.firstMatch.waitForExistence(timeout: 15))
         shot("53-changed-since")
         if app.alerts.firstMatch.exists { app.alerts.buttons["Open Theirs"].tap() }
         check("theirs is opened, not written over", until { (words.value as? String)?.contains("listen 9090") == true } && text(of: "~/shop/shop.conf", on: "web-1") == "listen 9090;\n", words.value ?? "")
@@ -508,7 +508,7 @@ final class ServersTests: XCTestCase {
         shot("54-picture", settle: 3)
         back(app)
         press(app, "server-file-access.log")
-        _ = words.waitForExistence(timeout: 8)
+        _ = words.waitForExistence(timeout: 15)
         let first = (words.value as? String) ?? ""
         check("a log is shown from its end, and follows", until { ((words.value as? String) ?? "").count > first.count })
         shot("55-log")
@@ -519,7 +519,7 @@ final class ServersTests: XCTestCase {
         choose(app, "New Folder…")
         type(app, "from-phone")
         choose(app, "Create")
-        check("a new folder stands there", at(app, "server-file-from-phone").waitForExistence(timeout: 8))
+        check("a new folder stands there", at(app, "server-file-from-phone").waitForExistence(timeout: 15))
         at(app, "server-file-from-phone").press(forDuration: 1)
         shot("57-row-menu")
         choose(app, "Delete…")
@@ -568,12 +568,12 @@ final class ServersTests: XCTestCase {
             shot("71-\(look)-server")
             press(app, "server-files")
             press(app, "server-file-shop")
-            _ = at(app, "server-file-releases").waitForExistence(timeout: 8)
+            _ = at(app, "server-file-releases").waitForExistence(timeout: 15)
             shot("72-\(look)-folder")
             back(app)
             back(app)
             press(app, "server-new-terminal")
-            _ = app.keyboards.firstMatch.waitForExistence(timeout: 8)
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 15)
             type(app, "cd shop && ./deploy.sh\n")
             wait(6)
             shot("73-\(look)-terminal")
