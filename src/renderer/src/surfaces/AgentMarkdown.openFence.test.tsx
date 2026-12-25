@@ -59,3 +59,35 @@ it("reads an open code fence's text no further than its first line", async () =>
   // Whole at every step was over 100,000 characters for these 2,900.
   expect(work.chars).toBeLessThan(500);
 });
+
+const CODE = Array.from({ length: 20 }, (_, i) => `const v${i} = "<b>&amp;</b>\t${i}";`).join("\n");
+
+/** The reply streamed a line at a time, then settled in place; its markup, spans of the reveal aside. */
+async function settledMarkup(text: string): Promise<string> {
+  const view = render(<AgentMarkdown text="" streaming revealFromStart />);
+  for (let at = 0; at < text.length; ) {
+    const next = text.indexOf("\n", at + 1);
+    at = next < 0 ? text.length : next;
+    view.rerender(<AgentMarkdown text={text.slice(0, at)} streaming revealFromStart />);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+  }
+  view.rerender(<AgentMarkdown text={text} revealFromStart />);
+  // The drain, then the last fade, each in a commit of its own.
+  for (let i = 0; i < 6; i++) await act(() => vi.advanceTimersByTimeAsync(500));
+  expect(view.container.querySelector("[data-reveal-step]")).toBeNull();
+  return view.container.innerHTML;
+}
+
+it.each([
+  ["closed", `Here:\n\n\`\`\`ts title="a"\n${CODE}\n\`\`\`\n\nDone.`],
+  ["never closed", `Here:\n\n\`\`\`ts\n${CODE}`],
+])("a fence %s ends on the parser's own tree", async (_, text) => {
+  work.chars = 0;
+  const streamed = await settledMarkup(text);
+  // The parser read the block whole once it closed, or once the reply ended.
+  expect(work.chars).toBeGreaterThan(CODE.length);
+  cleanup();
+  const fresh = render(<AgentMarkdown text={text} />);
+  await act(() => vi.advanceTimersByTimeAsync(3_000));
+  expect(streamed).toBe(fresh.container.innerHTML);
+});

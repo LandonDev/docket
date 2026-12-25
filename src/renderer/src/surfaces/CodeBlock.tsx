@@ -178,17 +178,18 @@ export const CodeBlock = memo(function CodeBlock({
     t.settled = !incomplete;
     const keep = (code: string, html: string) =>
       setColour((cur) => (cur && cur.code === code && cur.html === html ? cur : { code, html }));
-    // A fence that streamed here goes on from the lines it has; one that mounts settled is coloured whole.
-    const whole = (code: string, language: string) =>
+    /** The settled text coloured whole, for a block that mounts settled and as the last check of one that streamed:
+     *  the same markup draws nothing again, any other takes the streamed lines' place. */
+    const whole = (code: string, language: string, again = true) =>
       void highlight(code, language).then((html) => {
-        if (!html) return;
+        if (!html) {
+          // The worker threw or died: once more, on the next one if it died.
+          if (again) whole(code, language, false);
+          return;
+        }
         keepHighlight(code, language, html);
         if (t.alive) keep(code, html);
       });
-    /** The streamed lines are the settled text's: keep them for a remount. */
-    const settle = () => {
-      if (t.settled && streamed.current?.has(t.code, t.lang)) keepHighlight(t.code, t.lang, streamed.current.html());
-    };
     const run = () => {
       t.last = performance.now();
       const known = highlightCached(t.code, t.lang);
@@ -200,15 +201,14 @@ export const CodeBlock = memo(function CodeBlock({
         whole(t.code, t.lang);
         return;
       }
-      streamed.current ??= new StreamedHighlight(() => {
+      streamed.current ??= new StreamedHighlight((last) => {
         const { code, open, lines } = streamed.current!;
-        const pre = splitColoured(`${open}</code></pre>`);
-        if (code === null || !pre) return;
-        if (t.alive) setColour({ code, split: { ...pre, lines } });
-        settle();
+        const pre = code === null ? null : splitColoured(`${open}</code></pre>`);
+        if (code !== null && pre && t.alive) setColour((cur) => (cur?.split?.lines === lines ? cur : { code, split: { ...pre, lines } }));
+        if (last && t.settled) whole(t.code, t.lang);
       });
-      if (streamed.current.has(t.code, t.lang)) settle();
-      else streamed.current.ask(t.code, t.lang);
+      if (!streamed.current.has(t.code, t.lang)) streamed.current.ask(t.code, t.lang);
+      else if (t.settled) whole(t.code, t.lang);
     };
     if (!incomplete) {
       if (t.timer) window.clearTimeout(t.timer);

@@ -32,7 +32,8 @@ export function createGrownHighlight(shiki: Shiki, toHtml: (hast: ReturnType<Shi
     const whole = code.lastIndexOf("\n") + 1;
     const lines: string[] = [];
     if (whole > run.code.length) {
-      const done = draw(code.slice(run.code.length, whole - 1), run.state);
+      // Shiki drops a line's `\r` with its `\n`; this one's `\n` is cut off here.
+      const done = draw(code.slice(run.code.length, whole - 1).replace(/\r$/, ""), run.state);
       for (const line of done.lines) lines.push(line);
       run = {
         lang,

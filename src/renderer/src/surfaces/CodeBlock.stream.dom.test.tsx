@@ -67,15 +67,17 @@ describe("a streaming code block", () => {
     expect(lines(view.container).some((line) => line.coloured)).toBe(true);
   });
 
-  it("keeps the final highlight without asking the worker again", async () => {
+  it("asks once for the settled block whole, and keeps that", async () => {
     const code = "const done = true;";
     const block = render(<CodeBlock code={code} language="ts" incomplete />);
     await act(() => vi.advanceTimersByTimeAsync(60));
     expect(kept).not.toHaveBeenCalled();
 
     block.rerender(<CodeBlock code={code} language="ts" />);
-    await act(async () => {});
-    expect(asked).toEqual([code]);
+    await act(() => vi.advanceTimersByTimeAsync(60));
+    block.rerender(<CodeBlock code={code} language="ts" />);
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(asked).toEqual([code, code]);
     expect(kept.mock.calls).toEqual([[code, "ts", shiki(code)]]);
   });
 

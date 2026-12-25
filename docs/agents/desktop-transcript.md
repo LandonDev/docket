@@ -249,7 +249,11 @@
   fence by `key`), one ask is out at a time and the newest text goes next
   (`lib/streamedHighlight.ts`), the open fence's tree is made without the
   parser (`lib/openFence.ts`, the streaming rows' plugin list alone), and
-  CodeBlock draws its lines in memoised runs of 64. Before, each step coloured,
+  CodeBlock draws its lines in memoised runs of 64. A wrong colour cannot
+  stay: the block that settles is coloured whole once more, and that answer is
+  the one shown and kept; a closed fence is read by the parser itself. A worker
+  that throws costs its ask alone, one that dies is replaced (`highlight.ts`
+  `lost`, three in a row at most), and the fence starts from its top. Before, each step coloured,
   parsed and drew the fence whole, and asks every 150 ms piled up in the one
   worker every block shares. The tests count: CodeBlock.work.dom.test.tsx,
   AgentMarkdown.openFence.test.tsx, and grownHighlight.test.ts and
