@@ -571,7 +571,7 @@ export class TimelineRows {
     let held = this.held.get(masterId)
     if (!held || held.top > last) held = { top: last, low: last + 1, whole: last === 0, rows: [] }
     if (last > held.top) {
-      const fresh = await this.store.readRows(masterId, { afterSeq: held.top, throughSeq: last, limit: -1, whereSql: TIMELINE_ROWS_SQL })
+      const fresh = await this.store.readRows(masterId, { afterSeq: held.top, throughSeq: last, limit: -1, whereSql: TIMELINE_ROWS_SQL, read: 'timeline' })
       held.rows = held.rows.concat(fresh)
       held.top = last
     }
@@ -588,7 +588,7 @@ export class TimelineRows {
       if (out.length >= limit || held.whole) return out
       // Further back than anything held: the next stretch of the log, as many rows as the page still lacks.
       const want = Math.max(limit - out.length, TIMELINE_PAGE)
-      const older = await this.store.readRows(masterId, { afterSeq: 0, throughSeq: held.low - 1, limit: want, newest: true, whereSql: TIMELINE_ROWS_SQL })
+      const older = await this.store.readRows(masterId, { afterSeq: 0, throughSeq: held.low - 1, limit: want, newest: true, whereSql: TIMELINE_ROWS_SQL, read: 'timeline' })
       if (older.length < want) held.whole = true
       if (older.length) held.low = older[older.length - 1].seq
       held.rows = older.reverse().concat(held.rows)

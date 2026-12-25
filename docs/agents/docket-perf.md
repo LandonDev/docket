@@ -96,7 +96,8 @@ The host writes to `stalls.log`: boot marks (`boot listening`, `boot hello-ready
 send's parts (queue, handle-wait, each MCP server by name, gateway dispatch, first byte, first row), the
 gateway's hourly window, a slow flush's serialize, write and commit, the hour's `flush n=` and `checkpoints n=
 frames= p95= max=` (a checkpoint has a line of its own only from 500 ms, `CHECKPOINT_LINE_MS`), a reader query that
-waited (`reader-wait priority= lock_wait_ms= run_ms= queued= busy= workers=`), and a window ticket's legs (`ticket …
+waited (`reader-wait priority= lock_wait_ms= run_ms= queued= busy= workers= read= n=`) or still runs at 5 s
+(`reader-still`, docs/box.md), and a window ticket's legs (`ticket …
 wait= peer= https= connect= answer= box= boxloop=`). The window adds `[renderer] first-paint … why= queued= fetch= fold=
 text=` from the press, an hourly `first-paint-hist`, `longtask … cause=` (the push or answer it ran for) and
 `board-paint … answer= render=`. `placeSwitchStamp.ts` supplies a `place-switch from= to= commit= first=

@@ -305,7 +305,7 @@ export class BatchLog {
       const turn = freshTurn()
       for (let from = Number(held) || 0; from < top; from += LOG_FILL_SPAN) {
         const through = Math.min(top, from + LOG_FILL_SPAN)
-        const rows = await store.readRows(masterId, { afterSeq: from, throughSeq: through, limit: -1, whereSql: LOG_ROWS_SQL, payloadSql: LOG_PAYLOAD_SQL })
+        const rows = await store.readRows(masterId, { afterSeq: from, throughSeq: through, limit: -1, whereSql: LOG_ROWS_SQL, payloadSql: LOG_PAYLOAD_SQL, read: 'batch-log' })
         for (const row of rows) this.take(masterId, logStep(turn, slimRow(row)))
         // A turn open at a stretch's end is read again from its start by a fill that resumes: the place kept is
         // before the words it still holds.

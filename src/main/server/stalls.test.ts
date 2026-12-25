@@ -284,12 +284,12 @@ describe('stall recorder', () => {
     expect(existsSync(join(dir, 'stalls.log'))).toBe(false)
     recordReaderWait('interactive', 180.4, 12, pool)
     recordReaderWait('interactive', 20, READER_SLOW_MS, { workers: 1, busy: 0, queued: 0 })
-    recordReaderWait('bulk', 30, 7092, { workers: 2, busy: 1, queued: 0 })
+    recordReaderWait('bulk', 30, 7092, { workers: 2, busy: 1, queued: 0 }, 'search', 41)
     const lines = (await log()).trim().split('\n')
     expect(lines).toHaveLength(3)
-    expect(lines[0]).toMatch(/ reader-wait priority=interactive lock_wait_ms=180 run_ms=12 queued=4 busy=3 workers=3 inflight=/)
-    expect(lines[1]).toMatch(/ reader-wait priority=interactive lock_wait_ms=20 run_ms=500 queued=0 busy=0 workers=1 inflight=/)
-    expect(lines[2]).toMatch(/ reader-wait priority=bulk lock_wait_ms=30 run_ms=7092 queued=0 busy=1 workers=2 inflight=/)
+    expect(lines[0]).toMatch(/ reader-wait priority=interactive lock_wait_ms=180 run_ms=12 queued=4 busy=3 workers=3 read=other n=0 inflight=/)
+    expect(lines[1]).toMatch(/ reader-wait priority=interactive lock_wait_ms=20 run_ms=500 queued=0 busy=0 workers=1 read=other n=0 inflight=/)
+    expect(lines[2]).toMatch(/ reader-wait priority=bulk lock_wait_ms=30 run_ms=7092 queued=0 busy=1 workers=2 read=search n=41 inflight=/)
   })
 
   it('timed logs a section at or over the threshold and returns its value', async () => {

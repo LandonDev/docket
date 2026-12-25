@@ -4122,11 +4122,11 @@ export async function startServer(
     statuses: async (masterId, after, limit) => {
       // Statuses stored with one time, from before the host kept them apart, get times of their own first (once).
       store.settleStatusTimes(masterId)
-      const rows = await store.readRows(masterId, { afterSeq: 0, limit, newest: true, whereSql: `ts > ${Math.floor(after)} AND json_extract(payload, '$.type') = 'status-update' AND json_extract(payload, '$.line') != ''` })
+      const rows = await store.readRows(masterId, { read: 'status-summary', afterSeq: 0, limit, newest: true, whereSql: `ts > ${Math.floor(after)} AND json_extract(payload, '$.type') = 'status-update' AND json_extract(payload, '$.line') != ''` })
       return rows.flatMap((row) => (row.event.type === 'status-update' ? [{ at: row.ts, line: row.event.line }] : []))
     },
     lastSummary: async (masterId) => {
-      const [row] = await store.readRows(masterId, { afterSeq: 0, limit: 1, newest: true, whereSql: `json_extract(payload, '$.type') = 'status-update' AND json_extract(payload, '$.summary.through') IS NOT NULL` })
+      const [row] = await store.readRows(masterId, { read: 'status-summary', afterSeq: 0, limit: 1, newest: true, whereSql: `json_extract(payload, '$.type') = 'status-update' AND json_extract(payload, '$.summary.through') IS NOT NULL` })
       return row?.event.type === 'status-update' ? (row.event.summary?.through ?? 0) : 0
     },
     // As a question of his: it answers no card the master may open meanwhile, and changes nothing in its work.
@@ -4238,10 +4238,10 @@ export async function startServer(
     attachmentDir: (session) => attachmentDir(session),
     scale: electronScale,
     // What he wrote in the thread after its first message: his notes on the looks, for the build's brief.
-    hisNotes: (sessionId) => hisNotesOf((opts) => store.readRows(sessionId, opts), writtenByOwner),
+    hisNotes: (sessionId) => hisNotesOf((opts) => store.readRows(sessionId, { ...opts, read: 'owner-words' }), writtenByOwner),
     // His notes on the looks go onto the thread's record or are not sent; the record itself is the receipt.
     deliver: (thread, text, by) => deliverOnRecord(registry, thread, text, by),
-    hisRows: (sessionId) => hisRowsOf((opts) => store.readRows(sessionId, opts), writtenByOwner),
+    hisRows: (sessionId) => hisRowsOf((opts) => store.readRows(sessionId, { ...opts, read: 'owner-words' }), writtenByOwner),
     // A look given as a page is drawn in html_preview's window.
     drawPage: async (html) => {
       const drawn = await appHtmlPreview({ html, width: LOOK_HTML_WIDTH })
@@ -4280,7 +4280,7 @@ export async function startServer(
             sessions: () => registry.listRaw({ archived: undefined }),
             pagesRoot: htmlRenderRoot,
             pageTitles: (id) => madeTitles.of(id),
-            rows: (id, opts) => store.readRows(id, opts),
+            rows: (id, opts) => store.readRows(id, { ...opts, read: 'resource' }),
             lastSeq: (id) => store.lastSeq(id),
             attachments: (id) => attachmentDirsOf(id),
             looks: (id) => threadLooks.get(id),
@@ -4345,7 +4345,7 @@ export async function startServer(
     done: (meta) => batchRuns.threadDone(meta),
     eachLanding: (masterId) => batchRuns.eachLanding(masterId),
     beside: (masterId) => batchRuns.beside(masterId),
-    readRows: (sessionId) => store.readRows(sessionId, { afterSeq: 0, limit: TRACK_ROWS_MAX, whereSql: TRACK_ROWS_SQL, payloadSql: TRACK_PAYLOAD_SQL }),
+    readRows: (sessionId) => store.readRows(sessionId, { afterSeq: 0, limit: TRACK_ROWS_MAX, whereSql: TRACK_ROWS_SQL, payloadSql: TRACK_PAYLOAD_SQL, read: 'eta' }),
     onEvent: (listener) => registry.onEvent(listener),
     onMeta: (listener) => registry.onMeta((meta) => {
       try { waitsFor(db).batch(meta, Date.now()) } catch (error) { console.warn('[eta] batch wait', error) }
@@ -4475,7 +4475,7 @@ export async function startServer(
         ...far.map((r) => ({ sessionId: r.sessionId, host: r.environmentId, title: r.title, threadType: (r.threadType ?? 'chat') as PlanThread['threadType'], pick: pick(r), ...(r.recordedAt !== undefined ? { at: r.recordedAt } : {}), fact: farRunFact(r) }))
       ]
     },
-    word: (masterId, after) => hisWordAfter((id, opts) => store.readRows(id, opts), masterId, after),
+    word: (masterId, after) => hisWordAfter((id, opts) => store.readRows(id, { ...opts, read: 'owner-words' }), masterId, after),
     ended: (masterId) => registry.get(masterId)?.archived !== false,
     // A master he started begins its plan when it files it, unless he asked to be asked (standingRules.ts `askPlan`).
     begins: (masterId) => {
@@ -5285,7 +5285,7 @@ export async function startServer(
     store: testStore,
     registry: registry as unknown as RunnerRegistry,
     dataDir: testsDataDir,
-    rows: (id) => store.readRows(id, { afterSeq: 0, limit: 500_000 }),
+    rows: (id) => store.readRows(id, { afterSeq: 0, limit: 500_000, read: 'model-test' }),
     queue: () => ({ realQueued: registry.realQueued(), freeSlots: admission.cap() - registry.scheduler.counts().running, memoryLow: admission.memoryLow() }),
     room: testRoom,
     houseRules: (key) => {

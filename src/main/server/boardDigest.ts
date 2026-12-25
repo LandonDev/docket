@@ -795,6 +795,7 @@ export function hostBoardDigests(
       store.readRows(sessionId, {
         afterSeq: Math.max(0, store.lastSeq(sessionId) - BOARD_TAIL_ROWS),
         limit: BOARD_TAIL_ROWS,
+        read: 'digest',
         whereSql: `json_extract(payload, '$.type') IN (${BOARD_TAIL_TYPES.map((t) => `'${t}'`).join(', ')}) AND COALESCE(json_extract(payload, '$.delta'), 0) = 0`
       }),
     // From its status facts, never its transcript (G R3-O3): filled on the reader worker alone when not whole. A read

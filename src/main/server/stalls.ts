@@ -13,7 +13,11 @@
  *     shows here. Every checkpoint is counted into `checkpoints`, once an
  *     hour beside `flush`: how many, their frames, p95 and longest
  *   - `reader-wait`: a read on the reader workers (dbWorkers.ts) waited for
- *     a worker (`lock_wait_ms`) or ran (`run_ms`) past its bound
+ *     a worker (`lock_wait_ms`) or ran (`run_ms`) past its bound; `read` is
+ *     the kind of read (READ_KINDS), `n` its number
+ *   - `reader-still`: a read has run past 5 s, and past 30 s, on a reader and
+ *     has not answered. A `reader-wait` with the same `n` after it is its end;
+ *     none means that it never ended
  *   - `slow-request`: a WS request took longer than the boot log's cap; a
  *     long poll (LONG_POLL_MS) only past its own wait plus LONG_POLL_GRACE_MS.
  *     The handler's own words ride on it (`noteRequest`): a `work.files.*`
@@ -383,6 +387,11 @@ export function checkpointsLine(): string | null {
   return line
 }
 
+/** What a read on the reader workers is for: the word its lines carry. The caller says it in code, one of these and never
+ *  a word from data; `other` where it says none. */
+export const READ_KINDS = ['page', 'search', 'eta', 'batch-log', 'timeline', 'digest', 'folds', 'status-facts', 'status-summary', 'mirror', 'away-history', 'owner-words', 'sister', 'resource', 'model-test', 'other'] as const
+export type ReadKind = (typeof READ_KINDS)[number]
+
 /** A reader query that took this long, wait and run, gets a line. */
 export const READER_SLOW_MS = 500
 
@@ -391,9 +400,18 @@ export const READER_SLOW_MS = 500
  * `runMs` on the worker. An interactive read gets a line when it waited TIMED_MS or the two passed READER_SLOW_MS.
  * A bulk read waits by design (the pool keeps a worker from the scans), so only its run is judged.
  */
-export function recordReaderWait(priority: 'interactive' | 'bulk', waitMs: number, runMs: number, pool: { workers: number; busy: number; queued: number }): void {
+export function recordReaderWait(priority: 'interactive' | 'bulk', waitMs: number, runMs: number, pool: { workers: number; busy: number; queued: number }, read: ReadKind = 'other', n = 0): void {
   const slow = priority === 'interactive' ? waitMs >= TIMED_MS || waitMs + runMs >= READER_SLOW_MS : runMs >= READER_SLOW_MS
-  if (slow) write(`reader-wait priority=${priority} lock_wait_ms=${Math.round(waitMs)} run_ms=${Math.round(runMs)} queued=${pool.queued} busy=${pool.busy} workers=${pool.workers}`)
+  if (slow) write(`reader-wait priority=${priority} lock_wait_ms=${Math.round(waitMs)} run_ms=${Math.round(runMs)} queued=${pool.queued} busy=${pool.busy} workers=${pool.workers} read=${read} n=${n}`)
+}
+
+/**
+ * One query a reader has run for `runMs` with no answer yet (dbWorkers.ts `READER_STILL_AT_MS`), written then and not
+ * at its end, so a host that is killed leaves the read it was in. `reader` is the worker's thread, the number the
+ * watchdog's `loop-threads` line gives it on Linux.
+ */
+export function recordReaderStill(read: ReadKind, n: number, runMs: number, reader: number, priority: 'interactive' | 'bulk'): void {
+  write(`reader-still read=${read} n=${n} run_ms=${Math.round(runMs)} reader=${reader} priority=${priority}`)
 }
 
 /** A request slower than this is a slow request (the boot log's cap). */

@@ -24,7 +24,7 @@
 import { Worker } from 'node:worker_threads'
 import type { DatabaseSync } from 'node:sqlite'
 import { coldPathFor } from './db'
-import { recordCheckpoint, recordReaderWait } from './stalls'
+import { recordCheckpoint, recordReaderStill, recordReaderWait, type ReadKind } from './stalls'
 import { nameThreadLine } from './threadName'
 
 /** The writer never checkpoints while the worker is up: an inline checkpoint
@@ -316,7 +316,10 @@ try {
         post({ id, error: { message: String(e && e.message || e), code: e && e.code } })
       }
     })
-    post({ type: 'ready' })
+    // Its number among the process's threads (Linux), as the watchdog's loop-threads line gives it.
+    let thread
+    try { thread = Number(require('node:fs').readlinkSync('/proc/thread-self').split('/').pop()) } catch {}
+    post({ type: 'ready', thread })
   }
 } catch (e) {
   post({ type: 'error', message: String(e && e.message || e) })
@@ -324,7 +327,7 @@ try {
 `
 
 type ReaderMessage =
-  | { type: 'ready' }
+  | { type: 'ready'; thread?: number }
   | { type: 'unavailable'; reason: string }
   | { type: 'error'; message: string }
   | { id: number; rows: unknown[] }
@@ -337,6 +340,10 @@ export type SqlParam = string | number | bigint | null | Uint8Array
 export const READER_POOL_MAX = 3
 /** An extra worker idle this long is put down, and its page cache with it. */
 export const READER_IDLE_MS = 60_000
+/** A read still running after this long gets a line then (stalls.ts `recordReaderStill`), one at each mark. */
+export const READER_STILL_AT_MS: readonly number[] = [5_000, 30_000]
+/** How often the reads under way are looked at while there are any. */
+const READER_SWEEP_MS = 1_000
 
 /** `interactive`: a read a person waits on (the thread on screen). `bulk`:
  *  a scan or a backfill, which may take seconds. */
@@ -358,7 +365,11 @@ export interface ReaderOptions {
   /** How long an extra worker idles before it is put down (READER_IDLE_MS). */
   idleMs?: number
   /** Every answered query's wait and run time; defaults to the stall log, which keeps the slow ones. */
-  onQuery?: (priority: ReaderPriority, waitMs: number, runMs: number, pool: ReaderStats) => void
+  onQuery?: (priority: ReaderPriority, waitMs: number, runMs: number, pool: ReaderStats, read: ReadKind, n: number) => void
+  /** When a read still running is told of, for a test (READER_STILL_AT_MS). */
+  stillAtMs?: readonly number[]
+  /** For a test (READER_SWEEP_MS). */
+  sweepMs?: number
   log?: (line: string) => void
 }
 
@@ -367,6 +378,9 @@ interface ReaderJob {
   sql: string
   params: SqlParam[]
   priority: ReaderPriority
+  read: ReadKind
+  /** How many of the marks of a long read it has had its line for. */
+  told: number
   /** When query() took it, and when it went to a worker. */
   at: number
   posted: number
@@ -382,6 +396,8 @@ interface ReaderSlot {
   /** The one statement it runs. */
   job: ReaderJob | null
   retire: ReturnType<typeof setTimeout> | null
+  /** The worker's thread: Linux's number for it, else Node's. */
+  thread: number
 }
 
 /**
@@ -419,6 +435,8 @@ export class EventReader {
   private growAfter = 0
   private readonly max: number
   private readonly onQuery: NonNullable<ReaderOptions['onQuery']>
+  /** The one look at the reads under way (`sweep`); null while none has been for a sweep's time. */
+  private sweeper: ReturnType<typeof setTimeout> | null = null
 
   constructor(private readonly path: string, private readonly options: ReaderOptions = {}) {
     this.max = Math.max(1, options.max ?? READER_POOL_MAX)
@@ -469,7 +487,7 @@ export class EventReader {
       resolveReady(false)
       return
     }
-    const slot: ReaderSlot = { worker, up: false, ended: false, job: null, retire: null }
+    const slot: ReaderSlot = { worker, up: false, ended: false, job: null, retire: null, thread: worker.threadId }
     this.slots.push(slot)
     const gone = (why: string): void => {
       if (slot.ended) return
@@ -494,7 +512,7 @@ export class EventReader {
         const job = slot.job
         if (!job || job.id !== message.id) return
         slot.job = null
-        this.onQuery(job.priority, job.posted - job.at, performance.now() - job.posted, this.stats())
+        this.onQuery(job.priority, job.posted - job.at, performance.now() - job.posted, this.stats(), job.read, job.id)
         if ('rows' in message) job.resolve(message.rows)
         else {
           const error = new Error(message.error.message) as Error & { code?: string }
@@ -508,6 +526,7 @@ export class EventReader {
       switch (message.type) {
         case 'ready':
           slot.up = true
+          if (message.thread) slot.thread = message.thread
           resolveReady(true)
           this.pump()
           this.rest(slot)
@@ -540,14 +559,14 @@ export class EventReader {
     }
   }
 
-  /** Runs `sql` with `params` on a reader, `bulk` unless told otherwise;
+  /** Runs `sql` with `params` on a reader, `bulk` unless told otherwise; `read` is the word its lines in the stall log carry;
    *  rejects when no worker answers, when its worker dies under it or the
    *  statement fails (a write: "attempt to write a readonly database"). */
-  query<T>(sql: string, params: SqlParam[], opts: { priority?: ReaderPriority } = {}): Promise<T[]> {
+  query<T>(sql: string, params: SqlParam[], opts: { priority?: ReaderPriority; read?: ReadKind } = {}): Promise<T[]> {
     if (!this.available) return Promise.reject(new Error('reader worker not available'))
     const priority = opts.priority ?? 'bulk'
     return new Promise<T[]>((resolve, reject) => {
-      this.queue[priority].push({ id: this.nextId++, sql, params, priority, at: performance.now(), posted: 0, resolve: resolve as (rows: unknown[]) => void, reject })
+      this.queue[priority].push({ id: this.nextId++, sql, params, priority, read: opts.read ?? 'other', told: 0, at: performance.now(), posted: 0, resolve: resolve as (rows: unknown[]) => void, reject })
       this.pump()
     })
   }
@@ -582,6 +601,7 @@ export class EventReader {
         job.posted = performance.now()
         try {
           slot.worker.postMessage({ id: job.id, sql: job.sql, params: job.params })
+          this.sweep()
         } catch (error) {
           // A parameter that cannot be cloned: that query's failure alone.
           slot.job = null
@@ -594,6 +614,29 @@ export class EventReader {
     if (!waits || this.slots.length >= this.max || performance.now() < this.growAfter) return
     // A worker still opening its file is not busy: it takes what waits once it is ready.
     if (this.slots.every((slot) => slot.job)) this.start()
+  }
+
+  /**
+   * Says of each read that has passed a mark that it still runs. One timer for them all, set by the first read and
+   * again while there are any, so a short read sets none of its own. It is this thread's timer: a loop that has
+   * stopped writes nothing here, and the watchdog's `loop-threads` line (loopWatch.ts) covers that. The first look
+   * after such a stop may tell of a read whose answer is waiting to be heard; its end line then follows.
+   */
+  private sweep(): void {
+    this.sweeper ??= setTimeout(() => {
+      this.sweeper = null
+      const marks = this.options.stillAtMs ?? READER_STILL_AT_MS
+      let running = false
+      for (const { job, thread } of this.slots) {
+        if (!job) continue
+        running = true
+        const ran = performance.now() - job.posted
+        const passed = marks.filter((at) => ran >= at).length
+        if (passed > job.told) recordReaderStill(job.read, job.id, ran, thread, job.priority)
+        job.told = passed
+      }
+      if (running) this.sweep()
+    }, this.options.sweepMs ?? READER_SWEEP_MS).unref()
   }
 
   /** Starts the idle clock of an extra worker with nothing to run. */
