@@ -413,6 +413,12 @@
   `.claude/worktrees/` ask nothing, `ignoredPath`; a focus within
   `FOCUS_QUIET_MS`, 5 s, of the last load reads that load; a local
   mutation's refresh still goes at once).
+  The Files tree asks only for what it shows (lib/fileTree.ts): a nudge
+  (`notifyDirsChanged`, any checkout's, since an opened repo is not the
+  thread's own folder) drops every cached listing and each mounted tree lists its open
+  folders again, so with Files shut it asks nothing (FileTree.asks.dom.test.tsx).
+  `lastGood` is a tree's first draw and its rows after a failed ask; only the
+  newest ask of a folder is kept, and a refresh waits for the asks still out.
   Still visible on purpose, so not done: spinners turning in a visible but
   unfocused window, and the meta flush's rate while unfocused (the owner's
   call: both change what he sees).
