@@ -10,7 +10,7 @@ import { delayProxy, hasSshd, startTestSshd, type DelayProxy, type TestSshd } fr
 import { PARTS, type ServicePart } from '../parts'
 import { numbered } from './copy'
 import { ServersError } from '@shared/servers/words'
-import { ServerSide } from './serverSide'
+import { readSums, ServerSide } from './serverSide'
 import { posixWord } from '../engine/quote'
 
 const HARD_NAMES = ['a b', "it's", 'say "hi"', 'new\nline', '-rf', '--help', '$(touch pwned)', 'back\\slash', '*', 'été', '~', 'trail ', '.hidden']
@@ -44,6 +44,17 @@ export function awkward(root: string, big = 3_000_000): void {
 describe('a copy’s names', () => {
   it('count up before the ending of a file, and at the end of a folder', () => {
     expect([numbered('a.txt', 2, false), numbered('a.b', 3, true), numbered('.env', 2, false), numbered('a', 2, false)]).toEqual(['a 2.txt', 'a.b 3', '.env 2', 'a 2'])
+  })
+})
+
+describe('sums of files', () => {
+  const [a, b, c] = ['a', 'b', 'c'].map((x) => x.repeat(64))
+  const names = ['plain', `new\n${c}  ./last`, 'back\\slash', 'gone', 'last']
+  it("are read as GNU's writes them and as busybox's does, and no name passes for another's line", () => {
+    const all = new Map([['plain', a], [names[1], b], ['back\\slash', a], ['last', b]])
+    expect(readSums(`${a}  ./plain\n\\${b}  ./new\\n${c}  ./last\n\\${a}  ./back\\\\slash\n${b}  ./last\n`, names)).toEqual(all)
+    expect(readSums(`${a}  ./plain\n${b}  ./new\n${c}  ./last\n${a}  ./back\\slash\n${b}  ./last\n`, names)).toEqual(all)
+    expect(readSums(`Welcome\n${a}  ./plain\n`, names)).toEqual(new Map([['plain', a]]))
   })
 })
 
@@ -90,6 +101,19 @@ describe.skipIf(!hasSshd)('copies', { timeout: 90_000 }, () => {
     await Promise.all([...lines.splice(0), ...machines.splice(0)].map((x) => x.stop()))
     execFileSync('chmod', ['-R', 'u+rwx', dir])
     rmSync(dir, { recursive: true, force: true })
+  })
+
+  it("close a folder at the end where the far tar leaves one that stands as it is, as busybox's does", async () => {
+    const bin = join(dir, 'bin')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'tar'), `#!/bin/sh\ntouch ${dir}/ran\nPATH=/usr/bin:/bin tar "$@" || exit\ncase "$*" in *x*) find ${dir}/to -type d ! -perm -700 -exec chmod 755 {} + ;; esac\n`, { mode: 0o755 })
+    const small = await rig.add('small', await machine({ config: [`SetEnv PATH=${bin}:/usr/bin:/bin`] }))
+    awkward(join(dir, 'from'))
+    mkdirSync(join(dir, 'from/shut2/shut3'), { recursive: true })
+    for (const f of ['shut2/shut3', 'shut2']) chmodSync(join(dir, 'from', f), 0o555)
+    expect(await settled((await start([on(a, join(dir, 'from'))], on(small, join(dir, 'to')))).id)).toMatchObject({ state: 'done', error: null })
+    expect(existsSync(join(dir, 'ran'))).toBe(true)
+    expect(print(join(dir, 'to/from'))).toEqual(print(join(dir, 'from')))
   })
 
   it('carry folders and files from one server to another, whole, with their rights and times', async () => {

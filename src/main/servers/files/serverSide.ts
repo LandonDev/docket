@@ -36,6 +36,35 @@ const HASH = `if command -v sha256sum >/dev/null 2>&1; then exec sha256sum < "$1
 elif command -v shasum >/dev/null 2>&1; then exec shasum -a 256 < "$1"
 elif command -v openssl >/dev/null 2>&1; then exec openssl dgst -sha256 < "$1"
 else exit 127; fi`
+
+const times = (e: Entry): { atime: number; mtime: number } => ({ atime: e.modifiedAt / 1000, mtime: e.modifiedAt / 1000 })
+
+/**
+ * The sums of `./<name>` lines, which come in the order asked, less those that could not be read. GNU's writes a line end
+ * in a name as `\n`, with a backslash before the whole line to say so; busybox's writes the name as it is, so a line is
+ * read against the name it must have, and a name cannot pass for a line of its own.
+ */
+export function readSums(said: string, paths: readonly string[]): Map<string, string> {
+  const all = new Map<string, string>()
+  for (let at = 0, next = 0; at < said.length && next < paths.length; ) {
+    const m = /^(\\?)([0-9a-f]{64}) [ *]\.\//.exec(said.slice(at, at + 70))
+    const from = at + (m?.[0].length ?? 0)
+    const end = said.indexOf('\n', from)
+    const line = said.slice(from, end < 0 ? said.length : end)
+    const written = m?.[1] ? line.replace(/\\([\\nr])/g, (_, c: string) => ({ n: '\n', r: '\r' })[c] ?? c) : null
+    const is = (p: string): boolean => (written === null ? said.startsWith(`${p}\n`, from) : written === p)
+    let found = m ? next : paths.length
+    while (found < paths.length && !is(paths[found])) found++
+    const name = paths[found]
+    if (name !== undefined) {
+      all.set(name, m![2])
+      next = found + 1
+    }
+    at = from + (name !== undefined && written === null ? name.length : line.length) + 1
+  }
+  return all
+}
+
 /**
  * Joins the part into a folder that stands there. First a look at all of it, so nothing is moved when something cannot
  * be; then file by file, each in one step. Nothing goes through a link that stands in the way.
@@ -174,13 +203,7 @@ export class ServerSide implements Side {
     const { code, out } = await this.far.sh(HASHES, [root], { bulk: true, input: paths.map((p) => `./${p}\0`).join(''), signal: this.signal })
     if (code === 127) return null
     if (code === null) throw new ServersError('dropped', { on: this.on })
-    const all = new Map<string, string>()
-    // a name with a line end in it is written `\n`, with a backslash before the whole line to say so
-    for (const line of out.toString('utf8').split('\n')) {
-      const m = /^(\\?)([0-9a-f]{64}) [ *]\.\/(.*)$/.exec(line)
-      if (m) all.set(m[1] ? m[3].replace(/\\([\\nr])/g, (_, c: string) => ({ n: '\n', r: '\r' })[c] ?? c) : m[3], m[2])
-    }
-    return all
+    return readSums(out.toString('utf8'), paths)
   }
 
   async list(path: string): Promise<FarEntry[]> {
@@ -388,8 +411,15 @@ export class ServerSide implements Side {
     ch.stdin.on('drain', () => wake())
     void ch.ended.then(() => ((gone = true), wake()))
     let whole = false
+    const closed: Entry[] = []
+    const noted = async function* (): AsyncGenerator<Item> {
+      for await (const item of items) {
+        if (item.entry.kind === 'folder' && (item.entry.mode & 0o700) !== 0o700) closed.push(item.entry)
+        yield item
+      }
+    }
     try {
-      for await (const chunk of writeTar(foldersLast(items))) {
+      for await (const chunk of writeTar(foldersLast(noted()))) {
         if (gone) break
         if (!ch.stdin.write(chunk)) await new Promise<void>((r) => ((wake = r), gone && r()))
         this.signal.throwIfAborted()
@@ -404,6 +434,8 @@ export class ServerSide implements Side {
     this.signal.throwIfAborted()
     if (code === null) throw new ServersError('dropped', { on: this.on })
     if (code !== 0) throw this.tarError(said, to.path)
+    // busybox's leaves a folder that stands as it is: one its owner may not write in is closed here, the deepest first
+    for (const e of closed.sort((a, b) => b.path.split('/').length - a.path.split('/').length)) await this.far.sftp.setstat(`${this.partAt(to)}/${e.path}`, { mode: e.mode, ...times(e) })
   }
 
   private async fileByFile(root: string, items: AsyncIterable<Item>): Promise<void> {
@@ -413,7 +445,6 @@ export class ServerSide implements Side {
       sftp.mkdir(path, 0o700).catch(async (err) => {
         if ((await sftp.look(path))?.kind !== 'folder') throw await whyRefused(this.far, err, parentOf(path), 0)
       })
-    const times = (e: Entry): { atime: number; mtime: number } => ({ atime: e.modifiedAt / 1000, mtime: e.modifiedAt / 1000 })
     await folder(root)
     for (const e of await this.list(root)) if (e.kind === 'link') await sftp.unlink(join(root, e.path))
     const going = new Set<Promise<void>>()
