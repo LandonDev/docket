@@ -53,8 +53,24 @@ A server only a Mac or a PC can reach has `reachFrom` set to that computer. Its 
 - **A key never moves.** It is held where it was made (`heldAt`). A server reached from the Mac needs a key made on the
   Mac. Installing any other says `key-elsewhere`.
 - A window takes every stream through home. For one another computer serves (`StreamOpenAnswer.on`), that computer dials
-  home (section 4, "The far leg"), so its bytes cross two links, also to a window on that very computer: home alone
-  takes his presses, and a terminal is opened by one.
+  home (section 4, "The far leg"), so its bytes cross two links.
+- **The straight way.** A terminal in a window on the very computer that serves it goes straight, or each key and its
+  echo would cross to home and back twice. The window still asks home, which takes his press as for any other, and says
+  which computer it runs on (`near`). Home sends that on (`servers.far`, `call` with `near`), and the computer answers
+  with a one-use ticket for its own socket (`StreamOpenAnswer.near`). Who drives, Off, Take over and the record stay
+  where they were. When the straight socket does not open, the window asks again without `near`.
+  - **Who gets it**: the window whose key is the one that computer's own link to home was made with (`isAt`), and no
+    other, whatever it says in `near`. A window and its computer's link read one saved row, so they hold one key; in the
+    moment of a change they differ, and the window goes through home.
+  - **When it ends**: with that link, whatever ends it: a key he takes back, a key, address or right that changed, home
+    taken off the list, a line that is gone (`Peers.onLinkGone` to `homeDown`). So no straight terminal outlives the key
+    it was asked with. The window asks again when the link is back.
+  - **A line cut and not closed** is found out by silence: the link asks every 15 s and gives up at the third with no
+    answer (`PEER_MISSED_PONGS`), up to about 60 s. For so long a straight terminal goes on after its key was taken
+    back. That is no new power: that Mac holds the server's connection, and the key it signs in with, already. Docket
+    there shuts nobody out who sits at it; to do that, take the Mac's key off the server.
+  - Measured on two real hosts with 50 ms between them (`near.server.test.ts`, `NEAR_TIMES=1`): 102 to 105 ms from a key
+    to its echo through home, 0.2 ms straight, before the server's own time.
 
 ## The process
 

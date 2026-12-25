@@ -471,10 +471,15 @@ export async function openKeyProbe(ctx: HostContext, envId: string, key: string)
   return { request: (method, params) => link.request(method, params), close: () => link.close() }
 }
 
+/** Why a link ended: its socket's close code, or what was done here. */
+export type LinkGone = number | 'replaced' | 'removed'
+
 export class Peers {
   private readonly links = new Map<string, PeerLink>()
   /** Who hears a saved host's link come up, beside `events.onOpen` (`onLinkUp`). */
   private readonly upListeners = new Set<(id: string) => void>()
+  /** Who hears a saved host's link end, whatever ended it (`onLinkGone`). */
+  private readonly goneListeners = new Set<(id: string, why: LinkGone) => void>()
   /** Who hears a host leave the saved list (`onRemoved`): its link is closed with no `onClose`. */
   private readonly removedListeners = new Set<(id: string) => void>()
   private readonly events: PeerEvents
@@ -495,6 +500,10 @@ export class Peers {
             this.log(`a link-up listener failed: ${err instanceof Error ? err.message : String(err)}`)
           }
         }
+      },
+      onClose: (id, code) => {
+        events.onClose?.(id, code)
+        this.gone(id, code)
       }
     }
   }
@@ -503,6 +512,15 @@ export class Peers {
   onLinkUp(fn: (id: string) => void): () => void {
     this.upListeners.add(fn)
     return () => void this.upListeners.delete(fn)
+  }
+
+  /** Hears each link end: closed by the far end or lost, and also replaced for a new key, address or right, or removed here, which `events.onClose` never says. */
+  onLinkGone(fn: (id: string, why: LinkGone) => void): () => void {
+    this.goneListeners.add(fn)
+    return () => void this.goneListeners.delete(fn)
+  }
+  private gone(id: string, why: LinkGone): void {
+    for (const fn of [...this.goneListeners]) fn(id, why)
   }
 
   /** Hears a host leave the saved list: its link is gone for good, which `events.onClose` never says. */
@@ -527,6 +545,7 @@ export class Peers {
       if (wanted.has(id)) continue
       link.close()
       this.links.delete(id)
+      this.gone(id, 'removed')
       for (const fn of [...this.removedListeners]) fn(id)
     }
     for (const [id, env] of wanted) {
@@ -536,6 +555,7 @@ export class Peers {
       if (live && same(live.env.routes, env.routes) && same(live.env.caps, env.caps) && live.credential === keyFingerprint(this.ctx.store, id)) continue
       if (live) this.log(`${env.name}: ${live.credential === keyFingerprint(this.ctx.store, id) ? (same(live.env.routes, env.routes) ? 'caps' : 'routes') : 'key'} changed, reconnecting`)
       live?.close()
+      if (live) this.gone(id, 'replaced')
       const link = new PeerLink(env, this.ctx, this.events, this.log)
       this.links.set(id, link)
       void link.connect()

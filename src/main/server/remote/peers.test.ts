@@ -339,6 +339,8 @@ describe('Peers', () => {
     const lines: string[] = []
     const peers = new Peers({ store, environmentId: 'env_me', fetch: ticketFetch as unknown as typeof fetch }, {}, (l) => lines.push(l))
     cleanup.push(async () => peers.close())
+    let gone = 0
+    peers.onLinkGone(() => gone++)
     peers.refresh()
     const first = peers.get('env_a')!
     await vi.waitFor(() => expect(first.connected).toBe(true))
@@ -348,6 +350,7 @@ describe('Peers', () => {
     hostA.closeAll(4001, 'revoked')
     await vi.waitFor(() => expect(first.connected).toBe(false))
     expect(first.lastError).toBe('key revoked')
+    expect(gone).toBe(1)
     peers.refresh()
     expect(peers.get('env_a')).toBe(first)
     // Paired again: same routes, new key. The stopped link gives way to a fresh one.
@@ -359,8 +362,16 @@ describe('Peers', () => {
     await vi.waitFor(() => expect(second.connected).toBe(true))
     expect(hostA.tickets).toEqual(['t-1', 't-2'])
     expect(lines).toContain('A: key changed, reconnecting')
+    expect(gone).toBe(2)
     peers.refresh()
     expect(peers.get('env_a')).toBe(second)
+    // one that is up and gives way to another key, or leaves the list, is gone too, though its socket never says so
+    rows[`${ENVIRONMENTS_PREFIX}env_a`] = row('tc_third.secret3')
+    peers.refresh()
+    expect(gone).toBe(3)
+    delete rows[`${ENVIRONMENTS_PREFIX}env_a`]
+    peers.refresh()
+    expect(gone).toBe(4)
   })
 })
 

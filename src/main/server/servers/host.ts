@@ -116,8 +116,8 @@ export interface ServersHostDeps {
 const FIRST_MS = 3_000
 /** How long an open waits for the computer it is opened on to say its port. */
 const SEAT_MS = 5_000
-/** Holds the streams this computer gave its own window on home's word (`near`). */
-const NEAR = 'servers:near'
+/** Holds the streams this computer gave its own window on that home's word (`near`). */
+const nearOf = (home: string): string => `servers:near:${home}`
 /** Lines for threads of a computer that is away, kept for its next link. */
 const OWED_MAX = 200
 
@@ -950,7 +950,7 @@ export class ServersHost {
         if (asked.method !== 'servers.terminal.attach') return answer
         const terminal = answer as ServiceAnswer<'servers.terminal.attach'>
         if (!args.near || !('done' in terminal)) return this.sendTerminal(terminal, args.up)
-        const { stream, ticket } = this.give(terminal.done, { holder: { local: NEAR }, connection: this })
+        const { stream, ticket } = this.give(terminal.done, { holder: { local: nearOf(from) }, connection: this })
         return { done: { ...terminal.done, ticket: '', near: { stream, ticket } } }
       }
     }
@@ -985,11 +985,13 @@ export class ServersHost {
     if (!request) return
     for (const push of this.unsaid.splice(0)) void request('peer.servers', { op: 'said', push }).catch(() => (this.unsaid = [...this.unsaid, push].slice(-OWED_MAX)))
   }
-  /** Its link to a host is down, for good or for now: what it gave its window on home's word goes with home's. */
+  /**
+   * The link to a host is gone: lost, closed by its far end, replaced here for another key or address, or taken off the
+   * list. What this computer gave its window on that host's word goes with it, whichever host is home by now. Home gives `near` to the key that link was made with and to no other, and
+   * closes the link as that key is taken back; so no straight stream outlives the key it was asked with.
+   */
   homeDown(env: string): void {
-    // a home that was removed from the list is no one's any more
-    const home = this.deps.home()
-    if (!home || home.env === env) this.deps.streams.end(NEAR)
+    this.deps.streams.end(nearOf(env))
   }
   /** Its link to home is up again. */
   homeUp(): void {
