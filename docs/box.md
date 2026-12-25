@@ -1519,6 +1519,20 @@ content read and hash time (`hash`), reconciliation and state work
 (`peer`), files found (`files`), hashes taken (`hashed`) and files sent
 to the driver (`sent`).
 
+**An unchanged list goes as its digest.** The Mac's list is over 1 MB of
+JSON and most rounds change nothing, so the Mac keeps the digest of the last
+list it sent the box whole. When a round's fresh walk gives the same one
+(`listDigest`, memorySync.ts: every entry and tombstone, the home and the
+work root), it sends the digest alone, which means "use the list you hold";
+the generation and the journals go as always. The box holds the last whole
+list of each computer, in memory only, and compares every file of it each
+round as before: no comparison is skipped. It makes the digest from the list
+it holds and never takes a sender's word for one. With no list held (a
+restart, or any key revoked: `dropHeld`), or one with another digest, it
+answers `sendWhole` and the Mac sends the whole list in the same round. Only
+a box whose hello names `memory.digest` is sent one; an older box, and an
+older Mac, exchange whole lists.
+
 Each exchange checks every memory file's size and mtime, since harnesses
 write these files directly. The host keeps one digest per walked path. It
 reuses the digest when dev, inode, size and mtime match and drops paths the

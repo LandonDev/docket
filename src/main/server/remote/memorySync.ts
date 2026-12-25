@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, webcrypto } from 'node:crypto'
+import { createHash, randomBytes, randomUUID, webcrypto } from 'node:crypto'
 import { chmod, lstat, mkdir, open, readdir, realpath, rename, rm, rmdir, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
 import { basename, dirname, join, relative, sep } from 'node:path'
@@ -15,9 +15,12 @@ import {
   type MemoryFile,
   type MemoryFilesAnswer,
   type MemoryFilesParams,
-  type MemorySyncStatus
+  type MemorySendWhole,
+  type MemorySyncStatus,
+  type MemoryTombstone
 } from '@shared/contract-memory'
 import type { SessionMeta } from '@shared/events'
+import { MEMORY_DIGEST_FEATURE } from '@shared/capabilities'
 import { KIND_RULES, type BoundKind, type HostKind } from '@shared/computerKind'
 import { shortEnvId } from '@shared/hostNames'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
@@ -62,6 +65,9 @@ import { JournalSync, type JournalPlace } from './journalSync'
  *    with the hashes of what it landed; the receiver lands them and
  *    answers the totals. `again` (a union result or a conflict copy the
  *    driver should have) runs one more round at once.
+ *  - a driver whose list is the one it last sent whole sends its digest instead, which means "use the list you hold":
+ *    the receiver compares every file as always. It keeps the last whole list of each computer in memory, trusts only
+ *    a digest it made from that list itself, and answers `sendWhole` when it holds none that matches.
  *  - per file, last writer wins by mtime, with the content digest so a
  *    no-op never writes; when both sides changed since the last sync the
  *    newer wins and the other is kept beside it as `<name>.conflict-<host>-
@@ -269,6 +275,29 @@ export function nudgeInTurn(
 /** A computer as a conflict copy names it: its one name and its short id, so two Macs of one name make two copies. */
 export const copyHost = (name: string, environmentId: string): string => `${name}-${shortEnvId(environmentId)}`
 
+/** One round's list as the driver has it: all that a digest stands for. */
+interface MemoryList {
+  home: string
+  workRoot?: string
+  entries: MemoryEntry[]
+  tombstones: MemoryTombstone[]
+}
+
+/** The digest of a list, in its order: every field an exchange reads of it, the same from the walk as from the wire. */
+async function listDigest(list: MemoryList): Promise<string> {
+  const slice = slicer(MEMORY_SLICE_MS)
+  const hash = createHash('sha256').update(JSON.stringify([list.home, list.workRoot || null, list.entries.length]))
+  for (const e of list.entries) {
+    await slice()
+    hash.update(JSON.stringify([e.relPath, e.size, e.sha256, e.mode, e.mtime]))
+  }
+  for (const t of list.tombstones) {
+    await slice()
+    hash.update(JSON.stringify([t.relPath, t.at]))
+  }
+  return hash.digest('hex')
+}
+
 const within = (path: string, root: string): boolean => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep)
 
 export { readWalked, type Walked } from './memoryWalk'
@@ -330,6 +359,10 @@ export class MemorySync {
    *  away only so long (MEMORY_LAG_MAX_WAIT_MS). */
   private readonly lastTaken = new Map<string, number>()
   private readonly startedAt: number
+  /** The last whole list each computer sent here, and its digest once one was asked for (`listOf`). */
+  private readonly held = new Map<string, { list: MemoryList; digest?: Promise<string> }>()
+  /** Per host, the digest of the list last sent there whole: a list with another one goes whole at once. */
+  private readonly sentWhole = new Map<string, string>()
   /** Per peer, how many files were last held back because their paths fold there: logged when it changes. */
   private readonly folded = new Map<string, number>()
   // Reads and digests share two slots across all peers and scans on this host.
@@ -885,20 +918,18 @@ export class MemorySync {
     try {
       if (why === 'link-up') this.journals.linkUp(environmentId)
       const journals = await this.journals.offer(environmentId)
-      const answer = await link.request<MemoryExchangeAnswer>(
-        'memory.exchange',
-        {
-          from: this.deps.environmentId,
-          name: this.hostName(),
-          home,
-          ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}),
-          generation,
-          entries: manifest.entries,
-          tombstones,
-          ...(journals.length ? { journals } : {})
-        },
-        { timeoutMs: REQUEST_TIMEOUT_MS }
-      )
+      const place = { home, ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}) }
+      const ask = <T>(list: Pick<MemoryExchangeParams, 'entries' | 'tombstones' | 'digest'>): Promise<T> =>
+        link.request<T>(
+          'memory.exchange',
+          { from: this.deps.environmentId, name: this.hostName(), ...place, generation, ...list, ...(journals.length ? { journals } : {}) },
+          { timeoutMs: REQUEST_TIMEOUT_MS }
+        )
+      const whole = { entries: manifest.entries, tombstones }
+      const digest = link.features?.includes(MEMORY_DIGEST_FEATURE) ? await listDigest({ ...place, ...whole }) : null
+      const short = digest !== null && this.sentWhole.get(environmentId) === digest ? await ask<MemoryExchangeAnswer | MemorySendWhole>({ digest }) : null
+      const answer = short && !('sendWhole' in short) ? short : await ask<MemoryExchangeAnswer>(whole)
+      if (digest !== null) this.sentWhole.set(environmentId, digest)
       await this.journals.settle(environmentId, journals, answer.journals)
       const ledger = this.ledgerOf(state, environmentId)
       // What the receiver wants, read before its pushes land (a conflict pulls the copy its push replaces), in frames of at most 200 files or 2 MiB.
@@ -1005,8 +1036,24 @@ export class MemorySync {
   /** The exchange under way or waiting here: one at a time, and a second is asked to come back later. */
   private exchanging = false
 
-  async handleExchange(params: MemoryExchangeParams): Promise<MemoryExchangeAnswer> {
-    if (params.entries.length > MEMORY_EXCHANGE_MAX_ENTRIES) throw new Error(`memory.exchange: ${params.entries.length} files is over the ${MEMORY_EXCHANGE_MAX_ENTRIES} one exchange takes`)
+  /** The list an exchange is about: the one it carries, or the one held for its digest; null when none held matches. */
+  private async listOf({ from, home, workRoot, entries, tombstones, digest }: MemoryExchangeParams): Promise<MemoryList | null> {
+    if (entries && tombstones) return { home, workRoot, entries, tombstones }
+    if (!digest) throw new Error('memory.exchange: neither a list nor a digest')
+    const held = this.held.get(from)
+    if (!held) return null
+    return (await (held.digest ??= listDigest(held.list))) === digest ? held.list : null
+  }
+
+  /** A computer was unlinked: no list is held for one that may be gone, and those still here send theirs whole once. */
+  dropHeld(): void {
+    this.held.clear()
+  }
+
+  handleExchange(params: MemoryExchangeParams & MemoryList): Promise<MemoryExchangeAnswer>
+  handleExchange(params: MemoryExchangeParams): Promise<MemoryExchangeAnswer | MemorySendWhole>
+  async handleExchange(params: MemoryExchangeParams): Promise<MemoryExchangeAnswer | MemorySendWhole> {
+    if (params.entries && params.entries.length > MEMORY_EXCHANGE_MAX_ENTRIES) throw new Error(`memory.exchange: ${params.entries.length} files is over the ${MEMORY_EXCHANGE_MAX_ENTRIES} one exchange takes`)
     if (this.exchanging) throw new Error(`${MEMORY_LATER}: another exchange is under way`)
     this.exchanging = true
     try {
@@ -1015,17 +1062,21 @@ export class MemorySync {
       // The host's own measure: a loop that is behind is serving threads, and this can wait a round.
       const lag = (this.deps.lag ?? (() => currentLag().meanMs))()
       if (lag >= MEMORY_LAG_MARK_MS && this.now() - (this.lastTaken.get(params.from) ?? this.startedAt) < MEMORY_LAG_MAX_WAIT_MS) throw new Error(`${MEMORY_LATER}: the host is busy (its loop is ${Math.round(lag)} ms behind)`)
+      // Before the exchange counts as taken: the whole list that follows must not be turned away for this one.
+      const list = await this.listOf(params)
+      if (!list) return { sendWhole: true }
       this.lastTaken.set(params.from, this.now())
-      return await this.serial(() => measureMemory((timings) => this.exchange(params, timings)))
+      return await this.serial(() => measureMemory((timings) => this.exchange(params, list, timings)))
     } finally {
       this.exchanging = false
     }
   }
 
-  private async exchange(params: MemoryExchangeParams, timings: MemoryTimings): Promise<MemoryExchangeAnswer> {
-    if (!mappableHome(params.home)) throw new Error('memory.exchange: home must be absolute')
-    const notOwn = pcSyncRefusal(params.home, this.deps.peerKind?.(params.from) ?? null)
+  private async exchange(params: MemoryExchangeParams, list: MemoryList, timings: MemoryTimings): Promise<MemoryExchangeAnswer> {
+    if (!mappableHome(list.home)) throw new Error('memory.exchange: home must be absolute')
+    const notOwn = pcSyncRefusal(list.home, this.deps.peerKind?.(params.from) ?? null)
     if (notOwn) throw new Error(`memory.exchange: ${notOwn}`)
+    if (this.held.get(params.from)?.list !== list) this.held.set(params.from, { list })
     this.generation = null
     const home = this.home()
     // One clock for the whole pass: every step below that touches each file gives the loop a turn first when
@@ -1043,14 +1094,14 @@ export class MemorySync {
     await slice()
     const state = await this.loadState(params.from)
     await slice()
-    this.notePeerHome(params.from, params.home, params.workRoot)
-    const mapping = await this.memoryMapFor(params.home, params.workRoot)
+    this.notePeerHome(params.from, list.home, list.workRoot)
+    const mapping = await this.memoryMapFor(list.home, list.workRoot)
     // How the driver lands this host's files, to tell a path that folds there (the `push` case below: a path that
     // does not come back as itself is not sent).
     const toDriver = memoryTranslation(
       this.deps.pathMap(),
       { home, ...(this.deps.workRoot ? { workRoot: this.deps.workRoot() } : {}) },
-      { home: params.home, ...(params.workRoot ? { workRoot: params.workRoot } : {}) }
+      { home: list.home, ...(list.workRoot ? { workRoot: list.workRoot } : {}) }
     )
     let folded = 0
     await this.noticeDeletions(state, params.from, mine)
@@ -1061,7 +1112,7 @@ export class MemorySync {
     const theirTombs = new Map<string, number>()
     let refused = 0
     const memo: Probe = new Map()
-    for (const entry of params.entries) {
+    for (const entry of list.entries) {
       await slice()
       const localRel = mapping.path(entry.relPath)
       const dest = memoryRoot(entry.relPath) && memoryRoot(localRel) ? await this.destination(localRel, memo) : { refused: 'outside the memory set' }
@@ -1072,7 +1123,7 @@ export class MemorySync {
       }
       theirs.set(localRel, entry)
     }
-    for (const t of params.tombstones) {
+    for (const t of list.tombstones) {
       if (!memoryRoot(t.relPath)) continue
       const localRel = mapping.path(t.relPath)
       if (memoryRoot(localRel) && !theirs.has(localRel)) theirTombs.set(localRel, t.at)

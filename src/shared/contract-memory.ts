@@ -56,12 +56,21 @@ export const MemoryExchangeParamsSchema = z.object({
   /** The driver's work root (workRoot.ts), for the translation the other way. */
   workRoot: z.string().max(1024).optional(),
   generation: z.string().min(1).max(100),
-  entries: z.array(MemoryEntrySchema).max(50_000),
-  tombstones: z.array(MemoryTombstoneSchema).max(50_000),
+  /** The driver's whole list; both absent when `digest` stands for it. */
+  entries: z.array(MemoryEntrySchema).max(50_000).optional(),
+  tombstones: z.array(MemoryTombstoneSchema).max(50_000).optional(),
+  /** "Use the list you hold": the digest of the driver's list this round (memorySync.ts `listDigest`), sent in its
+   *  place only to a host whose hello names it (capabilities.ts MEMORY_DIGEST_FEATURE). */
+  digest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   /** The journals of the driver's linked projects; a build from before them sends none. */
   journals: z.array(JournalRowSchema).max(1_000).optional()
 })
 export type MemoryExchangeParams = z.infer<typeof MemoryExchangeParamsSchema>
+
+/** The receiver holds no list with the digest it was sent: the driver sends its whole list, in the same round. */
+export interface MemorySendWhole {
+  sendWhole: true
+}
 
 /** → what the driver sends, lands and deletes; the receiver's own files ride along. */
 export interface MemoryExchangeAnswer {
