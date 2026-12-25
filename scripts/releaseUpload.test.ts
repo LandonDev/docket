@@ -6,7 +6,8 @@ import { delimiter, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { halfOf } from '../src/shared/releaseFeed'
 import { githubStandIn, type StandIn } from './lib/githubStandIn'
-import { keepLatest, latestRelease, publishedRelease, retriable, sha256Of, uploadFiles, UploadError } from './lib/releaseUpload'
+import { CLAIM_FILE } from './lib/releaseClaim'
+import { keepLatest, latestRelease, publishedRelease, retriable, setProblems, sha256Of, uploadFiles, UploadError } from './lib/releaseUpload'
 import { winReleaseFiles } from './lib/winRelease'
 
 // The upload of a release's Windows files, against a stand-in for GitHub on loopback: no request here leaves the
@@ -48,7 +49,7 @@ const quick = (server: StandIn, waits: number[] = []) => ({
   token: 'stand-in',
   sleep: async (ms: number) => void waits.push(ms)
 })
-const uploads = (server: StandIn): string[] => server.asked.filter((line) => line.startsWith('POST upload ')).map((line) => line.slice('POST upload '.length))
+const uploads = (server: StandIn): string[] => server.asked.filter((line) => line.startsWith('POST upload ') && !line.endsWith(CLAIM_FILE)).map((line) => line.slice('POST upload '.length))
 
 describe('the upload of a release file', () => {
   it('tries a 408 on the installer again after a wait, and the file is then there, whole', async () => {
@@ -180,38 +181,37 @@ describe('the upload of a release file', () => {
     expect(server.asked.filter((line) => /^(POST upload|DELETE) /.test(line))).toEqual([])
   })
 
-  it("stops, removing nothing, when another pass's file appears on the release while this one uploads", async () => {
+  it("removes every file of another build first, the feed file before the rest, and sends its own set", async () => {
     const d = dist()
     const server = await standIn()
-    // The Mac's own pass puts its zip up just after this run's installer.
-    server.afterUpload = (name) => {
-      if (name !== names.installer) return
-      server.files.set(names.zip, { id: 950, name: names.zip, bytes: Buffer.from('PK another build'), state: 'uploaded', digest: true, at: Date.now() })
-    }
-    await expect(uploadFiles({ repo: REPO, tag: TAG, files: [d.installer, d.blockmap, d.zip], last: [d.feed] }, { ...quick(server) }).then(() => 'went on')).resolves.toBe('went on')
-    // Without the guard it replaced that zip; with it, the run stops and the zip stays the other pass's.
-    await gh!.close()
-    const guarded = await standIn()
-    guarded.afterUpload = (name) => {
-      if (name !== names.installer) return
-      guarded.files.set(names.zip, { id: 950, name: names.zip, bytes: Buffer.from('PK another build'), state: 'uploaded', digest: true, at: Date.now() })
-    }
-    await expect(uploadFiles({ repo: REPO, tag: TAG, files: [d.installer, d.blockmap, d.zip], last: [d.feed], recentMs: 600_000 }, quick(guarded))).rejects.toThrow(
-      new RegExp(`^${names.zip.replaceAll('.', '\\.')} was added to the release \\d+ s ago by another pass, which may still be uploading: stopped, and nothing of that pass removed$`)
-    )
-    expect(guarded.asked.filter((line) => line.startsWith('DELETE '))).toEqual([])
-    expect(guarded.files.get(names.zip)!.bytes.toString()).toBe('PK another build')
-    expect(guarded.files.has(names.feed)).toBe(false)
+    for (const name of [names.installer, names.zip, names.feed]) server.files.set(name, { id: 900 + server.files.size, name, bytes: Buffer.from(`another ${name}`), state: 'uploaded', digest: true })
+    const all = [d.installer, d.blockmap, d.zip, d.feed]
+    expect(await setProblems({ repo: REPO, tag: TAG, files: all }, quick(server))).toEqual([
+      expect.stringMatching(/setup\.exe on the release is \d+ bytes, not this build's 8000$/),
+      `${names.blockmap} is not on the release`,
+      expect.stringMatching(/win-x64\.zip on the release is \d+ bytes, not this build's 6000$/),
+      expect.stringMatching(/^latest\.yml on the release is /)
+    ])
+    await uploadFiles({ repo: REPO, tag: TAG, files: all.slice(0, 3), last: [d.feed] }, quick(server))
+    expect(server.asked.filter((line) => /^(POST upload|DELETE) /.test(line))).toEqual([
+      `DELETE ${names.feed}`,
+      `DELETE ${names.installer}`,
+      `DELETE ${names.zip}`,
+      ...[names.installer, names.blockmap, names.zip, names.feed].map((name) => `POST upload ${name}`)
+    ])
+    expect(await setProblems({ repo: REPO, tag: TAG, files: all }, quick(server))).toEqual([])
   })
 
-  it('still removes its own half-sent part, and an old file of another pass, under the guard', async () => {
+  it('asks before each file it removes or sends, and touches nothing more once it is told no', async () => {
     const d = dist()
     const server = await standIn()
-    server.faults.set(names.installer, ['partial'])
-    server.files.set(names.zip, { id: 960, name: names.zip, bytes: Buffer.from('PK old'), state: 'uploaded', digest: true, at: Date.now() - 3_600_000 })
-    const done = await uploadFiles({ repo: REPO, tag: TAG, files: [d.installer, d.zip], recentMs: 600_000 }, quick(server))
-    expect(done.map((f) => f.tries)).toEqual([2, 1])
-    expect(server.asked.filter((line) => line.startsWith('DELETE '))).toEqual([`DELETE ${names.installer}`, `DELETE ${names.zip}`])
+    server.files.set(names.zip, { id: 950, name: names.zip, bytes: Buffer.from('PK another build'), state: 'uploaded', digest: true })
+    let asked = 0
+    const guard = async (): Promise<void> => {
+      if (++asked > 2) throw new UploadError('another pass took it over')
+    }
+    await expect(uploadFiles({ repo: REPO, tag: TAG, files: [d.installer, d.blockmap, d.zip], last: [d.feed], guard }, quick(server))).rejects.toThrow('another pass took it over')
+    expect(server.asked.filter((line) => /^(POST upload|DELETE) /.test(line))).toEqual([`DELETE ${names.zip}`, `POST upload ${names.installer}`])
   })
 
   it('puts Latest back when adding files moved it', async () => {
@@ -289,11 +289,11 @@ describe.skipIf(!bunDir)('release-publish-win.sh --upload-only', () => {
     expect(server.files.has(names.feed)).toBe(false)
   })
 
-  it("uploads nothing when the Mac's own pass adds the files while this one builds", { timeout: 150_000 }, async () => {
+  it("uploads nothing when the Mac's own pass adds the files between this one's read and its claim", { timeout: 150_000 }, async () => {
     const d = dist()
     const server = await standIn()
     const repo = scratchRepo()
-    // The first read finds no Windows half; the Mac's pass then puts its four files up, as it would mid-build.
+    // The first read finds no Windows half; the Mac's pass then puts its four files up.
     let reads = 0
     server.afterPublic = (line) => {
       if (line !== `GET download ${names.feed}` || ++reads !== 1) return
@@ -302,9 +302,10 @@ describe.skipIf(!bunDir)('release-publish-win.sh --upload-only', () => {
     }
     const { status, out } = await run(repo, server, ['--upload-only', '--dist', d.dir])
     expect(status).toBe(0)
-    expect(out).toContain(`windows: ${TAG} already has its Windows files; another pass added them while this one built; nothing uploaded`)
+    expect(out).toContain(`windows: ${TAG} already has its Windows files; nothing built or uploaded`)
     expect(uploads(server)).toEqual([])
-    expect(server.asked.filter((line) => line.startsWith('DELETE '))).toEqual([])
+    expect(server.asked.filter((line) => line.startsWith('DELETE ') && !line.endsWith(CLAIM_FILE))).toEqual([])
+    expect(server.files.has(CLAIM_FILE)).toBe(false)
   })
 
   it('stops, building and uploading nothing, when the release cannot be read', { timeout: 150_000 }, async () => {
@@ -314,7 +315,7 @@ describe.skipIf(!bunDir)('release-publish-win.sh --upload-only', () => {
     const repo = scratchRepo()
     const { status, out } = await run(repo, server, ['--upload-only', '--dist', d.dir])
     expect(status).toBe(1)
-    expect(out).toMatch(/proof ✗ windows the release's Windows files could not be read \(latest\.yml of v1\.0\.9 is out of reach\); nothing built or uploaded, log /)
+    expect(out).toMatch(/proof ✗ windows the release's Windows files could not be read \(latest\.yml could not be read\); nothing built or uploaded, log /)
     expect(uploads(server)).toEqual([])
   })
 

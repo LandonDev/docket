@@ -10267,6 +10267,40 @@ describe('Batches: a publish that checks before it says failed', () => {
     expect(told).toContain('scripts/release-publish-win.sh in a clean tree at the tag v1.0.277')
   })
 
+  it("Windows files that do not match each other are never called live: this host replaces them at once and says so", async () => {
+    // v1.0.567: the box's installer beside the Mac's latest.yml, the Mac half live. By size alone it can look live.
+    const why = 'temp-code-1.0.277-setup.exe is 241935420 bytes and latest.yml says 241931713'
+    const feed = fakeFeed()
+    feed.live('1.0.277', 'live')
+    let mended = false
+    const releaseState = async (version: string, verify?: boolean): Promise<ReleaseState> => ({ ...(await feed.releaseState(version)), ...(verify && !mended ? { windows: 'broken' as const, windowsWhy: why } : {}) })
+    let said = ''
+    const windowsHalf = { build: () => ((said = steps(e.b.get('m')).publish[1]), (mended = true), { done: Promise.resolve({ ok: true, text: 'done' }), stop: () => {} }) }
+    const e = ending({ releaseState, windowsHalf, winGraceMs: 600_000 })
+    await e.review()
+    expect(said).toBe('v1.0.277 is live for the Mac; its Windows files do not match and are being replaced')
+    expect(steps(e.b.get('m')).publish[1]).toMatch(/^v1\.0\.277 is live for the Mac; Windows files replaced from this host in \d+s$/)
+    expect(e.w.reports.some((r) => r.text.includes(`did not match each other (${why}). This host built them from the tag and replaced all four`))).toBe(true)
+
+    // The repair failing: what is wrong is said, not "NOT on it".
+    mended = false
+    const failing = { build: () => ({ done: Promise.resolve({ ok: false, text: 'GitHub answered 503' }), stop: () => {} }) }
+    const f = ending({ releaseState, windowsHalf: failing, winGraceMs: 600_000 })
+    await f.review()
+    expect(steps(f.b.get('m')).publish).toEqual(['passed', 'v1.0.277 is live for the Mac; Windows files on it do NOT match'])
+    expect(f.w.reports.some((r) => r.text.includes(`do NOT match each other (${why}), so no Windows PC can update to it`))).toBe(true)
+  })
+
+  it("says the Windows files are live, not added here, when this host waited for the pass that owned them", async () => {
+    const feed = fakeFeed()
+    feed.live('1.0.277', 'absent')
+    const windowsHalf = { build: () => ({ done: Promise.resolve({ ok: true, text: 'v1.0.277 already has its Windows files', others: true as const }), stop: () => {} }) }
+    const { w, b, review } = ending({ releaseState: feed.releaseState, windowsHalf, winGraceMs: 0 })
+    await review()
+    expect(steps(b.get('m')).publish).toEqual(['passed', 'v1.0.277 is live for the Mac; Windows files live'])
+    expect(w.reports.some((r) => r.text.includes('This host built them'))).toBe(false)
+  })
+
   it("a Mac with no cargo-xwin leaves the Windows files to this host: built at once from the tag, and the step says done only with both halves", async () => {
     const feed = fakeFeed()
     const builds: string[] = []

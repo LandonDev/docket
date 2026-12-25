@@ -243,7 +243,8 @@ Read the file a task touches before changing that subject.
 - **The Windows build** — an NSIS installer and a zip for x64, unsigned, per user with no admin
   (`%LOCALAPPDATA%\Programs\Docket`, an old install `TempCode`; data in `%LOCALAPPDATA%\Docket`); the app is one `app.asar`,
   what the OS starts beside it (`asarUnpack`, `unpacked()` in server/appRoot.ts); every Windows build passes `--config build/electron-builder.win.yml` and stages the win32 Claude CLI first
-  (scripts/win-stage.ts); every `release:publish` adds them once the Mac's release is live, never failing it (scripts/release-publish-win.sh, `--no-win`); the frame (src/main/windowFrame.ts), the
+  (scripts/win-stage.ts); every `release:publish` adds them once the Mac's release is live, never failing it (scripts/release-publish-win.sh, `--no-win`), one pass alone by `windows-claim.json` on the release
+  (scripts/lib/releaseClaim.ts, `release-upload.ts take|hold|put|drop`); the frame (src/main/windowFrame.ts), the
   updater's Windows path (no install on quit; an unpressed one silent), one key map (`modKey`,
   `keyHint` in src/renderer/src/lib/keys.ts), the skills links as junctions on win32
   (src/main/server/skills/links.ts); `bun scripts/e2e-updater.ts --win` proves it in the rig.

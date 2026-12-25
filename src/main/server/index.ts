@@ -4039,7 +4039,7 @@ export async function startServer(
     version: build.version,
     // The publish step reads the feed before it asks a Mac and before it says failed (shared/releaseFeed.ts), and
     // here, off the Mac, builds a release's Windows files from its tag when the Mac's pass left them out (publishWin.ts).
-    releaseState: (version) => releaseState(version),
+    releaseState: (version, verifyWindows) => releaseState(version, { verifyWindows }),
     ...(onMac
       ? {}
       : {

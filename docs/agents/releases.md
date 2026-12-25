@@ -445,7 +445,8 @@ ENOENT"), and two masters published at once twice. Each false failure made a mas
 
 - **The feed** (src/shared/releaseFeed.ts `releaseState`): the version `releases/latest/download/latest-mac.yml`
   serves, and each half of the release apart: the Mac's (`latest-mac.yml` of the release and the zip it names, at
-  its size) and the Windows (`latest.yml` and the installer). A draft's files answer 404, so a draft reads absent; a
+  its size) and the Windows (`latest.yml` and the installer). A half whose feed file is there and does not match the
+  file it names is `broken`, never live, with what differs (`windowsWhy`). A draft's files answer 404, so a draft reads absent; a
   5xx or no network reads unknown, never absent or live. `shipped` is the Mac half live with the feed naming this
   version or a later one.
 - **Before any Mac is asked**, the step reads the feed: already shipped, it passes at once ("v1.0.N was already live
@@ -490,13 +491,16 @@ ENOENT"), and two masters published at once twice. Each false failure made a mas
   to the box" (no cargo-xwin), the box builds at once; `--no-win`, nothing is owed. Where no line came (the link
   dropped, the release was found live by the feed, a restart), the Mac's pass is given `WIN_GRACE_MS` (12 min) from
   when the Mac half went live. Missing after that, the box builds the files from the release's tag (windows-build.md
-  "When the Mac's pass fails"). The step then passes as "v1.0.N published in 6m02s; Windows files live", "…; Windows
-  files added from this host in 4m10s" or "…; Windows files NOT on it", and the master hears the last two in a
-  sentence. The Windows half never fails the step. Stop during that wait ends the wait, not the release: the step
+  "When the Mac's pass fails"), unless another pass owns them by then: it waits for that one ("One pass owns the
+  Windows files" there). Files that are there and do not match are replaced at once, with no such wait, and the step's
+  line says so. The step then passes as "v1.0.N published in 6m02s; Windows files live", "…; Windows files added from
+  this host in 4m10s" (or "replaced"), "…; Windows files NOT on it" or "…; Windows files on it do NOT match", and the
+  master hears all but the first in a sentence. Where this host can build them, a red `windows` line from the Mac's
+  pass is told in that sentence alone, not as a red proof. The Windows half never fails the step. Stop during that wait ends the wait, not the release: the step
   passes on the Mac half and the files are still looked after. `winOwed` keeps the debt, and its count of builds cut
-  short, across a restart: a step found running then reads the feed and takes up the same wait. "Live" in the engine's reads means the feed file names this
-  version and the file it names is there at its size, not its hash; the box's build reads the installer whole and
-  holds it to the feed's sha512 before it builds and again before it uploads.
+  short, across a restart: a step found running then reads the feed and takes up the same wait. "Live" in the engine's every-minute reads means the
+  feed file names this version and the file it names is there at its size; before the step calls the Windows files live
+  it reads the installer whole and holds it to the feed's sha512 (`verifyWindows`).
 - `bun run release:publish` asked for a version that is already published and served by the feed says so and
   exits 0 at once, building nothing; a draft, or a release the feed does not serve, is still refused.
 - Proofs: src/shared/releaseFeed.test.ts, batch.test.ts "a publish that checks before it says failed", publishLock,

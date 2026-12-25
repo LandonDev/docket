@@ -96,8 +96,8 @@ describe('the Windows release file list', () => {
     for (const name of Object.values(files)) expect(script).toContain(`"$DIST/${name}"`)
     // One call of the uploader: latest.yml is its --feed, which it sends after every other file and checks
     // (scripts/lib/releaseUpload.ts; the order and the retries are proved in scripts/releaseUpload.test.ts).
-    const put = script.indexOf('bun scripts/release-upload.ts put ')
-    const call = script.slice(put, script.indexOf('2>"$WHY"', put))
+    const put = script.indexOf('  upload put --tag ')
+    const call = script.slice(put, script.indexOf('|| PUT=$?', put))
     expect(call).toContain('--feed "$DIST/latest.yml"')
     for (const name of [files.installer, files.blockmap, files.zip]) expect(call).toContain(`"$DIST/${name}"`)
     expect(script).not.toContain('gh release upload')

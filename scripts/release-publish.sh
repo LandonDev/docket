@@ -317,7 +317,7 @@ windows_pass() {
     echo "phase – windows left to the box: no cargo-xwin on this Mac"
     return 0
   fi
-  if [ "$DRY" = 1 ]; then scripts/release-publish-win.sh --built --dry-run || true; else scripts/release-publish-win.sh --built || true; fi
+  if [ "$DRY" = 1 ]; then scripts/release-publish-win.sh --built --dry-run || true; else scripts/release-publish-win.sh --built --step-aside || true; fi
 }
 
 # ── build ───────────────────────────────────────────────────────────────

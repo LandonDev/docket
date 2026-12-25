@@ -9,15 +9,18 @@
  *   the Windows     latest.yml and the installer        (scripts/release-publish-win.sh)
  *
  * A half is `live` when the release's own feed file names the version and the file it names is there at the size it
- * says. A draft's files answer 404 to the public, so a release still in draft reads `absent`. `feed` is the version
+ * says; with `verify`, when that file's sha512 is the one the feed gives too. A half whose feed file is there and names a
+ * file the release does not hold as it says is `broken`: two builds' files mixed (v1.0.567), which an install downloads
+ * and refuses. A draft's files answer 404 to the public, so a release still in draft reads `absent`. `feed` is the version
  * `releases/latest` serves: what Check for updates fetches.
  */
 
 export const RELEASE_REPO = 'LandonDev/docket'
 export const RELEASE_WEB = 'https://github.com'
 
-/** A half of a release: there, not there, or out of reach (the network, a 5xx). */
-export type Half = 'live' | 'absent' | 'unknown'
+/** A half of a release: there and whole, not there, there but its feed file and the file it names do not match, or out
+ *  of reach (the network, a 5xx). */
+export type Half = 'live' | 'absent' | 'broken' | 'unknown'
 
 export interface ReleaseState {
   version: string
@@ -25,6 +28,8 @@ export interface ReleaseState {
   feed: string | null
   mac: Half
   windows: Half
+  /** what does not match, when `windows` is broken */
+  windowsWhy?: string
 }
 
 export interface FeedDeps {
@@ -63,7 +68,7 @@ export function parseFeedFile(text: string): { version: string | null; path: str
 
 const base = (deps: FeedDeps): string => `${deps.web ?? RELEASE_WEB}/${deps.repo ?? RELEASE_REPO}/releases`
 
-async function read(url: string, deps: FeedDeps, method: 'GET' | 'HEAD' = 'GET'): Promise<Response | Half> {
+async function read(url: string, deps: FeedDeps, method: 'GET' | 'HEAD' = 'GET'): Promise<Response | 'absent' | 'unknown'> {
   try {
     const res = await (deps.fetch ?? fetch)(url, { method, redirect: 'follow', signal: AbortSignal.timeout(deps.timeoutMs ?? 10_000) })
     if (res.status === 404) return 'absent'
@@ -75,27 +80,36 @@ async function read(url: string, deps: FeedDeps, method: 'GET' | 'HEAD' = 'GET')
 
 /**
  * One half of release `version`: its own feed file names it, and the file that names is there at its size. With
- * `verify`, the file is read whole and its sha512 held to the feed's (what an install checks): a feed that names
- * another build's installer reads absent. Without it, live means the name and the size match, not the hash: the
- * engine's every-minute reads stay a HEAD, and the box's Windows build verifies before it uploads anything.
+ * `verify`, the file is read whole and its sha512 held to the feed's (what an install checks). Without it, live means
+ * the name and the size match, not the hash: the engine's every-minute reads stay a HEAD. `why` says in words what is
+ * not as it should be; it is empty when the half is live.
  */
-export async function halfOf(version: string, feedFile: 'latest-mac.yml' | 'latest.yml', deps: FeedDeps & { verify?: boolean } = {}): Promise<Half> {
+export async function readHalf(version: string, feedFile: 'latest-mac.yml' | 'latest.yml', deps: FeedDeps & { verify?: boolean } = {}): Promise<{ half: Half; why: string }> {
   const at = `${base(deps)}/download/v${version}`
   const res = await read(`${at}/${feedFile}`, deps)
-  if (typeof res === 'string') return res
-  const feed = parseFeedFile(await res.text().catch(() => ''))
-  if (feed.version !== version || !feed.path) return 'absent'
+  if (typeof res === 'string') return { half: res, why: res === 'absent' ? `${feedFile} is not there` : `${feedFile} could not be read` }
+  const text = await res.text().catch(() => null)
+  if (text === null) return { half: 'unknown', why: `${feedFile} could not be read` }
+  const feed = parseFeedFile(text)
+  const broken = (why: string): { half: Half; why: string } => ({ half: 'broken', why })
+  if (feed.version !== version || !feed.path) return broken(`${feedFile} names ${feed.version ? `version ${feed.version}` : 'no version'}`)
   const url = `${at}/${encodeURIComponent(feed.path)}`
-  if (deps.verify) {
-    if (!feed.sha512) return 'absent'
-    const whole = await sha512Of(url, deps)
-    return whole === null ? 'unknown' : whole === 'absent' ? 'absent' : whole === feed.sha512 ? 'live' : 'absent'
-  }
   const file = await read(url, deps, 'HEAD')
-  if (typeof file === 'string') return file
+  if (file === 'absent') return broken(`${feedFile} names ${feed.path}, which is not there`)
+  if (file === 'unknown') return { half: 'unknown', why: `${feed.path} could not be read` }
   const length = Number(file.headers.get('content-length'))
   // A size the answer does not give is not held against it; one it gives must be the feed's.
-  return feed.size !== null && Number.isFinite(length) && length > 0 && length !== feed.size ? 'absent' : 'live'
+  if (feed.size !== null && Number.isFinite(length) && length > 0 && length !== feed.size) return broken(`${feed.path} is ${length} bytes and ${feedFile} says ${feed.size}`)
+  if (!deps.verify) return { half: 'live', why: '' }
+  if (!feed.sha512) return broken(`${feedFile} gives no sha512`)
+  const whole = await sha512Of(url, deps)
+  if (whole === null) return { half: 'unknown', why: `${feed.path} could not be read whole` }
+  if (whole === 'absent') return broken(`${feedFile} names ${feed.path}, which is not there`)
+  return whole === feed.sha512 ? { half: 'live', why: '' } : broken(`${feed.path} has another sha512 than ${feedFile} gives`)
+}
+
+export async function halfOf(version: string, feedFile: 'latest-mac.yml' | 'latest.yml', deps: FeedDeps & { verify?: boolean } = {}): Promise<Half> {
+  return (await readHalf(version, feedFile, deps)).half
 }
 
 /** A public file read whole, its sha512 in base64 as electron-builder writes it; 'absent' on a 404, null when unread. */
@@ -121,9 +135,11 @@ export async function servedVersion(deps: FeedDeps = {}): Promise<string | null>
   return releaseNumber(version) === null ? null : version
 }
 
-export async function releaseState(version: string, deps: FeedDeps = {}): Promise<ReleaseState> {
-  const [feed, mac, windows] = await Promise.all([servedVersion(deps), halfOf(version, 'latest-mac.yml', deps), halfOf(version, 'latest.yml', deps)])
-  return { version, feed, mac, windows }
+/** `verifyWindows` reads the Windows installer whole: a publish step asks it before it says the Windows files are live. */
+export async function releaseState(version: string, deps: FeedDeps & { verifyWindows?: boolean } = {}): Promise<ReleaseState> {
+  const { verifyWindows, ...at } = deps
+  const [feed, mac, windows] = await Promise.all([servedVersion(at), halfOf(version, 'latest-mac.yml', at), readHalf(version, 'latest.yml', { ...at, verify: verifyWindows })])
+  return { version, feed, mac, windows: windows.half, ...(windows.half === 'broken' ? { windowsWhy: windows.why } : {}) }
 }
 
 /** The Mac half shipped: its files are public and the feed names this version, or a later one that took its place. */
@@ -140,7 +156,7 @@ export function superseded(state: ReleaseState): string | null {
   return n !== null && feed !== null && feed > n ? state.feed : null
 }
 
-const HALF_WORDS: Record<Half, string> = { live: 'live', absent: 'not there', unknown: 'could not be read' }
+const HALF_WORDS: Record<Half, string> = { live: 'live', absent: 'not there', broken: 'there but not matching', unknown: 'could not be read' }
 
 /** What was found, each half apart: "Mac files live, Windows files not there; the feed serves v1.0.537". */
 export function foundWords(state: ReleaseState): string {

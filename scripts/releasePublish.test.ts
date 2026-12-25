@@ -228,26 +228,31 @@ describe('release-publish-win.sh', () => {
     expect(win).not.toMatch(/gh release (create|delete|upload|edit)|--draft/)
     const dry = win.indexOf('if [ "$DRY" = 1 ]; then\n  echo "phase ✓ windows')
     expect(dry).toBeGreaterThan(-1)
-    const put = win.indexOf('bun scripts/release-upload.ts put ')
+    const put = win.indexOf('  upload put --tag "v$VERSION"')
     expect(check).toBeLessThan(dry)
     expect(win.indexOf('exit 0', dry)).toBeLessThan(put)
     // A dry run asks GitHub nothing: every call of the uploader before the build sits under DRY = 0.
     const asked = win.slice(win.indexOf('if [ "$DRY" = 0 ]; then'), win.indexOf('\nfi\n', win.indexOf('if [ "$DRY" = 0 ]; then')))
     expect(asked).toContain('release-upload.ts check')
-    expect(asked).toContain('already_live "nothing built or uploaded"')
+    expect(asked).toContain('take "nothing built or uploaded"')
+    expect(asked).toContain('release-upload.ts hold')
   })
 
-  it('reads the Windows half before the build and again right before the upload, and stops when it cannot be read', () => {
-    const fn = win.slice(win.indexOf('already_live() {'), win.indexOf('\n}\n', win.indexOf('already_live() {')))
-    expect(fn).toContain('bun scripts/release-upload.ts live --tag "v$VERSION" --feed latest.yml >>"$LOG" 2>"$WHY" || LIVE=$?')
-    expect(fn).toMatch(/0\)\n[^]*exit 0/)
-    expect(fn).toContain('1) ;;')
-    expect(fn).toContain('*) fail "the release\'s Windows files could not be read')
-    const first = win.indexOf('already_live "nothing built or uploaded"')
-    const second = win.indexOf('already_live "another pass added them while this one built; nothing uploaded"')
-    expect(first).toBeLessThan(win.indexOf('bun install --frozen-lockfile'))
-    expect(second).toBeGreaterThan(win.indexOf('bun scripts/release-win.ts'))
-    expect(second).toBeLessThan(win.indexOf('bun scripts/release-upload.ts put '))
+  it('claims the Windows files before it installs or builds anything, keeps the claim alive beside the build, and gives it up however it ends', () => {
+    const claimed = win.indexOf('  take "nothing built or uploaded"')
+    const held = win.indexOf('bun scripts/release-upload.ts hold --tag "v$VERSION" --claim "$CLAIM" --pid $$')
+    expect(claimed).toBeGreaterThan(-1)
+    expect(held).toBeGreaterThan(claimed)
+    expect(held).toBeLessThan(win.indexOf('bun install --frozen-lockfile'))
+    expect(win).toContain('trap cleanup EXIT')
+    expect(win).toContain("trap 'exit 143' TERM INT HUP")
+    expect(win).toContain('drop --tag "v$VERSION" --claim "$CLAIM"')
+    // The Mac's publish steps aside for another pass at once: its proofs wait behind it. The app reads its line as files still owed.
+    expect(code).toContain('scripts/release-publish-win.sh --built --step-aside || true')
+    const t = new PhaseTracker()
+    t.feed('phase › windows')
+    t.feed('phase – windows left to the box, since 12:01:05 UTC, last heard from 20s ago')
+    expect([t.running, t.skipped.has('windows'), t.handed.get('windows')]).toEqual([null, true, 'left to the box, since 12:01:05 UTC, last heard from 20s ago'])
   })
 
   it('never hands the real token to a stand-in for GitHub', () => {
@@ -256,9 +261,10 @@ describe('release-publish-win.sh', () => {
 
   it("fails on the uploader's exit, not on what it printed", () => {
     // `|| rc=$?`: under set -e a failing uploader would leave the group before the code was written.
-    expect(win).toContain('"$DIST/Docket-$VERSION-win-x64.zip" 2>"$WHY" || rc=$?')
+    expect(win).toContain('bun scripts/release-upload.ts "$@" 2>"$WHY" || rc=$?')
     expect(win).toContain('echo "$rc" >"$RC"')
-    expect(win).toContain('[ "$(cat "$RC")" = 0 ] || fail "$(tail -1 "$WHY")"')
+    expect(win).toContain('"$DIST/Docket-$VERSION-win-x64.zip" || PUT=$?')
+    expect(win).toContain('[ "$PUT" = 5 ] || fail "$(tail -1 "$WHY")"')
   })
 })
 

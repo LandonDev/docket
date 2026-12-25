@@ -57,12 +57,15 @@ describe('what a release has live', () => {
     expect(foundWords(state)).toBe('Mac files live, Windows files not there; the feed serves v1.0.536')
   })
 
-  it('holds a half whose file is missing or the wrong size to be absent: the feed file alone is no release', async () => {
+  it('calls a half whose file is missing or the wrong size broken, and says what does not match', async () => {
     const missing = site({ 'download/v1.0.537/latest.yml': WIN_YML('1.0.537') })
-    expect(await halfOf('1.0.537', 'latest.yml', { fetch: missing.fetch })).toBe('absent')
+    expect(await halfOf('1.0.537', 'latest.yml', { fetch: missing.fetch })).toBe('broken')
     expect(missing.asked).toEqual(['GET download/v1.0.537/latest.yml', 'HEAD download/v1.0.537/temp-code-1.0.537-setup.exe'])
     const short = site({ 'download/v1.0.537/latest.yml': WIN_YML('1.0.537', 900), 'download/v1.0.537/temp-code-1.0.537-setup.exe': { size: 512 } })
-    expect(await halfOf('1.0.537', 'latest.yml', { fetch: short.fetch })).toBe('absent')
+    expect(await halfOf('1.0.537', 'latest.yml', { fetch: short.fetch })).toBe('broken')
+    const mixed = await releaseState('1.0.537', { fetch: short.fetch })
+    expect(mixed).toMatchObject({ windows: 'broken', windowsWhy: 'temp-code-1.0.537-setup.exe is 512 bytes and latest.yml says 900' })
+    expect(foundWords(mixed)).toBe('Mac files not there, Windows files there but not matching; the feed could not be read')
   })
 
   it("with verify, reads the installer whole and holds it to the feed's sha512", async () => {
@@ -82,12 +85,12 @@ describe('what a release has live', () => {
     const other = Buffer.from('MZ installer byteZ')
     expect(other.length).toBe(bytes.length)
     expect(await halfOf('1.0.537', 'latest.yml', { fetch: serve(other) })).toBe('live')
-    expect(await halfOf('1.0.537', 'latest.yml', { fetch: serve(other), verify: true })).toBe('absent')
+    expect(await halfOf('1.0.537', 'latest.yml', { fetch: serve(other), verify: true })).toBe('broken')
   })
 
-  it('holds a feed file that names another version to be absent', async () => {
+  it('calls a half whose feed file names another version broken', async () => {
     const { fetch } = site({ 'download/v1.0.537/latest-mac.yml': MAC_YML('1.0.536') })
-    expect(await halfOf('1.0.537', 'latest-mac.yml', { fetch })).toBe('absent')
+    expect(await halfOf('1.0.537', 'latest-mac.yml', { fetch })).toBe('broken')
   })
 
   it('never calls an unread release absent or live: a 503 and a dead network are unknown', async () => {

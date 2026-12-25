@@ -9,6 +9,8 @@
  *   phase – gate skipped           it was skipped (GATE_SKIP=1)
  *   phase – windows left to the box: no cargo-xwin on this Mac
  *                                  skipped here, and still owed: the box builds the Windows files
+ *   phase – windows left to the box, since 12:01:05 UTC, last heard from 20s ago
+ *                                  the box owns them already (scripts/lib/releaseClaim.ts)
  *   phase ✓ total 4m12s 1.0.283    the release is live: the feed serves it
  *
  * The script's phases are install, gate, build, sign (one electron-builder call:
@@ -134,8 +136,9 @@ export class PhaseTracker {
   readonly times = new Map<string, number>()
   readonly failed = new Set<string>()
   readonly skipped = new Set<string>()
-  /** Skipped here and left to another host to do ("phase – windows left to the box: …"): still owed. */
-  readonly handed = new Set<string>()
+  /** Skipped here and left to another host to do ("phase – windows left to the box: …"): still owed. The words it was
+   *  left with ("left to the box: …") by phase. */
+  readonly handed = new Map<string, string>()
   running: string | null = null
   version: string | null = null
   totalMs: number | null = null
@@ -168,7 +171,7 @@ export class PhaseTracker {
         break
       case 'skipped':
         this.skipped.add(event.phase)
-        if (event.handed) this.handed.add(event.phase)
+        if (event.handed) this.handed.set(event.phase, line.trim().slice(`phase – ${event.phase} `.length))
         if (this.running === event.phase) this.running = null
         break
       case 'total':

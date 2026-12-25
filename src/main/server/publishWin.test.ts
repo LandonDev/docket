@@ -53,6 +53,11 @@ describe("the Windows half built from the release's tag", () => {
     expect(lines[0]).toBe('== the Windows files of v1.0.537, built here from a clean tree at the tag')
   })
 
+  it("says the files are another pass's when the script found them live or waited for them", async () => {
+    const r = rig({ lines: ['windows: a Mac, since 12:00:00 UTC, last heard from 9s ago, is making them: waiting for that pass, and nothing is built here meanwhile', 'phase ✓ windows 3m02s', 'windows: v1.0.537 already has its Windows files; nothing built or uploaded'] })
+    expect(await r.half.build({ cwd: '/repo', version: '1.0.537', sha: SHA }, () => {}).done).toEqual({ ok: true, text: 'v1.0.537 already has its Windows files; nothing built or uploaded', others: true })
+  })
+
   it('builds nothing when the tag names another commit than the release', async () => {
     const r = rig({ tagAt: 'beef'.repeat(10) })
     const out = await r.half.build({ cwd: '/repo', version: '1.0.537', sha: SHA }, () => {}).done

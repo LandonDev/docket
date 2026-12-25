@@ -24,6 +24,7 @@ export type Fault =
 interface Held {
   id: number
   name: string
+  label?: string | null
   bytes: Buffer
   state: 'uploaded' | 'starter'
   digest: boolean
@@ -49,6 +50,8 @@ export interface StandIn {
   afterUpload?: (name: string) => void
   /** told each public read once it is answered ("GET download latest.yml"): a proof acts between two reads */
   afterPublic?: (line: string) => void
+  /** how long a file's upload takes, ms: a proof's slow line */
+  slow?: (name: string) => number
   /** the public side answers 503: the release cannot be read */
   down?: boolean
   close(): Promise<void>
@@ -66,6 +69,7 @@ export async function githubStandIn(opts: { tag: string; draft?: boolean; latest
   const asset = (held: Held): Record<string, unknown> => ({
     id: held.id,
     name: held.name,
+    label: held.label ?? null,
     size: held.bytes.length,
     state: held.state,
     created_at: new Date(held.at ?? Date.now()).toISOString(),
@@ -109,6 +113,11 @@ export async function githubStandIn(opts: { tag: string; draft?: boolean; latest
       if (one) {
         const held = [...state.files.values()].find((f) => f.id === Number(one[1]))
         if (!held) return json(404, { message: 'Not Found' })
+        if (method === 'PATCH') {
+          const wants = JSON.parse((await body(req)).toString()) as { label?: string }
+          if (wants.label !== undefined) held.label = wants.label
+          return json(200, asset(held))
+        }
         if (method === 'DELETE') {
           state.asked.push(`DELETE ${held.name}`)
           state.files.delete(held.name)
@@ -125,6 +134,8 @@ export async function githubStandIn(opts: { tag: string; draft?: boolean; latest
       if (method === 'POST' && path === '/upload/releases/7/assets') {
         const name = url.searchParams.get('name') ?? ''
         const bytes = await body(req)
+        const ms = state.slow?.(name) ?? 0
+        if (ms) await new Promise((done) => setTimeout(done, ms))
         state.asked.push(`POST upload ${name}`)
         const fault = state.faults.get(name)?.shift()
         if (fault === 'drop') return void req.socket.destroy()
@@ -134,7 +145,7 @@ export async function githubStandIn(opts: { tag: string; draft?: boolean; latest
           return json(408, { message: 'Request Timeout' })
         }
         if (state.files.has(name)) return json(422, { message: 'Validation Failed', errors: [{ resource: 'ReleaseAsset', code: 'already_exists', field: 'name' }] })
-        const held: Held = { id: nextId++, name, bytes: fault === 'short' ? bytes.subarray(0, bytes.length >> 1) : bytes, state: 'uploaded', digest: fault !== 'no-digest' }
+        const held: Held = { id: nextId++, name, label: url.searchParams.get('label'), bytes: fault === 'short' ? bytes.subarray(0, bytes.length >> 1) : bytes, state: 'uploaded', digest: fault !== 'no-digest' }
         held.at = Date.now()
         state.files.set(name, held)
         if (state.movesLatestOn === name) state.latest = opts.tag

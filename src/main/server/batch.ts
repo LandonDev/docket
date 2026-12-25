@@ -62,7 +62,7 @@ import type { DrainHold } from '@shared/updateDrain'
 import { MacCannotSign, MacWentOffline, PUBLISH_DEADLINE_MS, PublishWaits, readAlreadyRunning } from '@shared/contract-publish'
 import { foundWords, releaseNumber, shipped, superseded, type ReleaseState } from '@shared/releaseFeed'
 import { PublishLock, type Entered, type PublishResult } from './publishLock'
-import type { WindowsHalfLike } from './publishWin'
+import type { WindowsHalfLike, WinOutcome } from './publishWin'
 import { gateQueue, Kept, LeftQueue, lineOf, type GateQueue, type GateWait } from './gateQueue'
 import { runGateStep, type GateRunResult } from './gateRun'
 import { commandShell, posixShell, shellLine, type ShellSpec } from './loginShell'
@@ -607,7 +607,7 @@ export interface BatchesDeps {
   /** what a release has live, read from where an install reads it (shared/releaseFeed.ts `releaseState`): the publish
    *  step asks it before it asks a Mac and before it says failed. Absent (a test, a host kept off the network), the
    *  feed is never read and a failure is a failure */
-  releaseState?: (version: string) => Promise<ReleaseState>
+  releaseState?: (version: string, verifyWindows?: boolean) => Promise<ReleaseState>
   /** the Windows half built on this host from the release's tag when the Mac's publish left it out (publishWin.ts); absent where it cannot be built */
   windowsHalf?: WindowsHalfLike
   /** ms between two looks while a publish waits for its Mac (PUBLISH_POLL_MS) */
@@ -3621,7 +3621,10 @@ export class Batches {
 
   /** The proofs that ran after a live release: a line in the step's log, and a red row a report to the master. */
   private proofsDone(master: SessionMeta, row: StoredBatch, stepId: string, phases: PhaseTracker, version: string): void {
-    const notice = redProofsNotice(version, phases.proofs)
+    // The Mac's own Windows pass is not a proof to report where this host makes up for it: `windowsTail` says how the
+    // files ended, with what that pass said.
+    const rows = this.deps.releaseState && this.deps.windowsHalf ? phases.proofs.filter((p) => p.row !== 'windows') : phases.proofs
+    const notice = redProofsNotice(version, rows)
     if (notice) {
       this.logLine(row, stepId, `== ${notice}`)
       this.tell(master, 'done', notice)
@@ -3644,10 +3647,11 @@ export class Batches {
   // before a Mac is asked and before the step says failed; a Mac that cannot be reached is waited for; one publish
   // at a time on this host; each half of the release, the Mac's and the Windows files, reported apart.
 
-  /** What the release has live, or null where the feed is not read (no `releaseState`, or it threw). */
-  private async releaseFound(version: string): Promise<ReleaseState | null> {
+  /** What the release has live, or null where the feed is not read (no `releaseState`, or it threw). `verifyWindows`
+   *  reads the Windows installer whole and holds it to latest.yml: asked before the files are called live. */
+  private async releaseFound(version: string, verifyWindows = false): Promise<ReleaseState | null> {
     if (!this.deps.releaseState) return null
-    return this.deps.releaseState(version).catch(() => null)
+    return this.deps.releaseState(version, verifyWindows).catch(() => null)
   }
 
   /** A timer that holds nothing open: a wait of the publish step's. */
@@ -3670,11 +3674,13 @@ export class Batches {
     this.progress(row, stepId, { done: PUBLISH_PHASES.length, total: PUBLISH_PHASES.length })
     delete row.publishWait
     // A debt kept across a restart keeps its count of builds cut short.
-    if (found.windows === 'live') delete row.winOwed
-    else if (row.winOwed?.version !== version) row.winOwed = { version, sha, since: this.now(), tries: 0 }
+    if (row.winOwed?.version !== version) row.winOwed = { version, sha, since: this.now(), tries: 0 }
     this.save(row)
     this.deps.announce?.(version)
-    const windows = found.windows === 'live' ? ', Mac and Windows' : ` for the Mac${await this.windowsBeforeDone(master, row, stepId, cwd)}`
+    // The installer is held to the sha512 latest.yml gives before the files are called live.
+    const whole = found.windows === 'live' && (await this.releaseFound(version, true))?.windows === 'live'
+    if (whole && (!mine || mine()) && row.winOwed?.version === version) delete row.winOwed
+    const windows = whole ? ', Mac and Windows' : ` for the Mac${await this.windowsBeforeDone(master, row, stepId, cwd)}`
     // A caller without the guard (`publishLostAtBoot`): the step began again while the Windows files were waited
     // for is a later cycle's, and nothing is written on it. False when the step was not ended here.
     if (this.disposed || (mine && !mine())) return false
@@ -4140,8 +4146,9 @@ export class Batches {
 
   /**
    * The Windows half of a release whose Mac half is live (`winOwed`), looked at once the Mac's own pass is over:
-   * there, it is said in the step's log; missing, this host builds the files from the release's tag and adds them
-   * (publishWin.ts), and the master is told how that ended, each half apart. It never changes the step's outcome:
+   * there and matching (the installer read whole against latest.yml), it is said in the step's log; missing, or two
+   * builds' files mixed, this host builds the files from the release's tag and adds them, or waits for the pass that
+   * owns them (publishWin.ts), and the master is told how that ended, each half apart. It never changes the step's outcome:
    * the Mac's release is live either way. It resolves to how it ended, in the words the step's line takes
    * (`windowsBeforeDone`); null where no Windows half was asked for, or another look is already at it. A restart
    * during it leaves the debt, and boot looks again.
@@ -4158,12 +4165,16 @@ export class Batches {
       const { version } = owed
       // Unless the Mac's run was seen to end, its own Windows pass may still be uploading: it gets its time first
       // (`WIN_GRACE_MS` from when the Mac half went live), and this host builds only what is still missing after.
-      if (!macEnded) {
+      // Files there already that do not match are no pass at work: they are replaced at once.
+      let found = await this.releaseFound(version, true)
+      if (this.disposed || row.winOwed !== owed) return null
+      if (!macEnded && found?.windows !== 'live' && found?.windows !== 'broken') {
         const left = owed.since + (this.deps.winGraceMs ?? WIN_GRACE_MS) - this.now()
         if (left > 0) {
           this.logLine(row, stepId, `== v${version}: the Mac's own Windows pass is given until ${formatDuration(left)} from now before this host looks for its files`)
           await this.pause(left)
           if (this.disposed || row.winOwed !== owed) return null
+          found = await this.releaseFound(version, true)
         }
       }
       // A publish asked for without the Windows files has no Windows half to look for. One the Mac left to this
@@ -4172,10 +4183,9 @@ export class Batches {
         clear()
         return null
       }
-      let found = await this.releaseFound(version)
       for (let n = 0; found?.windows === 'unknown' && n < 2 && !this.disposed; n++) {
         await this.pause(this.deps.feedRereadMs ?? FEED_REREAD_MS)
-        found = await this.releaseFound(version)
+        found = await this.releaseFound(version, true)
       }
       if (this.disposed) return null
       // Unread, the debt stays for the next look (a restart's); nothing is built on a guess.
@@ -4188,10 +4198,13 @@ export class Batches {
         clear()
         return 'Windows files live'
       }
-      const macSaid = phases?.handed.has('windows') ? 'left to this host, it has no cargo-xwin' : phases?.proofs.find((p) => p.row === 'windows' && p.outcome === 'failed')?.note
+      const left = phases?.handed.get('windows')
+      const macSaid = left ? (/no cargo-xwin/.test(left) ? 'left to this host, it has no cargo-xwin' : left) : phases?.proofs.find((p) => p.row === 'windows' && p.outcome === 'failed')?.note
       const why = macSaid ? ` (the Mac's pass: ${macSaid})` : ''
       const byHand = `To add them by hand: scripts/release-publish-win.sh in a clean tree at the tag v${version}.`
       const step = this.step(row, stepId)
+      /** The files are there and do not match: what is wrong, in the words of the read. */
+      const wrong = found.windows === 'broken' ? (found.windowsWhy ?? 'the installer is not the one latest.yml names') : null
       const say = (detail: string, text: string): string => {
         this.logLine(row, stepId, `== ${text}`)
         // A step that passed before this look (a debt found at boot) takes the words itself.
@@ -4201,21 +4214,36 @@ export class Batches {
         return detail
       }
       if (!this.deps.windowsHalf || owed.tries >= WIN_TRIES)
-        return say('Windows files NOT on it', `v${version} is live for the Mac. Its Windows files are NOT on the release${why}${this.deps.windowsHalf ? `, and this host's build of them was cut short ${owed.tries} times` : ', and this host cannot build them'}. The Mac's release stays live. ${byHand}`)
+        return say(wrong ? 'Windows files on it do NOT match' : 'Windows files NOT on it', `v${version} is live for the Mac. Its Windows files ${wrong ? `do NOT match each other (${wrong}), so no Windows PC can update to it` : 'are NOT on the release'}${why}${this.deps.windowsHalf ? `, and this host's build of them was cut short ${owed.tries} times` : ', and this host cannot build them'}. The Mac's release stays live. ${byHand}`)
       owed.tries++
-      this.logLine(row, stepId, `== v${version}: Mac half live, Windows half not there${why}. Building it here from the tag`)
+      this.logLine(row, stepId, `== v${version}: Mac half live, Windows half ${wrong ? `there but not matching (${wrong})${why}. Replacing all four files from the tag` : `not there${why}. Building it here from the tag`}`)
+      if (wrong && step.status === 'running') {
+        step.detail = `v${version} is live for the Mac; its Windows files do not match and are being replaced`
+        step.at = this.now()
+      }
       this.save(row)
       const started = this.now()
       const build = this.deps.windowsHalf.build({ cwd, version, sha: owed.sha }, (line) => {
         if (/^(?:phase|proof|windows:|==) /.test(line)) this.logLine(row, stepId, line)
       })
       this.winBuilds.add(build)
-      const out = await build.done.catch((err: unknown) => ({ ok: false, text: err instanceof Error ? err.message : String(err) })).finally(() => this.winBuilds.delete(build))
+      const out = await build.done.catch((err: unknown): WinOutcome => ({ ok: false, text: err instanceof Error ? err.message : String(err) })).finally(() => this.winBuilds.delete(build))
       // Closed under it (a deploy's restart): the debt stays, and boot builds once more.
       if (this.disposed) return null
       const took = formatDuration(this.now() - started)
-      if (out.ok) return say(`Windows files added from this host in ${took}`, `v${version}: the Windows files were missing after the Mac's publish${why}. This host built them from the tag and added them in ${took}; both halves are live now.`)
-      return say('Windows files NOT on it', `v${version} is live for the Mac. Its Windows files are NOT on the release: the Mac's pass left them out${why}, and this host's build from the tag failed after ${took} (${out.text}). The Mac's release stays live. ${byHand}`)
+      // The pass that owned them got there while this host waited for it: nothing was built here.
+      if (out.ok && out.others) {
+        this.logLine(row, stepId, `== v${version}: Mac half live, Windows half live`)
+        if (step.status === 'passed' && !/Windows/.test(step.detail)) step.detail = `${step.detail}; Windows files live`
+        clear()
+        return 'Windows files live'
+      }
+      if (out.ok) return say(`Windows files ${wrong ? 'replaced' : 'added'} from this host in ${took}`, `v${version}: the Windows files ${wrong ? `did not match each other (${wrong})` : 'were missing after the Mac\'s publish'}${why}. This host built them from the tag and ${wrong ? 'replaced all four' : 'added them'} in ${took}; both halves are live now.`)
+      const after = await this.releaseFound(version, true)
+      if (this.disposed) return null
+      if (after?.windows === 'live') return say('Windows files live', `v${version}: both halves are live. This host's own build of the Windows files failed after ${took} (${out.text}), and another pass added them.`)
+      const bad = after?.windows === 'broken' ? (after.windowsWhy ?? wrong) : null
+      return say(bad ? 'Windows files on it do NOT match' : 'Windows files NOT on it', `v${version} is live for the Mac. Its Windows files ${bad ? `do NOT match each other (${bad}), so no Windows PC can update to it` : 'are NOT on the release'}: ${wrong ? 'they were there and did not match' : `the Mac's pass left them out${why}`}, and this host's build from the tag failed after ${took} (${out.text}). The Mac's release stays live. ${byHand}`)
     } finally {
       this.winTails.delete(row.masterId)
     }

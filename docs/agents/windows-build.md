@@ -135,18 +135,35 @@ never share the Mac with the pack). It never holds back or fails the Mac's relea
   size and sha256 held to the file's, and sent again when they differ. Any other answer fails at once
   with GitHub's words. Then it reads `latest.yml` and the installer it names back from the release, and
   puts Latest back if adding files moved it (adding files does not move it; publishing an older release
-  again did, 2026-11-23). When the release already holds a `latest.yml` and a file it names is sent
-  again, that `latest.yml` is removed first and goes up last, so no install reads a feed naming another
-  build's installer. A file another pass put on the release in the last ten minutes, not sent by this run,
-  is never removed: that pass (the Mac's own) may still be uploading, so the upload stops there with why
-  (`recentMs`). The read-back after the upload is five minutes by the clock. Before the build and
-  again right before the upload it reads the Windows half (`release-upload.ts live`: the installer read
-  whole and held to the feed's sha512): already there, it exits 0 and touches nothing (another pass
-  added them, the Mac's own); not readable, it stops, building and uploading nothing.
-  `--upload-only --dist DIR` uploads four files already made (a run whose upload failed), checked
-  against `latest.yml` first. `TEMP_CODE_RELEASE_API` and
-  `TEMP_CODE_RELEASE_WEB` point it at a stand-in for GitHub (scripts/lib/githubStandIn.ts, the proof in
-  scripts/releaseUpload.test.ts).
+  again did, 2026-11-23).
+- **One pass owns the Windows files** (scripts/lib/releaseClaim.ts). Two computers can make them, the Mac that
+  published and the box. On v1.0.567 both uploaded, and the release ended with the box's installer beside the Mac's
+  `latest.yml`: every Windows install would have downloaded it and refused it. The owner is the pass that holds
+  `windows-claim.json`, a small file on the release: GitHub refuses a second file of one name, so one pass alone can
+  make it, and it outlives both computers. Its label says who ("a Mac", "the box", never a computer's name), since
+  when, when it was last alive, and the sha512 of the installer once built. `release-publish-win.sh` takes it before
+  it installs or builds anything (`release-upload.ts take`), says it is alive each minute (`hold` beside the build,
+  then `put` itself) and removes it when it ends, stopped or failed too.
+  - While another pass holds it, nothing is built or uploaded here. The box's script waits for that pass, and says
+    so; the Mac's (`--step-aside`, from release-publish.sh) prints `phase – windows left to the box, since …` and
+    goes on to its proofs.
+  - Silent for five minutes (`CLAIM_STALE_MS`), a claim is stale and one other pass takes it over: it removes the
+    claim by its id, which GitHub answers to one pass alone, makes its own, and replaces all four files. A pass that
+    wakes after that (a Mac that slept) finds its claim gone before the next file it would remove or send, and stops.
+    A hung build stops being kept alive after 45 minutes. Times are GitHub's own (its answers' Date).
+- **The four files are one set.** What another build left under their names is removed before the first is sent, the
+  `latest.yml` first of all, and `latest.yml` goes up last: at no moment does the release offer a feed that names
+  another build's installer. After the upload the release is read back as an install reads it: GitHub's list must hold
+  exactly this build's four files, and the installer, read whole, must have the size and sha512 `latest.yml` gives.
+  Files that differ are put up again in the same run (three rounds); github.com lagging its own list is waited for,
+  ten minutes by the clock, and the proof line then says which of the two it was.
+- A release whose Windows files are live and match is left as it is (exit 0). One that cannot be read stops the
+  script, building and uploading nothing.
+- `--upload-only --dist DIR` uploads four files already made (a run whose upload failed), checked
+  against `latest.yml` first, under a claim like any other run. `TEMP_CODE_RELEASE_API` and
+  `TEMP_CODE_RELEASE_WEB` point it at a stand-in for GitHub (scripts/lib/githubStandIn.ts, the proofs in
+  scripts/releaseUpload.test.ts and scripts/releaseClaim.test.ts, which runs two passes at once; its
+  `TEMP_CODE_CLAIM_PROOF=real` runs them at the app's own bounds, up to nine minutes apart).
 - Its lines: `phase › windows`, then `phase ✓ windows 4m12s`, or `phase ✗ windows 3m02s` and
   `proof ✗ windows <why>, log <path>`. The app reads that proof line as it reads a red proof: a notice
   beside the live release ("The proofs after v1.0.N are red: windows (…). The release stays live."),
@@ -155,13 +172,13 @@ never share the Mac with the pack). It never holds back or fails the Mac's relea
   the default and kept for old callers. `--dry-run` runs it too, with nothing uploaded.
 - **When the Mac's pass fails** (GitHub 408 and 503 on three of four releases in December 2026): the
   batch's publish step reads the release once the Mac's run is over, and when its Mac half is live and
-  its Windows files are not there, the box builds them itself (src/main/server/publishWin.ts): the
+  its Windows files are not there, or do not match each other, the box builds them itself (src/main/server/publishWin.ts): the
   release's tag fetched by its exact ref and held to the commit the release named, a clean tree of its
   own at that commit under the app's gates folder (releaseTree.ts: what an earlier build left is removed
   first, and under 10 GB free it is refused), `scripts/release-publish-win.sh` there (its own install
   and build, niced, stopped at an hour, `WIN_BUILD_MS`), the tree removed after. The publish step waits
   for this before it ends, and passes either way; the master hears each half apart
-  ("both halves are live now", or "Windows files NOT on it" with why). A build a restart cut runs once
+  ("both halves are live now", or "Windows files NOT on it" or "Windows files on it do NOT match" with why). A build a restart cut runs once
   more after boot. Wherever the Mac's run was not seen to end, its own pass is given 12 minutes first
   (`winOwed`, `WIN_GRACE_MS`).
 - **A Mac with no cargo-xwin** (one that only signs, the Mac mini) does not try: release-publish.sh

@@ -9,7 +9,8 @@
  *   2. a clean tree of its own at that commit (releaseTree.ts: a git worktree under the app's folder, never the
  *      project checkout; what an earlier build left is removed first, and a disk too full is refused);
  *   3. scripts/release-publish-win.sh there: its own install and build, the files checked, uploaded one at a time
- *      and read back (it leaves a release that already has its Windows files alone);
+ *      and read back. It owns the release's Windows files by a claim on the release (scripts/lib/releaseClaim.ts):
+ *      while another pass holds it, the script waits for that pass and builds nothing, or takes a dead one's over;
  *   4. the tree removed, however it ended: an install and a dist are gigabytes.
  *
  * It never fails a release: its outcome is a line beside the live Mac half (batch.ts `windowsTail`).
@@ -31,6 +32,8 @@ export interface WinOutcome {
   ok: boolean
   /** one line: what the script said last, or why it did not run */
   text: string
+  /** the files are live, and another pass's: this build found them there, or waited for the pass that owned them */
+  others?: true
 }
 
 /** What the publish step needs of it (batch.ts). */
@@ -103,6 +106,7 @@ export class WindowsHalf implements WindowsHalfLike {
         onLine(`== the Windows files of ${tag}, built here from a clean tree at the tag`)
         let said = ''
         let why = ''
+        let others = false
         const gitDir = await git(['rev-parse', '--absolute-git-dir'], job.cwd).then(
           (out) => out.trim(),
           () => ''
@@ -110,6 +114,7 @@ export class WindowsHalf implements WindowsHalfLike {
         const child = this.deps.shell(winCommand(gitDir ? `${gitDir}/temp-code-gate` : null), tree.dir, (line) => {
           onLine(line)
           if (line.startsWith('windows: ')) said = line.slice('windows: '.length)
+          if (/^windows: v\S+ already has its Windows files; /.test(line)) others = true
           if (line.startsWith('proof ✗ windows ')) why = line.slice('proof ✗ windows '.length)
         })
         stopRun = child.stop
@@ -129,7 +134,7 @@ export class WindowsHalf implements WindowsHalfLike {
         }
         const { code } = ended
         if (stopped) return { ok: false, text: 'stopped' }
-        return code === 0 ? { ok: true, text: said || 'the Windows files are on the release' } : { ok: false, text: why || `release-publish-win.sh exited ${code ?? 'without a status'}` }
+        return code === 0 ? { ok: true, text: said || 'the Windows files are on the release', ...(others ? { others: true as const } : {}) } : { ok: false, text: why || `release-publish-win.sh exited ${code ?? 'without a status'}` }
       } finally {
         stopRun = null
         await tree.drop()

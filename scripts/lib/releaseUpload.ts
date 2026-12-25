@@ -9,8 +9,9 @@
  *      (2 s, 4 s, 8 s … to a minute), six tries a file, any half-sent file of that name removed first;
  *   4. is read back: the size and the sha256 GitHub holds must be the file's, else it is removed and sent again.
  *
- * With `recentMs`, a file of another pass (not sent by this run) that went up less than that long ago is never
- * removed: that pass may still be uploading (the Mac's own Windows pass overlapping the box's), so the run stops.
+ * The files are one set, from one build. What another build left under their names goes before the first is sent, the
+ * feed file first of all, so the release never holds a mix that reads as whole. `guard` is asked before each file is
+ * removed or sent: the pass that owns the release's Windows half (releaseClaim.ts) stops there once it no longer does.
  *
  * The feed file goes last, after every file it names is there and checked, so no install reads a feed whose
  * installer is missing. Any other answer (401, 403, 404, 422 that is not "already there") fails at once with
@@ -38,9 +39,11 @@ export interface UploadDeps {
   backoffMs?: (n: number) => number
 }
 
-interface Asset {
+export interface Asset {
   id: number
   name: string
+  /** what the release page shows in place of the name */
+  label?: string | null
   size: number
   state?: string
   /** "sha256:<hex>", on GitHub since 2025; absent on an older answer */
@@ -49,7 +52,7 @@ interface Asset {
   created_at?: string
 }
 
-interface Release {
+export interface Release {
   id: number
   tag_name: string
   draft: boolean
@@ -82,11 +85,19 @@ export function sha256Of(file: string): Promise<string> {
   })
 }
 
-class Github {
+export class Github {
+  /** GitHub's clock less this computer's, from its last answer's Date: two computers compare times by it (releaseClaim.ts) */
+  private skew = 0
+
   constructor(
     private readonly repo: string,
     private readonly deps: UploadDeps
   ) {}
+
+  /** Now, by GitHub's clock. */
+  now(): number {
+    return Date.now() + this.skew
+  }
 
   private headers(extra: Record<string, string> = {}): Record<string, string> {
     return {
@@ -115,6 +126,8 @@ class Github {
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
           signal: AbortSignal.timeout(30_000)
         })
+        const at = Date.parse(res.headers.get('date') ?? '')
+        if (Number.isFinite(at)) this.skew = at - Date.now()
         if (!retriable(res.status)) return res
         why = `answered ${res.status}`
       } catch (err) {
@@ -151,9 +164,11 @@ class Github {
     return this.json<Asset[]>('GET', `/releases/${release.id}/assets?per_page=100`, `the files of ${release.tag_name} could not be listed`)
   }
 
-  async remove(asset: Asset): Promise<void> {
+  /** Removed by its id; false when it was already gone. */
+  async remove(asset: Pick<Asset, 'id' | 'name'>): Promise<boolean> {
     const res = await this.call('DELETE', `/releases/assets/${asset.id}`)
     if (!res.ok && res.status !== 404) throw new UploadError(`${asset.name} could not be removed: GitHub answered ${res.status}${await said(res)}`)
+    return res.ok
   }
 
   /** The sha256 of what GitHub holds: its own digest, else the file read back and hashed. */
@@ -176,13 +191,13 @@ class Github {
   }
 
   /** One send of one file; the asset GitHub made, or the status it answered (0: the connection dropped). */
-  async send(release: Release, name: string, file: string): Promise<Asset | { status: number; why: string }> {
-    const url = `${release.upload_url.replace(/\{.*$/, '')}?name=${encodeURIComponent(name)}`
+  async send(release: Release, name: string, body: Blob, label?: string): Promise<Asset | { status: number; why: string }> {
+    const url = `${release.upload_url.replace(/\{.*$/, '')}?name=${encodeURIComponent(name)}${label ? `&label=${encodeURIComponent(label)}` : ''}`
     try {
       const res = await (this.deps.fetch ?? fetch)(url, {
         method: 'POST',
         headers: this.headers({ 'content-type': 'application/octet-stream' }),
-        body: await openAsBlob(file),
+        body,
         signal: AbortSignal.timeout(30 * 60_000)
       })
       if (res.status === 201) return (await res.json()) as Asset
@@ -218,6 +233,27 @@ export async function publishedRelease(repo: string, tag: string, deps: UploadDe
   return new Github(repo, deps).release(tag)
 }
 
+/** The release holds this very file under this name: whole, its size and its sha256. */
+async function holds(gh: Github, asset: Asset, file: string): Promise<boolean> {
+  return asset.state !== 'starter' && asset.size === statSync(file).size && (await gh.held(asset)) === (await sha256Of(file))
+}
+
+/** Every way the release differs from this set of files, by GitHub's own list; empty when it holds exactly them. */
+export async function setProblems(opts: { repo: string; tag: string; files: readonly string[] }, deps: UploadDeps = {}): Promise<string[]> {
+  const gh = new Github(opts.repo, deps)
+  const assets = await gh.assets(await gh.release(opts.tag))
+  const problems: string[] = []
+  for (const file of opts.files) {
+    const name = basename(file)
+    const there = assets.find((a) => a.name === name)
+    const size = statSync(file).size
+    if (!there || there.state === 'starter') problems.push(`${name} is not on the release`)
+    else if (there.size !== size) problems.push(`${name} on the release is ${there.size} bytes, not this build's ${size}`)
+    else if (!(await holds(gh, there, file))) problems.push(`${name} on the release is another build's of the same size`)
+  }
+  return problems
+}
+
 /**
  * `files` onto the release `tag` names, in the order given, then `last` (the feed file), each alone and checked.
  * Throws an UploadError that names the file and what GitHub said.
@@ -228,9 +264,8 @@ export async function uploadFiles(
     tag: string
     files: readonly string[]
     last?: readonly string[]
-    /** Another pass's file (not sent by this run) added to the release less than this long ago is never removed:
-     *  that pass may still be uploading, so this one stops. Unset, any file may be replaced. */
-    recentMs?: number
+    /** asked before each file is removed or sent; it throws when this run may no longer touch the release */
+    guard?: () => Promise<void>
   },
   deps: UploadDeps = {}
 ): Promise<Uploaded[]> {
@@ -239,37 +274,32 @@ export async function uploadFiles(
   const tries = deps.tries ?? UPLOAD_TRIES
   const release = await gh.release(opts.tag)
   const done: Uploaded[] = []
-  /** what this run sent: its own files, and the names it tried (a timed-out try leaves a part of that name) */
-  const mine = new Set<number>()
-  const tried = new Set<string>()
   const remove = async (asset: Asset): Promise<void> => {
-    if (opts.recentMs !== undefined && !mine.has(asset.id) && !(asset.state === 'starter' && tried.has(asset.name))) {
-      const at = Date.parse(asset.created_at ?? '')
-      const ago = Number.isFinite(at) ? Date.now() - at : 0
-      if (ago < opts.recentMs)
-        throw new UploadError(`${asset.name} was added to the release ${Math.max(0, Math.round(ago / 1000))} s ago by another pass, which may still be uploading: stopped, and nothing of that pass removed`)
-    }
+    await opts.guard?.()
     await gh.remove(asset)
   }
-  // A feed file already on the release names files of another build: while one of them is replaced, that feed would
-  // offer an installer whose checksum no longer matches. So it goes first, and up again last.
+  // What another build left under these names. The feed file on the release names files of that build: while one of
+  // them is replaced, or missing, that feed would offer an installer that does not match it. So the feed goes first,
+  // then every file that differs, and only then is the first one sent.
   const feedNames = new Set((opts.last ?? []).map((f) => basename(f)))
   const before = await gh.assets(release)
-  const feedHeld = before.filter((a) => feedNames.has(a.name))
-  if (feedHeld.length) {
-    let replacing = false
-    for (const file of opts.files) {
-      const there = before.find((a) => a.name === basename(file))
-      if (!there || there.size !== statSync(file).size || (await gh.held(there)) !== (await sha256Of(file))) {
-        replacing = true
-        break
-      }
+  const foreign: Asset[] = []
+  let replacing = false
+  for (const file of [...opts.files, ...(opts.last ?? [])]) {
+    const there = before.find((a) => a.name === basename(file))
+    if (there && (await holds(gh, there, file))) continue
+    if (there) foreign.push(there)
+    if (!feedNames.has(basename(file))) replacing = true
+  }
+  if (replacing)
+    for (const asset of before.filter((a) => feedNames.has(a.name))) {
+      await remove(asset)
+      log(`${asset.name}: removed first, since a file it names is sent again; it goes up last`)
     }
-    if (replacing)
-      for (const asset of feedHeld) {
-        await remove(asset)
-        log(`${asset.name}: removed first, since a file it names is sent again; it goes up last`)
-      }
+  for (const asset of foreign) {
+    if (replacing && feedNames.has(asset.name)) continue
+    await remove(asset)
+    log(`${asset.name}: not this build's (${asset.size} bytes); removed`)
   }
   for (const file of [...opts.files, ...(opts.last ?? [])]) {
     const name = basename(file)
@@ -285,11 +315,10 @@ export async function uploadFiles(
         break
       }
       if (there) await remove(there)
-      tried.add(name)
-      const sent = await gh.send(release, name, file)
+      await opts.guard?.()
+      const sent = await gh.send(release, name, await openAsBlob(file))
       let why: string
       if ('id' in sent) {
-        mine.add(sent.id)
         const held = sent.size === size ? await gh.held(sent) : null
         if (sent.size === size && held === sha256) {
           log(`${name}: uploaded and checked (${size} bytes, sha256 ${sha256.slice(0, 12)}${n > 1 ? `, try ${n}` : ''})`)
