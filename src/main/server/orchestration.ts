@@ -703,7 +703,7 @@ export function reportTldr(doc: string, max = 1200): string {
 
 /** A research thread's report for whoever hears it settle: its path and its
  *  TL;DR, so the starter reads the report, not just the last reply. */
-function researchReportLines(child: SessionMeta): string {
+export function researchReportLines(child: SessionMeta): string {
   if (child.threadType !== 'research' || child.parentId || !child.planPath) return ''
   let doc: string
   try {
@@ -714,6 +714,10 @@ function researchReportLines(child: SessionMeta): string {
   const tldr = reportTldr(doc)
   return `\nReport: ${child.planPath}${tldr ? `\nTL;DR:\n${tldr}` : ''}`
 }
+
+/** What a settle carries to a starter on another computer beside the reply, as a local one's does: a report's path
+ *  there and its TL;DR once its turn is over, a prototype's looks. */
+export const farSettleLines = (child: SessionMeta): string => `${child.status === 'watching' ? '' : researchReportLines(child)}${prototypeLooksLines(child)}`
 
 /**
  * What a prototype's settle carries to its master or starter (looks.ts): the
@@ -1884,7 +1888,7 @@ const spawnEntryShape = (parent: SessionMeta) => ({
   title: z.string().optional()
 })
 /** The host field a single spawn (not a batch entry) and app_start_thread take. */
-export const HOST_PARAM_DESCRIPTION = "Which host runs it: omit for this machine (app_start_thread then places a batch's build thread by load); `here` keeps it on this machine; `mac` for this thread's Mac, else the Mac placement picks, `any` to place by `needs`, `box` for the one linked host, or a host's environment id. Use the Mac for Xcode, the simulator, Mac apps, computer use or its files; use the box for its checkouts and services. Its agent id comes back as `<host>:<id>`. Mac work is a child ON the Mac (`environmentId: \"mac\"`), never a child here using mac_* tools. At a host's cap it waits in line there; never start it here instead."
+export const HOST_PARAM_DESCRIPTION = "Which host runs it: omit for this machine (app_start_thread then places a batch's build or research by load); `here` keeps it on this machine; `mac` for this thread's Mac, else the Mac placement picks, `any` to place by `needs`, `box` for the one linked host, or a host's environment id. Use the Mac for Xcode, the simulator, Mac apps, computer use or its files; use the box for its checkouts and services. Its agent id comes back as `<host>:<id>`. Mac work is a child ON the Mac (`environmentId: \"mac\"`), never a child here using mac_* tools. At a host's cap it waits in line there; never start it here instead."
 
 /** `needs` on a single spawn and app_start_thread (placement.ts): an open list read in each computer's facts. */
 export const NEEDS_PARAM_DESCRIPTION = 'The host must meet these needs. `mac`, `xcode`, `simulator`, `signing`, `screen` default to Macs. `windows`, `linux` or `work` search all hosts.'

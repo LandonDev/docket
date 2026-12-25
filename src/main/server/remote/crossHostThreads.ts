@@ -214,7 +214,7 @@ export interface CrossHostThreadsDeps {
   environmentId: string
   /** A prototype's looks as this host holds them (looks.ts `held`): what a far master's batch judges it by. */
   looks?: (sessionId: string) => LooksDoc | null
-  /** What a prototype's settle carries to its owner, as a local one's does (orchestration.ts `prototypeLooksLines`). */
+  /** What a report's or a prototype's settle carries to its owner, as a local one's does (orchestration.ts `farSettleLines`). */
   settleLines?: (meta: SessionMeta) => string
   store: {
     getSetting(key: string): string | null

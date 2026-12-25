@@ -25,10 +25,11 @@ describe("computerNamer", () => {
     expect(name(undefined, true).name).toBe("tempcode-box");
   });
 
-  it("knows which plan threads the app places: a build with nothing named and nothing only this computer has", () => {
+  it("knows which plan threads the app places: a build or research with nothing named and nothing only this computer has", () => {
     const build = { id: "t", title: "Build", threadType: "implementation", runs: [] } as unknown as Parameters<typeof placedByLoad>[0];
     expect(placedByLoad(build)).toBe(true);
-    for (const over of [{ computer: "here" }, { computer: "mac" }, { needs: ["xcode"] }, { master: true }, { role: "computer" }, { workspaceId: "w" }, { linkedTask: {} }, { planPath: "p.md" }, { seedThreadIds: ["a"] }, { threadType: "planning" }, { threadType: "research" }])
+    expect(placedByLoad({ ...build, threadType: "research" } as typeof build)).toBe(true);
+    for (const over of [{ computer: "here" }, { computer: "mac" }, { needs: ["xcode"] }, { master: true }, { role: "computer" }, { workspaceId: "w" }, { linkedTask: {} }, { planPath: "p.md" }, { seedThreadIds: ["a"] }, { threadType: "planning" }, { threadType: "prototype" }])
       expect(placedByLoad({ ...build, ...over } as typeof build), JSON.stringify(over)).toBe(false);
   });
 
@@ -89,10 +90,11 @@ describe("computerNamer", () => {
     expect(placesBuilds(master, undefined)).toBe(false);
     expect(placesBuilds(null, set())).toBe(false);
     expect(placesBuilds(master, { ...set(), computers: two.slice(0, 1) })).toBe(false);
-    // A master that carries a plan, a job's master and a marked one: their builds stay, so the card names their computer.
+    // A job's master in one of its repos: placed. One that carries a plan, one in the job's folder and a plain protected one: their builds stay, so the card names their computer.
     expect(placesBuilds({ id: "m", planPath: "plan.md" } as never, set())).toBe(false);
     expect(placesBuilds({ id: "m", scope: "work" } as never, set())).toBe(false);
-    expect(placesBuilds({ id: "m", linkFrom: { host: "h", workspaceId: "w", by: "thread" } } as never, set())).toBe(false);
+    expect(placesBuilds({ id: "m", linkFrom: { host: "h", workspaceId: "w", by: "thread" } } as never, set())).toBe(true);
+    expect(placesBuilds({ id: "m", projectPress: true } as never, set())).toBe(false);
   });
 
   it("keeps its other words", () => {

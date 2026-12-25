@@ -125,7 +125,7 @@ describe('placeBatchStart', () => {
     expect(w.far.placeBalanced).not.toHaveBeenCalled()
   })
 
-  it('a start whose work cannot live elsewhere stays: a plan file, seeds, a wait, a successor, another workspace, a plan or a report', async () => {
+  it('a start whose work cannot live elsewhere stays: a plan file, seeds, a wait, a successor, another workspace, a plan or a look', async () => {
     const w = world()
     const stays: Partial<StartThreadArgs>[] = [
       { planPath: '.temp-code/plan-x.md' },
@@ -135,7 +135,7 @@ describe('placeBatchStart', () => {
       { from: 'master-1', master: true },
       { workspaceId: 'ws-2' },
       { threadType: 'planning' },
-      { threadType: 'research' },
+      { threadType: 'prototype' },
       { threadType: 'chat' },
       // Computer use works the screen of the computer its starter is on.
       { role: 'computer' as never }
@@ -144,7 +144,18 @@ describe('placeBatchStart', () => {
     expect(w.far.placeBalanced).not.toHaveBeenCalled()
   })
 
-  it('only a batch of this computer is placed: never a thread outside a batch, a job\'s, a marked one, or one whose project is not linked', async () => {
+  it('a research thread is placed as a build is, and `here` keeps one that reads this computer\'s history', async () => {
+    const w = world()
+    const research: StartThreadArgs = { ...build, threadType: 'research' }
+    expect(await placeBatchStart(w.reg, master, research)).toEqual({ environmentId: MINI, placed: WHY })
+    expect(await appStartThread(w.reg, master, research)).toMatchObject({ threadId: `${MINI}:t1`, placed: WHY })
+    const calls = w.far.placeBalanced.mock.calls.length
+    for (const pinned of [{ environmentId: 'here' }, { needs: ['screen'] }, { planPath: 'p.md' }, { seedThreadIds: ['member-1'] }, { after: 'member-1' }])
+      expect(await placeBatchStart(w.reg, master, { ...research, ...pinned }), JSON.stringify(pinned)).toBeNull()
+    expect(w.far.placeBalanced).toHaveBeenCalledTimes(calls)
+  })
+
+  it('only a batch of this computer is placed: never a thread outside a batch, a job\'s outside its repos, or one whose project is not linked', async () => {
     const w = world()
     expect(await placeBatchStart(w.reg, loner, build)).toBeNull()
     expect(await placeBatchStart(w.reg, workMaster, build)).toBeNull()
@@ -244,7 +255,7 @@ describe('app_start_thread, placed by load', () => {
   it("both copies of the tool's host words say it: placed by load when omitted, `here` to keep it", () => {
     const bridge = readFileSync(join(__dirname, '../../../scripts/app-mcp-bridge.mjs'), 'utf8')
     for (const words of [HOST_PARAM_DESCRIPTION, bridge]) {
-      expect(words).toContain("omit for this machine (app_start_thread then places a batch's build thread by load); `here` keeps it on this machine")
+      expect(words).toContain("omit for this machine (app_start_thread then places a batch's build or research by load); `here` keeps it on this machine")
       expect(words).not.toContain('omit for this machine;')
     }
   })
@@ -353,7 +364,7 @@ describe('app_start_thread, placed by load', () => {
     expect(await marks({}, { pick: { host: SELF, why: 'this computer: no computer of his is open', here: true, stays: true } as never })).toEqual(['here-1'])
     expect(await marks({}, { pick: null })).toEqual(['here-1'])
     // Named, pinned, a need, computer use, a plan, or Balance off: where it is, is someone's word. It never moves.
-    for (const over of [{ environmentId: 'here' }, { environmentId: MINI }, { needs: ['screen'] }, { role: 'computer' as never }, { threadType: 'planning' as never }]) expect(await marks(over), JSON.stringify(over)).toEqual([])
+    for (const over of [{ environmentId: 'here' }, { environmentId: MINI }, { needs: ['screen'] }, { role: 'computer' as never }, { threadType: 'planning' as never }, { threadType: 'research' as never }]) expect(await marks(over), JSON.stringify(over)).toEqual([])
     expect(await marks({}, { settings: { order: [], releaseMac: null, balance: false } })).toEqual([])
   })
 

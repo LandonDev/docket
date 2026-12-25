@@ -11,7 +11,7 @@ import { appLinkedWorkspaces, appListThreads, appStartThread, setAppCrossHost, s
 import { openDb, Store } from '../../db'
 import type { DriverCtx, DriverHandle } from '../../drivers/types'
 import { cancelMirrors } from '../../mirror'
-import { orchSpawnAgent, setCrossHostAgents, setOrchestrationRegistry } from '../../orchestration'
+import { orchSpawnAgent, setCrossHostAgents, setOrchestrationRegistry, setPeerCatalogs } from '../../orchestration'
 import { LEGACY_SHARED_MARKED, SessionRegistry } from '../../sessions'
 import { setReadGate } from '../../fleet/keptJobs'
 import { gateFor } from '../../fleet/readGate.fixture'
@@ -216,6 +216,50 @@ describe('inside one workspace a thread is a thread', () => {
     expect(sent.at(-1)?.link).toBeUndefined()
     // every one of them is a start the wire takes
     for (const args of sent) expect(ThreadStartArgsSchema.safeParse({ provider: 'claude', threadType: 'chat', cwd: '/', ...args, projectId: undefined }).success).toBe(true)
+  })
+
+  it("placed by load: a job master's build or report in a repo of the job, and nothing in the job's own folder", async () => {
+    const { job, code, project, web, webProject, workThread, owned } = await shelf()
+    store.setProjectLink(project.id, 'pl_site')
+    store.setProjectLink(webProject.id, 'pl_web')
+    const sent = farStarts()
+    const asked: (string | null)[] = []
+    const marks: string[] = []
+    setAppCrossHost({
+      startThread: async (_caller: unknown, _host: string, args: (typeof sent)[number]) => (sent.push(args), { threadId: 'env_far:t', title: 'far', host: 'env_far' }),
+      resolveHost: (_id: string, env: string) => env,
+      hostsOnline: () => [],
+      markMovable: (id: string) => marks.push(id),
+      placeBalanced: async (w: { project: string | null; serves: (host: string) => boolean }) => (asked.push(w.project), w.serves('env_far') ? { host: 'env_far', why: 'Mac mini: the box runs a thread for each of its 32 cores' } : null)
+    } as never)
+    setPeerCatalogs({ get: () => ({ claude: { id: 'claude', label: 'Claude', defaultModel: 'claude-fable-5-2', models: [{ id: 'claude-fable-5-2', label: 'F', reasoning: ['high'], defaultReasoning: 'high' }] } }), probedRows: () => [] } as never)
+    try {
+      const run = { model: 'claude-fable-5-2', reasoning: 'high' }
+      const repoMaster = id(await start(owned.id, { master: true }))
+      const jobMaster = id(await start(workThread.id, { master: true }))
+      const placed = { threadId: 'env_far:t', placed: 'Mac mini: the box runs a thread for each of its 32 cores' }
+      for (const threadType of ['implementation', 'research']) {
+        // The repo the master stands in, the job's other repo, and a repo named from the job's folder: each goes inside the fence.
+        expect(await start(repoMaster, { ...run, threadType })).toMatchObject(placed)
+        expect(sent.at(-1)).toMatchObject({ projectId: project.id, link: { kind: 'code', workspaceId: code.id, starter: { workspaceId: code.id } } })
+        expect(await start(repoMaster, { ...run, threadType, workspaceId: web.id })).toMatchObject(placed)
+        expect(sent.at(-1)).toMatchObject({ link: { kind: 'code', workspaceId: web.id } })
+        expect(await start(jobMaster, { ...run, threadType, projectId: webProject.id })).toMatchObject(placed)
+        expect(sent.at(-1)).toMatchObject({ link: { kind: 'code', workspaceId: web.id } })
+      }
+      expect(asked).toEqual(['pl_site', 'pl_web', 'pl_web', 'pl_site', 'pl_web', 'pl_web'])
+      // The job's own folder, a start pinned here and a plan stay: placement is not asked.
+      await start(jobMaster, { ...run, threadType: 'implementation' })
+      await start(repoMaster, { ...run, threadType: 'implementation', workspaceId: job.id })
+      await start(repoMaster, { ...run, threadType: 'research', environmentId: 'here' })
+      await start(repoMaster, { ...run, threadType: 'planning' })
+      expect(asked).toHaveLength(6)
+      expect(sent).toHaveLength(6)
+      // The mover leaves a job's batch alone, so none is marked as one it may move.
+      expect(marks).toEqual([])
+    } finally {
+      setPeerCatalogs(null)
+    }
   })
 
   it('what still refuses says the way through: an unlinked repo, another job of the same repo, a lost link; here and there alike', async () => {

@@ -330,7 +330,8 @@ and `task` empty, so an older host refuses it. A start there takes that
 computer's New threads access for the place, never the starter's (`placeAccess` for a plain one), and one the box carried
 never more than that computer's terms (`carried`). The helper runs in a worktree of its own there, marked, at the place's New
 threads access or its parent's, the lower. A host that is away: "refused: <host> is offline;
-nothing was started. Retry when it is back."
+nothing was started. Retry when it is back." A batch's build or research thread in a repo of the job that names no computer is
+placed by load, then sent by these same rules (several-computers.md "Placement by load").
 
 ### One Docket task handoffs
 
