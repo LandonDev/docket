@@ -169,13 +169,14 @@ lowest priority, and no start waits for it. The copy is made in
 under way, and that thread installs its own.
 
 On a Mac it is an APFS clone, on Linux a tree of hard links with each package
-that has a `binding.gyp` copied. This repo’s 2 GB in 126,000 files took 13 s
-and about 20 MB of disk on the Mac mini. A clone takes more only for files the
-thread changes. On Linux a file written in place is the main checkout’s too:
-replace it. Nothing is shared when that checkout has no packages, when git
-would not ignore the folder, across two disks, or on Windows. A thread whose
-lockfile differs still runs the repo’s own install. A folder the thread made
-first stays.
+that has a `binding.gyp` copied, but for its `prebuilds`: a rebuild writes
+`build`, so those stay links (58 of node-pty’s 63 MB). This repo’s 2 GB in
+126,000 files took 13 s and about 20 MB of disk on the Mac mini. A clone takes
+more only for files the thread changes. On Linux a file written in place is the
+main checkout’s too: replace it. Nothing is shared when that checkout has no
+packages, when git would not ignore the folder, across two disks, or on
+Windows. A thread whose lockfile differs still runs the repo’s own install. A
+folder the thread made first stays.
 
 ## Moving a project thread
 
