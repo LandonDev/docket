@@ -14377,7 +14377,7 @@ export class SessionRegistry {
       canContinue: this.canContinueError(session),
       failure: this.folds.get(session.id)?.failure ?? null,
       treeCanContinue: tree.canContinueError,
-      agentAsks: session.parentId ? undefined : tree.agentAsks,
+      agentAsks: session.parentId ? undefined : tree.agentAsks || this.asksElsewhere?.(session.id) || undefined,
       // A host resume on its way is live work too: no row says running before its text is in.
       treeHasLiveWork: tree.hasLiveWork || this.nudgingUnder(root.id),
       ...(this.landingProbe?.(session.id) ? { landing: true } : {}),
@@ -14395,6 +14395,8 @@ export class SessionRegistry {
     return this.workOutcomeOf ? { ...decorated, workOutcome: this.workOutcomeOf(decorated) } : decorated
   }
 
+  /** Whether a root waits for his press outside its own rows: an act on a server (servers/asks.ts). */
+  asksElsewhere: ((rootId: string) => boolean) | null = null
   /** A Work root's outcome line from its decorated meta; set by Work (work/threads/record.ts). */
   workOutcomeOf: ((session: SessionMeta) => ThreadOutcome | null) | null = null
   /** A Work subagent's record for its row; set by Work (work/working.ts). */

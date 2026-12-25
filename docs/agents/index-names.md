@@ -329,8 +329,10 @@ Read the file a task touches before changing that subject.
   (scripts/lib/serversEngineRig.ts), the doctor's line `serversDoctor`, the box's stage scripts/box/86-docket-servers.sh and
   `docket-servers-update`; src/main/servers/ (door.ts `openDoor`,
   parts.ts `PARTS`, `ServiceCtx`, `ServerConnection`; keys/: `openSecretStore`, `boxProtection`,
-  `safeStorageProtection`, `loginSteps`, `trySignIn`, `addKey`, `dropKey`). The host: src/main/server/servers/ (host.ts `handleServers`,
-  client.ts `connectService`, streams.ts `ServerStreams`, tools.ts `serverTools`; the bridge's `TEMP_CODE_SERVERS`).
+  `safeStorageProtection`, `loginSteps`, `trySignIn`, `addKey`, `dropKey`). The host: src/main/server/servers/ (host.ts `ServersHost`, `handleServers`,
+  link.ts `ServiceLink`, launch.ts `serviceRuntime`, place.ts `servicePlace`, join.ts `whereOf`, `agentView`, asks.ts `outcomeLine`, files.ts
+  `pipeFile`, threads.ts `serversBarred`, `judgeFile`; servers/peer.ts `FarArgsSchema`, `peer.servers`, `servers.far`; src/main/serversBoot.ts),
+  (  client.ts `connectService`, streams.ts `ServerStreams`, tools.ts `serverTools`; the bridge's `TEMP_CODE_SERVERS`).
   Screens: src/renderer/src/surfaces/servers/ (parts.ts `SERVERS_PARTS`, canvas.ts, canvas kind `terminal`). Tests:
   scripts/lib/testSshd.ts (`startTestSshd`, `delayProxy`); ssh2's native parts stay off by package.json `trustedDependencies`.
   (`docs/agents/servers.md`)

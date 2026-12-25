@@ -229,6 +229,11 @@ import type { KeyKind, PublishViewer } from '@shared/video/watchRule'
 import { VideoSockets, refuseVideoUpgrade } from './video/sockets'
 import { serversDoctor } from './servers/doctor'
 import { ServersHost, handleServers } from './servers/host'
+import { servePeerCall } from './remote/peerCalls'
+import { judgeFile, serversBarred } from './servers/threads'
+import type { ServiceRuntime } from './servers/link'
+import { SERVERS_FAR } from '@shared/contract-servers'
+import { FAR_CALL_MS } from '@shared/servers/peer'
 import { ServerStreams } from './servers/streams'
 import { bridgeServerTools, callServerTool } from './servers/tools'
 import { SERVER_STREAM_PATH } from '@shared/servers/wire'
@@ -763,6 +768,8 @@ export interface RunningServer {
   resources: ThreadResources
   /** The devices hub (devices/hostDevices.ts), over the `devices` option's gatherer. */
   hostDevices: HostDevicesHub
+  /** Servers on this host (servers/host.ts): the app ends its service before a full update, and proofs ask it as a thread. */
+  servers: ServersHost
   /** The project plans (projectPlan.ts); proofs pin and link through it. */
   projectPlans: ProjectPlans
   close: () => Promise<void>
@@ -815,6 +822,8 @@ export async function startServer(
     operator?: () => boolean
     /** This host runs on an isolated copy, never his own data (src/main/ownerKey.ts `hisOwnData`): a deploy's trial, a proof, a dev instance. */
     copy?: boolean
+    /** How this app reaches its Servers service (servers/launch.ts); absent, Servers is not set up here. */
+    servers?: ServiceRuntime
     revealWindow?: RevealWindow
     /** The tempcode-asset:// handler, so `/asset/*` on the fixed port can mirror logos, media and agent pages. */
     assets?: (request: Request) => Promise<Response>
@@ -1395,6 +1404,12 @@ export async function startServer(
         if (addonSignInMac.onPeerPush(from, push)) return
         if (browserCalls.onPeerPush(from, push, peerRequest(from))) return
         if (videoPublisher.onPeerPush(from, push)) return
+        // Home asking this computer's own Servers service (servers/host.ts `serveFar`).
+        if (push.push === 'peer.call' && push.method === SERVERS_FAR) {
+          const link = peerRequest(from)
+          if (link) void servePeerCall(push, from, (_method, params) => serversHost.serveFar(from, params), link, (line) => console.log(`[servers] ${line}`))
+          return
+        }
         if (memorySync.onPeerPush(from, push)) return
         if (harnessSync.onPeerPush(from, push)) return
         if (syncBookRef?.onPeerPush(from, push)) return
@@ -3534,7 +3549,56 @@ export async function startServer(
   const videoRelay = new VideoRelay()
   const videoSockets = new VideoSockets(videoRelay, remoteAuth)
   // Servers (servers/): his external machines, kept by a service of their own.
-  const serversHost = new ServersHost()
+  const serversHost = new ServersHost({
+    env: environmentId,
+    build: build.version,
+    runtime: options.servers ?? null,
+    // The box is home; a computer with a box saved is not, whether or not its link is up.
+    home: () => {
+      const box = isHeadless() ? undefined : (peers.all().find((l) => l.env.caps.includes('admin') && !l.env.caps.includes('device')) ?? peers.all().find((l) => !!given?.isBox(l.id)))
+      const request = box ? peerRequest(box.id) : null
+      return box ? { env: box.id, name: box.env.name, request: request && ((method, params) => request(method, params, { timeoutMs: FAR_CALL_MS + 5_000 })) } : null
+    },
+    far: {
+      mayServe: (id) => ['giver', 'own', 'admin'].includes(kindHere(id)?.kind ?? ''),
+      online: (id) => peerCalls.online(id),
+      name: (id) => hostNameOf(id) ?? 'the computer it is reached from',
+      call: (id, args, deadlineMs) => peerCalls.call(id, SERVERS_FAR, { from: environmentId, args }, deadlineMs)
+    },
+    threads: {
+      root: (id) => (registry.get(id) ? registry.rootSessionOf(id) : null),
+      barred: (id) => {
+        const row = registry.get(id)
+        return !row || serversBarred(row, (up) => registry.get(up), managedHere.current() !== null)
+      },
+      wake: (id, line) => void (registry.get(id) && registry.deliverAgentReport(id, { agentId: 'servers', title: 'Servers', status: 'notice', text: line })),
+      raise: (id, line) => needsNotifier.current?.needsYou(registry.rootSessionOf(id), line),
+      mark: (ids) => registry.refreshMeta(ids)
+    },
+    ticket: (stream, holder) => remoteAuth.mintStreamTicket({ stream, scope: 'drive', holder }).ticket,
+    judgeFile: (real, by) =>
+      judgeFile(
+        {
+          managed: () => remoteRoots(),
+          threadRoots: (id) => {
+            const m = registry.get(id)
+            return m ? [...(m.projectId || m.workspaceId ? [m.cwd] : []), ...attachmentDirsOf(id)].filter(Boolean) : []
+          },
+          fenced: (id) => {
+            const m = registry.get(id)
+            return !m || fencedSession(m)
+          },
+          denied: [computerHistoryRoot],
+          secret: isOwnerSecret,
+          holds: (path) => ownerHolds(path, ownerReadRules)
+        },
+        real,
+        by
+      )
+  })
+  peerCalls.onRegister((id) => serversHost.farUp(id))
+  peerCalls.onDrop((id) => serversHost.farDown(id))
+  registry.asksElsewhere = (id) => serversHost.waitsFor(id)
   const serverStreams = new ServerStreams()
   // The watch rule (shared/video/watchRule.ts) reads a viewer's key as its computer's kind on the box: a live binding's,
   // else the giver's, else an old full key. No giver on file names no giver viewer: a full key then watches as given.
@@ -6979,7 +7043,8 @@ export async function startServer(
         const video = await handleVideo(req, videoRpc, { principal, connection: previewConnection, connectionId: String(connection), alive: () => !socketClosed, push: sendFrame })
         if (video.handled) return sendFrame({ id: req.id, ok: true, result: video.result })
         const served = await handleServers(req, serversHost, () => ({
-          press: () => hisPress(principal, { peer: peerCalls.environmentOf(connection) !== null, operator: localAt.operator }, 'This change to Servers'),
+          press: () => hisPress(principal, { peer: peerCalls.environmentOf(connection) !== null, operator: localAt.operator }, 'Servers'),
+          wide: () => ownerReader(principal),
           connection: previewConnection,
           holder: principal.kind === 'remote' ? { keyId: principal.keyId } : { local: String(connection) },
           push: sendFrame,
@@ -7082,7 +7147,7 @@ export async function startServer(
                 ...(folderReaderNow() ? { folderReader: folderReaderNow()! } : {}),
                 appBridge: appBridgeDoctor(),
                 operatorDoor: doctorDoor(doorNow()),
-                servers: serversDoctor(serversHost.state()),
+                servers: serversDoctor(serversHost.own()),
                 ...doctorDataMove(),
                 ...doctorStartFresh(),
                 // What it holds for its peers is for a key that manages this host; a given computer reads only its own machine.
@@ -8718,6 +8783,13 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: bridgeServerTools(callerOf(registry, req.params.sessionId)) })
             break
           }
+          case 'peer.servers': {
+            // Only from a socket registered as a computer: its threads and its service are that computer's, never a named one's.
+            const from = peerCalls.environmentOf(connection)
+            if (!from) throw new Error("forbidden: peer.servers is for a computer's registered link")
+            sendFrame({ id: req.id, ok: true, result: await serversHost.peer(from, req.params) })
+            break
+          }
           case 'app.server': {
             sendFrame({ id: req.id, ok: true, result: await callServerTool(callerOf(registry, req.params.sessionId), req.params.tool, req.params.args) })
             break
@@ -9552,6 +9624,7 @@ export async function startServer(
   // A host with no delivery of its own sends its notices through the hosts it links to (remote/relayServe.ts).
   notifier.onNotice((n) => relayServer.onNotice(n))
   notifier.start()
+  serversHost.start()
 
   bootMark('server-ready')
   return {
@@ -9586,6 +9659,7 @@ export async function startServer(
     },
     remotePublished,
     hub,
+    servers: serversHost,
     notifier,
     registry,
     store,

@@ -32,6 +32,7 @@ import { join } from 'node:path'
 import { BUNDLE_CODE_FLAG, bakedUserData, pickCode, sameProgramAlive, type CodeBoot } from './codeChoice'
 import { compileCacheDir, compileCacheLine, compileCacheWanted } from './compileCache'
 import { OLD_DB, moveData, type DataMove } from './dataMove'
+import { serversService } from './serversBoot'
 import { realFreshDeps, startFreshAtBoot, type FreshOutcome } from './freshMove'
 
 // Packaged, named, or the box's service (compileCacheWanted); never a plain dev run. A speedup, never a gate.
@@ -46,62 +47,67 @@ if (compileCacheWanted(process.env, app.isPackaged)) {
   }
 }
 
-// Read once and taken out of process.argv. Electron's own copy of the command line keeps it, and a
-// relaunch with no arguments copies that, so every app.relaunch() in the app names its arguments
-// from process.argv (src/main/codePaths.test.ts).
-const flagAt = process.argv.indexOf(BUNDLE_CODE_FLAG)
-if (flagAt >= 0) process.argv.splice(flagAt, 1)
+// Docket's own program as its Servers service (serversBoot.ts): none of what follows is that process's to do.
+if (!serversService()) launch()
 
-const bundleRoot = app.getAppPath()
-// An override is the caller's folder and never moves; index.ts sets userData to it a moment later.
-const override = process.env.TEMP_CODE_USER_DATA || bakedUserData(bundleRoot) || null
-const move = movedData(override)
-;(globalThis as { __tempcodeDataMove?: DataMove }).__tempcodeDataMove = move
-// A copy made its own (startFresh.ts asked and started again): everything copied moves aside before anything opens it.
-;(globalThis as { __tempcodeStartFresh?: FreshOutcome | null }).__tempcodeStartFresh = freshStart(override)
-const code = pickCode({
-  packaged: app.isPackaged,
-  platform: process.platform,
-  bundleRoot,
-  // The same directory index.ts settles on a moment later (its harness block and TEMP_CODE_USER_DATA).
-  userData: move.userData,
-  pid: process.pid,
-  alive: (pid) => sameProgramAlive(pid, process.execPath),
-  bundleOnly: flagAt >= 0,
-  later: (fn, ms) => void setTimeout(fn, ms).unref(),
-  log: (line) => console.log(`[boot] ${line}`)
-})
-;(globalThis as { __tempcodeCode?: CodeBoot }).__tempcodeCode = code.boot
-// A started launch that quits cleanly inside its first minute is good too; a crash never gets here.
-app.on('will-quit', () => code.settle())
+function launch(): void {
+  // Read once and taken out of process.argv. Electron's own copy of the command line keeps it, and a
+  // relaunch with no arguments copies that, so every app.relaunch() in the app names its arguments
+  // from process.argv (src/main/codePaths.test.ts).
+  const flagAt = process.argv.indexOf(BUNDLE_CODE_FLAG)
+  if (flagAt >= 0) process.argv.splice(flagAt, 1)
 
-// A computed path keeps Rollup from folding index.js into this file, so the
-// main bundle is compiled through the cache that was just enabled.
-if (code.boot.running) {
-  try {
+  const bundleRoot = app.getAppPath()
+  // An override is the caller's folder and never moves; index.ts sets userData to it a moment later.
+  const override = process.env.TEMP_CODE_USER_DATA || bakedUserData(bundleRoot) || null
+  const move = movedData(override)
+  ;(globalThis as { __tempcodeDataMove?: DataMove }).__tempcodeDataMove = move
+  // A copy made its own (startFresh.ts asked and started again): everything copied moves aside before anything opens it.
+  ;(globalThis as { __tempcodeStartFresh?: FreshOutcome | null }).__tempcodeStartFresh = freshStart(override, move.userData)
+  const code = pickCode({
+    packaged: app.isPackaged,
+    platform: process.platform,
+    bundleRoot,
+    // The same directory index.ts settles on a moment later (its harness block and TEMP_CODE_USER_DATA).
+    userData: move.userData,
+    pid: process.pid,
+    alive: (pid) => sameProgramAlive(pid, process.execPath),
+    bundleOnly: flagAt >= 0,
+    later: (fn, ms) => void setTimeout(fn, ms).unref(),
+    log: (line) => console.log(`[boot] ${line}`)
+  })
+  ;(globalThis as { __tempcodeCode?: CodeBoot }).__tempcodeCode = code.boot
+  // A started launch that quits cleanly inside its first minute is good too; a crash never gets here.
+  app.on('will-quit', () => code.settle())
+
+  // A computed path keeps Rollup from folding index.js into this file, so the
+  // main bundle is compiled through the cache that was just enabled.
+  if (code.boot.running) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require(join(code.out, 'main', 'index.js'))
+    } catch (err) {
+      console.error('[boot] the staged code threw while loading; starting again on the bundle', err)
+      code.threw(err)
+      // Explicit arguments: a relaunch with none copies this process's own command line.
+      app.relaunch({ args: [...process.argv.slice(1), BUNDLE_CODE_FLAG] })
+      app.exit(0)
+    }
+  } else {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require(join(code.out, 'main', 'index.js'))
-  } catch (err) {
-    console.error('[boot] the staged code threw while loading; starting again on the bundle', err)
-    code.threw(err)
-    // Explicit arguments: a relaunch with none copies this process's own command line.
-    app.relaunch({ args: [...process.argv.slice(1), BUNDLE_CODE_FLAG] })
-    app.exit(0)
+    require(join(__dirname, 'index.js'))
   }
-} else {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require(join(__dirname, 'index.js'))
 }
 
 /** freshMove.ts with this launch's places: an isolated instance moves only what is its own. */
-function freshStart(override: string | null): FreshOutcome | null {
+function freshStart(override: string | null, userData: string): FreshOutcome | null {
   // A folder the caller named (TEMP_CODE_USER_DATA, a harness bundle's baked one) is an isolated instance.
   const isolated = !!override
   const ownVault = isolated ? process.env.TEMP_CODE_ALIAX_DATA_DIR || null : join(app.getPath('appData'), 'aliax')
   return startFreshAtBoot(
     realFreshDeps({
       platform: process.platform,
-      userData: move.userData,
+      userData,
       ownFolder: !override,
       vault: ownVault,
       home: isolated ? process.env.TEMP_CODE_FRESH_HOME || null : homedir(),

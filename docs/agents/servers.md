@@ -6,8 +6,8 @@ threads work on them while he watches. The name is **Servers**: "Computers" are 
 **Built (2026-12-24):** the shape alone. The contract (`src/shared/contract-servers.ts`), the rules, the bytes and the
 private protocol (`src/shared/servers/`), the socket both ends speak over (`src/main/servers/door.ts`,
 `src/main/server/servers/client.ts`), a fake service, a test SSH server, and mounted stubs at every shared file.
-The keys (section 2) are built too: kept, made, installed, replaced. So is the service itself (section 1): the engine,
-its process, and the box's stage, which root has not run yet.
+The keys (section 2) are built too: kept, made, installed, replaced. So are the service itself (section 1: the engine,
+its process, and the box's stage, which root has not run yet) and Docket's host side (section 3).
 **Not built:** everything a person can see or use. `servers.state` answers `absent`, every other call is refused with
 "Servers is not set up on this computer.", threads are listed no tool, and no page is reachable.
 
@@ -134,8 +134,8 @@ service.ts), so a newer Docket drives an older service.
 - Raise `SERVICE_PROTOCOL` only when a frame changes its meaning, and keep `SERVICE_PROTOCOL_MIN` at least two
   published releases back. A new method, field or push needs no raise: name it in `SERVICE_FEATURES`.
 - **A full update of a PC ends its sessions.** Windows cannot replace a program that runs, so the installer stops the
-  service first. A code-only update does not. On a Mac, prove that ShipIt does not wait on the service (it waits for
-  the bundle's running programs to end); if it does, the update must stop the service there too.
+  service first. A code-only update does not. On a Mac the update ends the service too: ShipIt waits for the bundle's
+  running programs to end, and no Mac has proved it would not wait on this one ("3. Host side").
 - A server with `tmux` can keep a terminal through anything (`tmux: true` at open): the service attaches to it again.
 
 ## Trust: what holds, and what does not
@@ -501,11 +501,51 @@ Otherwise the store says that what it kept no longer opens, and takes new keys b
 
 ### 3. Host side
 
-Files: `src/main/server/servers/host.ts`, `client.ts`, and new files beside them; the peer call `servers.far` where
-`video.publish` is listed (`devices/managedFence.ts`, `remote/peerBound.ts` as they need); `src/main/boot.ts` for the
-flag; the installer's stop on Windows.
-Finds, starts and reconnects the service; the state joined over far services; `mirror`; `hisPress`; the `file` push;
-`settled` into a thread's one line; `servers.service.restart`. Never prints a request it could not read.
+**Built (2026-12-24)**, against the fake on real sockets, and its start against the real service. In
+`src/main/server/servers/`:
+
+| File | Does |
+|---|---|
+| `host.ts` `ServersHost` | who asked, the joined state, home and the other computers |
+| `link.ts` `ServiceLink`, `launch.ts`, `place.ts` | finds, starts, reconnects, replaces and ends the service |
+| `join.ts` | the joined lists, the rows a computer is sent, which service a call goes to (`whereOf`), what a thread is shown (`agentView`) |
+| `asks.ts` | a wait raised, and its outcome as one line |
+| `files.ts`, `threads.ts` | the `file` push; which threads may use Servers, and the fence of a copy's files |
+| `src/main/serversBoot.ts` | Docket's program under `--docket-servers`: a part of boot.ts, so a change to it needs a full release |
+
+- **Every call of a socket needs his proved press**, reads too: a computer's own link, a given computer's window and a
+  bare socket are refused before the service hears of them. `ServerActor.via` is therefore never null from a window.
+- **A thread asks by `ServersHost.agent(sessionId, method, params)`** (part 10 calls it). It answers `{done}` or
+  `{waits}`. `servers.state` for a thread leaves out servers that are Off to it and other threads' commands.
+- **A thread on a computer that is not home** asks through its own host: `peer.servers` carries the call, and home names
+  the thread `<computer>:<id>` from the link it came on. A window there is told "Servers is kept on <home>."
+- **Home** is the box saved on this computer, whether or not its link is up; with none saved, this computer is home.
+  Rows go only to his own computers (giver, own or admin): a given or managed one fails its servers with the reason.
+- **A call that was out when the link dropped** says `dropped`: "What this did there is not known." It is not retried.
+- **An act that waits** marks its thread's row (`agentAsks`: the batch's board and the menu bar's masters read it) and
+  sends one notice to his phone and hub. The window's rail and the card read `waits` (6, 7 and 9). Away never meets it:
+  it is no approval card, and only `servers.waits.decide` answers it. A wait older than this Docket's start rings nothing.
+- **Its outcome** is one line to the thread by `deliverAgentReport`, which starts its next turn. For a thread of a
+  computer that is away it waits in memory for that computer's link, so a restart of home before then loses the line.
+- **A copy's files here** are judged when the copy starts, by who asked, and again when the service asks for each: a
+  copy that has not ended must name the file. A key, a sign-in and the app's data are refused to everyone. A thread
+  copies from its own folders and, outside a job, the managed ones. A file is written beside its place
+  (`.<name>.docket-part`) and renamed at its end; the next try goes on from the part.
+- **A service of other code** is ended when nothing is open and no call is on its way, and started from the file this
+  Docket carries; one that comes back the same is not ended again. On the box Docket ends none by itself: the service
+  goes when root has put other code in its file. When it dies, Docket has it back in under half a second (the fake).
+- **A full update of the app ends the service** on a Mac and on Windows (`endForInstall`, called by update.ts). Squirrel
+  is known to wait for the bundle's running programs; whether it would wait on this one was not tried on a Mac. Until
+  17 proves it need not, an update there ends open sessions.
+
+**For the parts after it:**
+
+- **4**: `ServersHost.joinStream(stream)` gives the service's end of a stream once, after `ServerStreams` took the ticket
+  `attach` answered. A terminal another computer reaches is refused `not-built` until 4 builds the far leg.
+- **5**: a copy between a server and a computer other than the one it is reached from is refused `not-built`: its bytes
+  need the same far leg. That is his Mac's files to a server the box reaches, so it matters. Only files are piped, not
+  folders: the push has no way to list one.
+- **12**: `ServersHost.openStream({kind: 'tcp', webId})`.
 
 ### 4. Terminal stream
 
@@ -588,8 +628,8 @@ List, a terminal, waits to answer, transfers. The phone asks the box.
 1. **`@xterm/addon-serialize` joins the dependencies.** The headless terminal cannot write its screen out; this does.
 2. **On a Mac or a PC the service is Docket's own program with a flag.** The shipped app's fuses refuse to run it as
    plain Node.
-3. **A full update of a PC ends its sessions,** since Windows cannot replace a running program. A Mac's update must be
-   proven not to wait on the service.
+3. **A full update of a PC ends its sessions,** since Windows cannot replace a running program. A Mac's ends them too,
+   until a Mac proves that its installer does not wait on the service.
 4. **The service, not Docket's database, keeps the list, access, waits and the record.** On the box a thread can write
    Docket's database, so access kept there would be a word a thread could change.
 5. **A key stays where it was made.** Carrying it from the box to a Mac would undo its protection.

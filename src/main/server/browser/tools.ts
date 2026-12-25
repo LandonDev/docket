@@ -61,10 +61,12 @@ function fencedAbove(session: Row, metaOf: RowOf): Row[] {
  * nothing here can keep an act for his press.
  */
 export function browserBarred(session: Row, metaOf: RowOf): boolean {
-  const fenced = fencedAbove(session, metaOf)
-  if (!fenced.length) return false
-  if (!canHold()) return true
-  return fenced.some((at) => (sessionScopeOf(at) !== 'work' && !projectThread(at)) || ownRulesAtStart(at as SessionMeta) || harnessDeniedOf(at.id).length > 0)
+  return fencedAbove(session, metaOf).length > 0 && (!canHold() || jobBars(session, metaOf))
+}
+
+/** What `browserBarred` keeps out whatever can hold an act: a fenced thread with no job, a narrowed one, and one of a job with rules of its own he has not opened. The servers' tools ask it too (servers/threads.ts). */
+export function jobBars(session: Row, metaOf: RowOf): boolean {
+  return fencedAbove(session, metaOf).some((at) => (sessionScopeOf(at) !== 'work' && !projectThread(at)) || ownRulesAtStart(at as SessionMeta) || harnessDeniedOf(at.id).length > 0)
 }
 
 /** What holds a job's thread's acts at a page, for the calling thread itself; undefined for a thread outside the fence, whose steps run as they are. */

@@ -22,17 +22,17 @@ function sources(dir: string, out: string[] = []): string[] {
 const files = sources(MAIN).map((path) => ({ name: relative(MAIN, path), text: readFileSync(path, 'utf8') }))
 
 describe('paths under a code-only update', () => {
-  it('app.getAppPath() is the bundle: only boot.ts and the harness block read it', () => {
+  it('app.getAppPath() is the bundle: only the boot code and the harness block read it', () => {
     const users = files.filter((f) => /\bgetAppPath\(/.test(f.text.replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, ''))).map((f) => f.name)
-    expect(users.sort()).toEqual(['boot.ts', 'index.ts'])
+    expect(users.sort()).toEqual(['boot.ts', 'index.ts', 'serversBoot.ts'])
     const index = files.find((f) => f.name === 'index.ts')!.text
     const lines = index.split('\n').filter((line) => /\bgetAppPath\(/.test(line) && !/^\s*(\/\/|\*)/.test(line))
     expect(lines.map((l) => l.trim())).toEqual(['const baked = bakedHarness(app.getAppPath())'])
   })
 
-  it('nothing but boot.ts loads the boot code: the rest of the app imports its types alone', () => {
+  it('nothing but the boot code loads itself: the rest of the app imports its types alone', () => {
     const loaders = files.filter((f) => /^import (?!type\b)[^\n]*from '(\.\.?\/)+(codeChoice|freshMove)'/m.test(f.text)).map((f) => f.name)
-    expect(loaders).toEqual(['boot.ts'])
+    expect(loaders).toEqual(['boot.ts', 'serversBoot.ts'])
   })
 
   it('every relaunch names its arguments from process.argv: with none, Electron copies a command line that may hold --tempcode-bundle-code', () => {

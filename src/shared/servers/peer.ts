@@ -24,6 +24,7 @@ export const FarArgsSchema = z.discriminatedUnion('op', [
 export type FarArgs = z.infer<typeof FarArgsSchema>
 /** `servers.far`'s params: the asking host and what it asks. */
 export const FarParamsSchema = z.object({ from: envId, args: FarArgsSchema })
+export type FarParams = z.infer<typeof FarParamsSchema>
 
 /** How long home waits for an answer: a command answers at once and its output is asked for, so only a file or a transfer's start takes long. */
 export const FAR_CALL_MS = 60_000

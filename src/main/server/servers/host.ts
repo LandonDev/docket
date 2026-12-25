@@ -1,21 +1,48 @@
 import type { ClientRequest } from '@shared/contract'
-import { emptyServersState, SERVERS_HIS_PRESS, type ServersMethod, type ServersPush, type ServersState } from '@shared/contract-servers'
-import { serversWords, ServersError } from '@shared/servers/words'
+import {
+  emptyServersState,
+  SERVERS_ANSWERS,
+  ServersRequestSchemas,
+  type ServerActor,
+  type ServersAnswer,
+  type ServersMethod,
+  type ServersParams,
+  type ServersPush,
+  type ServersRequest,
+  type ServersServiceState,
+  type ServersState,
+  type StreamOpenAnswer
+} from '@shared/contract-servers'
+import { FAR_CALL_MS, FAR_ROWS_MS, FarParamsSchema, farThread, threadPlace, type FarArgs } from '@shared/servers/peer'
+import { needsHisPress } from '@shared/servers/rules'
+import type { ServerStream, ServiceAnswer, ServicePush, ServiceStreamAsk, StreamGrant } from '@shared/servers/service'
+import { applyServers } from '@shared/servers/state'
+import { asServersError, serversWords, ServersError, serversErrorOf } from '@shared/servers/words'
 import type { Press } from '../hisPress'
+import { answerLost, PeerOfflineError } from '../remote/peerCalls'
+import type { ServersClient } from './client'
+import { askLine, outcomeLine, ServerAsks, type Ask } from './asks'
+import { copyOf, pipeFile, realFile, type FileBy } from './files'
+import { agentView, joinList, joinLists, LISTS, placesHere, rowsFor, whereOf, type FarView, type Lists, type ListName } from './join'
+import { ServiceLink, type ServiceRuntime } from './link'
 
 /**
  * `servers.*` on this host (docs/agents/servers.md "3. Host side"): the calls of a window, the phone and a thread's
- * tools, handed to the Servers service, which keeps everything and judges each one again. This host says who asked,
- * and nothing it says can be a press unless `hisPress` proved it.
+ * tools, handed to the Servers service, which keeps everything and judges each one again. This host says who asked:
+ * his press, which `hisPress` proved for every call of a socket, or a thread by its root's id. It keeps no row, and
+ * writes none of a call's params anywhere.
  *
- * The seam is mounted and nothing is behind it yet: no service is set up, so the state says so and every other call is
- * refused in the same words.
+ * One computer is home. Its host joins the services of the others into the state it shows, sends each the rows it
+ * serves, and passes a call to the service that holds what it names. On any other computer this same class answers
+ * home (`serveFar`) and carries its own threads' calls there.
  */
 
 /** Who is on the asking socket, as index.ts knows it. */
 export interface ServersCaller {
-  /** proves this call as his press, asked only for a method that needs one (hisPress.ts) */
+  /** proves this call as his press, asked of every call (hisPress.ts) */
   press(): Press
+  /** whether his key or window reaches past the managed folders here (ownerReads.ts `ownerReader`), for a file of this computer */
+  wide?(): boolean
   /** the asking socket, for the pushes and streams that end with it */
   connection: object
   /** its streams' tickets are this desktop's own socket's, or a key's (remote/auth.ts `StreamHolder`) */
@@ -24,28 +51,573 @@ export interface ServersCaller {
   alive(): boolean
 }
 
+/** The home of a computer that is not it: the link it holds there, null while that is down. */
+export interface ServersHome {
+  env: string
+  name: string
+  request: ((method: 'peer.servers', params: unknown) => Promise<unknown>) | null
+}
+
+export interface ServersHostDeps {
+  env: string
+  build: string
+  /** null: this host keeps no service (a test that names none) */
+  runtime: ServiceRuntime | null
+  /** the computer that is home, or null when this one is */
+  home(): ServersHome | null
+  /** home's side of the other computers */
+  far: {
+    /** one of his own computers: no other is sent a row or asked anything */
+    mayServe(env: string): boolean
+    online(env: string): boolean
+    name(env: string): string
+    call(env: string, args: FarArgs, deadlineMs: number): Promise<unknown>
+  }
+  threads: {
+    /** the root of a thread of this computer; null for one that is not here */
+    root(sessionId: string): string | null
+    /** a thread that may use no server (threads.ts) */
+    barred(sessionId: string): boolean
+    /** one line that starts its next turn */
+    wake(sessionId: string, line: string): void
+    /** he is told that an act waits */
+    raise(sessionId: string, line: string): void
+    /** these threads' rows moved */
+    mark(sessionIds: string[]): void
+  }
+  /** a stream's ticket for one asking socket (remote/auth.ts `mintStreamTicket`) */
+  ticket(stream: string, holder: ServersCaller['holder']): string
+  /** throws a plain error for a real path this copy may not touch */
+  judgeFile(real: string, by: FileBy, write: boolean): void
+  log?(line: string): void
+}
+
+/** How long a window's first `servers.state` waits for a service that is starting. */
+const FIRST_MS = 3_000
+/** Lines for threads of a computer that is away, kept for its next link. */
+const OWED_MAX = 200
+
+interface Far extends FarView {
+  /** the rows it was last sent, as sent */
+  sent: string | null
+  busy: Promise<void> | null
+  again: boolean
+}
+
 export class ServersHost {
+  private readonly link: ServiceLink
+  private readonly far = new Map<string, Far>()
+  private readonly watchers = new Map<object, ServersCaller>()
+  private readonly asks: ServerAsks
+  private readonly grants = new Map<string, { grant: StreamGrant; connection: object }>()
+  private readonly owed = new Map<string, { sessionId: string; line: string }[]>()
+  /** settled pushes home has yet to hear, on a computer that is not it */
+  private unsaid: ServicePush[] = []
+  /** what each computer was last told waits for its threads */
+  private readonly asked = new Map<string, string>()
+  /** his own computers that are linked now */
+  private readonly up = new Set<string>()
+  private lists: Lists
+  private rev = 0
+  private inFlight = 0
+  private dirty = new Set<ListName | 'service'>()
+  private flushing = false
+  private shut = false
+
+  constructor(private readonly deps: ServersHostDeps) {
+    this.lists = joinLists(emptyServersState(ABSENT), this.far)
+    this.asks = new ServerAsks({ raise: (id, line) => deps.threads.raise(id, line), mark: (ids) => deps.threads.mark(ids) })
+    this.link = new ServiceLink(deps.runtime, { build: deps.build, env: deps.env }, {
+      client: (c) => this.connected(c),
+      lost: () => this.lost(),
+      change: () => this.touch('service'),
+      busy: () => this.inFlight > 0,
+      log: (line) => this.log(line)
+    })
+  }
+
+  private log(line: string): void {
+    ;(this.deps.log ?? ((l: string) => console.log(`[servers] ${l}`)))(line)
+  }
+
+  /** At Docket's own start: a service that was here is found again, for what waits and what ended meanwhile. */
+  start(): void {
+    if (this.link.known()) void this.link.need().catch(() => undefined)
+  }
+
+  // ── the state ───────────────────────────────────────────────────────────
+
+  /** The service as this host finds it; on a computer that is not home, where home is. */
+  service(): ServersServiceState {
+    const home = this.deps.home()
+    return home ? { ...ABSENT, why: `Servers is kept on ${home.name}.` } : this.link.service()
+  }
+  /** What its own service holds alone, for the doctor's line. */
+  own(): Pick<ServersState, 'service' | 'live'> {
+    return { service: this.link.service(), live: this.link.now()?.state().live ?? [] }
+  }
   state(): ServersState {
-    return emptyServersState({ state: 'absent', why: serversWords('not-set-up'), build: null, updateWaits: false, startedAt: null })
+    this.flush()
+    return { rev: this.rev, service: this.service(), ...this.lists }
   }
 
-  async call(method: ServersMethod, _params: unknown, caller: ServersCaller): Promise<unknown> {
-    if (method === 'servers.state') return this.state()
-    if (SERVERS_HIS_PRESS.has(method)) {
-      const press = caller.press()
-      if ('refused' in press) throw new Error(press.refused)
+  private touch(...names: (ListName | 'service')[]): void {
+    for (const n of names) this.dirty.add(n)
+    if (this.flushing || this.shut) return
+    this.flushing = true
+    // the pushes of one moment go out as one
+    setImmediate(() => {
+      this.flushing = false
+      this.flush()
+    })
+  }
+
+  private flush(): void {
+    if (!this.dirty.size) return
+    const names = this.dirty
+    this.dirty = new Set()
+    const own = this.link.now()?.state()
+    const change: Partial<Omit<ServersState, 'rev'>> = {}
+    if (names.has('service')) change.service = this.service()
+    if (!this.deps.home())
+      for (const name of LISTS) {
+        if (!names.has(name)) continue
+        // with the service away what it last held stays in view, and `service` says it does not answer
+        const next = own ? joinList(name, own, this.far) : this.lists[name]
+        // these two are looked at on another's change: they go out only when they moved
+        if ((name === 'servers' || name === 'live') && JSON.stringify(next) === JSON.stringify(this.lists[name])) continue
+        this.lists = { ...this.lists, [name]: next }
+        ;(change as Record<string, unknown>)[name] = next
+      }
+    if (!Object.keys(change).length) return
+    this.rev++
+    for (const w of this.watchers.values()) if (w.alive()) w.push({ push: 'servers', rev: this.rev, change })
+    if (change.waits) this.tellAsks()
+    if (change.servers) this.syncFar()
+    this.link.look()
+  }
+
+  // ── its own service ─────────────────────────────────────────────────────
+
+  private connected(c: ServersClient): void {
+    c.onPush((push) => this.heard(push, c))
+    this.touch('service', ...LISTS)
+    // a computer that is not home: its service started again, so home reads it whole
+    this.sayHome({ push: 'again' })
+  }
+  private lost(): void {
+    this.grants.clear()
+    this.touch('service')
+    this.sayHome({ push: 'again' })
+  }
+
+  private heard(push: ServicePush, c: ServersClient): void {
+    if (push.push === 'file') return void this.serveFile(push, c)
+    if (this.deps.home()) {
+      if (push.push === 'settled') this.unsaid = [...this.unsaid, push].slice(-OWED_MAX)
+      this.link.look()
+      return void (push.push === 'settled' ? this.sayUnsaid() : this.sayHome(push))
     }
-    throw new ServersError('not-set-up')
+    if (push.push === 'settled') return this.settled(push)
+    const names = LISTS.filter((n) => push.change[n] !== undefined)
+    if (names.includes('servers')) names.push('live')
+    this.touch(...names)
   }
 
-  /** The socket closed: its pushes stop and its streams end. */
-  dropConnection(_connection: object): void {}
+  private async ask<M extends ServersMethod>(method: M, params: ServersParams<M>, by: ServerActor, signal?: AbortSignal): Promise<ServiceAnswer<M>> {
+    const c = await this.link.need()
+    this.inFlight++
+    try {
+      return await c.call({ method, params, by }, signal)
+    } finally {
+      this.inFlight--
+    }
+  }
 
-  close(): void {}
+  /** One call to the service of this computer, wherever it was asked: the files of this computer it names are judged first. */
+  private async here<M extends ServersMethod>(method: M, params: ServersParams<M>, by: ServerActor, wide = true): Promise<ServiceAnswer<M>> {
+    if (method === 'servers.transfers.start') {
+      const p = params as ServersParams<'servers.transfers.start'>
+      if ([...p.from, p.to].some((x) => x.at === 'computer' && x.env !== this.deps.env))
+        throw new ServersError('not-built', { what: 'copy between a server and a computer other than the one it is reached from' })
+      for (const { file, write } of placesHere(p, this.deps.env)) this.judge(realFile(file), by, wide, write)
+    }
+    return this.ask(method, params, by)
+  }
+
+  /** A thread of this computer is judged by its own reach here, one of another computer has none. */
+  private judge(real: string, by: ServerActor, wide: boolean, write: boolean): void {
+    if (by.who !== 'agent') return this.deps.judgeFile(real, { who: 'owner', wide }, write)
+    const { env, id } = threadPlace(by.sessionId)
+    const mine = this.deps.home() ? env === this.deps.env : env === null
+    if (!mine) throw new ServersError('no-permission', { what: 'a file of another computer', on: 'this computer' })
+    this.deps.judgeFile(real, { who: 'agent', sessionId: id }, write)
+  }
+
+  private serveFile(push: Extract<ServicePush, { push: 'file' }>, c: ServersClient): void {
+    const judge = (): string => {
+      if (push.env && push.env !== this.deps.env) throw new ServersError('not-built', { what: 'reach a file of another computer' })
+      const copy = copyOf(push, this.deps.env, c.state())
+      if (!copy) throw new ServersError('no-permission', { what: 'a file no copy names', on: 'this computer' })
+      const real = realFile(push.file)
+      // his own was judged by the device he asked from when it began
+      this.judge(real, copy.by, true, push.write)
+      return real
+    }
+    void c
+      .stream({ kind: 'file', ask: push.ask })
+      .then((g) => c.joinStream(g))
+      .then((stream) => pipeFile(push, stream, judge))
+      .catch((err: unknown) => this.log(`a file was not given: ${asServersError(err).code}`))
+  }
+
+  // ── a window, the phone ─────────────────────────────────────────────────
+
+  async call(method: ServersMethod, params: unknown, caller: ServersCaller): Promise<unknown> {
+    const press = caller.press()
+    if ('refused' in press) throw new Error(press.refused)
+    const by: ServerActor = { who: 'owner', via: press.via }
+    // a computer that is not home starts and ends its own service, and answers nothing else: a press does not travel on
+    if (method === 'servers.service.restart') return this.link.restart()
+    if (method === 'servers.state') return this.watch(params as ServersParams<'servers.state'>, caller)
+    if (this.deps.home()) throw new ServersError('not-set-up', {}, this.service().why!)
+    if (method === 'servers.terminal.attach') return this.attach(params as ServersParams<'servers.terminal.attach'>, by, caller)
+    const answer = await this.route(method, params as never, by, caller.wide?.() ?? false)
+    if ('waits' in answer) throw new ServersError('failed', { detail: 'his own act waits for him' })
+    return answer.done
+  }
+
+  private async watch(params: ServersParams<'servers.state'>, caller: ServersCaller): Promise<ServersState> {
+    // before the wait: a push that comes meanwhile is one the answer holds already, by its count
+    if (params?.watch) this.watchers.set(caller.connection, caller)
+    if (!this.deps.home() && !this.link.now()) await Promise.race([this.link.need().catch(() => undefined), new Promise((r) => setTimeout(r, FIRST_MS).unref?.())])
+    if (params?.watch && !caller.alive()) this.watchers.delete(caller.connection)
+    return this.state()
+  }
+
+  private async attach(params: ServersParams<'servers.terminal.attach'>, by: ServerActor, caller: ServersCaller): Promise<StreamOpenAnswer> {
+    await this.link.need()
+    // the far leg is the stream's own part (docs/agents/servers.md "4. Terminal stream")
+    if (whereOf('servers.terminal.attach', params, this.state(), this.far) !== null) throw new ServersError('not-built', { what: 'show a terminal another computer reaches' })
+    const a = await this.ask('servers.terminal.attach', params, by)
+    if (!('done' in a)) throw new ServersError('failed')
+    const { stream, ticket, kind, drive } = a.done
+    this.grants.set(stream, { grant: { stream, ticket, kind }, connection: caller.connection })
+    // the service's own ticket stays here: a viewer gets this host's, bound to who asked
+    return { stream, kind, drive, on: null, ticket: this.deps.ticket(stream, caller.holder) }
+  }
+
+  /** The service's end of a stream a viewer was given a ticket for, once; streams.ts asks when its socket is taken. */
+  async joinStream(stream: string): Promise<ServerStream> {
+    const held = this.grants.get(stream)
+    this.grants.delete(stream)
+    const c = this.link.now()
+    if (!held || !c) throw new ServersError('ended')
+    return c.joinStream(held.grant)
+  }
+  /** A stream this host opens for itself: one connection of a web app (web.ts). */
+  async openStream(ask: ServiceStreamAsk): Promise<ServerStream> {
+    const c = await this.link.need()
+    return c.joinStream(await c.stream(ask))
+  }
+
+  /** The socket closed: its pushes stop and the streams it never joined are gone. */
+  dropConnection(connection: object): void {
+    this.watchers.delete(connection)
+    for (const [stream, held] of this.grants) if (held.connection === connection) this.grants.delete(stream)
+  }
+
+  // ── a thread ────────────────────────────────────────────────────────────
+
+  /** One call of a thread of this computer, as its root: what a tool asks (tools.ts). A `waits` is answered later, by a line that wakes it. */
+  async agent<M extends ServersMethod>(sessionId: string, method: M, params: ServersParams<M>): Promise<ServiceAnswer<M>> {
+    const root = this.deps.threads.root(sessionId)
+    if (!root || this.deps.threads.barred(sessionId)) throw new ServersError('refused', {}, 'This thread may not use servers.')
+    const home = this.deps.home()
+    if (!home) return this.asAgent(root, method, params)
+    if (!home.request) throw new ServersError('unreachable', { on: home.name, detail: 'its link is down' })
+    try {
+      return (await home.request('peer.servers', { op: 'call', method, params, sessionId: root })) as ServiceAnswer<M>
+    } catch (err) {
+      throw farError(err, home.name)
+    }
+  }
+
+  private async asAgent<M extends ServersMethod>(sessionId: string, method: M, params: ServersParams<M>): Promise<ServiceAnswer<M>> {
+    if (method === 'servers.state') {
+      await this.link.need()
+      return { done: agentView(this.state(), sessionId) as ServersAnswer<M> }
+    }
+    // his own presses never leave this host as a thread's; the service refuses them again
+    if (method === 'servers.terminal.attach' || needsHisPress(method, params, this.state())) throw new ServersError('his-press')
+    // whose thread it is comes from who asked, never from what it says
+    const rest = { ...params } as { sessionId?: string }
+    delete rest.sessionId
+    return this.route(method, rest as ServersParams<M>, { who: 'agent', sessionId }, false)
+  }
+
+  private async route<M extends ServersMethod>(method: M, given: ServersParams<M>, by: ServerActor, wide: boolean): Promise<ServiceAnswer<M>> {
+    await this.link.need()
+    const params = this.named(method, given)
+    const env = whereOf(method, params, this.state(), this.far)
+    if (env === null) return this.here(method, params, by, wide)
+    return (await this.askFar(env, { op: 'call', call: { method, params, by } }, FAR_CALL_MS)) as ServiceAnswer<M>
+  }
+  /** Home by its own id is home: the rows say null. */
+  private named<M extends ServersMethod>(method: M, params: ServersParams<M>): ServersParams<M> {
+    const p = params as { heldAt?: string | null; patch?: { reachFrom?: string | null } }
+    if ((method === 'servers.keys.make' || method === 'servers.keys.import') && p.heldAt === this.deps.env) return { ...p, heldAt: null } as ServersParams<M>
+    if (method === 'servers.save' && p.patch?.reachFrom === this.deps.env) return { ...p, patch: { ...p.patch, reachFrom: null } } as ServersParams<M>
+    return params
+  }
+
+  // ── an act that waits, and how it ended ─────────────────────────────────
+
+  private tellAsks(): void {
+    const by = new Map<string, Ask[]>()
+    for (const wait of this.lists.waits) {
+      const { env, id } = threadPlace(wait.sessionId)
+      const ask = { wait: { ...wait, sessionId: id }, line: askLine(wait, this.lists) }
+      by.set(env ?? '', [...(by.get(env ?? '') ?? []), ask])
+    }
+    this.asks.set(by.get('') ?? [])
+    by.delete('')
+    // every one, though its list is empty: the first it hears since it started rings nothing there
+    for (const env of this.up) this.tellFarAsks(env, by.get(env) ?? [])
+  }
+  private tellFarAsks(env: string, asks: Ask[]): void {
+    const body = JSON.stringify(asks)
+    if (this.asked.get(env) === body || !this.deps.far.online(env)) return
+    this.asked.set(env, body)
+    void this.askFar(env, { op: 'asks', asks }, FAR_ROWS_MS).catch(() => void this.asked.delete(env))
+  }
+  /** Whether a root thread here has an act that waits for him (`SessionMeta.agentAsks`). */
+  waitsFor(rootId: string): boolean {
+    return this.asks.asks(rootId)
+  }
+
+  private settled(push: Extract<ServicePush, { push: 'settled' }>): void {
+    const line = outcomeLine(push, this.lists)
+    const { env, id } = threadPlace(push.wait.sessionId)
+    if (env === null) return this.deps.threads.wake(id, line)
+    this.owed.set(env, [...(this.owed.get(env) ?? []), { sessionId: id, line }].slice(-OWED_MAX))
+    void this.payOwed(env)
+  }
+  private async payOwed(env: string): Promise<void> {
+    const list = this.owed.get(env) ?? []
+    this.owed.delete(env)
+    while (list.length) {
+      try {
+        await this.askFar(env, { op: 'tell', ...list[0] }, FAR_ROWS_MS)
+        list.shift()
+      } catch {
+        this.owed.set(env, [...list, ...(this.owed.get(env) ?? [])].slice(-OWED_MAX))
+        return
+      }
+    }
+  }
+
+  // ── home, with the other computers ──────────────────────────────────────
+
+  private async askFar(env: string, args: FarArgs, ms: number): Promise<unknown> {
+    const name = this.deps.far.name(env)
+    if (!this.deps.far.mayServe(env)) throw new ServersError('unreachable', { on: name, detail: 'it is not one of your own computers' })
+    if (!this.deps.far.online(env)) throw new ServersError('unreachable', { on: name, detail: 'it is not connected to Docket' })
+    try {
+      return await this.deps.far.call(env, args, ms)
+    } catch (err) {
+      throw farError(err, name)
+    }
+  }
+
+  /** Every computer a server is reached from holds the rows it serves; one that serves none any more is told so once. */
+  private syncFar(): void {
+    if (this.deps.home() || !this.link.now()) return
+    const envs = new Set([...this.lists.servers.flatMap((s) => s.reachFrom ?? []), ...this.far.keys()])
+    for (const env of envs) void this.sendRows(env)
+  }
+  private sendRows(env: string, whole = false): Promise<void> {
+    let view = this.far.get(env)
+    if (!view) this.far.set(env, (view = { state: null, error: null, since: Date.now(), sent: null, busy: null, again: false }))
+    if (whole) view.sent = null
+    if (view.busy) {
+      view.again = true
+      return view.busy
+    }
+    const v = view
+    v.busy = this.exchange(env, v).finally(() => {
+      v.busy = null
+      if (v.again) {
+        v.again = false
+        void this.sendRows(env)
+      }
+    })
+    return v.busy
+  }
+  private async exchange(env: string, view: Far): Promise<void> {
+    const own = this.link.now()?.state()
+    if (!own) return
+    const rows = rowsFor(env, own)
+    const sent = JSON.stringify(rows)
+    if (view.sent === sent && !view.error) return
+    try {
+      const state = (await this.askFar(env, { op: 'rows', rows }, FAR_ROWS_MS)) as ServersState
+      if (!rows.servers.length) {
+        this.far.delete(env)
+        return this.touch(...LISTS)
+      }
+      Object.assign(view, { state, error: null, sent, since: Date.now() })
+    } catch (err) {
+      const e = asServersError(err)
+      if (view.error?.words !== e.words) Object.assign(view, { error: { code: e.code, words: e.words }, since: Date.now() })
+      view.sent = null
+      // one that is not reached from any more owes nothing: its link's return is not waited for
+      if (!rows.servers.length) this.far.delete(env)
+    }
+    this.touch(...LISTS)
+  }
+
+  /** A computer registered its link: what it serves, what waits and what ended for its threads. */
+  farUp(env: string): void {
+    if (this.deps.home() || !this.deps.far.mayServe(env)) return
+    this.up.add(env)
+    this.asked.delete(env)
+    if (this.far.has(env)) void this.sendRows(env, true)
+    if (this.link.now()) this.tellAsks()
+    void this.payOwed(env)
+  }
+  farDown(env: string): void {
+    this.up.delete(env)
+    this.asked.delete(env)
+    const view = this.far.get(env)
+    if (!view) return
+    const e = new ServersError('unreachable', { on: this.deps.far.name(env), detail: 'it is not connected to Docket' })
+    Object.assign(view, { error: { code: e.code, words: e.words }, since: Date.now(), sent: null })
+    this.touch('live')
+  }
+
+  /** `peer.servers` from a registered computer, `from` by its socket: its service's push, or a call of one of its threads. */
+  async peer(from: string, params: Extract<ClientRequest, { method: 'peer.servers' }>['params']): Promise<unknown> {
+    if (this.deps.home() || !this.deps.far.mayServe(from)) throw new ServersError('refused', {}, 'Servers is not kept here for that computer.')
+    if (params.op === 'call') {
+      const read = requestOf(params.method, params.params)
+      return this.asAgent(farThread(from, params.sessionId), read.method, read.params as never)
+    }
+    const push = params.push as ServicePush | { push: 'again' }
+    const view = this.far.get(from)
+    if (push.push === 'settled') this.settled(push)
+    else if (push.push === 'again' && view) void this.sendRows(from, true)
+    else if (push.push === 'servers' && view?.state) {
+      const next = applyServers(view.state, push)
+      if (!next) void this.sendRows(from, true)
+      else {
+        view.state = next
+        this.adoptLogins(from, next, view)
+        const names = LISTS.filter((n) => push.change[n] !== undefined && n !== 'groups')
+        this.touch(...names)
+      }
+    }
+    return null
+  }
+
+  /** A key installed or replaced there changed how a server is signed in to: home's row, the one that counts, takes it. */
+  private adoptLogins(env: string, there: ServersState, view: Far): void {
+    const sent = view.sent ? (JSON.parse(view.sent) as { servers: ServersState['servers'] }).servers : []
+    for (const s of there.servers) {
+      const was = sent.find((r) => r.id === s.id)
+      const own = this.link.now()?.state().servers.find((r) => r.id === s.id)
+      if (!was || !own || own.reachFrom !== env || same(s.auth, was.auth) || !same(own.auth, was.auth)) continue
+      void this.ask('servers.save', { id: s.id, patch: { auth: s.auth } }, { who: 'service' }).catch((err: unknown) => this.log(`a login was not kept: ${asServersError(err).code}`))
+    }
+  }
+
+  // ── a computer that is not home ─────────────────────────────────────────
+
+  /** `servers.far`, on the link this computer opened to its home; no other host is answered. */
+  async serveFar(from: string, params: unknown): Promise<unknown> {
+    const home = this.deps.home()
+    if (!home || home.env !== from) throw new ServersError('refused', {}, 'This computer answers its home alone.')
+    const read = FarParamsSchema.safeParse(params)
+    if (!read.success) throw new ServersError('bad-request', { detail: read.error.issues[0]?.message })
+    const args = read.data.args
+    switch (args.op) {
+      case 'asks':
+        this.asks.set(args.asks as Ask[])
+        return null
+      case 'tell':
+        this.deps.threads.wake(args.sessionId, args.line)
+        return null
+      case 'rows': {
+        // a computer that serves nothing starts nothing for it
+        if (!args.rows.servers.length && !this.link.now() && !this.link.known()) return emptyServersState(ABSENT)
+        const c = await this.link.need()
+        await c.mirror(args.rows)
+        this.sayUnsaid()
+        return c.state()
+      }
+      case 'state':
+        return (await this.link.need()).state()
+      case 'call': {
+        const { method, params: p, by } = args.call
+        const asked = requestOf(method, p)
+        if (asked.method === 'servers.service.restart' || asked.method === 'servers.terminal.attach') throw new ServersError('not-built', { what: asked.method })
+        return this.here(asked.method, asked.params as never, by)
+      }
+    }
+  }
+
+  private sayHome(push: ServicePush | { push: 'again' }): void {
+    const home = this.deps.home()
+    // a home that is away reads the whole when it is back
+    void home?.request?.('peer.servers', { op: 'said', push }).catch(() => undefined)
+  }
+  private sayUnsaid(): void {
+    const request = this.deps.home()?.request
+    if (!request) return
+    for (const push of this.unsaid.splice(0)) void request('peer.servers', { op: 'said', push }).catch(() => (this.unsaid = [...this.unsaid, push].slice(-OWED_MAX)))
+  }
+  /** Its link to home is up again. */
+  homeUp(): void {
+    this.sayUnsaid()
+  }
+
+  /** The app is about to be replaced on this computer (update.ts). */
+  endForInstall(): void {
+    this.link.endForInstall()
+  }
+
+  close(): void {
+    this.shut = true
+    this.watchers.clear()
+    this.link.close()
+  }
+}
+
+const ABSENT: ServersServiceState = { state: 'absent', why: serversWords('not-set-up'), build: null, updateWaits: false, startedAt: null }
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+
+/** A call another computer passed on, read again as a request of the contract. */
+function requestOf(method: string, params: unknown): { method: ServersMethod; params: unknown } {
+  const schema = ServersRequestSchemas.find((s) => s.shape.method.value === method)
+  if (!schema || !Object.hasOwn(SERVERS_ANSWERS, method)) throw new ServersError('bad-request', { detail: 'no such request' })
+  const read = schema.shape.params.safeParse(params)
+  if (!read.success) throw new ServersError('bad-request', { detail: read.error.issues[0]?.message })
+  return { method: method as ServersMethod, params: read.data }
+}
+
+/** Another computer's error in Servers' own words: what its service said, else that the way there failed. */
+function farError(err: unknown, name: string): ServersError {
+  const text = err instanceof Error ? err.message : String(err)
+  const own = serversErrorOf(text)
+  if (own) return new ServersError(own.code, {}, own.words)
+  if (/unknown method/i.test(text)) return new ServersError('unreachable', { on: name, detail: 'its Docket is older and knows nothing of Servers' })
+  // out already when the link went, or no answer in time: what it did there is not known
+  if (answerLost(err)) return new ServersError('dropped', {}, `The link to ${name} dropped before it answered. What this did there is not known.`)
+  return new ServersError('unreachable', { on: name, detail: err instanceof PeerOfflineError ? 'it is not connected to Docket' : text })
 }
 
 export async function handleServers(req: ClientRequest, host: ServersHost, caller: () => ServersCaller): Promise<{ handled: false } | { handled: true; result: unknown }> {
   if (!req.method.startsWith('servers.')) return { handled: false }
-  const { method, params } = req as { method: ServersMethod; params: unknown }
+  const { method, params } = req as ServersRequest
   return { handled: true, result: (await host.call(method, params, caller())) ?? null }
 }

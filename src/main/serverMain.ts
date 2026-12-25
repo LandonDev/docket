@@ -8,7 +8,10 @@ import { bootMark } from './server/boot'
 import { installsOnQuit, noteInstallOnQuit, registerUpdates, selfUpdate, setCodeStatus, updater } from './update'
 import { Keeper, seamFor, startKeeper } from './keeper'
 import { codeBoot } from './codeBoot'
-import { appRoot } from './server/appRoot'
+import { appRoot, outFile } from './server/appRoot'
+import { SERVICE_FILE } from '@shared/servers/service'
+import { serviceRuntime } from './server/servers/launch'
+import { servicePlace } from './server/servers/place'
 import { ALIAX_DATA_DIR, SHARED_ALIAX_DATA_DIR, configureAliax, upstream } from './aliax'
 import { borrowsVault } from './server/addons/addonGrants'
 import { loadEnvironment, takeIdentity } from './server/remote/environment'
@@ -144,6 +147,13 @@ export function startMain(shellHooks: ShellHooks): Promise<RunningServer> {
     // What a proof's script says there on an isolated copy (ownerKey.ts); a host on his own data has none.
     ownerKey,
     copy: !!process.env.TEMP_CODE_USER_DATA && !hisData,
+    servers: serviceRuntime({
+      place: servicePlace({ platform: process.platform, headless, hisData, userData: app.getPath('userData') }),
+      program: process.execPath,
+      args: app.isPackaged ? [] : [appRoot()],
+      file: outFile(...SERVICE_FILE.split('/')),
+      tree: codeBoot()?.running?.commit
+    }),
     // An isolated instance on the installed app's vault never removes an add-on's grant from it (addonGrants.ts).
     borrowedVault: borrowsVault({ isolated: !!process.env.TEMP_CODE_USER_DATA, prodData, vault: ALIAX_DATA_DIR, shared: SHARED_ALIAX_DATA_DIR }),
     // Counted from the code that runs, never app.getAppPath(): under a code-only update that is the
@@ -291,6 +301,7 @@ function registerWindowHandlers(): void {
     // Windows: the installer cannot replace a file a running child holds open, so "Restart to update" shuts
     // the app's work down before it starts the installer (update.ts); before-quit then has nothing left to do.
     registerUpdates({
+      endServers: () => server?.servers.endForInstall(),
       beforeInstall:
         process.platform === 'win32'
           ? () => {

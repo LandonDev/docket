@@ -147,7 +147,7 @@ export async function connectService(path: string, me: { build: string; env: str
     const mine = { protocol: SERVICE_PROTOCOL, protocolMin: SERVICE_PROTOCOL_MIN }
     welcome = ServiceWelcomeSchema.parse(await ask({ op: 'hello', hello: { ...mine, ...me } }))
     const both = agree(mine, welcome)
-    if ('tooOld' in both) throw both.tooOld === 'them' ? new ServersError('service-old') : new ServersError('failed', { what: 'Servers', detail: 'this Docket is older than the service. Update Docket' })
+    if ('tooOld' in both) throw both.tooOld === 'them' ? new ServersError('service-old') : new ServersError('service-old', {}, 'Servers is newer than this Docket. Update Docket to go on.')
     await read()
   } catch (err) {
     closed = true
@@ -183,6 +183,21 @@ export async function connectService(path: string, me: { build: string; env: str
       socket.destroy()
     }
   }
+}
+
+/** Ends a service this Docket cannot speak to: hello, then `end`, which every protocol has. False when it did not answer. */
+export async function endService(path: string, me: { build: string; env: string }): Promise<boolean> {
+  const socket = await dial(path).catch(() => null)
+  if (!socket) return false
+  socket.on('error', () => socket.destroy())
+  const mine = { protocol: SERVICE_PROTOCOL, protocolMin: SERVICE_PROTOCOL_MIN }
+  socket.write(`${JSON.stringify({ id: 1, op: 'hello', hello: { ...mine, ...me } })}\n${JSON.stringify({ id: 2, op: 'end' })}\n`)
+  return new Promise((resolve) => {
+    let text = ''
+    const late = setTimeout(() => socket.destroy(), HELLO_MS)
+    socket.on('data', (d) => (text += d.toString('utf8')))
+    socket.once('close', () => (clearTimeout(late), resolve(/"id":2,"ok":true/.test(text))))
+  })
 }
 
 /** A stream's connection as frames. What comes before anyone listens waits in the socket. */

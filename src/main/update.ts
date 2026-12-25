@@ -180,6 +180,8 @@ async function check(): Promise<UpdateStatus> {
  * then ends whatever is left. Nothing calls it on a Mac.
  */
 let beforeInstall: (() => void) | null = null
+/** On both: ends the Servers service, which runs from the program about to be replaced (server/servers/link.ts). */
+let endServers: (() => void) | null = null
 
 /**
  * Windows: end every process the app started, and anything else running out
@@ -229,6 +231,7 @@ function restartToInstall(unattended = false): void {
   if (status.latest) recordAttempt(status.latest)
   armQuit(
     () => {
+      endServers?.()
       if (process.platform === 'win32') {
         // Said before the shutdown below, which tells the keeper why: an install keeps its marker and holds its task off.
         noteLeaving('install')
@@ -617,8 +620,9 @@ function applyFeedFallback(updater: AutoUpdater): void {
   updater.setFeedURL(feed)
 }
 
-export function registerUpdates(hooks: { beforeInstall?: () => void } = {}): void {
+export function registerUpdates(hooks: { beforeInstall?: () => void; endServers?: () => void } = {}): void {
   beforeInstall = hooks.beforeInstall ?? null
+  endServers = hooks.endServers ?? null
   if (app.isPackaged) {
     const failure = detectFailedInstall()
     if (failure) status = { ...status, installFailure: failure, latest: failure.version }
