@@ -286,7 +286,7 @@ it("a Work prototype's looks are pages and pictures in its own folder, with no r
 
 it("a Work chat's spawn example is a job's mail and documents; a code chat's is mapping code", async () => {
   const { chatSpawnPrompt } = await import('./orchestration')
-  expect(chatSpawnPrompt(session('chat'))).toContain('sharpen the discussion — mapping\nexisting code, an experiment, an independent second opinion — and\n')
+  expect(chatSpawnPrompt(session('chat'))).toContain('sharpen the discussion — mapping\nexisting code, an experiment — and\n')
   const text = chatSpawnPrompt(work('chat'))
   expect(text).toContain('sharpen the discussion — reading through a long mail thread or a folder of documents, an experiment')
   expect(text).not.toContain('existing code')
@@ -350,10 +350,9 @@ it('a prototype builds looks from the design system on a scratch branch, pins th
   expect(text).not.toContain("master's board")
   // The house rules on landing, tests and docs are the build's: a project's preamble reaches a prototype too.
   expect(text).toContain('the house rules on landing, tests and docs are for the build, not for looks')
-  // It never lands, hands the pick over, and reviews only when asked.
+  // It never lands and hands the pick over; that it reviews only when asked is every thread's line (noReview.test.ts).
   expect(text).toContain('Never merge, push or open a PR from here.')
   expect(text).toContain('call build_look with it; do not build the pick here')
-  expect(text).toContain("only when the brief or the master's rules ask for one")
   // No landing note, even where the project reviews before merge.
   expect(text).not.toContain('Merging: this project reviews every merge')
   // It spawns as every code thread does.
@@ -428,7 +427,7 @@ it("every build thread's first message asks for its minutes at the end of each t
   // The brief that follows it (eta/brief.ts): with no estimator up, its three lines with no number in them.
   const first = 'Keeping your expected time true is part of this job.'
   const landing = 'After your build tasks, list the landing as a task with its minutes, as in "Land (4m)".'
-  const staged = 'After your build tasks, list each review round you expect, its fixes and the landing as tasks with minutes: "Review round 1 (10m)", "Fixes, round 1 (8m)", "Land (4m)".'
+  const staged = `${landing} If a review was asked for, list its rounds before it: "Review round 1 (10m)", "Fixes, round 1 (8m)".`
   const again = 'When scope grows, a step proves harder, findings come back or you are blocked, rename the tasks left with the minutes left and say why in your status; split a step over 30m.'
   const parent = `End a subagent's title with the minutes you expect it to take, as in "Review the payment flow (10m)".`
   setAppBridge({ port: 1, scriptPath: '/x', command: 'node', env: {} })
@@ -441,7 +440,7 @@ it("every build thread's first message asks for its minutes at the end of each t
           const text = threadPreamble(meta) ?? ''
           const where = `${provider}, ${planPath ? 'from a plan' : 'from scratch'}, ${name}`
           expect(text, where).toContain(`${line}\n${first}\n${landing}\n${again}\nA FOLLOW-UP`)
-          // In a batch it lists its review rounds too.
+          // In a batch it is told how to list a review's rounds, where one was asked for.
           expect(threadPreamble({ ...meta, masterId: 'm' } as SessionMeta) ?? '', where).toContain(`${line}\n${first}\n${staged}\n${again}\nA FOLLOW-UP`)
           // And each is told to give a subagent its minutes in the title.
           if (text.includes('spawn_agent tool')) expect(text, where).toContain(parent)

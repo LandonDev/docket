@@ -229,7 +229,7 @@ describe('asking a thread about its minutes', () => {
     const ask = askNow(b.t, b.now(12), undefined, { stages: 'rounds' })!
     expect(ask).toEqual({ why: 'stages', stages: 'rounds' })
     expect(askLine(ask)).toBe(
-      '<estimate-check>\nYour tasks name no review round and no landing. After your build tasks, add each review round you expect, its fixes and the landing as tasks with minutes, as in "Review round 1 (10m)", then carry on. Do not answer this line.\n</estimate-check>'
+      '<estimate-check>\nYour tasks do not name the landing. After your build tasks, add the landing as a task with its minutes, as in "Land (4m)", and a review\'s rounds only where one was asked for, then carry on. Do not answer this line.\n</estimate-check>'
     )
     expect(askLine({ why: 'stages', stages: 'landing' })).toBe(
       '<estimate-check>\nYour tasks do not name the landing. After your build tasks, add the landing as a task with its minutes, as in "Land (4m)", then carry on. Do not answer this line.\n</estimate-check>'

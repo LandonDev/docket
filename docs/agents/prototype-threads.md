@@ -61,8 +61,8 @@ looks that never land):
    `build_look`; it does not build the pick itself, and the host refuses
    the call until he has written in the thread (below, "Pick, then
    build").
-6. **No review unasked.** `/sol-loop` and `/council` run only when the
-   brief or the master's rules ask for one.
+6. **No review unasked**, as every thread: docs/agents/reviews.md "None
+   unless asked".
 
 On Claude the system prompt's line is `prototypeSpawnPrompt`
 (orchestration.ts): the thread builds the looks itself and may spawn one

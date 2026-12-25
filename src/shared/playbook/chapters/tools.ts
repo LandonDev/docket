@@ -23,7 +23,7 @@ End
 - batch_gate: the gate and release now, told by <batch-report>. In place of: bun run gate in your shell.
 - deploy_watch: how a box deploy ends. In place of: polling host.deployStatus.
 - merge_branch: land your own branch, for a small fix while no thread is live.
-- review_request: the host's reviewers on a branch, yours or a batch thread's (thread); review_read: one finding in full.
+- review_request: only when he asks for a review: the host's reviewers on a branch, yours or a batch thread's (thread); review_read: one finding in full.
 - archive_threads: done, all, or by id. With then: archive-children the end does it.
 
 Computers

@@ -634,7 +634,7 @@ export const TOOLS = [
   // ── reviews (src/shared/reviewTools.ts; fence.test.ts keeps these equal) ──
   {
     name: 'review_request',
-    description: "Ask the host to review your branch: a recipe's reviewers (Council by default) read it, read-only, and it answers each score and the findings. Call again after committing fixes.",
+    description: "Only when a review was asked for. Ask the host to review your branch: a recipe's reviewers (Council by default) read it, read-only, and it answers each score and the findings. Call again after committing fixes.",
     inputSchema: {
       type: 'object',
       properties: {

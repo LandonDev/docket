@@ -1474,7 +1474,8 @@ export class Etas {
    * the words are eta/brief.ts `jobBrief`): what jobs like this one have taken on its model, by stage, how many
    * landings wait now and how its model's stated minutes have run. Every number is a past range or a count, never
    * this thread's forecast, and a clause with fewer than five finished samples behind it is left out. A thread in
-   * a batch whose rule allows reviews is asked to list its rounds; any other, the landing alone.
+   * a batch whose rule allows reviews is told how to list a review's rounds, where one was asked for; any other,
+   * the landing alone.
    */
   private reviews(meta: SessionMeta): boolean {
     // The batch's review rule, where the host is given it (`reviewRule`): no rounds allowed is no review to list.
@@ -3622,7 +3623,7 @@ export class Etas {
       if (parts.length) lines.push(`For your minutes: ${parts.join('; ')}.`)
     }
     const round = this.model.read('review-round')
-    lines.push(`A review round (the read and its fixes) is about ${round && round.n >= 10 ? durationWords(round.median) : '10 min under /sol-loop, 25 under /council'}; a review runs 2 to 3 rounds in the middle, 6 at the long end. ${MASTER_GIVE} ${MASTER_AGAIN}`)
+    lines.push(`Where he asked for a review, a round (the read and its fixes) is about ${round && round.n >= 10 ? durationWords(round.median) : '10 min under /sol-loop, 25 under /council'}; a review runs 2 to 3 rounds in the middle, 6 at the long end. ${MASTER_GIVE} ${MASTER_AGAIN}`)
     return lines
   }
 

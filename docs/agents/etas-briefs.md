@@ -15,20 +15,24 @@ keeps numbers alone: no title, task name or status text enters a table.
 brief.test.ts holds them word for word and by the byte.
 
 **A build thread** (code and Work, every provider, through `threadPreamble`). After the tried sentence that
-asks for its minutes (etas.md "What a thread is told"), three lines, 611 bytes at their fullest:
+asks for its minutes (etas.md "What a thread is told"), three lines, 642 bytes at their fullest:
 
 ```
-Keeping your expected time true is part of this job. Jobs like it on your model: 41 min of work before review (15 to 118 for 8 in 10), a review round 12 min, its fixes 7, landing 4; 2 rounds are usual. 6 landings wait ahead. Your model's builds said 60 min and took 35.
-After your build tasks, list each review round you expect, its fixes and the landing as tasks with minutes: "Review round 1 (10m)", "Fixes, round 1 (8m)", "Land (4m)".
+Keeping your expected time true is part of this job. Jobs like it on your model: 41 min of work (15 to 118 for 8 in 10), landing 4. A review, where one was asked for: a round 12 min, its fixes 7, 2 rounds usual. 6 landings wait ahead. Your model's builds said 60 min and took 35.
+After your build tasks, list the landing as a task with its minutes, as in "Land (4m)". If a review was asked for, list its rounds before it: "Review round 1 (10m)", "Fixes, round 1 (8m)".
 When scope grows, a step proves harder, findings come back or you are blocked, rename the tasks left with the minutes left and say why in your status; split a step over 30m.
 ```
 
 - The first sentence always stands. Each clause after it needs five finished samples (`BRIEF_MIN`) and is left
-  out with fewer: the work before review (`phaseKey('work')`), a review round (`review-round`), its fixes
-  (`job-fix`), a landing (`landing`), the usual rounds (`job-rounds`, else the start table's), the landings at
+  out with fewer: the work before review (`phaseKey('work')`), a landing (`landing`), a review round (`review-round`), its
+  fixes (`job-fix`) and the usual rounds (`job-rounds`, else the start table's), the landings at
   the merge queue now (a count from `gateLine`, the runs labelled `land`), and how its model's builds ran: what
   builds that said an hour took, from the level of these words, else of the words before.
-- A thread that lists no rounds gets the landing alone: `After your build tasks, list the landing as a task
+- **A review is always said as a condition** ("where one was asked for"), since no thread runs one by default
+  ([reviews.md](reviews.md) "None unless asked"). Until 2026-12-24 the second line said "list each review round you
+  expect", and builds given it planned two rounds nobody had asked for ("The trial" below). The words stay version
+  4: the sentence that asks for the minutes did not change.
+- A thread told nothing of rounds gets the landing alone: `After your build tasks, list the landing as a task
   with its minutes, as in "Land (4m)".` That is a thread outside a batch, and a batch whose rule allows no
   review round. The round and rounds clauses go with it.
 - Before the estimator is up, or where it faults, the brief carries no number (`bareBrief`).
@@ -54,8 +58,8 @@ the estimator there.
 **A master.** `plan_threads` answers with whole jobs by model, once five have finished
 (`job/<type>/<family>`, the three models with the most): `An implementation job on Opus took 44 min from start
 to landing in the middle (30 to 110), with 2 returns.` Before that, the old line of how threads of the type
-worked. It ends: `Give each thread the whole job's minutes, rounds and landing in them. Call again the moment
-a thread is added, sent back or dropped, and say why in your status.` The last sentence is said once more, in
+worked. It ends: `Give each thread the whole job's minutes, landing and any review he asked for in them. Call again
+the moment a thread is added, sent back or dropped, and say why in your status.` The last sentence is said once more, in
 the next report, after a thread is added or sent back (`linesFor`).
 
 ## The staged plan
@@ -123,6 +127,6 @@ Two runs show the words can be followed, not how often: the report above counts 
 ## Bytes
 
 A first message with the brief at its fullest, measured by `src/main/server/promptBudget.test.ts` against
-`src/shared/promptBudget.ts`: Codex build 5,126 of 5,632 (raised once from 5,120), Claude build 8,852 of 9,740,
+`src/shared/promptBudget.ts`: Codex build 5,328 of 5,632 (2026-12-24), Claude build 6,254 of 6,860,
 a subagent's line 247 of 320 with four-digit minutes. [prompt-overhead.md](prompt-overhead.md) "The brief on
 expected time" has the before and after.

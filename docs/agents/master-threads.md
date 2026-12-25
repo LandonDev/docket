@@ -1034,7 +1034,9 @@ this is the short one.
     block it was stamped with, and an edit made meanwhile is read after that
     block and before the task (`sinceStamp`), never ahead of it. The review
     line always opens "Reviews (/council, /sol-loop)": the review skills
-    read the pass scores and the round cap from a line that starts so. A
+    read the pass scores and the round cap from a line that starts so. It
+    says no review runs unless one was asked for (`NO_REVIEW`), then the bar
+    for one that was. A
     rule that names a kind of review (`review.recipe`, one of his kinds in
     docs/agents/reviews.md) says it next ("the kind of review is Screens");
     `review.start` (`rest` or `asked`) says when a build's review starts.

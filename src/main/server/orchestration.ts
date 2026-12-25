@@ -51,7 +51,7 @@ import {
   withProbedDefaults,
   type OrchestrationRules
 } from '@shared/rules'
-import type { RolePick } from '@shared/standingRules'
+import { NO_REVIEW, REVIEWS_OPEN, type RolePick } from '@shared/standingRules'
 import { steerNote } from '@shared/threadWord'
 import type { EventRow, SessionMeta } from '@shared/events'
 import { lookLetter, looksOfRound, newestRound, showingCount, type LooksDoc } from '@shared/looks'
@@ -2206,6 +2206,17 @@ export function quietAway(id: string): boolean {
   return registry?.quietAway?.(id) ?? false
 }
 
+/**
+ * The sentence that no review runs unless one was asked for (standingRules.ts `NO_REVIEW`), for a thread that has not
+ * read it: '' where its batch's rules, or his playbook page on a top master, already say how reviews go. Claude reads
+ * it in `mechanicsFor`, every other harness in its first message (threads.ts `appToolsNote`).
+ */
+export function noReviewFor(session: SessionMeta): string {
+  const live = registry?.get(session.id) ?? session
+  const heard = registry?.masterRules?.saysReviews(live) || (isMasterSession(live) && registry?.playbookBlockFor?.(live).includes(REVIEWS_OPEN))
+  return heard ? '' : NO_REVIEW
+}
+
 /** The mechanics a session is prompted with: the spawn toolset, and for its
  *  project's master the master block first, so "real threads for real work"
  *  is read before the subagent tools. */
@@ -2217,7 +2228,8 @@ export function mechanicsFor(session: SessionMeta): string {
   const role = policyRole(session)
   // His Routing table reaches every spawner, but only once he saved one: the built-in rows name older models.
   const routing = saved ? `\n\n${routingText(rules, role)}` : ''
-  const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session), session.provider)}\n\n${awayMechanics(awayNow(session), isMasterSession(session), quietAway(session.id))}${computer ? `\n\n${computer}` : ''}${routing}`
+  const review = noReviewFor(session)
+  const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session), session.provider)}\n\n${awayMechanics(awayNow(session), isMasterSession(session), quietAway(session.id))}${review ? `\n\n${review}` : ''}${computer ? `\n\n${computer}` : ''}${routing}`
   return isMasterSession(session) ? `${masterMechanicsFor(session)}\n\n${base}` : base
 }
 
@@ -2243,8 +2255,8 @@ export function implementerSpawnPrompt(session: SessionMeta): string {
   return `${mechanicsFor(session)}
 
 You are the implementer, not a conductor: do the work yourself by default.
-Spawn subagents when it genuinely helps — parallel mechanical work, an
-independent review, a second opinion — and supervise what you spawn.`
+Spawn subagents when it genuinely helps, as with parallel mechanical
+work, and supervise what you spawn.`
 }
 
 /** Mechanics for prototype threads (docs/agents/prototype-threads.md): the
@@ -2275,7 +2287,7 @@ export function chatSpawnPrompt(session: SessionMeta): string {
   return `${mechanicsFor(session)}
 
 This is a conversation thread: think with the user by default. Spawn
-subagents when concrete work would sharpen the discussion — ${example}, an experiment, an independent second opinion — and
+subagents when concrete work would sharpen the discussion — ${example}, an experiment — and
 supervise what you spawn while the conversation continues.`
 }
 
@@ -2285,8 +2297,7 @@ export function planningSpawnPrompt(session: SessionMeta): string {
 
 This is a PLANNING thread: your deliverable is the plan document, and
 subagents exist to feed it. Spawn explorers to map code and gather
-context in parallel, or a reviewer for an independent read on an
-approach — never implementers: nothing gets built from this thread, and
+context in parallel, never implementers: nothing gets built from this thread, and
 no subagent writes anything beyond notes. Fold what they find into the
 plan as their reports land.`
 }
@@ -2302,8 +2313,7 @@ This is a PROJECT PLAN thread: your deliverable is the plan document of
 the whole job (Goals, Current state, Milestones, Risks, Open questions),
 and subagents exist to survey the job for it. Spawn explorers to read its
 mail, its documents and the open work in parallel — one per area, each
-with a self-contained brief — or a reviewer for an independent read on a
-milestone split. Never implementers: nothing gets made from this thread,
+with a self-contained brief. Never implementers: nothing gets made from this thread,
 no subagent writes anything beyond notes, and no thread of any type is
 started from here. Fold what they find into the plan as their reports
 land.`
@@ -2313,8 +2323,7 @@ This is a PROJECT PLAN thread: your deliverable is the project plan
 document (Goals, Current state, Milestones, Risks, Open questions), and
 subagents exist to survey the project for it. Spawn explorers to map the
 codebase, the docs and the open work in parallel — one per area, each
-with a self-contained brief — or a reviewer for an independent read on a
-milestone split. Never implementers: nothing gets built from this thread,
+with a self-contained brief. Never implementers: nothing gets built from this thread,
 no subagent writes anything beyond notes, and no thread of any type is
 started from here. Fold what they find into the plan as their reports
 land.`

@@ -128,7 +128,7 @@ describe('the proof', () => {
     const seen = harnessText(child.threadId)
     expect(seen).toContain(`${PREAMBLE_HEADING}\n\n${stamp.text}\n\n${TASK_HEADING}\n\nbuild it`)
     expect(seen).toContain("- Models for a thread or subagent you start, where your tools offer the row's model: planner claude-fable-5-2 high 1M; implementer claude-opus-5-5 high 1M.")
-    expect(seen).toContain('- Reviews (/council, /sol-loop), when your brief asks for one: pass when each reviewer it has reaches its score, Opus 9 and Sol 8; stop after 2 rounds')
+    expect(seen).toContain('- Reviews (/council, /sol-loop), review_request and reviewer agents: none unless the person, a standing rule, your brief, another thread or a skill you follow asks for one. If so: pass when each reviewer it has reaches its score, Opus 9 and Sol 8; stop after 2 rounds')
     expect(seen).toContain('- Skip Muse in council.')
     // A planner takes its own row.
     const plan = await start(m, { threadType: 'planning', title: 'Plan' })

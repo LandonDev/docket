@@ -9,7 +9,7 @@ export const REVIEW_READ_TOOL = 'review_read'
 export const REPORT_REVIEW_TOOL = 'report_review'
 
 export const REVIEW_REQUEST_DESCRIPTION =
-  "Ask the host to review your branch: a recipe's reviewers (Council by default) read it, read-only, and it answers each score and the findings. Call again after committing fixes."
+  "Only when a review was asked for. Ask the host to review your branch: a recipe's reviewers (Council by default) read it, read-only, and it answers each score and the findings. Call again after committing fixes."
 export const REVIEW_REQUEST_PARAMS = {
   recipe: 'Recipe name; default Council.',
   kind: 'Kind of work; else read from the paths.',

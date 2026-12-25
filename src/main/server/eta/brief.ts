@@ -20,7 +20,7 @@ export interface Span {
 }
 
 export interface JobFacts {
-  /** whether it lists review rounds: a batch thread whose rule allows reviews */
+  /** whether it hears of review rounds, always as "where one was asked for": a batch thread whose rule allows reviews */
   reviews: boolean
   /** the work before the first sign of a review, of jobs like it on its model */
   work?: Span | null
@@ -37,8 +37,9 @@ export interface JobFacts {
 }
 
 const FIRST = 'Keeping your expected time true is part of this job.'
-const STAGED = 'After your build tasks, list each review round you expect, its fixes and the landing as tasks with minutes: "Review round 1 (10m)", "Fixes, round 1 (8m)", "Land (4m)".'
 const LANDING_ONLY = 'After your build tasks, list the landing as a task with its minutes, as in "Land (4m)".'
+// Said as a condition: no thread runs a review by default, and a plain "list each review round" had them run two.
+const STAGED = `${LANDING_ONLY} If a review was asked for, list its rounds before it: "Review round 1 (10m)", "Fixes, round 1 (8m)".`
 const RESTATE = 'When scope grows, a step proves harder, findings come back or you are blocked, rename the tasks left with the minutes left and say why in your status; split a step over 30m.'
 
 const span = (s: Span): string => `(${s.low} to ${s.high} for 8 in 10)`
@@ -46,18 +47,14 @@ const span = (s: Span): string => `(${s.low} to ${s.high} for 8 in 10)`
 /** The three lines that follow the sentence asking a build for its minutes. */
 export function jobBrief(f: JobFacts): string {
   const parts: string[] = []
-  if (f.work) parts.push(`${f.work.middle} min of work${f.reviews ? ' before review' : ''} ${span(f.work)}`)
-  if (f.reviews && f.round) {
-    parts.push(`a review round ${f.round} min`)
-    if (f.fixes) parts.push(`its fixes ${f.fixes}`)
-  }
+  if (f.work) parts.push(`${f.work.middle} min of work ${span(f.work)}`)
   // A landing after another length is a bare number, as the fixes are.
   if (f.landing) parts.push(`landing ${f.landing}${parts.length ? '' : ' min'}`)
-  const rounds = f.reviews && f.rounds ? (f.rounds === 1 ? '1 round is usual' : `${f.rounds} rounds are usual`) : ''
-  const like = parts.length ? ` Jobs like it on your model: ${parts.join(', ')}${rounds ? `; ${rounds}` : ''}.` : rounds ? ` For jobs like it on your model, ${rounds}.` : ''
+  const like = parts.length ? ` Jobs like it on your model: ${parts.join(', ')}.` : ''
+  const round = f.reviews && f.round ? ` A review, where one was asked for: a round ${f.round} min${f.fixes ? `, its fixes ${f.fixes}` : ''}${f.rounds ? `, ${f.rounds} round${f.rounds === 1 ? '' : 's'} usual` : ''}.` : ''
   const ahead = f.ahead ? ` ${f.ahead === 1 ? '1 landing waits' : `${f.ahead} landings wait`} ahead.` : ''
   const level = f.level ? ` Your model's builds said ${f.level.said} min and took ${f.level.took}.` : ''
-  return `${FIRST}${like}${ahead}${level}\n${f.reviews ? STAGED : LANDING_ONLY}\n${RESTATE}`
+  return `${FIRST}${like}${round}${ahead}${level}\n${f.reviews ? STAGED : LANDING_ONLY}\n${RESTATE}`
 }
 
 /** The brief with no number in it: what a thread gets before the estimator is up or where it faults. */
@@ -95,6 +92,6 @@ export function classLine(f: { type: string; family: string; job: Span; returns?
 }
 
 /** What a master is asked for beside the class lines. */
-export const MASTER_GIVE = "Give each thread the whole job's minutes, rounds and landing in them."
+export const MASTER_GIVE = "Give each thread the whole job's minutes, landing and any review he asked for in them."
 /** When a master states its plan again: the end of `plan_threads`' answer, and of a report of a thread sent back or added. */
 export const MASTER_AGAIN = 'Call again the moment a thread is added, sent back or dropped, and say why in your status.'

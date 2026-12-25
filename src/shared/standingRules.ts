@@ -346,12 +346,19 @@ const rounds = (n: number): string => `${n} round${n === 1 ? '' : 's'}`
 
 type Part = 'recipe' | 'review' | 'tests' | 'ask'
 
+/** How every review line opens: the review skills read the pass scores and the round cap from a line that starts so. */
+export const REVIEWS_OPEN = 'Reviews (/council, /sol-loop)'
+/**
+ * No review runs unless one was asked for. Every thread reads this once: a batch thread at the head of its rules'
+ * review line, any other in its mechanics (orchestration.ts `noReviewFor`).
+ */
+export const NO_REVIEW = `${REVIEWS_OPEN}, review_request and reviewer agents: none unless the person, a standing rule, your brief, another thread or a skill you follow asks for one.`
+
 /**
  * Each rule as the sentence a thread reads; a Work thread has no reviews or
  * tests to be told about. `whole` marks the recipe as the full list now (a
  * change: a role it no longer names has no row). The review line keeps its
- * opening words, "Reviews (/council, /sol-loop)": the review skills read
- * the pass scores and the round cap from a line that starts so.
+ * opening words (`REVIEWS_OPEN`).
  */
 export function standingSentences(rules: EffectiveRules, work: boolean, whole = false): Partial<Record<Part, string>> {
   const rows = RULE_ROLES.filter((r) => rules.recipe[r]).map((r) => `${ROLE_LABEL[r].toLowerCase()} ${pickWords(rules.recipe[r]!)}`)
@@ -364,8 +371,8 @@ export function standingSentences(rules: EffectiveRules, work: boolean, whole = 
       : {
           review:
             rules.review.rounds === 0
-              ? 'Reviews (/council, /sol-loop) or any other review: skip them, even where your brief asks for one.'
-              : `Reviews (/council, /sol-loop), when your brief asks for one: ${rules.review.recipe ? `the kind of review is ${rules.review.recipe}; ` : ''}pass when each reviewer it has reaches its score, Opus ${score(rules.review.opus)} and Sol ${score(rules.review.sol)}; stop after ${rounds(rules.review.rounds)} and say what is left in your final message.`,
+              ? `${REVIEWS_OPEN} or any other review: skip them, even where your brief asks for one.`
+              : `${NO_REVIEW} If so: ${rules.review.recipe ? `the kind of review is ${rules.review.recipe}; ` : ''}pass when each reviewer it has reaches its score, Opus ${score(rules.review.opus)} and Sol ${score(rules.review.sol)}; stop after ${rounds(rules.review.rounds)} and say what is left in your final message.`,
           tests: rules.tests === 'suite' ? 'Tests: run the whole suite before you land.' : 'Tests: run the ones you wrote or touched, not the whole suite.'
         }),
     ask:

@@ -177,7 +177,7 @@ const WHY: Record<AskWhy, (ask: Ask) => string> = {
   findings: () => 'Review findings came back.',
   scope: () => 'New instructions arrived.',
   resumed: (a) => `You were stopped for ${minutes(a.off ?? 0)} min and are back.`,
-  stages: (a) => (a.stages === 'landing' ? 'Your tasks do not name the landing.' : 'Your tasks name no review round and no landing.')
+  stages: () => 'Your tasks do not name the landing.'
 }
 
 /**
@@ -197,7 +197,7 @@ export function askLine(ask: Ask): string {
       : ask.why === 'stages'
         ? ask.stages === 'landing'
           ? 'After your build tasks, add the landing as a task with its minutes, as in "Land (4m)", then carry on.'
-          : 'After your build tasks, add each review round you expect, its fixes and the landing as tasks with minutes, as in "Review round 1 (10m)", then carry on.'
+          : 'After your build tasks, add the landing as a task with its minutes, as in "Land (4m)", and a review\'s rounds only where one was asked for, then carry on.'
         : 'If what is left has changed, rename the tasks left with the minutes left now, as in "Fix the parser (4m left)", and say why in your status. If your minutes still hold, change nothing.'
   return `<estimate-check>\n${WHY[ask.why](ask)} ${what} Do not answer this line.\n</estimate-check>`
 }

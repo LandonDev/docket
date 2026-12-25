@@ -221,7 +221,7 @@ describe('the block a thread reads', () => {
     expect(block.startsWith(`${STANDING_HEADING}\n\n`)).toBe(true)
     expect(block).toContain("never copy them into a brief")
     expect(block).toContain("- Models for a thread or subagent you start, where your tools offer the row's model: planner claude-fable-5-2 high 1M; implementer claude-opus-5-5 high 1M; mac and computer use gpt-6.2-sol high. Name another only when your brief does; never start a thread only to match a row.")
-    expect(block).toContain('- Reviews (/council, /sol-loop), when your brief asks for one: pass when each reviewer it has reaches its score, Opus 9 and Sol 8; stop after 2 rounds and say what is left in your final message.')
+    expect(block).toContain('- Reviews (/council, /sol-loop), review_request and reviewer agents: none unless the person, a standing rule, your brief, another thread or a skill you follow asks for one. If so: pass when each reviewer it has reaches its score, Opus 9 and Sol 8; stop after 2 rounds and say what is left in your final message.')
     expect(block).toContain('- Tests: run the ones you wrote or touched, not the whole suite.')
     expect(block).toContain('- Questions: ask the person no questions; make the choice you would have asked about and record it with note_decision.')
     expect(block.trimEnd().endsWith('- Never use Linear tools.')).toBe(true)
@@ -279,7 +279,7 @@ describe('the line a running thread hears', () => {
   it('names only what changed, as it now reads', () => {
     const after = { ...before, review: { opus: 9, sol: 8, rounds: 3 } }
     const line = changeLine(before, after)
-    expect(line).toBe("<master-rules>\nThe master's standing rules changed. From here on:\n- Reviews (/council, /sol-loop), when your brief asks for one: pass when each reviewer it has reaches its score, Opus 9 and Sol 8; stop after 3 rounds and say what is left in your final message.\n</master-rules>")
+    expect(line).toBe("<master-rules>\nThe master's standing rules changed. From here on:\n- Reviews (/council, /sol-loop), review_request and reviewer agents: none unless the person, a standing rule, your brief, another thread or a skill you follow asks for one. If so: pass when each reviewer it has reaches its score, Opus 9 and Sol 8; stop after 3 rounds and say what is left in your final message.\n</master-rules>")
   })
 
   it('names a new line and a dropped one', () => {
@@ -386,7 +386,7 @@ describe('a kind of review in the standing rule (shared/reviewBook.ts)', () => {
 
   it('tells a thread the kind after the words the review skills read by, and the line names it', () => {
     const rules: EffectiveRules = { ...DEFAULT_STANDING, review: { ...DEFAULT_STANDING.review, recipe: 'Screens' } }
-    expect(standingBlock(rules)).toContain('\n- Reviews (/council, /sol-loop), when your brief asks for one: the kind of review is Screens; pass when')
+    expect(standingBlock(rules)).toContain('\n- Reviews (/council, /sol-loop), review_request and reviewer agents: none unless the person, a standing rule, your brief, another thread or a skill you follow asks for one. If so: the kind of review is Screens; pass when')
     expect(standingLine(rules)).toContain('review Screens, Opus 9 and Sol 8, 2 rounds')
     expect(changeLine(DEFAULT_STANDING, rules)).toContain('the kind of review is Screens')
   })
