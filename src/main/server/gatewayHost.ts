@@ -2,6 +2,7 @@ import { claim, isLive, readMarker, release, watchMarker, type ForwardHooks, typ
 import type { GatewayTimings } from '@shared/contract'
 import { PROVIDER_OF } from '@shared/accounts'
 import { setCodexCaCertificate } from './drivers/binaries'
+import { personsDesktop } from '../headless'
 import { GatewayCore, OWNER, type ControlPlane, type RoutingHooks } from './gatewayCore'
 import { InProcessControl } from './gatewayControl'
 import { answer, Calls, WireGone, type AccountsState, type ChildCall, type ChildEvent, type HeldThread, type MainCall, type OutMark, type StartState, type Wire, type WireMessage } from './gatewayWire'
@@ -120,12 +121,15 @@ function deferred(): Deferred {
 }
 
 /** The seams as this process honours them: the fake provider and the owner role for isolated instances only. */
-export function seamsFromEnv(env: NodeJS.ProcessEnv = process.env): StartState['seams'] {
+export function seamsFromEnv(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): StartState['seams'] {
   const isolated = !!env.TEMP_CODE_USER_DATA
+  const fakeProviders = (isolated && env.TEMP_CODE_FAKE_PROVIDERS) || null
   return {
     trace: env.TEMP_CODE_GATEWAY_TRACE === '1',
     shape: shapeEnabled(env),
-    fakeProviders: (isolated && env.TEMP_CODE_FAKE_PROVIDERS) || null,
+    fakeProviders,
+    // Never on a server host: its line is fast, and the CPU costs more than the bytes. A stand-in provider reads plain bodies.
+    gzip: personsDesktop(env, platform) && !fakeProviders && env.TEMP_CODE_UPSTREAM_GZIP !== '0',
     role: isolated && env.TEMP_CODE_GATEWAY_ROLE === 'owner' ? 'owner' : null
   }
 }

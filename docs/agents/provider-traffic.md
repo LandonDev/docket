@@ -1669,6 +1669,20 @@ routed to (aliax-core's `forward`). Two listeners:
   when its running calls have ended.
   A stream the server refused and reset is destroyed by us: Node leaves it,
   and its body, in memory.
+- Large bodies go to api.anthropic.com as gzip (gzipBodies.ts, 64 kB and up,
+  level 1, off the main thread): the CLI does it by itself on a direct
+  connection and leaves it out behind a proxy, which the gateway is. It is
+  the last step before the pool, so the model scan, a replay and every log
+  keep the plain bytes, and a body in an encoding of its own stays as it
+  is. When the API refuses the encoding, that body goes again plain, once,
+  and all go plain until a restart, with one log line. Until a first gzip
+  body has a 2xx, any 400, 403 or 415 may be that refusal: the body goes
+  again plain once, and gzip stops only if the plain one passes. After it,
+  only the API's known words count, and no other error sends anything
+  again. On for a person's Mac or PC (`personsDesktop`), never on
+  the box; `TEMP_CODE_UPSTREAM_GZIP=0` is off everywhere. One log line in
+  ten minutes: `gzip: N bodies, X -> Y MB`. Not tried against the real API
+  before it shipped.
 - Deadlines (S7 of the stability sweep): a gateway control call (the
   child asking main for a credential, an account) times out at 30 s
   (gatewayWire.ts `GatewayControlTimeout`; a credential miss is
