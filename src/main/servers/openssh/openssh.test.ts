@@ -205,6 +205,20 @@ describe.skipIf(!hasSshd)("a server through the system's ssh", () => {
     await until(() => processes(s.port).length === 0, 8000)
   })
 
+  it('signs in with the key a Match names for that host, straight and through another server', async () => {
+    const [s, hop] = [await sshd(), await sshd()]
+    const pub = readFileSync(`${home.key('my work')}.pub`, 'utf8')
+    for (const x of [s, hop]) x.allow(pub)
+    // with an address or a login given beside the name, neither Match would hold any more
+    const match = (name: string, x: TestSshd): string => `Match host ${name}\n  HostName 127.0.0.1\n  Port ${x.port}\n  User ${x.user}\n  IdentityFile "~/.ssh/my work"\n`
+    home.put('config', match('web', s) + match('hop', hop))
+    const r = rig()
+    const at = await add(r, 'hop', hop, { auth: { by: 'openssh', configHost: 'hop' } })
+    const web = await add(r, 'web', s, { auth: { by: 'openssh', configHost: 'web' } })
+    const far = await add(r, 'far', s, { auth: { by: 'openssh', configHost: 'web' }, via: at.id })
+    for (const { id } of [at, web, far]) expect((await r.call('servers.test', { id })).error).toBeNull()
+  })
+
   it('takes a certificate of an authority the server trusts, by a password row that never named one', async () => {
     const s = await sshd({ config: [`TrustedUserCAKeys ${home.key('ca')}.pub`] })
     home.certify(`${home.ssh}/ca`, home.key('id_ed25519'), s.user)

@@ -10,7 +10,7 @@ import { ServersError } from '@shared/servers/words'
 import type { OfferedKey } from '../engine/ssh'
 import { keySocket, lentSocket } from './agentSocket'
 import { askpass, type SshAnswer, type SshQuestion } from './askpass'
-import { configArgs, expand, hasSshHome, lastWords, ownKeys, resolveHost, sshEnv, sshHome, sshProgram, type SshHome } from './config'
+import { configArgs, expand, hasSshHome, lastWords, ownKeys, resolveHost, sshEnv, sshHome, sshProgram, type Resolved, type SshHome } from './config'
 import { eachClient } from './each'
 import { muxClient } from './mux'
 
@@ -124,11 +124,21 @@ export interface SshRun {
   dir: string
 }
 
-/** ssh's own options for a connection Docket holds: the config's are kept but for what Docket does itself. */
-function optionsOf(o: OpensshSignIn, dir: string, at: { host: string; port: number; lend: string | null; agent: string | null }): string[] {
+/**
+ * ssh's own options for a connection Docket holds: the config's are kept but for what Docket does itself. An address,
+ * port or login the config names by itself is not named again: with `HostName` or `-l` given, a `Match host` or `Match
+ * user` that sets the key is judged by that one, and may match no more. Where it must be another, the keys come along.
+ */
+function optionsOf(o: OpensshSignIn, dir: string, at: { host: string; port: number; lend: string | null; agent: string | null; own: Resolved | null; home: SshHome }): string[] {
   const kept = o.keyType === 'ssh-rsa' ? 'rsa-sha2-512,rsa-sha2-256' : o.keyType
+  const says = (name: string): string => at.own?.get(name)?.[0]?.toLowerCase() ?? ''
+  const same = { host: says('hostname') === at.host.toLowerCase(), port: says('port') === String(at.port), user: at.own?.get('user')?.[0] === o.user }
+  const moved = at.own && !(same.host && same.port && same.user)
+  const there = (name: string): string[] => (at.own?.get(name) ?? []).map((v) => expand(v, at.home))
+  const files = (name: string): string[] => there(name.toLowerCase()).filter((f) => existsSync(f) || existsSync(`${f}.pub`)).map((f) => `${name}="${f}"`)
+  const keys = moved ? [...files('IdentityFile'), ...files('CertificateFile'), ...(at.agent ? [] : there('identityagent').map((a) => `IdentityAgent="${a}"`))].flatMap((k) => ['-o', k]) : []
   const set: Record<string, string | null> = {
-    HostName: at.host,
+    HostName: same.host ? null : at.host,
     HostKeyAlias: aliasOf(o.id),
     HostKeyAlgorithms: kept ? `^${kept}` : null,
     // new for each sign-in, so its key is always asked about; ssh writes there the one that was let stand
@@ -154,7 +164,7 @@ function optionsOf(o: OpensshSignIn, dir: string, at: { host: string; port: numb
     ...(o.key ? { IdentityFile: 'none' } : {}),
     ...(o.keysOnly || o.key ? { PreferredAuthentications: 'publickey' } : {})
   }
-  return [...Object.entries(set).flatMap(([k, v]) => (v === null ? [] : ['-o', `${k}=${v}`])), '-l', o.user, '-p', String(at.port)]
+  return [...Object.entries(set).flatMap(([k, v]) => (v === null ? [] : ['-o', `${k}=${v}`])), ...keys, ...(same.user ? [] : ['-l', o.user]), ...(same.port ? [] : ['-p', String(at.port)])]
 }
 export const aliasOf = (id: string): string => `docket-${id}`
 export const knownIn = (dir: string): string => join(dir, 'known')
@@ -194,8 +204,9 @@ export async function opensshSignIn(o: OpensshSignIn): Promise<OpensshClient> {
     const asked = agent ?? (lend && !(await hasAgent(o.configHost ?? o.host, home, dir)) ? lend : null)
     const at = o.through ? { host: '127.0.0.1', port: await wayOf(o.through, stops, apart) } : { host: o.host.replace(/^\[(.*)\]$/, '$1'), port: o.port }
     const target = o.configHost ?? at.host
+    const own = o.configHost && !o.key ? await resolveHost(o.configHost, home, dir).catch(() => null) : null
     const program = sshProgram({ securityKey: await wantsUsbKey(target, home, dir) })
-    const run: SshRun = { program, args: [...configArgs(home, dir, program), ...optionsOf(o, dir, { ...at, lend, agent: asked })], target, env: sshEnv(home), dir }
+    const run: SshRun = { program, args: [...configArgs(home, dir, program), ...optionsOf(o, dir, { ...at, lend, agent: asked, own, home })], target, env: sshEnv(home), dir }
     const made = apart ? { client: await eachClient(o, run), asked: false } : await shared(o, run)
     for (const blob of readKnownBy(dir, o.id)) o.known?.(blob)
     if (lender) made.client.once('close', lender.stop)
