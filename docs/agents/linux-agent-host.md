@@ -610,7 +610,10 @@
 - Backups: restic to R2 bucket `tempcode-backups`, repo `box` from
   `box-backup.timer` (SQLite snapshotted with VACUUM INTO, never the live
   files) and repo `mac` from the launchd agent `dev.landon.tempcode.backup`
-  (scripts/mac/backup.sh). Secrets are Keychain items `tempcode-restic` and
+  (scripts/mac/backup.sh). The copy before each update keeps the archive as
+  last night's file and the threads changed since (sqlite-snapshot.sh);
+  `box-sqlite-restore` puts them together, and a new table in the archive must
+  be named there (docs/box.md "The copy before an update"). Secrets are Keychain items `tempcode-restic` and
   `tempcode-r2-backups`, never files in this repo. docs/box.md "Backups".
 - Ready for work on the box's page (several-computers.md "Ready for work", the `box` rows of
   src/shared/readiness.ts): the service and its restart rule, cloudflared, free disk, the slice's memory and tasks

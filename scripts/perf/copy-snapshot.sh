@@ -13,16 +13,19 @@ case "$dst" in /srv/agents/tmp/*|/tmp/*) ;; *) echo "the scratch dir must be und
 mkdir -p "$dst"; chmod 700 "$dst"
 piece=64   # blocks of 16M: one GiB
 for name in docket.db docket-cold.db stats.db; do
-  [ -f "$src/$name" ] || continue
-  size=$(stat -c %s "$src/$name"); blocks=$(( (size + 16777215) / 16777216 ))
+  from=$src/$name
+  [ -f "$from" ] || from=${from%.db}.nightly.db   # the archive as last night's file, with its changed threads beside it
+  [ -f "$from" ] || continue
+  size=$(stat -c %s "$from"); blocks=$(( (size + 16777215) / 16777216 ))
   echo "copy $name: $size bytes"
   at=0
   while [ "$at" -lt "$blocks" ]; do
-    dd if="$src/$name" of="$dst/$name" bs=16M skip="$at" seek="$at" count="$piece" iflag=direct oflag=direct conv=notrunc status=none
+    dd if="$from" of="$dst/$name" bs=16M skip="$at" seek="$at" count="$piece" iflag=direct oflag=direct conv=notrunc status=none
     at=$(( at + piece ))
     sleep 1
   done
   [ "$(stat -c %s "$dst/$name")" = "$size" ] || { echo "$name: the copy's size differs" >&2; exit 1; }
 done
 chmod 600 "$dst"/*.db
+python3 "$(dirname "$0")/../box/sqlite-restore.py" --in-place "$src" "$dst"
 echo "copied $(basename "$src") to $dst"

@@ -248,7 +248,8 @@ alone cannot read them.
   `VACUUM INTO` as the agents user into `/srv/agents/backups/sqlite` (the live
   database files are excluded; a mid-write copy is worthless), writes a
   `manifest.json` alongside them with a generation id, schema counts and all
-  table counts, backs up `/srv/agents`, `/srv/prod` and `/etc` with `/etc/restic/excludes`, keeps
+  table counts, backs up `/srv/agents`, `/srv/prod` and `/etc` with `/etc/restic/excludes` (which leaves out
+  the copies made before each update), keeps
   7 daily / 4 weekly / 6 monthly, prunes, and runs `restic check`.
 - Postgres dumps come from `prod-postgres-backup.timer` (03:20) into
   `/srv/prod/backups/postgres`; the restic run picks them up.
@@ -6083,9 +6084,9 @@ The launcher also refuses an older version after trial: a stale GitHub master
 cannot silently replace a newer local deployment. Publish the green master
 through the project's normal flow, or use the bundle commands below.
 
-After trial success, the launcher takes `VACUUM INTO` snapshots of every live
-SQLite database as agents, checks them, and keeps the last three complete
-snapshot directories under `/srv/agents/backups/pre-update`. Each database
+After trial success, the launcher copies every live SQLite database as agents,
+checks the copies, and keeps the last three complete snapshot directories under
+`/srv/agents/backups/pre-update` ("The copy before an update" below). Each database
 has its own consistent read transaction; the daily backup and restore drill
 share the backup lock, held through the restart and health checks. It atomically points `previous` at the old build,
 then `current` at the new build, and restarts `temp-code.service`. It repeats
@@ -6113,6 +6114,45 @@ If a future change drops, renames or rewrites existing data, stop using this
 assumption: require a migration compatibility check before deployment, drain
 writers, and define and test a database restore or reverse migration before
 allowing the new binary to commit. Never restore SQLite over a running host.
+
+#### The copy before an update
+
+`docket.db` and `stats.db` are whole (`VACUUM INTO`). The archive,
+`docket-cold.db`, is nine tenths of the bytes and changes little in a day, so
+the copy holds two files for it (scripts/box/sqlite-snapshot.sh):
+
+- `docket-cold.nightly.db`: a hard link to last night's file in
+  `/srv/agents/backups/sqlite`. It takes no space while that night is the newest,
+  and the copy still has it after the next night replaces the folder.
+- `docket-cold.changes.db`: every archived thread whose rows are not the ones in
+  the nightly file, whole, with its search text, and the list of threads that
+  left the archive. A thread is compared by its row count, seqs and rowids, read
+  from the primary key's index alone.
+
+"Every rowid above the nightly's last" would not do: a reopened thread's rows
+leave the archive, and SQLite gives their rowids to the next thread archived.
+The compare rests on a row never changing once written. The one exception in the
+app is the time of a status row that shares its time with another
+(`settleStatusTimes` in db.ts): a restore may give back the older time, and the
+app settles it again when it reads the thread.
+
+The archive is copied whole when there is no nightly copy under 26 hours old,
+when its tables or columns are not the nightly's, or when it holds a table the
+script does not know: name a new archive table in the script's `ARCHIVE` and
+carry its rows, or every update writes the whole file again
+(scripts/box/sqliteSnapshot.test.ts fails first). A build that rewrites archived
+rows in place must force a whole copy too.
+
+Restore, with the service stopped and never over live data:
+
+```sh
+sudo -u agents box-sqlite-restore /srv/agents/backups/pre-update/<copy> /srv/agents/backups/restored
+```
+
+It puts the archive together, checks every thread's row count and seqs against
+the copy, runs `quick_check`, and leaves whole databases in the new folder. The
+nightly run does not upload `pre-update` (its own whole copy goes up), so
+these copies are on this machine alone.
 
 Install or refresh launcher files without deploying:
 
