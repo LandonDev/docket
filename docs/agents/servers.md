@@ -506,6 +506,7 @@ them. Distances come from `delayProxy`.
 | Docket's main loop | no SSH, no file bytes in memory beyond a stream's window | |
 | the service's memory | 90 MB, and 6 MB a terminal at rest with a full scrollback | 83 to 86 MB with nothing open, at a load of 45 to 50; 78 on a quiet box. 1.9 MB a terminal of 120 columns with 5,000 lines, 8.9 before its lines were packed. The budget was 80, set before the service was built. Node alone takes 43; ssh2, the database, the headless xterm and the code are the rest, and none of them can be left out while the service waits for a call |
 | a key to the screen in Chrome, near | a frame, 17 ms | 3.6 ms at the median, 17 at the 95th centile; 28 and 36 before the cursor blinked by a timer |
+| the same, ten others printing without end beside it | 50 ms | 27 ms at the median, 36 at the 95th centile; 32 and 260 before the others kept out of its way |
 | a key to a server the Mac reaches, in a window on that Mac, home 50 ms away | no trip to home | 0.2 ms; 102 to 105 through home |
 
 `scripts/measure-servers-engine.ts` measured the engine's rows, `scripts/measure-servers-files.ts` those of files. 25 more servers were connected, and a command run on
@@ -765,7 +766,8 @@ real address shows first. The service alone reads one thing from a title or an O
   pauses with 128 KB still to parse.
 - **His key goes ahead of what the others print.** In the window two of the others parse at once. A frame paints all that
   was parsed since the last one, so ten that print beside him made one long frame, and his next key waited behind it.
-  For a second after each key the others have one bite a frame between them, in turns (`Turns.typed`).
+  For a second after each key the others have one bite a frame between them, in turns (`Turns.typed`). With ten
+  that print beside him his key is on the screen in 36 ms at the 95th centile, 260 before.
 - **The lines above a kept screen are held packed** (`pack.ts`): xterm takes 12 bytes a cell whatever stands in it. A
   screen still for a second, or one that has printed for ten, gives up its lines' cells for their text and runs of
   colour. One that prints so fast that every line has gone within those ten seconds is left alone until it rests:
