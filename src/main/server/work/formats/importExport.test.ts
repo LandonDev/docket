@@ -64,7 +64,7 @@ async function rig() {
     trusted: [],
     links: []
   }
-  const service = await startWorkService(config, { jwt: async () => 'owner-jwt', log: () => {} })
+  const service = await startWorkService(config, { jwt: async () => 'owner-jwt', storeMs: 20, log: () => {} })
   open.services.push(service)
   const db = new DatabaseSync(':memory:')
   db.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL)')

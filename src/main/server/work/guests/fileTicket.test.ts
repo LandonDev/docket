@@ -107,7 +107,7 @@ async function rig(): Promise<Rig> {
       ],
       links: []
     },
-    { jwt: async () => 'owner-jwt', log: () => {} }
+    { jwt: async () => 'owner-jwt', storeMs: 20, log: () => {} }
   )
   open.services.push(service)
   const db = new DatabaseSync(':memory:')

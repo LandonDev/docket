@@ -98,7 +98,7 @@ async function rig(): Promise<Rig> {
       trusted: [{ by: 'host', iss: 'tempcode:env_box', aud: TEMPCODE_COLLAB_AUDIENCE, keys: [keys.publicJwk] }],
       links: []
     },
-    { jwt: async () => 'owner-jwt', log: (l) => logs.push(l) }
+    { jwt: async () => 'owner-jwt', storeMs: 20, log: (l) => logs.push(l) }
   )
   open.services.push(service)
   const db = new DatabaseSync(':memory:')
@@ -155,7 +155,7 @@ async function restarted(r: Rig, settled: boolean, links: Parameters<RunningServ
       links,
       linksSettled: settled
     },
-    { jwt: async () => 'owner-jwt', log: (l) => r.logs.push(l) }
+    { jwt: async () => 'owner-jwt', storeMs: 20, log: (l) => r.logs.push(l) }
   )
   open.services.push(service)
   r.service = service

@@ -106,7 +106,7 @@ async function rig() {
       links: []
     },
     // The service asks main about a file document's comments: the runtime answers, as the supervisor wires it.
-    { jwt: async () => 'owner-jwt', log: (line) => void (process.env.SHARE_LOG && console.error(line)), guestAsk: (ask) => asked.rt!.answerAsk(ask) }
+    { jwt: async () => 'owner-jwt', storeMs: 20, log: (line) => void (process.env.SHARE_LOG && console.error(line)), guestAsk: (ask) => asked.rt!.answerAsk(ask) }
   )
   open.services.push(service)
   const db = new DatabaseSync(':memory:')

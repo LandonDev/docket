@@ -78,7 +78,7 @@ async function rig(o: { ownerSaid?: string[]; shared?: boolean; routineRunId?: s
     trusted: [],
     links: []
   }
-  const service = await startWorkService(config, { jwt: async () => 'owner-jwt', log: () => {} })
+  const service = await startWorkService(config, { jwt: async () => 'owner-jwt', log: () => {}, storeMs: 20 })
   open.services.push(service)
   const db = new DatabaseSync(':memory:')
   db.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL)')
@@ -898,6 +898,7 @@ describe('the relay', () => {
     await new Promise((resolve) => wss.once('listening', resolve))
     const port = (wss.address() as { port: number }).port
     let now = 0
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     const relay = createRelay({ now: () => now, waitMs: 2000, idleMs: 60_000 })
     const id = relay.connect(`ws://127.0.0.1:${port}/x`, 'd1')
     expect(relay.docs()).toEqual(new Set(['d1']))
@@ -915,7 +916,9 @@ describe('the relay', () => {
     expect(relay.docs()).toEqual(new Set())
     const idle = relay.connect(`ws://127.0.0.1:${port}/x`, 'd2')
     now = 120_000
-    await expect.poll(() => relay.docs().has('d2'), { timeout: 7000 }).toBe(false)
+    await vi.advanceTimersByTimeAsync(15_000)
+    vi.useRealTimers()
+    expect(relay.docs().has('d2')).toBe(false)
     expect(() => relay.send(idle, [])).toThrow(/closed/)
     // A waiting recv hears the host stop at once.
     const waiting = relay.connect(`ws://127.0.0.1:${port}/x`, 'd3')
