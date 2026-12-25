@@ -107,8 +107,10 @@ describe('serializeLaunchSnapshot', () => {
 
   it('drops the threads, then the layouts, before giving up', () => {
     const heavy = snapshot({ windows: { main: { pad: 'z'.repeat(4_000) } } })
-    const body = JSON.parse(serializeLaunchSnapshot(heavy, 1_000) ?? 'null')
+    const cut = vi.fn()
+    const body = JSON.parse(serializeLaunchSnapshot(heavy, 1_000, cut) ?? 'null')
     expect(body).toMatchObject({ threads: [], windows: {} })
+    expect(cut.mock.calls).toEqual([[expect.stringMatching(/^bytes=4\d{3} rows=3 threads=1 layouts=1$/)]])
     expect(serializeLaunchSnapshot(heavy, 10)).toBeNull()
   })
 
@@ -214,6 +216,65 @@ describe('the file', () => {
     expect(timers).toHaveLength(2)
     expect(writer.finish()).toBe(false)
     expect(write).toHaveBeenCalledTimes(2)
+  })
+
+  it('with three computers at the cap, the threads and layouts stay at a routine write and at quit, and nothing is said', () => {
+    const three = list(MIRROR_MAX_SESSIONS, ['local', 'env_box', 'env_far'])
+    const shown = {
+      windows: { main: layout('t', ['t', split(leaf('s1'), leaf('s2'))]), w2: layout('t', ['t', leaf('s1')]) },
+      threads: ['s1', 's2'].map((id) => ({ meta: { id }, rows: rows(id, 1, LAUNCH_THREAD_ROWS), moreBefore: true }))
+    }
+    const timers: (() => void)[] = []
+    const bodies: string[] = []
+    const note = vi.fn()
+    const writer = new LaunchSnapshotWriter({
+      path: '/x/launch-snapshot.json',
+      collect: (whole) => snapshot({ ...shown, mirror: whole ? three : null }),
+      write: (_, body) => void bodies.push(body),
+      rename: vi.fn(),
+      setTimer: (fn) => (timers.push(fn), {}),
+      note
+    })
+    writer.touch()
+    timers[0]!()
+    writer.finish()
+    const [routine, quit] = bodies.map((body) => parseLaunchSnapshot(JSON.parse(body), '1.0.5'))
+    expect(routine).toEqual(snapshot({ ...shown, mirror: null }))
+    expect(quit).toEqual(snapshot({ ...shown, mirror: three }))
+    expect(Buffer.byteLength(bodies[1]!, 'utf8')).toBeGreaterThan(3 * LAUNCH_SNAPSHOT_MAX_BYTES)
+    expect(note).not.toHaveBeenCalled()
+  })
+
+  it('says a cut with what went and its size, and a failed write by its code, each at most once an hour', () => {
+    const heavy = { meta: { id: 's1' }, rows: rows('s1', 1, 40).map((r) => ({ ...r, event: { t: 'y'.repeat(100_000) } })), moreBefore: false }
+    const timers: (() => void)[] = []
+    const note = vi.fn()
+    let at = 0
+    let full = false
+    const writer = new LaunchSnapshotWriter({
+      path: '/x/launch-snapshot.json',
+      collect: () => snapshot({ threads: [heavy] }),
+      write: () => {
+        if (full) throw Object.assign(new Error("ENOSPC: '/x/launch-snapshot.json'"), { code: 'ENOSPC' })
+      },
+      rename: vi.fn(),
+      setTimer: (fn) => (timers.push(fn), {}),
+      note,
+      now: () => at
+    })
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const routine = (): void => (writer.touch(), timers.pop()!())
+    routine()
+    routine()
+    expect(note.mock.calls).toEqual([[expect.stringMatching(/^cut bytes=400\d{4} rows=30 threads=0 layouts=0$/)]])
+    full = true
+    routine()
+    routine()
+    expect(note.mock.calls.slice(1)).toEqual([['failed ENOSPC']])
+    at = 60 * 60_000
+    routine()
+    expect(note).toHaveBeenCalledTimes(4)
+    error.mockRestore()
   })
 
   it('never throws: a failed write leaves the last file', () => {

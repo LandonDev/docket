@@ -128,7 +128,8 @@
   mirror: while threads work it runs about once a second, and nothing reads
   it before the next launch. The last one (`finish`, at quit and on a
   signal) carries the mirror too, and a later touch writes nothing. All but
-  the mirror stays under 2 MB, shedding rows, then threads, then layouts;
+  the mirror stays under 2 MB, shedding rows, then threads, then layouts
+  (a `launch-snapshot` line in stalls.log says what went, at most once an hour);
   the mirror is never trimmed to fit (its own cap is 2,000 a host: a host
   that resumes from its cursor never sends a trimmed thread again). Only
   this host's threads go in; a remote thread waits for its host as before.

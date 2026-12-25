@@ -53,6 +53,7 @@ import { aboutPanelOptions, buildInfo } from './buildInfo'
 import { registerRevealWindow } from './revealWindow'
 import { APP_NAME } from '../shared/appName'
 import { LaunchSnapshotWriter, buildLaunchSnapshot, launchSnapshotPath } from './launchSnapshot'
+import { recordLaunchSnapshot } from './server/stalls'
 import { LAUNCH_SNAPSHOT_TOUCH } from '../shared/bootChannels'
 import { windowSecret } from './windowSecret'
 import { hisOwnData, holdOwnerKey, ownerKeyFor } from './ownerKey'
@@ -388,6 +389,7 @@ export function serverMirror(running: RunningServer): LaunchMirrorSnapshot {
 function snapshotWriter(running: RunningServer): LaunchSnapshotWriter {
   return new LaunchSnapshotWriter({
     path: launchSnapshotPath(app.getPath('userData')),
+    note: recordLaunchSnapshot,
     collect: (whole) => {
       const { slots, focused } = launchSlots()
       return buildLaunchSnapshot({

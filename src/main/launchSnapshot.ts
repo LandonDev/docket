@@ -42,16 +42,23 @@ export type LaunchSnapshotWriterDeps = {
   collect(whole: boolean): LaunchSnapshot | null
   write?(path: string, body: string): void
   rename?(from: string, to: string): void
+  /** Hears `cut …` when the file had no room for something, and `failed <code>` when a write failed. */
+  note?(line: string): void
+  now?(): number
   /** The wait after a change before the write, so a burst of saves writes once. */
   delayMs?: number
   setTimer?(fn: () => void, ms: number): { unref?(): void }
   clearTimer?(timer: unknown): void
 }
 
+/** A cut or a failure is said at most this often: a routine write runs about once a second while threads work. */
+const NOTE_EVERY_MS = 60 * 60_000
+
 /** A debounced writer: `touch` after a change, `finish` as the app goes. */
 export class LaunchSnapshotWriter {
   private timer: unknown = null
   private finished = false
+  private readonly notedAt = new Map<'cut' | 'failed', number>()
   private readonly delayMs: number
 
   constructor(private readonly deps: LaunchSnapshotWriterDeps) {
@@ -80,12 +87,20 @@ export class LaunchSnapshotWriter {
     return this.write(true)
   }
 
+  private note(kind: 'cut' | 'failed', what: string): void {
+    const now = (this.deps.now ?? Date.now)()
+    const last = this.notedAt.get(kind)
+    if (last !== undefined && now - last < NOTE_EVERY_MS) return
+    this.notedAt.set(kind, now)
+    this.deps.note?.(`${kind} ${what}`)
+  }
+
   /** Never throws: a failed write leaves the last file. */
   private write(whole: boolean): boolean {
     try {
       const snapshot = this.deps.collect(whole)
       if (!snapshot) return false
-      const body = serializeLaunchSnapshot(snapshot)
+      const body = serializeLaunchSnapshot(snapshot, undefined, (what) => this.note('cut', what))
       if (body === null) return false
       const tmp = `${this.deps.path}.${process.pid}.tmp`
       ;(this.deps.write ?? ((p, b) => writeFileSync(p, b)))(tmp, body)
@@ -98,6 +113,8 @@ export class LaunchSnapshotWriter {
       return true
     } catch (err) {
       console.error('[launch-snapshot] write failed', err)
+      // The code alone: a file error's words hold its path.
+      this.note('failed', (err as NodeJS.ErrnoException)?.code ?? (err instanceof Error ? err.name : 'unknown'))
       return false
     }
   }

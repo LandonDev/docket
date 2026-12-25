@@ -92,12 +92,21 @@ export function screenThreadIds(windows: Record<string, unknown>, first: string 
 }
 
 /** The body to write: all but the mirror within `maxBytes`, shedding each thread's oldest rows, then whole threads,
- *  then the layouts, and never the mirror; null when even the bare record does not fit. */
-export function serializeLaunchSnapshot(snapshot: LaunchSnapshot, maxBytes = LAUNCH_SNAPSHOT_MAX_BYTES): string | null {
+ *  then the layouts, and never the mirror; null when even the bare record does not fit. `onCut` hears the size it had
+ *  and how many rows, threads and layouts were left out, when any were. */
+export function serializeLaunchSnapshot(snapshot: LaunchSnapshot, maxBytes = LAUNCH_SNAPSHOT_MAX_BYTES, onCut?: (what: string) => void): string | null {
   const { mirror } = snapshot
+  let had: number | null = null
   const fits = (s: LaunchSnapshot): string | null => {
     const out = JSON.stringify({ ...s, mirror: null })
-    if (Buffer.byteLength(out, 'utf8') > maxBytes) return null
+    const bytes = Buffer.byteLength(out, 'utf8')
+    had ??= bytes
+    if (bytes > maxBytes) return null
+    if (s !== snapshot) {
+      const rows = (of: LaunchSnapshot): number => of.threads.reduce((n, t) => n + t.rows.length, 0)
+      const layouts = (of: LaunchSnapshot): number => Object.keys(of.windows).length
+      onCut?.(`bytes=${had} rows=${rows(snapshot) - rows(s)} threads=${snapshot.threads.length - s.threads.length} layouts=${layouts(snapshot) - layouts(s)}`)
+    }
     return mirror ? JSON.stringify(s) : out
   }
   const whole = fits(snapshot)
