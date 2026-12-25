@@ -7,7 +7,7 @@ export function OpenButton({ name, page, is, disabled, onClick }: { name: string
   return (
     <Button size="sm" variant="ghost" disabled={disabled} aria-label={`${said}${is === "copied" ? "" : page ? ` ${name}` : ` of ${name}`}`} onClick={onClick}>
       {/* the longer words hold the width, so "Copied" moves nothing */}
-      <BusyLabel busy={is === "opening"} label={said} busyLabel={label} />
+      <BusyLabel busy={is === "opening"} label={said} busyLabel={label} align="end" />
     </Button>
   );
 }

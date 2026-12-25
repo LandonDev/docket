@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import '../servers-terminal/place.css'
 import type { ServersState } from '../../src/shared/contract-servers'
 import { ConfirmHost } from '../../src/renderer/src/chrome/ConfirmDialog'
-import { registry } from '../../src/renderer/src/lib/connection/registry'
+import { LOCAL_ENVIRONMENT_ID, registry } from '../../src/renderer/src/lib/connection/registry'
 import { servers } from '../../src/renderer/src/lib/servers'
 import { sessionStore } from '../../src/renderer/src/lib/tcserver/store'
 import { workspaceStore } from '../../src/renderer/src/lib/tcserver/workspaces'
@@ -21,6 +21,7 @@ import { Body as Access } from '../../src/renderer/src/surfaces/servers/parts/Ac
 import { Body as Keys } from '../../src/renderer/src/surfaces/servers/parts/Keys'
 import { Body as Pairs } from '../../src/renderer/src/surfaces/servers/parts/Pairs'
 import { Body as Record } from '../../src/renderer/src/surfaces/servers/parts/Record'
+import { Body as Web } from '../../src/renderer/src/surfaces/servers/parts/Web'
 import { Body as Waits } from '../../src/renderer/src/surfaces/servers/parts/Waits'
 import { ServiceSetup } from '../../src/renderer/src/surfaces/servers/ServiceSetup'
 import { ServersPlace } from '../../src/renderer/src/surfaces/servers/ServersPlace'
@@ -42,6 +43,11 @@ const named = registry.environment.bind(registry)
 // one Map for good: what subscribes to it reads it again at each draw
 const statuses = new Map([...registry.statuses(), ['box', { lastHello: { build: { headless: true } } }]])
 ;(registry as unknown as { statuses(): unknown }).statuses = () => statuses
+const statusOf = registry.statusOf.bind(registry)
+;(registry as unknown as { statusOf(id: string): unknown }).statusOf = (id: string) => (id === LOCAL_ENVIRONMENT_ID ? { lastHello: { environmentId: HOME } } : statusOf(id))
+/** what a press opened in his browser: the proof loads it itself */
+const opened: string[] = []
+window.open = (url) => (opened.push(String(url)), null)
 servers.start = () => {}
 servers.call = call
 
@@ -85,6 +91,7 @@ function Screen({ what, id, state }: Shown & { state: ServersState }) {
           <Keys {...props} />
           <Access {...props} />
           <Pairs {...props} />
+          <Web {...props} />
         </div>
       )
     case 'group':
@@ -177,6 +184,7 @@ const find = (role: string, name: string): HTMLElement => {
   call,
   read,
   place,
+  opened: () => opened,
   show: (shown: Shown) => flushSync(() => set(shown)),
   theme: (light: boolean) => document.documentElement.classList.toggle('theme-light', light),
   text: () => [document.body.innerText, ...errors].join('\n'),

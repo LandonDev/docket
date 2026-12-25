@@ -1,5 +1,5 @@
 /**
- * The two processes behind scripts/e2e-servers-terminal.ts, one bundle run twice by Node: `service`, the Servers
+ * The processes behind scripts/e2e-servers-terminal.ts and its fellows, one bundle run by Node: `service`, the Servers
  * service over real SSH behind its own socket; and `host`, Docket's end of that socket with the window's streams and the page.
  */
 import { createReadStream, existsSync } from 'node:fs'
@@ -9,8 +9,10 @@ import { randomBytes } from 'node:crypto'
 import { openDoor } from '../../src/main/servers/door'
 import { connectService } from '../../src/main/server/servers/client'
 import { ServerStreams } from '../../src/main/server/servers/streams'
-import type { ServerActor, ServersMethod, StreamOpenAnswer } from '../../src/shared/contract-servers'
+import { WebDoors } from '../../src/main/server/servers/web'
+import type { ServerActor, ServersMethod, ServersState, ServerWeb, StreamOpenAnswer } from '../../src/shared/contract-servers'
 import { engineRig } from '../lib/serversEngineRig'
+import { startWebApp } from '../lib/webAppRig'
 
 const [role, socket, ...rest] = process.argv.slice(2)
 /** What it holds, and what the system has given it: the second falls back late, if ever. */
@@ -43,6 +45,12 @@ async function main(): Promise<void> {
     await openDoor(rig.engine, socket)
     process.send!({ ready: true, ids })
     stop = () => rig.stop()
+  } else if (role === 'app') {
+    // a small web app, as a program of its own on a server (scripts/e2e-servers-web.ts)
+    const app = await startWebApp({ title: socket })
+    stop = () => app.stop()
+    process.on('message', (m) => m === 'asked' && process.send!({ asked: app.asked }))
+    process.send!({ ready: true, port: app.port })
   } else {
     const client = await connectService(socket, { build: 'proof', env: 'home' })
     const tickets = new Map<string, unknown>()
@@ -61,6 +69,28 @@ async function main(): Promise<void> {
       onFarewell: () => () => {}
     })
     const page = rest[0]
+    // this computer has more listening on it than the proof's own: only those ports are shown
+    const shown: number[] = rest[1] ? JSON.parse(rest[1]) : []
+    let lists = { web: [], servers: [] } as Pick<ServersState, 'web' | 'servers'>
+    const webs = new WebDoors({
+      env: 'home', state: () => lists, nameOf: (env) => env, ports: null, changed: () => {}, log: () => {},
+      open: async (webId) => client.joinStream(await client.stream({ kind: 'tcp', webId }))
+    })
+    const owner: ServerActor = { who: 'owner', via: 'window' }
+    const met = async (): Promise<void> => {
+      const said = await client.call({ method: 'servers.state', params: {}, by: owner })
+      if ('done' in said) lists = said.done as ServersState
+      webs.sync()
+    }
+    client.onPush(() => void met().catch(() => {}))
+    /** What Docket's host adds to an answer: where a web app listens on this computer. */
+    const seated = async (method: ServersMethod, result: unknown): Promise<unknown> => {
+      if (method === 'servers.state') return { ...(result as ServersState), web: (result as ServersState).web.map((w) => ({ ...w, at: webs.seats(w) })) }
+      if (method === 'servers.web.ports') return { ports: (result as { ports: { port: number }[] }).ports.filter((p) => shown.includes(p.port)) }
+      if (method !== 'servers.web.open') return result
+      await met()
+      return webs.settled(result as ServerWeb, 'home', 5_000)
+    }
     const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' }
     const http = createServer((req, res) => {
       const path = new URL(req.url!, 'http://x').pathname
@@ -69,13 +99,14 @@ async function main(): Promise<void> {
         req.on('data', (d) => (body += d))
         req.on('end', () => {
           const { method, params, by } = JSON.parse(body) as { method: ServersMethod; params: never; by?: ServerActor }
-          client.call({ method, params, by: by ?? { who: 'owner', via: 'window' } }).then(
-            (a) => {
+          client.call({ method, params, by: by ?? owner }).then(
+            async (a) => {
               let result = 'done' in a ? a.done : null
               if (method === 'servers.terminal.attach') {
                 const answer = result as unknown as StreamOpenAnswer
                 result = streams.offer(answer, { local: '1' }, () => client.joinStream(answer)) as never
               }
+              result = (await seated(method, result)) as never
               res.end(JSON.stringify({ result }))
             },
             (err: Error) => res.end(JSON.stringify({ error: err.message }))
