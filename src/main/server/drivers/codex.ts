@@ -33,6 +33,7 @@ import { plainJobStandingRule, WORK_STANDING_RULE } from '../work/preamble'
 import { notesWordsOf } from './threadNotes'
 import { plainJobNameOf } from '../work/oneKind'
 import { harnessDeniedOf } from '../work/narrowing'
+import { REPORT_REVIEW_TOOL_NAME } from '../reviews/brief'
 import { isReviewSeat, REVIEW_SEAT_NO_DOOR } from '../reviews/seats'
 import { codexSkillRoot, codexSkillScope, disableHomeSkillsArgs, homeSkillFiles, trackCodexSkills } from '../skills/codexSkills'
 import { userServersHeldBack } from '../userServers'
@@ -324,6 +325,15 @@ export function codexNarrowing(denied: readonly string[]): { sandbox: 'read-only
 
 /** A review seat's thread params (reviews/engine.ts): read-only, never asking, no web. */
 export const REVIEW_SEAT_NARROWING = { sandbox: 'read-only', approvalPolicy: 'never', features: {}, webSearch: 'disabled' } as const satisfies NonNullable<ReturnType<typeof codexNarrowing>>
+
+/**
+ * A review seat's app server, its one tool approved by name. Under `never`, Codex refuses outright a tool whose
+ * approval mode would ask, and `auto` asks for any tool that is not marked read-only. `report_review` writes the
+ * review and is not one, so without this the seat's report never leaves Codex. Any other tool keeps `auto`.
+ */
+export function reviewSeatServer<B extends object>(bridge: B): B & { tools: Record<string, { approval_mode: 'approve' }> } {
+  return { ...bridge, tools: { [REPORT_REVIEW_TOOL_NAME]: { approval_mode: 'approve' } } }
+}
 
 /** Why a Work thread cannot run on Codex here, or null: a system config no home outranks, or no place for the Work home. */
 export function codexWorkRefusal(exists: (path: string) => boolean = existsSync): string | null {
@@ -1734,9 +1744,10 @@ export const codexDriver: HarnessDriver = {
         // A review seat's token goes over the app-server's own pipe in this thread's params, never into a bridge
         // child's environment, which any process of this user can read (docs/agents/reviews.md "Safety").
         if (seat && !appTools) throw new Error(REVIEW_SEAT_NO_DOOR)
-        const bridgeEntry = appTools
+        const bridge = appTools
           ? { url: appTools.url, http_headers: { Authorization: `Bearer ${appTools.token}` }, tool_timeout_sec: stdioEntry?.tool_timeout_sec }
           : stdioEntry
+        const bridgeEntry = seat && bridge ? reviewSeatServer(bridge) : bridge
         // Provider traffic goes through Aliax's shim or our own gateway, which
         // swap in this thread's account's token.
         const endpointNow = routed ?? (await routedEndpointFor('codex', { thread: session.id, route: ctx.route ?? null, model: session.model }))

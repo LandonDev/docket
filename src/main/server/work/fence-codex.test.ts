@@ -85,6 +85,17 @@ vi.mock('node:child_process', async (importOriginal) => ({
 vi.mock('../drivers/binaries', () => ({ resolveBinary: async () => '/fake/codex', harnessEnv: async () => ({ CODEX_SQLITE_HOME: '/the/persons/sqlite' }) }))
 vi.mock('../endpoint', () => ({ routedEndpointFor: async () => ({ url: null, account: 'acct-1' }) }))
 vi.mock('../apptools', () => ({ bridgeMcpConfig: vi.fn(() => ({ command: 'node', args: ['bridge.mjs'] })) }))
+/** A review seat's door and home, for the seat's test alone; every other start has what it had. */
+let seatDoor: { url: string; token: string; close(): void } | null = null
+let seatRoot: string | null = null
+vi.mock('../drivers/harness/httpAppTools', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../drivers/harness/httpAppTools')>()
+  return { httpAppTools: async (...args: Parameters<typeof real.httpAppTools>) => seatDoor ?? real.httpAppTools(...args) }
+})
+vi.mock('../skills/claudeRoots', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../skills/claudeRoots')>()
+  return { ...real, harnessRoot: () => seatRoot ?? real.harnessRoot() }
+})
 vi.mock('../gatewayObserve', () => ({ observeCodexSnapshot: () => undefined }))
 
 const { codexDriver, codexWarm, CODEX_AGENTS_MAX, CODEX_WORK_CONFIG, CODEX_WORK_OFF, codexWorkArgs, codexWorkInstructions, personCodexAgents, setCodexWorkHome } = await import('../drivers/codex')
@@ -366,6 +377,32 @@ it("hands a job's thread his own AGENTS.md text after the standing rule, from a 
   // Work's mount not up: nobody can say whose thread it is, so it has the rule alone
   configureOpenServers(null)
   expect((await start({ id: 'cx-a4', scope: 'work' })).starts[0].params.developerInstructions).toBe(WORK_STANDING_RULE)
+})
+
+it("a review seat's report is approved by name: under `never` Codex refuses any tool that would ask, so report_review alone is marked", async () => {
+  const { setSeatCheck } = await import('../reviews/seats')
+  seatDoor = { url: 'http://127.0.0.1:1/mcp', token: 'seat-token', close: () => {} }
+  seatRoot = join(tmp, 'harness')
+  setSeatCheck((id) => id === 'rv-1-1-1')
+  try {
+    const appOf = (proc: FakeProc) => (proc.starts[0].params.config as { mcp_servers: Record<string, Record<string, unknown>> }).mcp_servers
+    const seat = await start({ id: 'rv-1-1-1', agentType: 'reviewer' } as never)
+    expect(seat.starts[0].params).toMatchObject({ approvalPolicy: 'never', sandbox: 'read-only' })
+    expect(Object.keys(appOf(seat))).toEqual(['app'])
+    expect(appOf(seat).app).toMatchObject({ url: 'http://127.0.0.1:1/mcp', tools: { report_review: { approval_mode: 'approve' } } })
+    // one tool, by name: nothing else of the server is let through unasked
+    expect(Object.keys(appOf(seat).app.tools as object)).toEqual(['report_review'])
+    expect(appOf(seat).app).not.toHaveProperty('default_tools_approval_mode')
+    // a resumed seat (its second round) carries it again; a thread that is no seat never does
+    const again = await start({ id: 'rv-1-1-1', agentType: 'reviewer', nativeId: 'native-1' } as never)
+    expect(again.starts[0].method).toBe('thread/resume')
+    expect(appOf(again).app.tools).toEqual({ report_review: { approval_mode: 'approve' } })
+    expect(appOf(await start({ id: 'cx-plain' })).app).not.toHaveProperty('tools')
+  } finally {
+    seatDoor = null
+    seatRoot = null
+    setSeatCheck(null)
+  }
 })
 
 it('a Work thread is not started where its home cannot be kept', async () => {
