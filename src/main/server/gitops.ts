@@ -213,8 +213,19 @@ async function untrackedLineCount(path: string): Promise<number> {
  *  the branch, its upstream and the ahead/behind counts — what took
  *  ls-files, three diffs, rev-parse, rev-list and symbolic-ref before. */
 interface StatusInfo { head: string | null; upstream: string | null; ab: { ahead: number; behind: number } | null }
-async function status(cwd: string, files: Map<string, FileAcc>, statuses: Map<string, string>): Promise<StatusInfo> {
-  const out = (await optional(cwd, ['status', '--porcelain=v2', '-z', '--branch', '--no-renames', '--untracked-files=all', '--', APP_DIR_PATHSPEC])) ?? ''
+/** One field of a whole `status --porcelain=v2 -z` answer: a header, a path no commit has, a change with its eight facts, a conflict with its ten. */
+const STATUS_FIELD = /^(?:# |[?!] [^]|1 (?:[^ ]+ ){7}[^]|u (?:[^ ]+ ){9}[^])/
+/** Throws unless `out` is all of a `status --porcelain=v2 -z --branch` answer: it opens with the branch, so an empty one
+ *  is no "nothing changed", and every field is one git writes, the last one ended. */
+export function wholeStatus(out: string): string {
+  if (!out.startsWith('# branch.') || !out.endsWith('\0') || !out.slice(0, -1).split('\0').every((field) => STATUS_FIELD.test(field))) {
+    throw new Error('git status gave no whole answer')
+  }
+  return out
+}
+async function status(cwd: string, files: Map<string, FileAcc>, statuses: Map<string, string>, whole = false): Promise<StatusInfo> {
+  const args = ['status', '--porcelain=v2', '-z', '--branch', '--no-renames', '--untracked-files=all', '--', APP_DIR_PATHSPEC]
+  const out = whole ? wholeStatus(await text(cwd, args)) : (await optional(cwd, args)) ?? ''
   const info: StatusInfo = { head: null, upstream: null, ab: null }
   for (const field of out.split('\0')) {
     if (field.startsWith('# branch.head ')) info.head = field.slice(14)
@@ -242,13 +253,13 @@ async function status(cwd: string, files: Map<string, FileAcc>, statuses: Map<st
   }
   return info
 }
-async function changes(cwd: string): Promise<{ files: Map<string, FileAcc>; statuses: Map<string, string>; info: StatusInfo }> {
+async function changes(cwd: string, whole = false): Promise<{ files: Map<string, FileAcc>; statuses: Map<string, string>; info: StatusInfo }> {
   const files = new Map<string, FileAcc>()
   const statuses = new Map<string, string>()
   const head = await optional(cwd, ['diff', '--no-ext-diff', '--numstat', '-z', 'HEAD', ...CHANGES])
   if (head !== null) addNumstat(head, files)
   else for (const base of [[], ['--cached']]) addNumstat((await optional(cwd, ['diff', '--no-ext-diff', '--numstat', '-z', ...base, ...CHANGES])) ?? '', files)
-  const info = await status(cwd, files, statuses)
+  const info = await status(cwd, files, statuses, whole)
   return { files, statuses, info }
 }
 export async function gitDiffStats(cwd: string): Promise<GitDiffStats> {
@@ -335,8 +346,10 @@ export async function saveIndexRefresh(cwd: string, beforeSwap?: () => Promise<v
     await unlink(`${temp}.lock`).catch(() => {})
   }
 }
-export async function gitDiffIndex(cwd: string): Promise<GitDiffIndex> {
-  const { files, statuses, info } = await changes(cwd)
+/** A git that fails reads as an empty checkout here, as the panels want it. `whole`: it throws instead, for a caller to
+ *  whom "nothing changed" and "no answer" are not the same (checkpoint.ts); the status alone names every changed path. */
+export async function gitDiffIndex(cwd: string, { whole = false } = {}): Promise<GitDiffIndex> {
+  const { files, statuses, info } = await changes(cwd, whole)
   const partly = [...files].filter(([, acc]) => acc.staged && acc.unstaged && !acc.untracked).map(([rel]) => rel)
   const sides = await sideCounts(cwd, partly)
   const out: GitChangedFile[] = []
