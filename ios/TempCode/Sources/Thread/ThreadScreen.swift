@@ -1508,8 +1508,16 @@ private struct DockHost: View {
 
     var body: some View {
         let session = client.session(sessionId)
-        BottomDock(client: client, sessionId: sessionId, chrome: ComposerChrome(session, pausedBatch: session?.isMaster == true && session?.status == .paused ? client.pausedBatch(of: sessionId) : 0), dock: client.thread(sessionId)?.dock ?? DockState(), focused: $focused, regularWidth: regularWidth, seed: seed)
-            .equatable()
+        VStack(spacing: 0) {
+            // An act of this thread on a server that waits for him stands over the composer until he answers.
+            if session?.serverAsks == true {
+                ThreadServerWaits(sessionId: sessionId)
+                    .padding(.horizontal, ComposerBar.edge)
+                    .background { DockGround() }
+            }
+            BottomDock(client: client, sessionId: sessionId, chrome: ComposerChrome(session, pausedBatch: session?.isMaster == true && session?.status == .paused ? client.pausedBatch(of: sessionId) : 0), dock: client.thread(sessionId)?.dock ?? DockState(), focused: $focused, regularWidth: regularWidth, seed: seed)
+                .equatable()
+        }
     }
 }
 

@@ -5,6 +5,612 @@ import Foundation
 
 /// One type per request method: its wire name, `Params` and `Output`.
 public enum Methods {
+    public enum ServersState: ContractMethod {
+        public static let name = "servers.state"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let watch: Bool?
+
+            public init(watch: Bool? = nil) {
+                self.watch = watch
+            }
+        }
+
+        public typealias Output = TempCodeContract.ServersState
+    }
+
+    public enum ServersTest: ContractMethod {
+        public static let name = "servers.test"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let id: String
+
+            public init(id: String) {
+                self.id = id
+            }
+        }
+
+        public typealias Output = ServerTest
+    }
+
+    public enum ServersDisconnect: ContractMethod {
+        public static let name = "servers.disconnect"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let id: String
+
+            public init(id: String) {
+                self.id = id
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
+    public enum ServersSecretSet: ContractMethod {
+        public static let name = "servers.secret.set"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public enum Of: Codable, Hashable, Sendable {
+                public struct Case0: Codable, Hashable, Sendable {
+                    public let id: String
+
+                    public init(id: String) {
+                        self.id = id
+                    }
+                }
+                public struct Case1: Codable, Hashable, Sendable {
+                    public let id: String
+
+                    public init(id: String) {
+                        self.id = id
+                    }
+                }
+
+                case server(Case0)
+                case key(Case1)
+                /// A `at` this build does not know: the whole object, untouched.
+                case unknown(JSONValue)
+
+                private enum Tag: String, CodingKey {
+                    case at
+                }
+
+                public init(from decoder: any Decoder) throws {
+                    let tag = try decoder.container(keyedBy: Tag.self).decode(String.self, forKey: .at)
+                    switch tag {
+                    case "server": self = .server(try Case0(from: decoder))
+                    case "key": self = .key(try Case1(from: decoder))
+                    default: self = .unknown(try JSONValue(from: decoder))
+                    }
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    switch self {
+                    case .server(let value): try Self.encode(tag: "server", value, to: encoder)
+                    case .key(let value): try Self.encode(tag: "key", value, to: encoder)
+                    case .unknown(let value): try value.encode(to: encoder)
+                    }
+                }
+
+                private static func encode(tag: String, _ value: some Encodable, to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: Tag.self)
+                    try container.encode(tag, forKey: .at)
+                    try value.encode(to: encoder)
+                }
+            }
+
+            public let of: Of
+            public let secret: String?
+            public let keep: Bool
+
+            public init(of: Of, secret: String?, keep: Bool) {
+                self.of = of
+                self.secret = secret
+                self.keep = keep
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case of, secret, keep
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(of, forKey: .of)
+                try container.encode(secret, forKey: .secret)
+                try container.encode(keep, forKey: .keep)
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
+    public enum ServersHostKeyAccept: ContractMethod {
+        public static let name = "servers.hostKey.accept"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let serverId: String
+            public let fingerprint: String
+
+            public init(serverId: String, fingerprint: String) {
+                self.serverId = serverId
+                self.fingerprint = fingerprint
+            }
+        }
+
+        public typealias Output = ServerHostKey
+    }
+
+    public enum ServersWaitsDecide: ContractMethod {
+        public static let name = "servers.waits.decide"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let waitId: String
+            public let allow: Bool
+            public let thread: Bool?
+
+            public init(waitId: String, allow: Bool, thread: Bool? = nil) {
+                self.waitId = waitId
+                self.allow = allow
+                self.thread = thread
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
+    public enum ServersPassEnd: ContractMethod {
+        public static let name = "servers.pass.end"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let id: String
+
+            public init(id: String) {
+                self.id = id
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
+    public enum ServersTerminalOpen: ContractMethod {
+        public static let name = "servers.terminal.open"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let serverId: String
+            public let sessionId: String?
+            public let cols: Int
+            public let rows: Int
+            public let title: String?
+            public let tmux: Bool?
+            public let folder: String?
+
+            public init(serverId: String, sessionId: String? = nil, cols: Int, rows: Int, title: String? = nil, tmux: Bool? = nil, folder: String? = nil) {
+                self.serverId = serverId
+                self.sessionId = sessionId
+                self.cols = cols
+                self.rows = rows
+                self.title = title
+                self.tmux = tmux
+                self.folder = folder
+            }
+        }
+
+        public typealias Output = ServerTerminal
+    }
+
+    public enum ServersTerminalAttach: ContractMethod {
+        public static let name = "servers.terminal.attach"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let terminalId: String
+            public let drive: Bool?
+
+            public init(terminalId: String, drive: Bool? = nil) {
+                self.terminalId = terminalId
+                self.drive = drive
+            }
+        }
+
+        public typealias Output = StreamOpenAnswer
+    }
+
+    public enum ServersTerminalDrive: ContractMethod {
+        public static let name = "servers.terminal.drive"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let terminalId: String
+            public let stream: String
+            public let take: Bool
+
+            public init(terminalId: String, stream: String, take: Bool) {
+                self.terminalId = terminalId
+                self.stream = stream
+                self.take = take
+            }
+        }
+
+        public typealias Output = ServerTerminal
+    }
+
+    public enum ServersTerminalRename: ContractMethod {
+        public static let name = "servers.terminal.rename"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let terminalId: String
+            public let title: String
+
+            public init(terminalId: String, title: String) {
+                self.terminalId = terminalId
+                self.title = title
+            }
+        }
+
+        public typealias Output = ServerTerminal
+    }
+
+    public enum ServersTerminalClose: ContractMethod {
+        public static let name = "servers.terminal.close"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let terminalId: String
+
+            public init(terminalId: String) {
+                self.terminalId = terminalId
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
+    public enum ServersRunOutput: ContractMethod {
+        public static let name = "servers.run.output"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public enum Only: RawRepresentable, Codable, Hashable, Sendable {
+                case out
+                case err
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "out": self = .out
+                    case "err": self = .err
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .out: "out"
+                    case .err: "err"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+
+            public let runId: String
+            public let after: Int?
+            public let waitMs: Int?
+            public let only: Only?
+            public let tell: Bool?
+
+            public init(runId: String, after: Int? = nil, waitMs: Int? = nil, only: Only? = nil, tell: Bool? = nil) {
+                self.runId = runId
+                self.after = after
+                self.waitMs = waitMs
+                self.only = only
+                self.tell = tell
+            }
+        }
+
+        public typealias Output = RunOutput
+    }
+
+    public enum ServersRunStop: ContractMethod {
+        public static let name = "servers.run.stop"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let runId: String
+
+            public init(runId: String) {
+                self.runId = runId
+            }
+        }
+
+        public typealias Output = ServerRun
+    }
+
+    public enum ServersFilesList: ContractMethod {
+        public static let name = "servers.files.list"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let serverId: String
+            public let folder: String
+            public let pages: Bool?
+            public let next: String?
+
+            public init(serverId: String, folder: String, pages: Bool? = nil, next: String? = nil) {
+                self.serverId = serverId
+                self.folder = folder
+                self.pages = pages
+                self.next = next
+            }
+        }
+
+        public typealias Output = ServerFileList
+    }
+
+    public enum ServersFilesStat: ContractMethod {
+        public static let name = "servers.files.stat"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let serverId: String
+            public let file: String
+
+            public init(serverId: String, file: String) {
+                self.serverId = serverId
+                self.file = file
+            }
+        }
+
+        public typealias Output = ServerFileStat
+    }
+
+    public enum ServersFilesRead: ContractMethod {
+        public static let name = "servers.files.read"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let serverId: String
+            public let file: String
+            public let offset: Int?
+            public let length: Int?
+            public let now: Bool?
+
+            public init(serverId: String, file: String, offset: Int? = nil, length: Int? = nil, now: Bool? = nil) {
+                self.serverId = serverId
+                self.file = file
+                self.offset = offset
+                self.length = length
+                self.now = now
+            }
+        }
+
+        public typealias Output = ServerFilePiece
+    }
+
+    public enum ServersFilesWrite: ContractMethod {
+        public static let name = "servers.files.write"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let serverId: String
+            public let file: String
+            public let data: String
+            public let base: String?
+
+            public init(serverId: String, file: String, data: String, base: String?) {
+                self.serverId = serverId
+                self.file = file
+                self.data = data
+                self.base = base
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case serverId, file, data, base
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(serverId, forKey: .serverId)
+                try container.encode(file, forKey: .file)
+                try container.encode(data, forKey: .data)
+                try container.encode(base, forKey: .base)
+            }
+        }
+
+        public typealias Output = ServerFileWritten
+    }
+
+    public enum ServersFilesChange: ContractMethod {
+        public static let name = "servers.files.change"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public enum Change: Codable, Hashable, Sendable {
+                public struct Case0: Codable, Hashable, Sendable {
+                    public let at: String
+
+                    public init(at: String) {
+                        self.at = at
+                    }
+                }
+                public struct Case1: Codable, Hashable, Sendable {
+                    public let from: String
+                    public let to: String
+
+                    public init(from: String, to: String) {
+                        self.from = from
+                        self.to = to
+                    }
+                }
+                public struct Case2: Codable, Hashable, Sendable {
+                    public let at: [String]
+                    public let all: Bool
+
+                    public init(at: [String], all: Bool) {
+                        self.at = at
+                        self.all = all
+                    }
+                }
+                public struct Case3: Codable, Hashable, Sendable {
+                    public let at: String
+                    public let mode: Int
+                    public let all: Bool
+
+                    public init(at: String, mode: Int, all: Bool) {
+                        self.at = at
+                        self.mode = mode
+                        self.all = all
+                    }
+                }
+                public struct Case4: Codable, Hashable, Sendable {
+                    public let at: String
+                    public let owner: String?
+                    public let group: String?
+                    public let all: Bool
+
+                    public init(at: String, owner: String? = nil, group: String? = nil, all: Bool) {
+                        self.at = at
+                        self.owner = owner
+                        self.group = group
+                        self.all = all
+                    }
+                }
+                public struct Case5: Codable, Hashable, Sendable {
+                    public let at: String
+                    public let to: String
+
+                    public init(at: String, to: String) {
+                        self.at = at
+                        self.to = to
+                    }
+                }
+
+                case folder(Case0)
+                case move(Case1)
+                case delete(Case2)
+                case mode(Case3)
+                case owner(Case4)
+                case link(Case5)
+                /// A `op` this build does not know: the whole object, untouched.
+                case unknown(JSONValue)
+
+                private enum Tag: String, CodingKey {
+                    case op
+                }
+
+                public init(from decoder: any Decoder) throws {
+                    let tag = try decoder.container(keyedBy: Tag.self).decode(String.self, forKey: .op)
+                    switch tag {
+                    case "folder": self = .folder(try Case0(from: decoder))
+                    case "move": self = .move(try Case1(from: decoder))
+                    case "delete": self = .delete(try Case2(from: decoder))
+                    case "mode": self = .mode(try Case3(from: decoder))
+                    case "owner": self = .owner(try Case4(from: decoder))
+                    case "link": self = .link(try Case5(from: decoder))
+                    default: self = .unknown(try JSONValue(from: decoder))
+                    }
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    switch self {
+                    case .folder(let value): try Self.encode(tag: "folder", value, to: encoder)
+                    case .move(let value): try Self.encode(tag: "move", value, to: encoder)
+                    case .delete(let value): try Self.encode(tag: "delete", value, to: encoder)
+                    case .mode(let value): try Self.encode(tag: "mode", value, to: encoder)
+                    case .owner(let value): try Self.encode(tag: "owner", value, to: encoder)
+                    case .link(let value): try Self.encode(tag: "link", value, to: encoder)
+                    case .unknown(let value): try value.encode(to: encoder)
+                    }
+                }
+
+                private static func encode(tag: String, _ value: some Encodable, to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: Tag.self)
+                    try container.encode(tag, forKey: .op)
+                    try value.encode(to: encoder)
+                }
+            }
+
+            public let serverId: String
+            public let change: Change
+
+            public init(serverId: String, change: Change) {
+                self.serverId = serverId
+                self.change = change
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
+    public enum ServersTransfersAct: ContractMethod {
+        public static let name = "servers.transfers.act"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public enum Act: RawRepresentable, Codable, Hashable, Sendable {
+                case pause
+                case resume
+                case stop
+                case clear
+                case answer
+                case tell
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "pause": self = .pause
+                    case "resume": self = .resume
+                    case "stop": self = .stop
+                    case "clear": self = .clear
+                    case "answer": self = .answer
+                    case "tell": self = .tell
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .pause: "pause"
+                    case .resume: "resume"
+                    case .stop: "stop"
+                    case .clear: "clear"
+                    case .answer: "answer"
+                    case .tell: "tell"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+            public enum Clash: RawRepresentable, Codable, Hashable, Sendable {
+                case replace
+                case skip
+                case both
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "replace": self = .replace
+                    case "skip": self = .skip
+                    case "both": self = .both
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .replace: "replace"
+                    case .skip: "skip"
+                    case .both: "both"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+
+            public let id: String
+            public let act: Act
+            public let clash: Clash?
+
+            public init(id: String, act: Act, clash: Clash? = nil) {
+                self.id = id
+                self.act = act
+                self.clash = clash
+            }
+        }
+
+        public typealias Output = ServerTransfer?
+    }
+
     public enum CatalogGet: ContractMethod {
         public static let name = "catalog.get"
 

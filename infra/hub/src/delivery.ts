@@ -14,9 +14,12 @@ export const ACTIVITY_DISMISS_S = 120
 export const APPROVAL_CATEGORY = 'tc.approval'
 /** A computer step held for the Mac: the phone's Run now and Skip, under the same two actions. */
 export const RUN_SKIP_CATEGORY = 'tc.run-skip'
+/** An agent's act on a server: the phone's Allow and Deny, answered to the computer that keeps the servers. */
+export const SERVER_ASK_CATEGORY = 'tc.server-ask'
 export const THREAD_CATEGORY = 'tc.thread'
 export const WORK_THREAD_ID = 'tc.work'
-function categoryOf(notice: Pick<Notice, 'kind' | 'choices'>): string {
+function categoryOf(notice: Pick<Notice, 'kind' | 'choices' | 'serverAsk'>): string {
+  if (notice.serverAsk !== undefined) return SERVER_ASK_CATEGORY
   if (notice.kind !== 'approval') return THREAD_CATEGORY
   return notice.choices === 'run-skip' ? RUN_SKIP_CATEGORY : APPROVAL_CATEGORY
 }
@@ -63,6 +66,7 @@ export function notificationPayload(notice: Notice): unknown {
       ...(notice.hostName === undefined ? {} : { host: notice.hostName }),
       ...(notice.held === undefined ? {} : { held: notice.held }),
       ...(notice.need === undefined ? {} : { need: notice.need }),
+      ...(notice.serverAsk === undefined ? {} : { serverAsk: notice.serverAsk }),
       ...(notice.work === undefined ? {} : { work: notice.work }),
       ts: notice.ts
     }

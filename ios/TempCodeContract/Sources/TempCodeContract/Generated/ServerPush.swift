@@ -875,6 +875,48 @@ public struct ComputerPush: Codable, Hashable, Sendable {
     }
 }
 
+public struct ServersPush: Codable, Hashable, Sendable {
+    public struct Change: Codable, Hashable, Sendable {
+        public let service: ServersServiceState?
+        public let groups: [ServerGroup]?
+        public let servers: [ServerRow]?
+        public let live: [ServerLive]?
+        public let keys: [ServerKey]?
+        public let hostKeys: [ServerHostKey]?
+        public let pairs: [ServerPair]?
+        public let terminals: [ServerTerminal]?
+        public let runs: [ServerRun]?
+        public let waits: [ServerWait]?
+        public let passes: [ServerPass]?
+        public let transfers: [ServerTransfer]?
+        public let web: [ServerWeb]?
+
+        public init(service: ServersServiceState? = nil, groups: [ServerGroup]? = nil, servers: [ServerRow]? = nil, live: [ServerLive]? = nil, keys: [ServerKey]? = nil, hostKeys: [ServerHostKey]? = nil, pairs: [ServerPair]? = nil, terminals: [ServerTerminal]? = nil, runs: [ServerRun]? = nil, waits: [ServerWait]? = nil, passes: [ServerPass]? = nil, transfers: [ServerTransfer]? = nil, web: [ServerWeb]? = nil) {
+            self.service = service
+            self.groups = groups
+            self.servers = servers
+            self.live = live
+            self.keys = keys
+            self.hostKeys = hostKeys
+            self.pairs = pairs
+            self.terminals = terminals
+            self.runs = runs
+            self.waits = waits
+            self.passes = passes
+            self.transfers = transfers
+            self.web = web
+        }
+    }
+
+    public let rev: Int
+    public let change: Change
+
+    public init(rev: Int, change: Change) {
+        self.rev = rev
+        self.change = change
+    }
+}
+
 public enum ServerPush: Codable, Hashable, Sendable {
     case hello(HelloPush)
     case resync(ResyncPush)
@@ -935,6 +977,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
     case workWinvm(WorkWinvmPush)
     case workRoutinesPlays(WorkRoutinesPlaysPush)
     case computer(ComputerPush)
+    case servers(ServersPush)
     /// A `push` this build does not know: the whole object, untouched.
     case unknown(JSONValue)
 
@@ -1004,6 +1047,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case "work.winvm": self = .workWinvm(try WorkWinvmPush(from: decoder))
         case "work.routines.plays": self = .workRoutinesPlays(try WorkRoutinesPlaysPush(from: decoder))
         case "computer": self = .computer(try ComputerPush(from: decoder))
+        case "servers": self = .servers(try ServersPush(from: decoder))
         default: self = .unknown(try JSONValue(from: decoder))
         }
     }
@@ -1069,6 +1113,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case .workWinvm(let value): try Self.encode(tag: "work.winvm", value, to: encoder)
         case .workRoutinesPlays(let value): try Self.encode(tag: "work.routines.plays", value, to: encoder)
         case .computer(let value): try Self.encode(tag: "computer", value, to: encoder)
+        case .servers(let value): try Self.encode(tag: "servers", value, to: encoder)
         case .unknown(let value): try value.encode(to: encoder)
         }
     }

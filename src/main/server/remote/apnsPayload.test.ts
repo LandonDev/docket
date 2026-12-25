@@ -55,6 +55,11 @@ describe('the rules the fixtures rest on', () => {
     expect(payload.aps.category).toBe('tc.thread')
     expect(notificationPayload(base) as { tc: object }).not.toHaveProperty('tc.held')
   })
+  it("an agent's act on a server carries its wait and asks for Allow and Deny", () => {
+    const payload = notificationPayload({ ...base, event: 'needs_you', threadId: 't', kind: 'waiting', serverAsk: 'wait_1' }) as { aps: Record<string, unknown>; tc: Record<string, unknown> }
+    expect([payload.tc.serverAsk, payload.aps.category]).toEqual(['wait_1', 'tc.server-ask'])
+    expect((notificationPayload(base) as { tc: object }).tc).not.toHaveProperty('serverAsk')
+  })
   it("a master's needs-you item rides as tc.need; every other notice has none", () => {
     const payload = notificationPayload({ ...base, event: 'needs_you', threadId: 'm', kind: 'waiting', need: 'n_7' }) as { aps: Record<string, unknown>; tc: Record<string, unknown> }
     expect(payload.tc.need).toBe('n_7')

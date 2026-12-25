@@ -407,6 +407,7 @@ export class RelayServer {
       ...(notice.onScreen ? { onScreen: true as const } : {}),
       ...(notice.held ? { held: notice.held } : {}),
       ...(notice.need ? { need: notice.need } : {}),
+      ...(notice.serverAsk ? { serverAsk: notice.serverAsk } : {}),
       ...(notice.work ? { work: notice.work } : {})
     }
     for (const envId of this.heartbeats.keys()) {

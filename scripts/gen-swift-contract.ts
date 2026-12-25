@@ -47,6 +47,7 @@ import { SearchHitSchema, SearchOpenSchema } from '../src/shared/contract-work-s
 import { ResultRefSchema, ReviewPinSchema, ReviewPinsSchema } from '../src/shared/contract-reviewPins'
 import { ReviewBodySchema } from '../src/shared/contract-work-review'
 import { VideoCopyAnswerSchema } from '../src/shared/contract-video'
+import * as S from '../src/shared/contract-servers'
 import {
   BatchAdoptResultSchema,
   BatchRulesSchema,
@@ -377,8 +378,39 @@ export const SUBSET: SubsetEntry[] = [
   type('Ok', W.OkSchema),
   type('ComputerServiceState', ComputerServiceStateSchema),
   type('ComputerSessionRow', ComputerSessionRowSchema),
+  // Servers (contract-servers.ts, docs/agents/servers.md "14. The phone"): his machines over SSH. `Server` is taken by a thread's row.
+  type('ServerAccess', S.ServerAccessSchema),
+  type('ServerAct', S.ServerActSchema),
+  type('ServerActor', S.ServerActorSchema),
+  type('ServerGroup', S.ServerGroupSchema),
+  type('ServerAuth', S.ServerAuthSchema),
+  type('ServerRow', S.ServerSchema),
+  type('ServerLive', S.ServerLiveSchema),
+  type('ServerKey', S.ServerKeySchema),
+  type('ServerHostKey', S.ServerHostKeySchema),
+  type('ServerPair', S.ServerPairSchema),
+  type('TerminalDriver', S.TerminalDriverSchema),
+  type('ServerTerminal', S.ServerTerminalSchema),
+  type('ServerRun', S.ServerRunSchema),
+  type('ServerWait', S.ServerWaitSchema),
+  type('ServerPass', S.ServerPassSchema),
+  type('ServerFile', S.ServerFileSchema),
+  type('TransferPlace', S.TransferPlaceSchema),
+  type('ServerTransfer', S.ServerTransferSchema),
+  type('ServerWeb', S.ServerWebSchema),
+  type('ServersServiceState', S.ServersServiceStateSchema),
+  type('ServersState', S.ServersStateSchema),
+  type('ServerTest', S.ServerTestSchema),
+  type('StreamOpenAnswer', S.StreamOpenAnswerSchema),
+  type('RunOutput', S.RunOutputSchema),
+  type('ServerFileList', S.FileListSchema),
+  type('ServerFileStat', S.FileStatSchema),
+  type('ServerFilePiece', S.FilePieceSchema),
+  type('ServerFileWritten', S.FileWrittenSchema),
   union('ServerPush', W.RemotePushSchema, 'push', 'Push'),
   // methods: params from contract.ts, outputs from the handlers in server/index.ts
+  // Servers: what the phone asks of home (the box), on its own socket alone (SERVERS_NOT_CARRIED)
+  ...(['servers.state', 'servers.test', 'servers.disconnect', 'servers.secret.set', 'servers.hostKey.accept', 'servers.waits.decide', 'servers.pass.end', 'servers.terminal.open', 'servers.terminal.attach', 'servers.terminal.drive', 'servers.terminal.rename', 'servers.terminal.close', 'servers.run.output', 'servers.run.stop', 'servers.files.list', 'servers.files.stat', 'servers.files.read', 'servers.files.write', 'servers.files.change', 'servers.transfers.act'] as const).map((name) => method(name, S.SERVERS_ANSWERS[name])),
   method('catalog.get', W.CatalogSchema),
   method('workspace.list', z.array(W.WorkspaceMetaSchema)),
   method('project.list', z.array(W.ProjectMetaSchema)),

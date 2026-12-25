@@ -1,4 +1,5 @@
 import type { RunsStarted, ServerRun, ServersState, ServerTerminal, ServerTransfer, ServerWait } from '@shared/contract-servers'
+import { pieces } from '@shared/servers/oddText'
 import { ACT_VERB, plainDetail, serversErrorOf } from '@shared/servers/words'
 
 /**
@@ -20,6 +21,16 @@ const on = (wait: ServerWait, state: Pick<ServersState, 'servers'>): string => {
 export const askLine = (wait: ServerWait, state: Pick<ServersState, 'servers'>): string =>
   // these two name their server themselves
   `${ACT_VERB[wait.act]}${wait.act === 'owner' || wait.act === 'secret' ? '' : ` ${on(wait, state)}`}: ${plain(wordsOf(wait), 150)}`
+/** Words a notice shows, at most (remote/notifier.ts). */
+const NOTICE_CHARS = 200
+/**
+ * The wait a phone may answer from the notice alone: only one whose words the notice shows whole, as they are. A longer
+ * one, one of several lines, one with a character that hides, and a password to type open the card.
+ */
+export const askOf = (a: Ask): string | undefined => {
+  const { act, id, exactly } = a.wait
+  return act !== 'secret' && a.line.length <= NOTICE_CHARS && a.line.endsWith(`: ${exactly}`) && !pieces(exactly).some((p) => p.odd) ? id : undefined
+}
 /** What it asks, without a file's words. */
 const wordsOf = (wait: ServerWait): string => (wait.act === 'write' ? wait.exactly.split('\n')[0] : wait.exactly)
 
@@ -70,7 +81,7 @@ export class ServerAsks {
   private open = new Map<string, Ask>()
   private first = true
 
-  constructor(private readonly deps: { raise(sessionId: string, line: string): void; mark(sessionIds: string[]): void }) {}
+  constructor(private readonly deps: { raise(sessionId: string, line: string, ask?: string): void; mark(sessionIds: string[]): void }) {}
 
   /** The whole list as it stands. What waited before this Docket started was told by the last one: it marks, and rings nothing. */
   set(list: readonly Ask[]): void {
@@ -80,7 +91,7 @@ export class ServerAsks {
     const moved = [...list.filter((a) => !this.open.has(a.wait.id)), ...[...this.open.values()].filter((a) => !next.has(a.wait.id))]
     this.open = next
     if (moved.length) this.deps.mark([...new Set(moved.map((a) => a.wait.sessionId))])
-    for (const a of fresh) this.deps.raise(a.wait.sessionId, a.line)
+    for (const a of fresh) this.deps.raise(a.wait.sessionId, a.line, askOf(a))
   }
   /** Whether a root thread has one that waits (`SessionMeta.agentAsks`). A wait carries its root's id; asking the registry for it here would ask for the row this answers. */
   asks(rootId: string): boolean {

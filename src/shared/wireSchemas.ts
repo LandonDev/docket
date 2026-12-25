@@ -8,6 +8,7 @@ import { PillarIdSchema } from './work/ids'
 import { ThreadOutcomeSchema } from './work/threadRecord'
 import { WorkingOnSchema } from './work/working'
 import { ServersUsedSchema } from './servers/used'
+import { ServersStateSchema } from './contract-servers'
 import { HostFactsSchema, type HostsAnswer } from './hostFacts'
 import { HostMarkSchema } from './hostOrder'
 import { SyncStatusSchema, type SyncAnswer } from './syncStatus'
@@ -2484,6 +2485,9 @@ export const ComputerHistoryPushSchema = push('computer-history', {
 /** Asks on his other computers this socket may answer, whole, after `macBridge.far.list` (D1a). */
 export const FarAsksPushSchema = push('macBridge.far', { asks: z.array(FarAskSchema) })
 
+/** Servers' lists that changed, whole, to a socket that asked `servers.state {watch}` (servers/state.ts `applyServers` joins it). */
+export const ServersPushSchema = push('servers', { rev: z.number().int().nonnegative(), change: ServersStateSchema.omit({ rev: true }).partial() })
+
 /**
  * Every push a remote connection can receive. Out by rule: the singular
  * `event`, `session`, `live-edit` and `build` frames (local sockets), the
@@ -2552,7 +2556,8 @@ export const RemotePushSchema = z.discriminatedUnion('push', [
   WorkSlidesShowPushSchema,
   WorkWinvmPushSchema,
   WorkPlaysPushSchema,
-  ComputerPushSchema
+  ComputerPushSchema,
+  ServersPushSchema
 ])
 
 // ── the pins ────────────────────────────────────────────────────────────
@@ -2829,6 +2834,7 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof MoneyReceiptFieldsSchema, ReceiptFields>>,
   Expect<Mirror<typeof MoneyReceivedSchema, MoneyReceived>>,
   Expect<Mirror<typeof ComputerPushSchema, PushOf<'computer'>>>,
+  Expect<Mirror<typeof ServersPushSchema, PushOf<'servers'>>>,
   Expect<Mirror<typeof ComputerFramePushSchema, PushOf<'computer-frame'>>>,
   Expect<Mirror<typeof ComputerClickPushSchema, PushOf<'computer-click'>>>,
   Expect<Mirror<typeof ComputerPreviewPushSchema, PushOf<'computer-preview'>>>,

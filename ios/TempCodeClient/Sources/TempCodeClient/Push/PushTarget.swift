@@ -34,6 +34,10 @@ public struct PushTarget: Sendable, Hashable {
     /// update it tells of is the head. A notice is not a look: the board marks nothing seen for it.
     public var board = false
 
+    /// An agent's act on a server that waits (`tc.serverAsk`): the wait Allow and Deny answer, to the computer that
+    /// keeps the servers. The tap opens the thread, where the card is.
+    public var serverAsk: String?
+
     /// The item a needs-you notice is of: its id (`tc.need`), and the notice's own words, which are the item's
     /// title, for a notice that came through a hub from before the id.
     public struct Need: Sendable, Hashable {
@@ -72,6 +76,10 @@ public struct PushTarget: Sendable, Hashable {
         }
         self.init(environmentId: environmentId, sessionId: sessionId, seq: PushTarget.int(tc["seq"]), held: PushTarget.held(tc["held"]))
         board = held == nil && tc["kind"] as? String == "batch"
+        if held == nil, let wait = tc["serverAsk"] as? String, !wait.isEmpty {
+            serverAsk = wait
+            return
+        }
         // What a master raised goes out as `needs_you` of kind `waiting` (notifier.ts `needsYou`), its title the body.
         guard held == nil, tc["event"] as? String == "needs_you", tc["kind"] as? String == "waiting" else { return }
         let id = (tc["need"] as? String).flatMap { $0.isEmpty ? nil : $0 }

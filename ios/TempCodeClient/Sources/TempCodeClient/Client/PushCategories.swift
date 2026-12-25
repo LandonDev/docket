@@ -35,9 +35,11 @@ public enum PushCategories {
 
     public static let approval = decides("tc.approval", allow: "Approve", choices: nil, hiddenPreview: "Needs approval")
     public static let runSkip = decides("tc.run-skip", allow: CardDecision.allow(.runSkip).title, choices: .runSkip, hiddenPreview: "Waiting for the Mac")
+    /// An agent's act on a server that waits: answered to the computer that keeps the servers.
+    public static let serverAsk = decides("tc.server-ask", allow: "Allow", choices: nil, hiddenPreview: "Needs approval")
     public static let thread = PushCategory(id: "tc.thread", actions: [], hiddenPreview: "Thread update", choices: nil)
 
-    public static let all: [PushCategory] = [approval, runSkip, thread]
+    public static let all: [PushCategory] = [approval, runSkip, serverAsk, thread]
 
     /// The category a notification named, by id; nil for one this build never registered.
     public static func named(_ id: String) -> PushCategory? {

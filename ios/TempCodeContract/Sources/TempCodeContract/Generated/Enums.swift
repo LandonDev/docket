@@ -1039,6 +1039,82 @@ public enum MacBridgePolicy: RawRepresentable, Codable, Hashable, Sendable {
     }
 }
 
+public enum ServerAccess: RawRepresentable, Codable, Hashable, Sendable {
+    case off
+    case ask
+    case free
+    /// A value this build does not know; `rawValue` keeps it.
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "off": self = .off
+        case "ask": self = .ask
+        case "free": self = .free
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .off: "off"
+        case .ask: "ask"
+        case .free: "free"
+        case .unknown(let value): value
+        }
+    }
+}
+
+public enum ServerAct: RawRepresentable, Codable, Hashable, Sendable {
+    case look
+    case run
+    case type
+    case read
+    case write
+    case transfer
+    case key
+    case link
+    case web
+    case owner
+    case secret
+    /// A value this build does not know; `rawValue` keeps it.
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "look": self = .look
+        case "run": self = .run
+        case "type": self = .type
+        case "read": self = .read
+        case "write": self = .write
+        case "transfer": self = .transfer
+        case "key": self = .key
+        case "link": self = .link
+        case "web": self = .web
+        case "owner": self = .owner
+        case "secret": self = .secret
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .look: "look"
+        case .run: "run"
+        case .type: "type"
+        case .read: "read"
+        case .write: "write"
+        case .transfer: "transfer"
+        case .key: "key"
+        case .link: "link"
+        case .web: "web"
+        case .owner: "owner"
+        case .secret: "secret"
+        case .unknown(let value): value
+        }
+    }
+}
+
 public enum TellGroup: RawRepresentable, Codable, Hashable, Sendable {
     case held
     case ending

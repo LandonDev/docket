@@ -586,7 +586,7 @@ Otherwise the store says that what it kept no longer opens, and takes new keys b
   Rows go only to his own computers (giver, own or admin): a given or managed one fails its servers with the reason.
 - **A call that was out when the link dropped** says `dropped`: "What this did there is not known." It is not retried.
 - **An act that waits** marks its thread's row (`agentAsks`: the batch's board and the menu bar's masters read it) and
-  sends one notice to his phone and hub. `serverAsks` beside it says the ask is a server's, and the card reads `waits` (7). Away never meets it:
+  sends one notice to his phone and hub, which he may answer from only when it shows the act whole (14, "From the notice"). `serverAsks` beside it says the ask is a server's, and the card reads `waits` (7). Away never meets it:
   it is no approval card, and only `servers.waits.decide` answers it. A wait older than this Docket's start rings nothing.
 - **Its outcome** is one line to the thread by `deliverAgentReport`, which starts its next turn. For a thread of a
   computer that is away it waits in memory for that computer's link, so a restart of home before then loses the line.
@@ -1011,7 +1011,20 @@ config of the computer it runs on: the service cannot).
 ### 14. The phone
 
 Files: `ios/`, the rows it needs in `scripts/gen-swift-contract.ts` `SUBSET`, and `bun run gen:swift`.
-List, a terminal, waits to answer, transfers. The phone asks the box.
+List, a terminal, waits to answer, transfers. The phone asks the box: `serversHome` is the box among its hosts, else the
+first one paired, over that host's own socket, never a relay.
+
+**Built:** the contract in Swift, the page's state (`Client/Servers/ServersStore.swift`: `servers.state` watched, each
+push merged by its `rev`, asked again after a gap), and the answer to an act that waits.
+
+- **The card** (`Sources/Servers/ServerWaitCard.swift`) stands above the composer of the thread that asked, with the
+  desktop card's words: Allow, "Allow for this thread" where the wait offers it, Deny. An act only he may allow
+  (`owner`) offers no wider yes. A password or passphrase a thread asked for (`secret`) is typed on the card, sent by
+  `servers.secret.set`, and kept nowhere on the phone.
+- **From the notice.** The notice carries the wait's id (`tc.serverAsk`, category `tc.server-ask`: Allow, Deny) only when
+  its line holds the exact words whole, with no hidden character (`askOf` in `servers/asks.ts`); else it opens the thread.
+  A `secret` never carries it. The hub passes the field on from the build that knows it; an older hub drops it, and the
+  notice opens the thread.
 
 ### 15 to 17. Proofs
 

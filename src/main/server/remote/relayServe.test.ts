@@ -562,6 +562,11 @@ describe('RelayServer', () => {
     const raised = relayed.requests.filter((r) => r.method === 'relay.notice').slice(8)
     expect(raised.map((r) => (r.params as { notice: { need?: string } }).notice.need)).toEqual(['n_7', 'n_7'])
     expect(RelayNoticeSchema.parse((raised[0].params as { notice: unknown }).notice)).toMatchObject({ need: 'n_7' })
+    // So does an act on a server that waits: the phone's Allow and Deny answer it.
+    relayed.server.onNotice({ ...notice, kind: 'waiting', requestId: undefined, serverAsk: 'wait_1' })
+    await tick()
+    const asked = relayed.requests.filter((r) => r.method === 'relay.notice').slice(10)
+    expect(RelayNoticeSchema.parse((asked[0].params as { notice: unknown }).notice)).toMatchObject({ serverAsk: 'wait_1' })
   })
 
   it("a notice of Work's has no thread and goes through whole: a Mac's interrupt and a Mac's digest both pass the box's schema with what a tap opens", async () => {

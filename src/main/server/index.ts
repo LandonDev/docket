@@ -3607,7 +3607,7 @@ export async function startServer(
         return row ? workspaceIdsOf(scopeFactsOf(registry), row, (row.projectId ? registry.getProject(row.projectId)?.workspaceId : null) ?? row.workspaceId ?? null) : []
       },
       wake: (id, line) => void (registry.get(id) && registry.deliverAgentReport(id, { agentId: 'servers', title: 'Servers', status: 'notice', text: line })),
-      raise: (id, line) => needsNotifier.current?.needsYou(registry.rootSessionOf(id), line),
+      raise: (id, line, ask) => needsNotifier.current?.needsYou(registry.rootSessionOf(id), line, undefined, ask),
       mark: (ids) => registry.refreshMeta(ids),
       // The first use of a server puts its tab behind whatever he looks at beside a job's thread; one he closed stays closed.
       used: (id, uses, nameOf) => {
@@ -9692,13 +9692,13 @@ export async function startServer(
   if (hub) {
     notifier.onNotice(
       (n) =>
-        n.onScreen ? undefined : void hub.notify({ event: n.event, threadId: n.threadId, title: n.title, subtitle: n.subtitle, body: n.body, url: n.url, ts: n.ts, seq: n.seq, kind: n.kind, requestId: n.requestId, choices: n.choices, hostName: n.hostName, held: n.held, need: n.need, work: n.work })
+        n.onScreen ? undefined : void hub.notify({ event: n.event, threadId: n.threadId, title: n.title, subtitle: n.subtitle, body: n.body, url: n.url, ts: n.ts, seq: n.seq, kind: n.kind, requestId: n.requestId, choices: n.choices, hostName: n.hostName, held: n.held, need: n.need, serverAsk: n.serverAsk, work: n.work })
     )
   }
   // A host with the key posts every notice to its phones itself.
   if (apns)
     notifier.onNotice((n) =>
-      n.onScreen ? undefined : pushRegistry.deliver({ event: n.event, threadId: n.threadId, seq: n.seq, title: n.title, subtitle: n.subtitle, body: n.body, kind: n.kind, requestId: n.requestId, choices: n.choices, hostName: n.hostName, held: n.held, need: n.need, work: n.work, ts: n.ts }).then(() => undefined)
+      n.onScreen ? undefined : pushRegistry.deliver({ event: n.event, threadId: n.threadId, seq: n.seq, title: n.title, subtitle: n.subtitle, body: n.body, kind: n.kind, requestId: n.requestId, choices: n.choices, hostName: n.hostName, held: n.held, need: n.need, serverAsk: n.serverAsk, work: n.work, ts: n.ts }).then(() => undefined)
     )
   // Threads with a Live Activity on a phone: every change of what the card
   // shows goes out as a liveactivity push (coalesced for the task line), and

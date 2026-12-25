@@ -465,6 +465,8 @@ public final class EnvironmentClient {
     public let subscriptions: Subscriptions
     /// The host detail's Activity sections (Client/HostExtras.swift, iOS 21).
     public let extras: HostExtras
+    /// His servers, while a screen shows them (Servers/ServersStore.swift): only home's is ever asked.
+    public let servers: ServersStore
     /// Work on this host: the switch, the Outbox, LifeOS's state and Away (Work/Shell/WorkHost.swift, milestone 46).
     public let work: WorkHost
     /// Every thread being driven on this host now, as `computer.sessions` and the `computer` push say
@@ -568,6 +570,7 @@ public final class EnvironmentClient {
         self.socket = TempCodeSocket(environment: environment, keys: keys, api: api, connect: connect, clock: clock, configuration: configuration)
         self.subscriptions = Subscriptions(wire: SocketSubscriptionWire(socket: socket))
         self.extras = HostExtras(socket: socket, environment: environment, clock: clock)
+        self.servers = ServersStore(wire: SocketSubscriptionWire(socket: socket))
         self.work = WorkHost(socket: socket, environment: environment)
         ingress.land = { [weak self] items in self?.land(items) }
     }
@@ -1341,6 +1344,7 @@ public final class EnvironmentClient {
                 guard let self else { return }
                 await self.resources.loadAll(self)
             }
+            servers.connected()
             // Work's switch, Outbox and Away, off the open handler too.
             Task { [weak self] in await self?.work.connected() }
             // Who is being driven here: read once per open, then kept by the `computer` push.
@@ -1372,6 +1376,7 @@ public final class EnvironmentClient {
             focusSignal.reconnected()
             subscriptions.sessionChanged()
             extras.connectionLost()
+            servers.disconnected()
             // What a cut history load fetched stays for the next socket's load.
             for id in Array(historyLoads.keys) { cancelHistory(id, keep: true) }
             for model in models.values where model.value.isLive { model.mutate { $0.isLive = false } }
@@ -1585,6 +1590,8 @@ public final class EnvironmentClient {
             computerRows = value.sessions // live video: who is driven on this host (Home's Computers row)
             computersRead = true
             computersFailure = nil
+        case .servers(let value):
+            servers.apply(value)
         case .queue, .builds, .macBridgeHeld, .testsRun, .unknown:
             break
         case .copiesHeld:

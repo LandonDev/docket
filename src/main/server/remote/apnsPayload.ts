@@ -36,6 +36,8 @@ export interface ApnsNotice {
   held?: HeldRef
   /** A master's needs-you item: `tc.need`, the board row the phone's tap opens at. */
   need?: string
+  /** An agent's act on a server that waits: `tc.serverAsk`, its wait, under the phone's Allow and Deny. */
+  serverAsk?: string
   /** A notice of Work's with no thread: `tc.work`, what the phone's tap opens (the digest, or a tell's target). */
   work?: NoticeWork
   ts: number
@@ -56,13 +58,16 @@ export const ALERT_TTL_S = 3600
 export const APPROVAL_CATEGORY = 'tc.approval'
 /** A computer step held for the Mac: the phone's Run now and Skip, under the same two actions. */
 export const RUN_SKIP_CATEGORY = 'tc.run-skip'
+/** An agent's act on a server: the phone's Allow and Deny, answered to the computer that keeps the servers. */
+export const SERVER_ASK_CATEGORY = 'tc.server-ask'
 /** Every other thread notice: the phone's Open action. */
 export const THREAD_CATEGORY = 'tc.thread'
 /** Every notice of Work's groups under this on the phone, whichever host sent it. */
 export const WORK_THREAD_ID = 'tc.work'
 
 /** The phone's actions for a thread's notice: Approve and Deny, Run now and Skip, else Open. */
-function categoryOf(notice: Pick<ApnsNotice, 'kind' | 'choices'>): string {
+function categoryOf(notice: Pick<ApnsNotice, 'kind' | 'choices' | 'serverAsk'>): string {
+  if (notice.serverAsk !== undefined) return SERVER_ASK_CATEGORY
   if (notice.kind !== 'approval') return THREAD_CATEGORY
   return notice.choices === 'run-skip' ? RUN_SKIP_CATEGORY : APPROVAL_CATEGORY
 }
@@ -109,6 +114,7 @@ export function notificationPayload(notice: ApnsNotice): unknown {
       ...(notice.hostName === undefined ? {} : { host: notice.hostName }),
       ...(notice.held === undefined ? {} : { held: notice.held }),
       ...(notice.need === undefined ? {} : { need: notice.need }),
+      ...(notice.serverAsk === undefined ? {} : { serverAsk: notice.serverAsk }),
       ...(notice.work === undefined ? {} : { work: notice.work }),
       ts: notice.ts
     }

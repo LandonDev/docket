@@ -89,8 +89,8 @@ export interface ServersHostDeps {
     jobs?(sessionId: string): string[]
     /** one line that starts its next turn */
     wake(sessionId: string, line: string): void
-    /** he is told that an act waits */
-    raise(sessionId: string, line: string): void
+    /** he is told that an act waits; `ask` is its wait, where his phone may answer it from the notice */
+    raise(sessionId: string, line: string, ask?: string): void
     /** these threads' rows moved */
     mark(sessionIds: string[]): void
     /** a thread used these servers: its row keeps them, and its pane shows them */
@@ -151,7 +151,7 @@ export class ServersHost {
 
   constructor(private readonly deps: ServersHostDeps) {
     this.lists = joinLists(emptyServersState(ABSENT), this.far)
-    this.asks = new ServerAsks({ raise: (id, line) => deps.threads.raise(id, line), mark: (ids) => deps.threads.mark(ids) })
+    this.asks = new ServerAsks({ raise: (id, line, ask) => deps.threads.raise(id, line, ask), mark: (ids) => deps.threads.mark(ids) })
     this.link = new ServiceLink(deps.runtime, { build: deps.build, env: deps.env }, {
       client: (c) => this.connected(c),
       lost: () => this.lost(),

@@ -67,6 +67,8 @@ export interface Notice {
   held?: { at: 'host'; id: string } | { at: 'lifeos'; table: 'outbox' | 'calendarOps'; id: string }
   /** A master's needs-you item (batch.ts `needs_you`): its id, so the phone's tap opens the board at that row (`tc.need`). */
   need?: string
+  /** An agent's act on a server that waits (docs/agents/servers.md "An act that waits"): its wait, which the phone's Allow and Deny answer (`tc.server-ask`). */
+  serverAsk?: string
   /**
    * A notice of Work's with no thread (docs/agents/work-digest.md): the
    * day's digest, or a tell that cannot wait. The Live Activity and the
@@ -572,8 +574,8 @@ export class Notifier {
   }
 
   /** A master raised a thing only he can do (batch.ts needs_you): one notice, whatever the thread is doing. */
-  needsYou(threadId: string, title: string, need?: string): void {
-    this.emit(threadId, 'needs_you', 'waiting', cut(title, BODY_CHARS), this.threads.get(threadId)?.lastRowSeq ?? 0, {}, undefined, need)
+  needsYou(threadId: string, title: string, need?: string, serverAsk?: string): void {
+    this.emit(threadId, 'needs_you', 'waiting', cut(title, BODY_CHARS), this.threads.get(threadId)?.lastRowSeq ?? 0, serverAsk ? { serverAsk } : {}, undefined, need)
   }
 
   /** Working threads silent past the limit (and nothing told us since) get one `stuck`. */
@@ -677,7 +679,7 @@ export class Notifier {
     kind: NoticeKind,
     body: string,
     seq: number,
-    prompt: Pick<Notice, 'requestId' | 'choices'> = {},
+    prompt: Pick<Notice, 'requestId' | 'choices' | 'serverAsk'> = {},
     held?: Notice['held'],
     need?: string,
     quiet = false
@@ -701,6 +703,7 @@ export class Notifier {
       seq,
       ...(prompt.requestId === undefined ? {} : { requestId: prompt.requestId }),
       ...(prompt.choices ? { choices: prompt.choices } : {}),
+      ...(prompt.serverAsk ? { serverAsk: prompt.serverAsk } : {}),
       ...(hostName ? { hostName: cut(oneLine(hostName), 80) } : {}),
       ...(quiet || this.options.onScreen?.(id) ? { onScreen: true as const } : {}),
       ...(held ? { held } : {}),

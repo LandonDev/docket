@@ -538,6 +538,8 @@ export const RelayNoticeSchema = z.object({
   held: HeldRefSchema.optional(),
   /** A master's needs-you item: the phone's tap opens the board at that row. */
   need: z.string().min(1).max(200).optional(),
+  /** an agent's act on a server that waits: its wait (servers/asks.ts) */
+  serverAsk: z.string().min(1).max(200).optional(),
   /** A notice of Work's with no thread (the day's digest, or a tell that cannot wait): what the phone's tap opens. */
   work: NoticeWorkSchema.optional()
 })

@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
  * shrink as each slice retypes its views.
  * IOS_LITERAL_GUARD_PRINT=1 prints the current tally. */
 const ROOT = resolve(__dirname, "../ios/TempCode/Sources");
-const DIRS = ["Thread", "Shell", "Design", "Work", "Hosts", "Push"];
+const DIRS = ["Thread", "Shell", "Design", "Work", "Hosts", "Push", "Servers"];
 const HOME = new Set(["Design/Tokens.swift", "Design/Motion.swift"]);
 const ALLOWED: Record<string, number> = {
   "MediaImage.swift": 2,

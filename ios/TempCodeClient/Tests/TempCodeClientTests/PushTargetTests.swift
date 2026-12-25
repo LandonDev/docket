@@ -22,6 +22,14 @@ struct PushTargetTests {
         #expect(PushTarget(userInfo: ["aps": ["alert": ["body": "Held"]], "tc": ["event": "needs_you", "kind": "waiting", "environmentId": "env_box", "threadId": "s1", "held": ["at": "host", "id": "h2"]]])?.need == nil)
     }
 
+    @Test func `an act on a server that waits names its wait and opens its thread, never a board's row`() throws {
+        let notice: [AnyHashable: Any] = ["aps": ["alert": ["body": "Run on web-1: uptime"]], "tc": ["event": "needs_you", "kind": "waiting", "environmentId": "env_mac", "threadId": "t1", "seq": 3, "serverAsk": "wait_1"]]
+        let target = try #require(PushTarget(userInfo: notice))
+        #expect(target.serverAsk == "wait_1")
+        #expect(target.need == nil)
+        #expect(target.route == .thread(environmentId: "env_mac", sessionId: "t1", seq: 3))
+    }
+
     @Test func `a master's own post opens the master on its board, never on a row of its chat`() throws {
         // The host tells a master's status sentence as `finished` of kind `batch`, with the chat's last row as its seq.
         let post: [AnyHashable: Any] = ["aps": ["alert": ["title": "Release 40", "body": "The phone board is built; I am proving it."]], "tc": ["event": "finished", "kind": "batch", "environmentId": "env_box", "threadId": "m", "seq": 42]]

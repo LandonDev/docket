@@ -38,7 +38,8 @@ extension PushHandler {
     /// quiet notification on the same thread, and the card in the app says why too.
     func pushDecide(_ decision: PushDecision) async {
         let target = decision.target
-        guard let client = registry.client(target.environmentId) else {
+        // A server act is answered to the computer that keeps the servers, whichever one the thread runs on.
+        guard let client = target.serverAsk == nil ? registry.client(target.environmentId) : serversHome(registry) else {
             PushDelegate.explain(decision, "This host is no longer paired")
             return
         }
@@ -51,9 +52,13 @@ extension PushHandler {
             try? await Task.sleep(for: .milliseconds(50))
         }
         do {
-            try await client.approve(target.sessionId, requestId: decision.requestId, allow: decision.allow, choices: decision.choices)
+            if target.serverAsk == nil {
+                try await client.approve(target.sessionId, requestId: decision.requestId, allow: decision.allow, choices: decision.choices)
+            } else {
+                try await client.servers.decide(decision.requestId, decision.allow ? .once : .deny)
+            }
         } catch {
-            PushDelegate.explain(decision, ActionError.wrap(error).message)
+            PushDelegate.explain(decision, target.serverAsk == nil ? ActionError.wrap(error).message : ServersError.line(error))
         }
         if UIApplication.shared.applicationState != .active {
             for host in woken { await host.setForeground(false) }
@@ -64,6 +69,7 @@ extension PushHandler {
 /// An Approve or Deny (Run now or Skip) tapped on an approval notice.
 nonisolated struct PushDecision: Sendable, Hashable {
     let target: PushTarget
+    /// The prompt's id, or a server act's wait (`PushTarget.serverAsk`).
     let requestId: String
     let allow: Bool
     /// The choices the notification's category names: the words of a refusal.
@@ -123,7 +129,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
         let target = PushTarget(userInfo: content.userInfo)
         let decision: PushDecision? = {
             guard let target, let allow = PushCategories.allow(action: response.actionIdentifier),
-                  let tc = content.userInfo["tc"] as? [AnyHashable: Any], let requestId = tc["requestId"] as? String, !requestId.isEmpty else { return nil }
+                  let tc = content.userInfo["tc"] as? [AnyHashable: Any], let requestId = target.serverAsk ?? tc["requestId"] as? String, !requestId.isEmpty else { return nil }
             let choices = PushCategories.named(content.categoryIdentifier)?.choices
             return PushDecision(target: target, requestId: requestId, allow: allow, choices: choices, title: content.title, subtitle: content.subtitle)
         }()

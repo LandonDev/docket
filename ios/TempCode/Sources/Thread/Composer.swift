@@ -121,7 +121,7 @@ struct BottomDock: View, Equatable {
 /// The column's ground under the lower half of the dock, as flat colour: clear at its top, the ground itself
 /// `BottomEdgeFade.lead` further down, and from there to the screen's edge (behind the keys while the keyboard is up).
 /// On an iPad it spans the column past a capped dock's sides, as the fade does (`bottomFadeReach`).
-private struct DockGround: View {
+struct DockGround: View {
     @Environment(\.columnGround) private var ground
     @Environment(\.bottomFadeReach) private var reach
 

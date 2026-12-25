@@ -32,7 +32,9 @@ import TempCodeContract
         #expect(PushCategories.runSkip.actions.map(\.title) == ["Run now", "Skip"])
         #expect(PushCategories.runSkip.hiddenPreview == "Waiting for the Mac")
         #expect(PushCategories.runSkip.choices == .runSkip)
-        for category in [PushCategories.approval, PushCategories.runSkip] {
+        #expect(PushCategories.serverAsk.id == "tc.server-ask")
+        #expect(PushCategories.serverAsk.actions.map(\.title) == ["Allow", "Deny"])
+        for category in [PushCategories.approval, PushCategories.runSkip, PushCategories.serverAsk] {
             #expect(category.actions.map(\.id) == [PushCategories.approveAction, PushCategories.denyAction], "one pair of identifiers")
             #expect(category.actions.map(\.option) == [.authenticationRequired, .destructive])
         }

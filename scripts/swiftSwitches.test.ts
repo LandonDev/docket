@@ -58,6 +58,17 @@ const SETS: { name: string; cases: string[] }[] = [
   { name: 'held states (HELD_STATES, src/shared/work/acts.ts)', cases: HELD_STATES.map(swiftCase) }
 ]
 
+/** The enums a phone file declares for itself, by their cases: a switch that names all of one is whole, whatever contract enum shares its words. */
+export function ownEnums(source: string): Set<string> {
+  const own = new Set<string>()
+  for (const m of source.matchAll(/\benum \w+[^{\n]*\{/g)) {
+    const body = source.slice(m.index + m[0].length).split('}')[0]!
+    const cases = [...body.matchAll(/^\s*case\s+([a-z][\w, ]*)$/gm)].flatMap((c) => c[1]!.split(',').map((n) => n.trim()))
+    if (cases.length) own.add(cases.sort().join(','))
+  }
+  return own
+}
+
 function swiftFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     if (e.name === 'Generated' || e.name.startsWith('.') || e.name === 'build' || e.name === 'DerivedData') return []
@@ -108,12 +119,14 @@ describe('the phone switches over the contract stay whole', () => {
     const missing: string[] = []
     for (const file of swiftFiles(IOS)) {
       const source = readFileSync(file, 'utf8')
+      const own = ownEnums(source)
       for (const sw of switchesOf(source)) {
         if (sw.defaulted) continue
         const named = [...new Set(sw.cases.filter((c) => c !== 'unknown'))]
         const bare = sw.bare.filter((c) => c !== 'unknown')
         // two builds adding the same case each: the second is dead code that Swift only warns about
         for (const c of new Set(bare.filter((x, i) => bare.indexOf(x) !== i))) missing.push(`${relative(ROOT, file)}:${sw.line} names .${c} twice`)
+        if (own.has([...named].sort().join(','))) continue
         const over = SETS.filter((set) => named.length >= Math.max(3, Math.ceil(set.cases.length / 2)) && named.every((c) => set.cases.includes(c)))
         // the tightest fit is the switch's enum: one over `Reasoning` also fits `ImplementReasoning`, which adds `none`
         const fit = Math.min(...over.map((set) => set.cases.length))
@@ -155,6 +168,10 @@ describe('the phone switches over the contract stay whole', () => {
       }
     }
     expect(twice, `Rename one of each pair:\n${twice.join('\n')}`).toEqual([])
+  })
+
+  it("knows a file's own enum from the contract's", () => {
+    expect([...ownEnums('enum Phase { \n  case running\n  case stopped, failed, done\n}\nswitch p {\ncase .running: 1\n}')]).toEqual(['done,failed,running,stopped'])
   })
 
   it('reads a switch at its own level, and its default', () => {

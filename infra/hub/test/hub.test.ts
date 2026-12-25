@@ -814,6 +814,10 @@ describe('the APNs payloads match the shared fixtures', () => {
     await callWith(hubEnv, '/v1/notify', 'POST', { ...apnsNotice, kind: 'waiting', need: 'n_7' }, auth)
     expect(JSON.parse(fetch.mock.calls.at(-1)![1]!.body as string).tc.need).toBe('n_7')
     expect((await callWith(hubEnv, '/v1/notify', 'POST', { ...apnsNotice, need: '' }, auth)).status).toBe(400)
+    // An agent's act on a server that waits: its wait rides as tc.serverAsk, under Allow and Deny.
+    await callWith(hubEnv, '/v1/notify', 'POST', { ...apnsNotice, kind: 'waiting', serverAsk: 'wait_1' }, auth)
+    const asked = JSON.parse(fetch.mock.calls.at(-1)![1]!.body as string)
+    expect([asked.tc.serverAsk, asked.aps.category]).toEqual(['wait_1', 'tc.server-ask'])
     await callWith(hubEnv, `/v1/hosts/box/activities/thread-1/k1`, 'PUT', { token: TOKEN, bundleId: 'dev.landon.tempcode.ios', environment: 'production' }, auth)
     const update = { hostId: 'box', threadId: 'thread-1', event: 'update', state: { phase: 'working', since: 1000, ts: 5000, done: 2, total: 4, unit: 'threads' }, ts: 5000 }
     expect(await (await callWith(hubEnv, '/v1/activity', 'POST', update, auth)).json()).toEqual({ delivered: 1, failed: 0 })
