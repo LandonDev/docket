@@ -72,7 +72,7 @@ export function attachGitGutter(
   void refresh();
   const subs = [
     editor.onDidChangeModelContent(schedule),
-    subscribeGitChanged(() => void refresh()),
+    subscribeGitChanged(() => void refresh(), cwd),
   ];
   const onFocus = () => void refresh();
   window.addEventListener("focus", onFocus);
