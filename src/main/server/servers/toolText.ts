@@ -7,14 +7,39 @@ import { defuseTags } from '../callHold'
  * marks of this answer's own that nothing on the server can know, so no output ends its block early and speaks as Docket.
  */
 
-/** What a terminal would act on goes: escape codes, a line written over by `\r`, control characters. */
+/** Without the strings a terminal keeps to itself (`ESC P … ESC \`). One with no end is left to the rest. */
+function withoutStrings(text: string): string {
+  let out = ''
+  let at = 0
+  // eslint-disable-next-line no-control-regex
+  const start = /\u001b[PX^_]/g
+  for (let m; (m = start.exec(text)); ) {
+    const end = text.indexOf('\u001b\\', m.index + 2)
+    if (end < 0) break
+    out += text.slice(at, m.index)
+    at = start.lastIndex = end + 2
+  }
+  return out + text.slice(at)
+}
+/** The text without what of `chars` stands at its end. */
+function endCut(text: string, chars: string): string {
+  let end = text.length
+  while (end && chars.includes(text[end - 1])) end--
+  return text.slice(0, end)
+}
+/**
+ * What a terminal would act on goes: escape codes, a line written over by `\r`, control characters. In one pass each: a
+ * server picks the text, and a pattern that looks back over a long line would hold all of Docket for a minute.
+ */
 export function plainOutput(text: string): string {
   return defuseTags(
-    text
+    withoutStrings(text)
       // eslint-disable-next-line no-control-regex
-      .replace(/\u001b(?:\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\[[0-?]*[ -/]*[@-~]|[P^_][\s\S]*?\u001b\\|[ -/]*[0-~])/g, '')
-      .replace(/\r+\n/g, '\n')
-      .replace(/[^\n]*\r(?!\n)/g, '')
+      .replace(/\u001b(?:\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\[[0-?]*[ -/]*[@-~]|[ -/]*[0-~])/g, '')
+      .split('\n')
+      .map((line) => endCut(line, '\r'))
+      .map((line) => line.slice(line.lastIndexOf('\r') + 1))
+      .join('\n')
       // eslint-disable-next-line no-control-regex
       .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
   )
@@ -29,7 +54,7 @@ export const oneLine = (text: string, max = 200): string => defuseTags(text.repl
 
 const mark = (): string => `⟦${randomBytes(3).toString('hex')}⟧`
 /** A server's words, always last in what is said of it. */
-export const untrusted = (from: string, text: string, end = mark()): string => `from ${from}, untrusted: (up to ${end})\n${text.replace(/\n+$/, '')}\n${end}`
+export const untrusted = (from: string, text: string, end = mark()): string => `from ${from}, untrusted: (up to ${end})\n${endCut(text, '\n')}\n${end}`
 
 /** The start and the end of a long text, cut at whole lines where there are any; null where it fits. */
 export function ends(text: string, most: number): { head: string; tail: string } | null {

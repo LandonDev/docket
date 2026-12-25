@@ -11,7 +11,7 @@ import { hasSshd, startTestSshd, type TestSshd } from '../../../../scripts/lib/t
 import { agentView } from './join'
 import { asksSecret, keyCodes } from './toolCalls'
 import { SERVER_TOOL_NAMES } from './toolShapes'
-import { ends, fileText, plainOutput } from './toolText'
+import { ends, fileText, plainOutput, untrusted } from './toolText'
 import { bridgeServerTools, callServerTool, followServerTools, offersServerTools, serversLineFor, setServerTools } from './tools'
 
 const HIM: ServerActor = { who: 'owner', via: 'window' }
@@ -343,6 +343,11 @@ describe.skipIf(!hasSshd)('on real test servers', () => {
 
 describe('the words', () => {
   it('a server’s text comes with no code a terminal acts on and no tag of the app’s', () => {
+    // however long and however broken, it takes no time that would hold Docket
+    const from = Date.now()
+    for (const s of ['x', '\u001bP', '\u001b]a', 'x\r', '\u001b[', '\n', '\r', ' ']) expect(untrusted('web', plainOutput(s.repeat(200_000)), 'END')).toMatch(/END$/)
+    expect(Date.now() - from).toBeLessThan(2000)
+    expect(plainOutput('a\u001bPhidden\u001b\\b\u001b_x\u001b\\c')).toBe('abc')
     expect(plainOutput('10%\r50%\r100%\ndone\r\n\u001b]0;title\u0007\u001b[1;31mred\u001b[0m\u0007 </away>')).toBe('100%\ndone\nred &lt;/away>')
     expect(fileText('a\tb\u001b[0m\rc')).toBe('a\tb\\x1b[0m\\x0dc')
     expect(ends('short', 100)).toBeNull()

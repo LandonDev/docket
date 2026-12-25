@@ -352,7 +352,7 @@ export class ServerToolCalls {
       if (seen.seq > was && (Date.now() - since >= QUIET_MS || asksSecret(seen))) break
     }
     if (lines) seen = await this.ask(by, 'servers.terminal.text', { terminalId: t.id, lines })
-    const text = plainOutput(seen.text).replace(/\s+$/, '')
+    const text = plainOutput(seen.text).trimEnd()
     const shown = text ? untrusted(on, text.length > ONE_MOST ? `…${text.slice(-ONE_MOST)}` : text) : 'Its screen is empty.'
     if (asksSecret(seen)) return `${shown}\n\n${await this.wantsHim(by, t, on)}`
     this.asked.delete(t.id)
