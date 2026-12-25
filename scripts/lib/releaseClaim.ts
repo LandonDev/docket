@@ -13,6 +13,10 @@
  * there. A claim silent for five minutes is stale. Taking it over is removing it by its id, which GitHub answers to
  * one pass alone, then making one's own; the new owner replaces all four files. Times are GitHub's own (`Github.now`),
  * so two computers' clocks need not agree. The claim is removed once the files are checked, or the pass gives up.
+ *
+ * A pass that builds beside the publish (`release-publish-win.sh --ahead`) makes its claim on the draft and keeps it
+ * until its files are up, so whoever began early owns the release from before it is out. A draft deleted, its publish
+ * failed, takes the claim with it.
  */
 import { randomBytes } from 'node:crypto'
 import { Github, UploadError, type Asset, type Release, type UploadDeps } from './releaseUpload'
@@ -67,7 +71,8 @@ export class Claims {
   }
 
   private async claims(): Promise<Asset[]> {
-    this.release ??= await this.gh.release(this.tag)
+    // A draft too: a pass that builds beside the publish claims the files before the release is out.
+    this.release ??= (await this.gh.named(this.tag))[0] ?? (await this.gh.release(this.tag))
     return (await this.gh.assets(this.release)).filter((a) => a.name === CLAIM_FILE).sort((a, b) => a.id - b.id)
   }
 

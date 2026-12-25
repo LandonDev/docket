@@ -4,11 +4,15 @@
  * (scripts/lib/releaseClaim.ts), and the upload itself (scripts/lib/releaseUpload.ts: the four files as one set, one at
  * a time, tried again on a 408 or a 5xx, each checked by size and sha256, the feed file last).
  *
- *   bun scripts/release-upload.ts check --tag v1.0.N                    exit 0 when v1.0.N is a published release
+ *   bun scripts/release-upload.ts check --tag v1.0.N [--until SECONDS]  exit 0 when v1.0.N is a published release; with
+ *       --until, looked at again while it is still a draft
+ *   bun scripts/release-upload.ts out   --tag v1.0.N --sha SHA [--until SECONDS]
+ *       the release's own out/ laid into the tree it is run in (scripts/lib/releaseOut.ts), a draft's too; with
+ *       --until, looked for again while the draft does not hold it yet
  *   bun scripts/release-upload.ts live  --tag v1.0.N --feed latest.yml  exit 0 when that half is already live (its
  *       installer read whole and held to the feed's sha512), 1 when it is not, 2 when it cannot be read
  *   bun scripts/release-upload.ts take  --tag v1.0.N --out FILE [--wait]
- *       claim the release's Windows files: exit 0 with the claim's id in FILE, 3 when they are live already, 4 when
+ *       claim the release's Windows files, a draft's too: exit 0 with the claim's id in FILE, 3 when they are live already, 4 when
  *       another pass owns them (FILE says who). With --wait, 4 never comes: it watches until that pass's files are
  *       live, or its claim is given up or goes silent and is taken over
  *   bun scripts/release-upload.ts hold  --tag v1.0.N --claim ID --pid PID
@@ -28,6 +32,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { parseFeedFile, readHalf, RELEASE_REPO, servedVersion } from '../src/shared/releaseFeed'
 import { CLAIM_BEAT_MS, ClaimLost, Claims, claimWords, type Claim } from './lib/releaseClaim'
+import { bringOut } from './lib/releaseOut'
 import { keepLatest, latestRelease, publishedRelease, setProblems, uploadFiles, UploadError, type UploadDeps } from './lib/releaseUpload'
 
 const [command, ...rest] = process.argv.slice(2)
@@ -130,9 +135,22 @@ async function served(set: readonly string[], latest: boolean): Promise<{ ok: tr
 }
 
 async function main(): Promise<void> {
-  if (!/^v1\.0\.\d+$/.test(tag)) throw new UploadError('usage: release-upload.ts check|live|take|hold|put|drop --tag v1.0.N [--claim ID] [--feed FILE] [file...]')
+  if (!/^v1\.0\.\d+$/.test(tag)) throw new UploadError('usage: release-upload.ts check|out|live|take|hold|put|drop --tag v1.0.N [--until SECONDS] [--sha SHA] [--claim ID] [--feed FILE] [file...]')
+  const until = Date.now() + Number(flag('--until') ?? 0) * 1_000
+  const everyMs = api ? 100 : 10_000
   if (command === 'check') {
-    await publishedRelease(RELEASE_REPO, tag, deps)
+    for (;;) {
+      try {
+        await publishedRelease(RELEASE_REPO, tag, deps)
+        return
+      } catch (err) {
+        if (Date.now() >= until) throw err
+      }
+      await sleep(everyMs)
+    }
+  }
+  if (command === 'out') {
+    await bringOut({ repo: RELEASE_REPO, tag, sha: flag('--sha') ?? '', root: process.cwd(), waitMs: until - Date.now(), everyMs }, deps)
     return
   }
   if (command === 'live') {

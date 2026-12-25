@@ -1,4 +1,4 @@
-import { MacCannotSign, MacWentOffline, PUBLISH_DEADLINE_MS, PUBLISH_OFFER, PublishWaits, readNoSigningIdentity, type PublishRun, type PublishStartArgs } from '@shared/contract-publish'
+import { MacCannotSign, MacWentOffline, PUBLISH_DEADLINE_MS, PUBLISH_LEAVES_WINDOWS_OFFER, PUBLISH_OFFER, PublishWaits, readNoSigningIdentity, type PublishRun, type PublishStartArgs } from '@shared/contract-publish'
 import { ANY_MAC, type MacChoice } from './macChoice'
 import { PeerCalls, PeerOfflineError } from './peerCalls'
 
@@ -42,6 +42,11 @@ export class PeerPublish {
   /** Told when a computer registers on a link: a publish waiting for its Mac looks again at once. */
   onMacs(listener: () => void): () => void {
     return this.deps.calls.onRegister(() => listener())
+  }
+
+  /** Whether that Mac can be told to leave the Windows files to this host (`leaveWindows`). */
+  leavesWindows(mac: string): boolean {
+    return this.deps.calls.offersOf(mac)?.has(PUBLISH_LEAVES_WINDOWS_OFFER) ?? false
   }
 
   start(

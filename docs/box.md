@@ -6391,6 +6391,9 @@ both):
   `bun scripts/build-tc-computer-win.ts --into resources/native`: the
   Windows VM's service, cross-built with the agents user's cargo-xwin
   (`~/.cargo/bin`, the SDK under `~/.cache/cargo-xwin`), about 40 s cold.
+  A deploy whose crate, toolchain and build script are those of one before it
+  takes the exe kept under `~/.cache/temp-code-release/tc-computer-win`
+  instead (docs/agents/windows-build.md "The tools").
   The keeper finds it through `tcComputerExe`
   (src/main/server/work/winvm/serviceBin.ts). A failed exe build fails the
   deploy before the trial, the launcher refuses a candidate with no
@@ -6427,7 +6430,7 @@ on every path and add about a minute):
 
 | Path | Lay out | node_modules | Build | Before the trial |
 | --- | --- | --- | --- | --- |
-| `v1.0.N`, bun.lock unchanged | download the 10 MB tarball, extract in 0.6 s, the crate's fetch 4 s | hardlinked, 1–5 s | `tc-computer.exe`, ~40 s cold | about 1 min |
+| `v1.0.N`, bun.lock unchanged | download the 10 MB tarball, extract in 0.6 s, the crate's fetch 4 s | hardlinked, 1–5 s | `tc-computer.exe`, ~40 s cold, a copy when unchanged | about 1 min |
 | `v1.0.N`, bun.lock changed | same | `bun install`, Electron, native rebuild: 1–3 min | same | 2–4 min |
 | `master`, bun.lock unchanged | clone, ~20 s | hardlinked, 1–5 s | `electron-vite build`, ~3 min | 3–4 min |
 | `master` with a changed bun.lock, or a release without the asset | clone | install, 1–3 min | build | 4–8 min (the whole deploy before this) |

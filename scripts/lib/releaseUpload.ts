@@ -160,6 +160,22 @@ export class Github {
     return release
   }
 
+  /** The releases of that tag among the newest, a draft too (only a signed-in reader sees one). */
+  async named(tag: string): Promise<Release[]> {
+    return (await this.json<Release[]>('GET', '/releases?per_page=30', 'the releases could not be listed')).filter((r) => r.tag_name === tag)
+  }
+
+  /** A file's bytes, a draft's too. */
+  async bytes(asset: Asset): Promise<ReadableStream<Uint8Array>> {
+    const res = await (this.deps.fetch ?? fetch)(`${this.api}/releases/assets/${asset.id}`, {
+      headers: this.headers({ accept: 'application/octet-stream' }),
+      redirect: 'follow',
+      signal: AbortSignal.timeout(20 * 60_000)
+    })
+    if (!res.ok || !res.body) throw new Error(`GitHub answered ${res.status}`)
+    return res.body as ReadableStream<Uint8Array>
+  }
+
   assets(release: Release): Promise<Asset[]> {
     return this.json<Asset[]>('GET', `/releases/${release.id}/assets?per_page=100`, `the files of ${release.tag_name} could not be listed`)
   }

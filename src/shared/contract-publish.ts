@@ -7,6 +7,9 @@ export const PUBLISH_DEADLINE_MS = 90 * 60_000
 
 /** A Mac that can publish a release already cut on the box. */
 export const PUBLISH_OFFER = 'publish'
+/** That Mac takes `leaveWindows`. One from before it would build the Windows files all the same, so it is never told to
+ *  leave them, and the box does not build them beside it. */
+export const PUBLISH_LEAVES_WINDOWS_OFFER = 'publish-leaves-windows'
 export const PUBLISH_PEER_METHODS = ['publish.start', 'publish.stop'] as const
 export type PublishPeerMethod = (typeof PUBLISH_PEER_METHODS)[number]
 export const isPublishPeerMethod = (method: string): method is PublishPeerMethod =>
@@ -20,7 +23,9 @@ export const PublishStartArgsSchema = z.object({
   sha: z.string().regex(/^[a-fA-F0-9]{40}$/),
   branch: z.string().min(1).max(200),
   version: z.string().regex(/^1\.0\.\d+$/),
-  notes: z.string()
+  notes: z.string(),
+  /** The caller builds and uploads this release's Windows files itself: the Mac leaves them out. */
+  leaveWindows: z.literal(true).optional()
 })
 export const PublishStartParamsSchema = z.object({
   caller: PublishCallerSchema,

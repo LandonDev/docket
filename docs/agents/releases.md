@@ -231,18 +231,21 @@ for an older release shows “No release notes for this version”.
    both for a release someone else will download. `--dry-run` runs every
    local phase with its timing on any commit and pushes, releases and
    uploads nothing (it reads the installed app as a real publish does, and
-   changes nothing of it); `--pack-only [dir]` is the tarball alone. After the total line,
-   before the proofs, the `windows` phase adds the Windows files to the live
-   release (scripts/release-publish-win.sh, scripts/release-win.ts): the
+   changes nothing of it); `--pack-only [dir]` is the tarball alone. The Windows
+   files are built from the same `out/` beside the Mac's sign and upload, in
+   `dist/win`, and say nothing until the total line; after it, before the
+   proofs, the `windows` phase says how adding them to the live
+   release went (scripts/release-publish-win.sh, scripts/release-win.ts): the
    unsigned installer with its blockmap, the zip, then `latest.yml`, read
-   back. It is on by default and never fails or holds back the Mac's
+   back. They go up as soon as the release is live. It is on by default and never fails or holds back the Mac's
    release: a failure is `phase ✗ windows` and one `proof ✗ windows <why>,
    log <path>` line, the exit stays 0, and the app shows it as it shows a red
-   proof. `--no-win` (or `TEMP_CODE_WIN=0`) leaves it out. A Mac with no
+   proof. `--no-win` (or `TEMP_CODE_WIN=0`) leaves it out;
+   `TEMP_CODE_WIN_BESIDE=0` builds them after the total line instead. A Mac with no
    `cargo-xwin` runs none of it and prints one line, `phase – windows left
    to the box: no cargo-xwin on this Mac`: the batch's publish step reads
    that as files still owed and builds them on the box at once ("Each half
-   apart" below). The same script
+   apart" below). A batch's publish from the box leaves them to the box from the start. The same script
    run at a release's tag adds the files to it later
    ([windows-build.md](windows-build.md) "The release"). It refuses a
    version the feed already serves. Apple silicon only; Intel is out of
@@ -486,9 +489,14 @@ ENOENT"), and two masters published at once twice. Each false failure made a mas
   found running then reads the feed by itself.
 - **Each half apart, and done only with both looked at**: the Mac half going live is said, counted and announced at
   once (his Macs fetch it then), and the step's line reads "v1.0.N is live for the Mac; its Windows files next". The
-  step ends only when the Windows files' fate is known (`windowsBeforeDone`), so nothing after it starts first. A deploy
-  written next to the publish runs beside it (master-threads.md, "side by side"): its restart waits for the step, so the
-  box is not restarted under the build of those files (up to the drain's ceiling; a build cut there is begun again). The Mac's own Windows pass is heard out through its phase
+  step ends only when the Windows files' fate is known (`windowsBeforeDone`), so nothing after it starts first. The box
+  makes them itself, beside the Mac's publish from the moment it asks a Mac, and adds them once the Mac half is live
+  (windows-build.md "The release", `startAhead`); the Mac is told to leave them out (`leaveWindows`). A deploy
+  written next to the publish runs beside it (master-threads.md, "side by side"): its restart waits for the step, so
+  the box is not restarted under the making of those files (up to the drain's ceiling; a pass cut there leaves a claim
+  the next one takes over, and the files are made again from the tag, once). Stop before the Mac half is live ends that
+  pass and frees its claim; after, it ends the step's wait and the files still go on. A Mac that cannot be told makes
+  its own: its Windows pass is heard out through its phase
   line, which comes before the proofs (the step never waits for those): passed or failed, the release is read; "left
   to the box" (no cargo-xwin), the box builds at once; `--no-win`, nothing is owed. Where no line came (the link
   dropped, the release was found live by the feed, a restart), the Mac's pass is given `WIN_GRACE_MS` (12 min) from
@@ -535,7 +543,8 @@ reaches a computer nobody sits at without his click, three ways:
   `updates.idle.set`; on by default for an `own` computer joined by setup link, off on the giver and everywhere else
   until he turns it on), a downloaded release or a staged quick update installs once nothing has run there for two
   minutes (`IDLE_INSTALL_MS`): no thread running or waiting for a slot, no Mac-bridge call asking, held or running, no
-  computer-use session, and, while he is at the computer, no Docket window in front. `IdleClock` starts its two
+  computer-use session, no publish (its Windows upload and its proofs run on after the release this app downloads,
+  and the restart would end them), and, while he is at the computer, no Docket window in front. `IdleClock` starts its two
   minutes again at anything that runs; the engine reads it on the host's 15 s admission read. The rule is pure and
   knows no platform: a Mac installs through Squirrel, a PC through its installer, run silent (`installerRun`,
 windows-build.md "Update").

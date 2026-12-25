@@ -5,7 +5,7 @@ function setup(over: { waiting?: 'release' | 'code' | null; newest?: string | nu
   let now = 0
   const calls: string[] = []
   let waiting: 'release' | 'code' | null = over.waiting === undefined ? 'release' : over.waiting
-  const activity = { threads: 0, bridge: 0, computer: 0, here: false, front: false }
+  const activity = { threads: 0, bridge: 0, computer: 0, publishing: false, here: false, front: false }
   let fetched: (outcome: 'ready' | 'error') => void = () => {}
   const updater: UpdaterPort = {
     canApply: () => over.canApply ?? true,

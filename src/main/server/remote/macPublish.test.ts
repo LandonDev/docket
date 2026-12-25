@@ -249,10 +249,18 @@ describe('MacPublish', () => {
     await expect(run).resolves.toMatchObject({ ok: false, exit: 143 })
   })
 
+  it('leaves the Windows files out when the caller makes them itself', async () => {
+    const { mac, publisher, finish } = setup()
+    const run = mac.handle('publish.start', { ...params, args: { ...args, leaveWindows: true } }, context())
+    await vi.waitFor(() => expect(publisher.publish).toHaveBeenCalledWith(args.notes, { ...AT, leaveWindows: true }))
+    finish(0)
+    await run
+  })
+
   it('takes only publish pushes and sends the outcome through the peer link', async () => {
     const { mac, publisher, replies } = setup()
-    expect(macPublishOffers()).toEqual(['publish'])
-    expect(macPublishOffers('darwin')).toEqual(['publish'])
+    expect(macPublishOffers()).toEqual(['publish', 'publish-leaves-windows'])
+    expect(macPublishOffers('darwin')).toEqual(['publish', 'publish-leaves-windows'])
     expect(macPublishOffers('win32')).toEqual([])
     expect(
       mac.onPeerPush(BOX, {

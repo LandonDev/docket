@@ -35,13 +35,18 @@
 #   --dmg       or TEMP_CODE_DMG=1       build and upload the dmg too, for
 #               a fresh install (the README's download link)
 #   --no-win    or TEMP_CODE_WIN=0       leave out the Windows files. By
-#               default, once the Mac's release is live, the Windows pass
-#               (scripts/release-publish-win.sh) builds, checks and adds
-#               the unsigned installer with its blockmap, the zip and
-#               latest.yml (docs/agents/windows-build.md). It never holds
-#               back or fails the Mac's release: a failure is one
+#               default scripts/release-publish-win.sh builds and checks the
+#               unsigned installer with its blockmap, the zip and latest.yml
+#               from the same out/, in dist/win, BESIDE the Mac's sign and
+#               upload, and adds them once the Mac's release is live
+#               (docs/agents/windows-build.md). It never holds back or fails
+#               the Mac's release: a failure is one
 #               `proof ✗ windows <why>, log <path>` line and the exit stays
-#               0. To retry, run scripts/release-publish-win.sh at the tag
+#               0. To retry, run scripts/release-publish-win.sh at the tag.
+#               A publish a batch on the box runs leaves them to the box,
+#               whose line is many times faster (publishWin.ts `ahead`)
+#   TEMP_CODE_WIN_BESIDE=0               build the Windows files after the
+#               Mac's release is live, not beside it (the old way)
 #   --pack-only [dist-dir]               the box packing step alone, from
 #               the out/ already built: nothing signed or uploaded
 #   --gated     or TEMP_CODE_GATED=1     the publish tier runs BESIDE the
@@ -139,11 +144,19 @@ DRAFTED=0
 GATE_PID=
 PACK_PID=
 UPLOAD_PID=
+WIN_PID=
+# A process and everything under it: the Windows build is several deep (bun, electron-builder, 7za).
+kill_tree() {
+  kt_under=$(pgrep -P "$1" 2>/dev/null || true)
+  kill "$1" 2>/dev/null || true
+  for kt in $kt_under; do kill_tree "$kt"; done
+}
 on_exit() {
   status=$1
   if [ "$status" -ne 0 ]; then
     [ -z "$PH" ] || echo "phase ✗ $PH $(fmt $(( $(now) - PH0 )))"
     for pid in $GATE_PID $PACK_PID $UPLOAD_PID; do pkill -P "$pid" 2>/dev/null || true; kill "$pid" 2>/dev/null || true; done
+    [ -z "$WIN_PID" ] || kill_tree "$WIN_PID"
     # Drop the draft so a fixed build can run again; nothing reached the feed.
     if [ "$DRAFTED" = 1 ]; then
       gh api "repos/$REPO/releases" \
@@ -243,7 +256,7 @@ else
     echo "the feed serves v$FEED_NOW, which is not older than v$VERSION: publishing this one would take Latest from it" >&2
     exit 1
   }
-  echo "publishing $VERSION ($(git rev-parse --short HEAD)) signed as $IDENTITY, $([ "$NOTARIZE" = 1 ] && echo notarized || echo 'not notarized'), $([ "$DMG" = 1 ] && echo 'zip and dmg' || echo 'zip only')$([ "$WIN" = 1 ] && echo ', then the Windows installer')"
+  echo "publishing $VERSION ($(git rev-parse --short HEAD)) signed as $IDENTITY, $([ "$NOTARIZE" = 1 ] && echo notarized || echo 'not notarized'), $([ "$DMG" = 1 ] && echo 'zip and dmg' || echo 'zip only')$([ "$WIN" = 1 ] && echo ', and the Windows installer')"
 
   # Push the source first: GitHub creates the v1.0.N tag at master's remote tip
   # the moment the release leaves draft, so master must already be there or the
@@ -304,20 +317,57 @@ run_proofs() {
     tee "$PROOFS_LOG" | grep --line-buffered -E '^(phase|proof) ' || true
 }
 
-# The Windows files, after the total line: the Mac's release is live by then
-# and nothing here can change that or this script's exit. Its phase and proof
-# lines reach the app; its log is <git-dir>/temp-code-gate/windows.log.
-# Before the proofs, so the soaks never share the machine with the pack.
+# The Windows files, made beside the Mac's sign and upload, from the same out/ and into a folder of their own
+# (dist/win: both packs leave dist/ out of what they pack, and each writes only its own side of it), niced under the
+# Mac's. The pass claims them on the draft before it builds (scripts/lib/releaseClaim.ts) and uploads nothing until
+# the release is live. Its lines are kept in windows.out and come out after the total line: until then no phase of
+# it may stand between a reader and the Mac's.
+windows_begin() {
+  [ "$WIN" = 1 ] && [ "${TEMP_CODE_WIN_BESIDE:-1}" != 0 ] && windows_tools || return 0
+  mkdir -p dist/win
+  if [ "$DRY" = 1 ]; then set -- --dry-run; else set -- --ahead --step-aside; fi
+  nice -n 10 scripts/release-publish-win.sh --built "$@" --dist dist/win >"$STAGE/windows.out" 2>&1 &
+  WIN_PID=$!
+}
+windows_tools() { PATH="$HOME/.cargo/bin:$PATH" cargo xwin --version >/dev/null 2>&1; }
+# After the total line: the Mac's release is live by then and nothing here can change that or this script's exit.
+# The pass's end is waited for here and nowhere before. Its phase and proof lines reach the app; its log is
+# <git-dir>/temp-code-gate/windows.log. Before the proofs, so the soaks never share the machine with the pack.
 windows_pass() {
+  # A batch's publish: the box it runs on builds them beside this run, and told this Mac to leave them (hostJobs.ts
+  # `LEAVE_WINDOWS_ENV`). Its line reads "left to", so nobody takes them for files nobody asked for.
+  if [ "$WIN" = 0 ] && [ -n "$TEMP_CODE_WIN_LEFT" ]; then echo "phase – windows left to $TEMP_CODE_WIN_LEFT"; return 0; fi
   if [ "$WIN" = 0 ]; then echo "phase – windows skipped (--no-win)"; return 0; fi
   # A Mac that only signs has no cargo-xwin, and the pass could do nothing but fail at its first step. One plain
   # line instead: the box's publish step reads it and builds the files from the release's tag
   # (src/shared/releasePhases.ts `handed`, src/main/server/publishWin.ts).
-  if ! PATH="$HOME/.cargo/bin:$PATH" cargo xwin --version >/dev/null 2>&1; then
+  if ! windows_tools; then
     echo "phase – windows left to the box: no cargo-xwin on this Mac"
     return 0
   fi
-  if [ "$DRY" = 1 ]; then scripts/release-publish-win.sh --built --dry-run || true; else scripts/release-publish-win.sh --built --step-aside || true; fi
+  if [ -z "$WIN_PID" ]; then
+    if [ "$DRY" = 1 ]; then scripts/release-publish-win.sh --built --dry-run --dist dist/win || true; else scripts/release-publish-win.sh --built --step-aside --dist dist/win || true; fi
+    return 0
+  fi
+  # What it said so far, then each line as it comes.
+  said=0
+  while :; do
+    going=0
+    if kill -0 "$WIN_PID" 2>/dev/null; then going=1; fi
+    lines=$(wc -l <"$STAGE/windows.out")
+    [ "$lines" -le "$said" ] || sed -n "$((said + 1)),$((lines))p" "$STAGE/windows.out"
+    said=$lines
+    [ "$going" = 1 ] || break
+    sleep 1
+  done
+  WIN_RC=0
+  wait "$WIN_PID" || WIN_RC=$?
+  WIN_PID=
+  if [ "$WIN_RC" != 0 ] && ! grep -q '^proof ✗ windows ' "$STAGE/windows.out"; then
+    # Killed before it could say why.
+    echo "phase ✗ windows 0s"
+    echo "proof ✗ windows its build ended with $WIN_RC and no word, log ${TEMP_CODE_GATE_DIR:-$(git rev-parse --absolute-git-dir)/temp-code-gate}/windows.log"
+  fi
 }
 
 # ── build ───────────────────────────────────────────────────────────────
@@ -344,6 +394,7 @@ pack_and_upload() {
 }
 pack_and_upload &
 PACK_PID=$!
+windows_begin
 
 # ── sign ────────────────────────────────────────────────────────────────
 # One electron-builder call packs out/ into dist/mac-arm64/$PRODUCT.app,

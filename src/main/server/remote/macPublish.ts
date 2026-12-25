@@ -6,6 +6,7 @@ import {
   alreadyRunning,
   noSigningIdentity,
   PUBLISH_DEADLINE_MS,
+  PUBLISH_LEAVES_WINDOWS_OFFER,
   PUBLISH_OFFER,
   PublishCallerSchema,
   PublishStartParamsSchema,
@@ -163,7 +164,7 @@ export class MacPublish {
           )
           timer.unref()
           void Promise.resolve()
-            .then(() => publisher.publish(args.notes, { train: false, at: { sha: args.sha, version: args.version } }))
+            .then(() => publisher.publish(args.notes, { train: false, at: { sha: args.sha, version: args.version }, ...(args.leaveWindows ? { leaveWindows: true } : {}) }))
             .then(finish, reject)
         })
       } finally {
@@ -270,7 +271,7 @@ export class SigningWatch {
 
 /** A Windows host never offers to publish (docs/agents/windows-host.md); the Mac, and a Linux instance standing in for it in a proof, do. */
 export const macPublishOffers = (platform: NodeJS.Platform = process.platform): string[] =>
-  platform === 'win32' ? [] : [PUBLISH_OFFER]
+  platform === 'win32' ? [] : [PUBLISH_OFFER, PUBLISH_LEAVES_WINDOWS_OFFER]
 
 /**
  * The Mac's own batch publishing on the Mac (batch.ts `publish` dep when

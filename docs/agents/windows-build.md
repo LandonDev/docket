@@ -37,7 +37,7 @@ a junction view through gc in the rig): [windows-host.md](windows-host.md) "Link
   `files` strings into one file set and a platform's strings become a second, wider one, whose
   union undoes every exclusion (the first Windows pack carried `src/`, `docs/` and `ios/`). Two
   configs joined by `extends` merge into one set.
-- **Where it is built.** On the Mac by every publish, once the Mac's release is live (below), or on
+- **Where it is built.** On the box beside a batch's publish, on the Mac by a publish pressed there (below), or on
   the box by hand (`bun scripts/release-win.ts`, after `electron-vite build`).
   electron-builder makes the NSIS installer anywhere, but it writes the uninstaller by running
   the half-built installer once: on a Mac it reads it out of the file in JavaScript instead
@@ -114,12 +114,53 @@ answered by `XWIN_ACCEPT_LICENSE=1`, which `buildCommand` sets.
 `scripts/build-tc-computer-win.ts` puts `~/.cargo/bin` first on PATH, so a login shell without it
 still finds them. Without cargo-xwin the Windows pass stops at its first step and says so.
 
+Most releases ship the crate of one just before (60 of the 67 published December 7 to 24, 2026) and every
+publish and deploy builds in a clean tree, so the same script keeps
+the exe outside the tree, in `~/Library/Caches/temp-code-release/tc-computer-win/<key>` (`~/.cache/…`
+on Linux). The key (`exeKey`) hashes what makes the exe: every file of the crate, `rustc`, `cargo`,
+cargo-xwin and lld-link's versions, the SDK's package list, the cargo configs and the variables they
+read, and the script itself. The same key again copies the exe in, held to the sha256 it was kept with;
+a tool that does not answer, a kept file that is not whole, or a key that moved while cargo ran means a
+full build. The five used last are kept (`EXES_KEPT`). `TEMP_CODE_TC_COMPUTER_CACHE=0` turns it off, and
+another value names another folder. scripts/buildTcComputerWin.test.ts.
+
 ## The release
 
-Every `bun run release:publish` makes the Windows files, after the Mac's: the Mac zip and
-`latest-mac.yml` go live first exactly as before, the `phase ✓ total` line comes, and only then
-does `scripts/release-publish-win.sh --built` run (`windows_pass`, before the proofs, so the soaks
-never share the Mac with the pack). It never holds back or fails the Mac's release:
+**A batch's publish: the box makes them.** 580 MB take the MacBook's line over 15 minutes and the box's about
+one, so where a batch on the box publishes, the box builds and uploads the Windows files and the Mac
+leaves them out; never both. When the step asks a Mac, `startAhead` (batch.ts) starts `WindowsHalf.ahead`
+(src/main/server/publishWin.ts): a clean tree at the release's commit, and `release-publish-win.sh --ahead` in it,
+which installs, claims the files on the draft, makes and checks them, waits for the release to be published, holds
+its tag to the commit and adds them, `latest.yml` last. Its claim is kept all that time ("One pass owns the Windows
+files" below), so a pass that starts meanwhile stands aside or waits. It never builds the app, since a deploy may be building it on the box at that moment: the `out/` is the one the publish itself built,
+which the Mac uploads to the draft for `box-update` while it signs (`temp-code-out-1.0.N.tar.gz`; whole at least
+151 s before the release went live in 29 releases of December 2026). scripts/lib/releaseOut.ts waits for it and takes
+it only when it matches its `.sha256` and GitHub's digest, its manifest names the version, the commit and the tree's
+bun.lock, and it holds plain files alone. The code-only update's pack lies on the box already and is not used: it is
+built from the commit before the version bump, and the app compiles release.json and package.json's version in, so
+those Windows files would give the last release's number. The Mac is asked with
+`leaveWindows`; its Publisher sets `TEMP_CODE_WIN=0`, and its script prints `phase – windows left to the box: its
+batch builds them`, claiming nothing. The Mac half is announced as soon as it is live and `windowsTail` waits for the
+files. A Mac half that fails or never goes out stops the pass, and so does his Stop before it is live, or a Mac that
+dropped out and is waited for. A deploy may run beside all this: its restart waits for the pass (`heldSteps`). When what was made ahead does not go on,
+the box makes them once more from the tag, as below, and a second failure is the one "Windows files NOT on it". A Mac
+from before the offer `publish-leaves-windows`, or one already running that publish for somebody else, makes its
+own, and the box waits for it. `winHere` keeps the choice across a restart: the cut files are then built from the
+tag at once.
+
+**A publish on the Mac itself** (the Publish button, a batch that lives there, the script by hand)
+makes the Windows files beside the Mac's, from the same `out/`: once
+the build is done `windows_begin` starts `scripts/release-publish-win.sh --built --ahead --step-aside --dist
+dist/win`, niced, while the Mac's app is signed, zipped and uploaded. It claims the files on the draft, makes them
+and uploads nothing before the release is live. Its lines are kept back: the Mac
+zip and `latest-mac.yml` go live exactly as before, the `phase ✓ total` line comes, and only then does
+`windows_pass` pass its lines on and wait for its end, before the
+proofs, so the soaks never share the Mac with the pack. The two packs cannot meet: `dist/**` is left out
+of what each packs, each writes its own side of it, `npmRebuild` is off so node_modules is only read, and
+tc-computer.exe and the staged CLI land under `native/` and `artifacts/`, which the Mac's pack leaves out.
+The upload itself is not started earlier: on a slow line it would take the Mac's own. A Mac half that
+fails ends the Windows build with it (`kill_tree`). `TEMP_CODE_WIN_BESIDE=0` builds after the total line,
+as until December 2026. It never holds back or fails the Mac's release:
 
 - `scripts/release-win.ts` makes the files from the `out/` the publish just built: cargo-xwin there,
   the win32 Claude CLI staged, tc-computer.exe cross-built, one electron-builder call on the Windows
@@ -143,7 +184,9 @@ never share the Mac with the pack). It never holds back or fails the Mac's relea
   make it, and it outlives both computers. Its label says who ("a Mac", "the box", never a computer's name), since
   when, when it was last alive, and the sha512 of the installer once built. `release-publish-win.sh` takes it before
   it installs or builds anything (`release-upload.ts take`), says it is alive each minute (`hold` beside the build,
-  then `put` itself) and removes it when it ends, stopped or failed too.
+  then `put` itself) and removes it when it ends, stopped or failed too. A pass that builds beside the publish
+  (`--ahead`) makes its claim on the draft, before it packs, so whoever began early owns the release from before it is
+  out; a draft deleted takes the claim with it.
   - While another pass holds it, nothing is built or uploaded here. The box's script waits for that pass, and says
     so; the Mac's (`--step-aside`, from release-publish.sh) prints `phase – windows left to the box, since …` and
     goes on to its proofs.
@@ -170,14 +213,14 @@ never share the Mac with the pack). It never holds back or fails the Mac's relea
   and the publish's exit stays 0. The log is `<git-dir>/temp-code-gate/windows.log`.
 - `--no-win` (or `TEMP_CODE_WIN=0`) leaves it out: `phase – windows skipped (--no-win)`. `--win` is
   the default and kept for old callers. `--dry-run` runs it too, with nothing uploaded.
-- **When the Mac's pass fails** (GitHub 408 and 503 on three of four releases in December 2026): the
+- **When a Mac's own pass fails** (GitHub 408 and 503 on three of four releases in December 2026): the
   batch's publish step reads the release once the Mac's run is over, and when its Mac half is live and
   its Windows files are not there, or do not match each other, the box builds them itself (src/main/server/publishWin.ts): the
   release's tag fetched by its exact ref and held to the commit the release named, a clean tree of its
   own at that commit under the app's gates folder (releaseTree.ts: what an earlier build left is removed
-  first, and under 10 GB free it is refused), `scripts/release-publish-win.sh` there (its own install
-  and build, niced, stopped at an hour, `WIN_BUILD_MS`), the tree removed after. The publish step waits
-  for this before it ends, and passes either way; the master hears each half apart
+  first, and under 10 GB free it is refused), `scripts/release-publish-win.sh` there (its own install,
+  the release's `out/` as above, and only when that cannot be used a build of its own; niced, stopped at
+  an hour, `WIN_BUILD_MS`), the tree removed after. The publish step waits for this before it ends, and passes either way; the master hears each half apart
   ("both halves are live now", or "Windows files NOT on it" or "Windows files on it do NOT match" with why). A build a restart cut runs once
   more after boot. Wherever the Mac's run was not seen to end, its own pass is given 12 minutes first
   (`winOwed`, `WIN_GRACE_MS`).
@@ -187,11 +230,13 @@ never share the Mac with the pack). It never holds back or fails the Mac's relea
 - **By hand:** fetch the tag by its exact ref (`git fetch --no-tags origin
   +refs/tags/v1.0.N:refs/tags/v1.0.N`; a plain `git fetch --tags` on the box is refused by an old tag
   that moved), check it out in a clean tree (`git worktree add --detach ../win-1.0.N v1.0.N`) and run
-  `scripts/release-publish-win.sh`: it builds `out/` itself (without `--built`), refuses a HEAD that is
-  not the release's tag and a release that is still a draft, and adds the files.
+  `scripts/release-publish-win.sh`: it takes the release's own `out/`, or builds it when that cannot be used,
+  refuses a HEAD that is not the release's tag and a release that is still a draft, and adds the files.
 - **"Restart to update" during the pass ends it**: the app's Publisher runs the script, and the
   restart stops the Publisher's process group. That release then has no Windows files until a retry
-  or the next release; a Windows install's check fails quietly meanwhile.
+  or the next release; a Windows install's check fails quietly meanwhile. A batch's publish has the box
+  build them. The app's own idle install waits for the publish to end (updateTrigger.ts `publishing`):
+  v1.0.568's upload was cut two minutes in when the Mac that published it restarted into it.
 
 The files:
 

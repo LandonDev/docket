@@ -168,7 +168,7 @@ const reports: { from: string; r: WantReport }[] = []
 function computer(id: string, mac: FakeMac, apps: FakeApps, platform: NodeJS.Platform): { start: () => Converge } {
   const store = memStore()
   const updateIdle = (): UpdateIdle =>
-    new UpdateIdle({ updater: mac.port(), activity: () => ({ threads: 0, bridge: 0, computer: 0, here: false, front: false }), setting: () => false, answerMs: 1, log: () => {} })
+    new UpdateIdle({ updater: mac.port(), activity: () => ({ threads: 0, bridge: 0, computer: 0, publishing: false, here: false, front: false }), setting: () => false, answerMs: 1, log: () => {} })
   const start = (): Converge => {
     const idle = updateIdle()
     const c = new Converge({

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
 import { PhaseTracker } from '../src/shared/releasePhases'
+import { LEAVE_WINDOWS_ENV } from '../src/main/server/hostJobs'
 import { askedSkips, ASK_COMPUTER, computerChange, DUE_UNKNOWN_LINE, type Step } from './gate'
 
 // release-publish.sh's order, read from the script: what stands between a
@@ -88,17 +89,18 @@ describe('release-publish.sh', () => {
     expect(win).toContain('LOG="${TEMP_CODE_GATE_DIR:-$(git rev-parse --absolute-git-dir)/temp-code-gate}/windows.log"')
   })
 
-  it('makes the Windows files by default, only after the Mac release is live, and never fails on them', () => {
+  it('adds the Windows files by default, only after the Mac release is live, and never fails on them', () => {
     expect(code).toMatch(/^WIN=\$\{TEMP_CODE_WIN:-1\}$/m)
     expect(code).toContain('--no-win) WIN=0 ;;')
-    // nothing of Windows before the total line: no pack, no upload, no feed wait
+    // the script itself packs and uploads nothing of Windows, and waits for no Windows feed
     expect(code).not.toContain('electron-builder --win')
     expect(code).not.toContain('setup.exe')
     expect(code).not.toContain('feed_version latest.yml')
     const pass = code.slice(at('windows_pass() {'), code.indexOf('\n}\n', at('windows_pass() {')))
     expect(pass).toContain('echo "phase – windows skipped (--no-win)"')
     // A Mac with no cargo-xwin: one plain line, nothing run, and the line says the files are still owed.
-    expect(pass).toContain('if ! PATH="$HOME/.cargo/bin:$PATH" cargo xwin --version >/dev/null 2>&1; then\n    echo "phase – windows left to the box: no cargo-xwin on this Mac"\n    return 0')
+    expect(code).toContain('windows_tools() { PATH="$HOME/.cargo/bin:$PATH" cargo xwin --version >/dev/null 2>&1; }')
+    expect(pass).toContain('if ! windows_tools; then\n    echo "phase – windows left to the box: no cargo-xwin on this Mac"\n    return 0')
     const t = new PhaseTracker()
     t.feed('phase – windows left to the box: no cargo-xwin on this Mac')
     expect([t.skipped.has('windows'), t.handed.has('windows')]).toEqual([true, true])
@@ -114,6 +116,80 @@ describe('release-publish.sh', () => {
       expect(windows).toBeGreaterThan(total)
       expect(code.indexOf('run_proofs\n', total)).toBeGreaterThan(windows)
     }
+  })
+})
+
+describe("the Windows build beside the Mac's (release-publish.sh)", () => {
+  const made: string[] = []
+  afterEach(() => {
+    for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true })
+  })
+  const cut = (from: string, to: string): string => script.slice(script.indexOf(from), script.indexOf(to, script.indexOf(from)))
+  const parts = [cut('kill_tree() {', 'on_exit() {'), cut('windows_begin() {', '# ── build ──')].join('\n')
+  /** The script's own functions, over a stand-in for release-publish-win.sh that says how it was called. */
+  const run = (win: string, body: string, env: Record<string, string> = {}, tools = true): string[] => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-win-beside-'))
+    made.push(dir)
+    mkdirSync(join(dir, 'scripts'))
+    mkdirSync(join(dir, 'stage'))
+    mkdirSync(join(dir, 'home/.cargo/bin'), { recursive: true })
+    writeFileSync(join(dir, 'scripts/release-publish-win.sh'), `#!/bin/sh\necho "$@" >>calls\n${win}\n`, { mode: 0o755 })
+    writeFileSync(join(dir, 'home/.cargo/bin/cargo'), `#!/bin/sh\nexit ${tools ? 0 : 1}\n`, { mode: 0o755 })
+    const out = execFileSync('sh', ['-c', `set -e\nWIN=\${WIN:-1}; DRY=\${DRY:-0}; STAGE=$PWD/stage; WIN_PID=\n${parts}\n${body}\necho "exit $?"\n[ ! -f calls ] || sed 's/^/called: /' calls`], {
+      cwd: dir,
+      env: { PATH: '/usr/bin:/bin', HOME: join(dir, 'home'), TEMP_CODE_GATE_DIR: '/g', ...env },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    })
+    return out.trim().split('\n')
+  }
+  const AHEAD = 'called: --built --ahead --step-aside --dist dist/win'
+  /** Makes the files, waits for the release, then says what the real one says. */
+  const slow = 'echo "phase › windows"; while [ ! -f live ]; do sleep 0.05; done; echo "windows: one"; sleep 0.3; echo "phase ✓ windows 1m02s"'
+
+  it('works while the rest goes on, and says nothing until the release is live', () => {
+    expect(run(slow, 'windows_begin; echo signing; touch live; sleep 0.8; echo live; windows_pass')).toEqual(['signing', 'live', 'phase › windows', 'windows: one', 'phase ✓ windows 1m02s', 'exit 0', AHEAD])
+  })
+
+  it('is waited for once the release is live when it is still at work, its lines passed on once each', () => {
+    expect(run(slow, 'windows_begin; echo live; (sleep 0.5; touch live) & windows_pass')).toEqual(['live', 'phase › windows', 'windows: one', 'phase ✓ windows 1m02s', 'exit 0', AHEAD])
+  })
+
+  it('one that failed says why in its own proof line, and fails nothing', () => {
+    const lines = run('echo "phase › windows"; echo "phase ✗ windows 40s"; echo "proof ✗ windows not built: x, log /g/windows.log"; exit 1', 'windows_begin; echo live; windows_pass')
+    expect(lines).toEqual(['live', 'phase › windows', 'phase ✗ windows 40s', 'proof ✗ windows not built: x, log /g/windows.log', 'exit 0', AHEAD])
+  })
+
+  it('one killed without a word is a red Windows line all the same, which the app and the box read', () => {
+    const lines = run('kill -9 $$', 'windows_begin; sleep 0.2; windows_pass')
+    expect(lines).toEqual(['phase ✗ windows 0s', 'proof ✗ windows its build ended with 137 and no word, log /g/windows.log', 'exit 0', AHEAD])
+    const t = new PhaseTracker()
+    for (const line of lines) t.feed(line)
+    expect([t.times.has('windows'), t.failed.has('windows'), t.proofs[0].log]).toEqual([true, true, '/g/windows.log'])
+  })
+
+  it('a dry run claims and uploads nothing, and TEMP_CODE_WIN_BESIDE=0 builds after the release as before', () => {
+    expect(run('echo built', 'windows_begin; windows_pass', { DRY: '1' })).toEqual(['built', 'exit 0', 'called: --built --dry-run --dist dist/win'])
+    expect(run('echo built', 'windows_begin; echo live; windows_pass', { TEMP_CODE_WIN_BESIDE: '0' })).toEqual(['live', 'built', 'exit 0', 'called: --built --step-aside --dist dist/win'])
+  })
+
+  it("starts nothing in a batch's publish, whose box makes them, and its line says they are left and not unasked for", () => {
+    const lines = run('echo built', 'windows_begin; windows_pass', { ...LEAVE_WINDOWS_ENV, WIN: '0' })
+    expect(lines).toEqual(['phase – windows left to the box: its batch builds them', 'exit 0'])
+    const t = new PhaseTracker()
+    t.feed(lines[0])
+    expect([t.skipped.has('windows'), t.handed.has('windows')]).toEqual([true, true])
+  })
+
+  it('starts nothing with --no-win or on a Mac with no cargo-xwin', () => {
+    expect(run('echo built', 'windows_begin; windows_pass', { WIN: '0' })).toEqual(['phase – windows skipped (--no-win)', 'exit 0'])
+    expect(run('echo built', 'windows_begin; windows_pass', {}, false)).toEqual(['phase – windows left to the box: no cargo-xwin on this Mac', 'exit 0'])
+  })
+
+  it('ends with everything under it when the Mac half fails', () => {
+    expect(at('[ -z "$WIN_PID" ] || kill_tree "$WIN_PID"')).toBeGreaterThan(at('if [ "$status" -ne 0 ]; then'))
+    const lines = run('sh -c "sleep 60 & echo \\$! >deep; wait" & wait', 'windows_begin; while [ ! -s deep ]; do sleep 0.05; done; kill_tree "$WIN_PID"; sleep 0.2; if kill -0 "$(cat deep)" 2>/dev/null; then echo alive; else echo gone; fi')
+    expect(lines).toEqual(['gone', 'exit 0', AHEAD])
   })
 })
 
@@ -191,11 +267,18 @@ describe('release-publish-win.sh', () => {
     const put = win.indexOf('  upload put --tag "v$VERSION"')
     expect(check).toBeLessThan(dry)
     expect(win.indexOf('exit 0', dry)).toBeLessThan(put)
-    // A dry run asks GitHub nothing: every call of the uploader before the build sits under DRY = 0.
-    const asked = win.slice(win.indexOf('if [ "$DRY" = 0 ]; then'), win.indexOf('\nfi\n', win.indexOf('if [ "$DRY" = 0 ]; then')))
-    expect(asked).toContain('release-upload.ts check')
-    expect(asked).toContain('take "nothing built or uploaded"')
-    expect(asked).toContain('release-upload.ts hold')
+    // A dry run claims nothing: the claim is made here under DRY = 0 before the build, and beside a publish on its draft.
+    const first = win.indexOf('if [ "$DRY" = 0 ] && [ "$AHEAD" = 0 ]; then')
+    const asked = win.slice(first, win.indexOf('\nfi\n', first))
+    expect(asked).toMatch(/release-upload\.ts check [^\n]*\n\s+at_tag\n\s+own$/)
+    const early = win.indexOf('[ "$DRY" = 1 ] || [ "$AHEAD" = 0 ] || own')
+    expect(early).toBeGreaterThan(win.indexOf('release-upload.ts out'))
+    expect(early).toBeLessThan(win.indexOf('bun scripts/release-win.ts'))
+    expect(win.match(/\bown$/gm)).toHaveLength(2)
+    // Made ahead, nothing goes up before the release is published and its tag names this commit.
+    const live = win.indexOf('check --tag "v$VERSION" --until 2700')
+    expect(live).toBeGreaterThan(dry)
+    expect(win.indexOf('at_tag\n', live)).toBeLessThan(put)
   })
 
   it('claims the Windows files before it installs or builds anything, keeps the claim alive beside the build, and gives it up however it ends', () => {
@@ -208,7 +291,7 @@ describe('release-publish-win.sh', () => {
     expect(win).toContain("trap 'exit 143' TERM INT HUP")
     expect(win).toContain('drop --tag "v$VERSION" --claim "$CLAIM"')
     // The Mac's publish steps aside for another pass at once: its proofs wait behind it. The app reads its line as files still owed.
-    expect(code).toContain('scripts/release-publish-win.sh --built --step-aside || true')
+    expect(code).toContain('scripts/release-publish-win.sh --built --step-aside --dist dist/win || true')
     const t = new PhaseTracker()
     t.feed('phase › windows')
     t.feed('phase – windows left to the box, since 12:01:05 UTC, last heard from 20s ago')

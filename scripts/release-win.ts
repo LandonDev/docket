@@ -3,7 +3,7 @@
  * The Windows files of a release, made from an out/ already built: the unsigned one-click
  * installer with its blockmap, the zip and latest.yml, the feed file a Windows install reads
  * (docs/agents/windows-build.md). The same steps on the Mac (scripts/release-publish-win.sh, run
- * by every publish once the Mac's release is live) and on the box (by hand, for the rig):
+ * by every publish beside the Mac's sign and upload) and on the box (by hand, for the rig):
  *
  *   1. the tools: cargo-xwin for tc-computer.exe; on Linux a `wine` stand-in (below)
  *   2. the win32 Claude CLI staged (scripts/win-stage.ts stage, checked against bun.lock)

@@ -86,7 +86,7 @@ function fakeDeploy() {
 /** A fake Mac publish: lines fed by hand, the outcome resolved by hand. `waitFor` makes the Mac unreachable (the
  *  step waits); `macBack` links it again and tells the listeners, as a peer's registration does. */
 function fakePublish() {
-  const calls: { sessionId: string; args: { sha: string; branch: string; version: string; notes: string } }[] = []
+  const calls: { sessionId: string; args: { sha: string; branch: string; version: string; notes: string; leaveWindows?: true } }[] = []
   let feed: ((line: string) => void) | null = null
   let settle: { resolve: (r: PublishRun) => void; reject: (e: Error) => void } | null = null
   let mac: string | (() => never) = 'env_mac'
@@ -117,7 +117,7 @@ function fakePublish() {
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
-    start: (sessionId: string, args: { sha: string; branch: string; version: string; notes: string }, onLine: (line: string) => void) => {
+    start: (sessionId: string, args: { sha: string; branch: string; version: string; notes: string; leaveWindows?: true }, onLine: (line: string) => void) => {
       calls.push({ sessionId, args })
       feed = onLine
       const done = new Promise<PublishRun>((resolve, reject) => (settle = { resolve, reject }))
@@ -1810,7 +1810,7 @@ describe('Batches: the publish and the deploy side by side', () => {
   const LIVE = 'phase ✓ total 4m12s 1.0.277'
   const saved = (w: ReturnType<typeof world>) => JSON.parse(w.store.getSetting('batch:m')!)
   /** An end whose gate and release passed, with both out. `smoke`: a step he wrote after the two. */
-  const bothOut = async (opts: { steps?: BatchState['rules']['steps']; deps?: Partial<BatchesDeps> } = {}) => {
+  const bothOut = async (opts: { steps?: BatchState['rules']['steps']; deps?: Partial<BatchesDeps> | ((w: ReturnType<typeof world>) => Partial<BatchesDeps>) } = {}) => {
     const w = world()
     const feed = fakeFeed()
     const shells: string[] = []
@@ -1818,7 +1818,7 @@ describe('Batches: the publish and the deploy side by side', () => {
       ...quick,
       releaseState: feed.releaseState,
       shell: (run) => (shells.push(run), { done: Promise.resolve({ code: 0 }), stop: () => {} }) as unknown as ReturnType<NonNullable<BatchesDeps['shell']>>,
-      ...opts.deps
+      ...(typeof opts.deps === 'function' ? opts.deps(w) : opts.deps)
     }
     const b = w.make(deps)
     b.setRules('m', { steps: opts.steps ?? [...FIVE, shell('smoke', 'smoke')] })
@@ -2105,6 +2105,88 @@ describe('Batches: the publish and the deploy side by side', () => {
     await until(() => w.deploy.requested.length === 2)
     expect(w.publish.calls).toEqual([])
     b2.dispose()
+  })
+
+  /** The Windows files made here beside the Mac's publish (publishWin.ts `ahead`): both out, and what was asked of it. */
+  const withAhead = async () => {
+    const asked: string[] = []
+    let end!: (out: { ok: boolean; text: string }) => void
+    let release: ReturnType<typeof fakeFeed> | null = null
+    const windowsHalf: BatchesDeps['windowsHalf'] = {
+      build: () => (asked.push('build'), release!.set({ windows: 'live' }), { done: Promise.resolve({ ok: true, text: 'done' }), stop: () => {} }),
+      ahead: () => (asked.push('ahead'), { done: new Promise((resolve) => (end = resolve)), stop: () => (asked.push('stop'), end({ ok: false, text: 'stopped' })) })
+    }
+    // Twelve minutes of grace for a Mac's own pass: none is waited for here, since the Mac makes none.
+    const at = await bothOut({ deps: (w) => ({ windowsHalf, winGraceMs: 720_000, publish: { ...w.publish, leavesWindows: () => true } }) })
+    release = at.feed
+    return { ...at, asked, end: (out: { ok: boolean; text: string }) => end(out) }
+  }
+
+  it('the Windows files made here begin with the two, and hold the deploy’s restart until they are up', async () => {
+    const { w, b, feed, asked, end } = await withAhead()
+    expect([asked, w.publish.calls[0]!.args.leaveWindows, w.deploy.requested]).toEqual([['ahead'], true, ['master']])
+    expect(b.heldSteps()).toEqual([{ kind: 'publish', of: 'T m' }])
+    feed.live('1.0.277', 'absent')
+    w.publish.line(LIVE)
+    w.publish.finish({ ok: true, exit: 0, version: '1.0.277', text: 'Published 1.0.277' })
+    await until(() => steps(b.get('m')).publish[1].endsWith('its Windows files next'))
+    await flush()
+    expect(b.heldSteps()).toEqual([{ kind: 'publish', of: 'T m' }])
+    end({ ok: true, text: 'added' })
+    await until(() => steps(b.get('m')).publish[0] === 'passed')
+    expect(b.heldSteps()).toEqual([])
+    w.deploy.exit(0)
+    await until(() => b.get('m').finishedAt !== null)
+    expect(asked).toEqual(['ahead'])
+  })
+
+  it.each([
+    ['before the Mac half is live', false],
+    ['while the files go up', true]
+  ])('a restart that comes anyway, %s: the files are owed once and made once, from the tag, with no wait for the Mac', async (_when, live) => {
+    const at = await withAhead()
+    if (live) {
+      at.feed.live('1.0.277', 'absent')
+      at.w.publish.line(LIVE)
+      await until(() => saved(at.w).winOwed?.version === '1.0.277')
+    }
+    const b = await restart(at)
+    // The pass is told to stop on the way out, which frees its claim (releaseClaim.test.ts has the one killed outright).
+    expect(at.asked).toEqual(['ahead', 'stop'])
+    at.feed.live('1.0.277', 'absent')
+    at.w.deploy.exit(0)
+    await until(() => b.get('m').finishedAt !== null)
+    expect(at.asked).toEqual(['ahead', 'stop', 'build'])
+    expect(steps(b.get('m')).publish[1]).toMatch(/Windows files added from this host in \d+s$/)
+    expect([at.w.publish.calls.length, at.w.deploy.requested.length, at.shells]).toEqual([1, 1, ['smoke']])
+    expect([saved(at.w).winOwed, saved(at.w).winHere]).toEqual([undefined, undefined])
+  })
+
+  it('his Stop of the publish ends the Windows files being made at once, and the deploy goes on with nothing to hold it', async () => {
+    const { w, b, asked } = await withAhead()
+    expect(await b.stopStep('m', 'publish')).toEqual({ stopped: true })
+    // Before the Mac has answered, and before the feed is read.
+    expect(asked).toEqual(['ahead', 'stop'])
+    w.publish.finish({ ok: false, exit: null, version: '1.0.277', text: 'stopped' })
+    await until(() => steps(b.get('m')).publish[0] === 'failed')
+    expect(b.heldSteps()).toEqual([])
+    expect(steps(b.get('m')).deploy[0]).toBe('running')
+    w.deploy.exit(0)
+    await until(() => !b.open('m'))
+    expect(asked).toEqual(['ahead', 'stop'])
+  })
+
+  it('a publish that goes back to waiting for a Mac lets go of them, so the deploy may restart, and begins them again with the next Mac', async () => {
+    const { w, b, asked } = await withAhead()
+    w.publish.waitFor('MacBook Pro', 'it is asleep')
+    w.publish.fail(new MacCannotSign('env_mac', 'no signing identity'))
+    await until(() => !!saved(w).publishWait)
+    expect(asked).toEqual(['ahead', 'stop'])
+    await until(() => b.heldSteps().length === 0)
+    w.publish.macBack()
+    await until(() => w.publish.calls.length === 2)
+    expect(asked).toEqual(['ahead', 'stop', 'ahead'])
+    b.dispose()
   })
 })
 
@@ -9798,6 +9880,120 @@ describe('Batches: a publish that checks before it says failed', () => {
     expect(builds).toEqual([])
   })
 
+  /** A host that makes the Windows files ahead (publishWin.ts), and what was asked of it. */
+  const aheadHalf = () => {
+    const asked: string[] = []
+    let end!: (out: { ok: boolean; text: string }) => void
+    const half = {
+      build: (job: { version: string }) => (asked.push(`build ${job.version}`), { done: Promise.resolve({ ok: true, text: 'done' }), stop: () => {} }),
+      ahead: (job: { version: string; sha: string }, _onLine: (line: string) => void) => {
+        asked.push(`ahead ${job.version} ${job.sha.slice(0, 7)}`)
+        return {
+          done: new Promise<{ ok: boolean; text: string }>((resolve) => (end = resolve)),
+          stop: () => (asked.push('stop'), end({ ok: false, text: 'stopped' }))
+        }
+      }
+    }
+    return { asked, half, end: (out: { ok: boolean; text: string }) => end(out) }
+  }
+  /** The end of a batch on a host whose Mac can be told to leave the Windows files. */
+  const boxEnding = (extra: Partial<BatchesDeps>, leaves = true) => {
+    const w = world()
+    const b = w.make({ ...quick, publish: { ...w.publish, leavesWindows: () => leaves }, ...extra })
+    b.setRules('m', { steps: [S.land, S.gate, S.release, S.publish] })
+    w.set('b', { status: 'idle' })
+    b.landed(w.landed('a'))
+    return { w, b, review: () => b.review('m') }
+  }
+
+  it("builds the Windows files here beside the Mac's publish, tells the Mac to leave them, and adds them once the release is live", async () => {
+    const feed = fakeFeed()
+    const { asked, half, end } = aheadHalf()
+    const { w, b, review } = boxEnding({ releaseState: feed.releaseState, windowsHalf: half })
+    const run = review()
+    await until(() => w.publish.calls.length === 1)
+    expect(w.publish.calls[0].args.leaveWindows).toBe(true)
+    expect(asked).toEqual(['ahead 1.0.277 c0ffee0'])
+    feed.live('1.0.277', 'absent')
+    w.publish.line('phase ✓ total 6m02s 1.0.277')
+    await until(() => steps(b.get('m')).publish[1].endsWith('its Windows files next') && w.announced.length === 1)
+    // The Mac's half is announced without waiting for them.
+    expect(w.announced).toEqual(['1.0.277'])
+    expect(steps(b.get('m')).publish).toEqual(['running', 'v1.0.277 is live for the Mac; its Windows files next'])
+    w.publish.line('phase – windows left to the box: its batch builds them')
+    end({ ok: true, text: 'added' })
+    await run
+    expect(steps(b.get('m')).publish[1]).toMatch(/^v1\.0\.277 published in \S+; Windows files live$/)
+    expect(asked).toEqual(['ahead 1.0.277 c0ffee0'])
+    expect(w.reports.some((r) => /Windows files/.test(r.text) && /missing|NOT/.test(r.text))).toBe(false)
+  })
+
+  it('builds them once more from the tag when what was made beside the publish did not go on', async () => {
+    const feed = fakeFeed()
+    const { asked, half, end } = aheadHalf()
+    // No grace is waited for: the Mac makes none of them.
+    const { w, b, review } = boxEnding({ releaseState: feed.releaseState, windowsHalf: half, winGraceMs: 60_000 })
+    const run = review()
+    await until(() => w.publish.calls.length === 1)
+    end({ ok: false, text: 'not built: x' })
+    feed.live('1.0.277', 'absent')
+    w.publish.line('phase ✓ total 6m02s 1.0.277')
+    await run
+    expect(asked).toEqual(['ahead 1.0.277 c0ffee0', 'build 1.0.277'])
+    expect(b.get('m').steps[3].log).toContain("== v1.0.277: the Windows files built here beside the Mac's did not go on: not built: x")
+    expect(steps(b.get('m')).publish).toEqual(['passed', expect.stringMatching(/Windows files added from this host/)])
+  })
+
+  it('says one red line when neither build got there, and the Mac half stays passed', async () => {
+    const feed = fakeFeed()
+    const { half, end } = aheadHalf()
+    const failing = { ...half, build: () => ({ done: Promise.resolve({ ok: false, text: 'GitHub answered 503' }), stop: () => {} }) }
+    const { w, b, review } = boxEnding({ releaseState: feed.releaseState, windowsHalf: failing })
+    const run = review()
+    await until(() => w.publish.calls.length === 1)
+    end({ ok: false, text: 'not built: x' })
+    feed.live('1.0.277', 'absent')
+    w.publish.line('phase ✓ total 6m02s 1.0.277')
+    await run
+    expect(steps(b.get('m')).publish).toEqual(['passed', expect.stringMatching(/; Windows files NOT on it$/)])
+    const red = w.reports.filter((r) => r.text.includes('NOT on the release'))
+    expect(red).toHaveLength(1)
+    expect(red[0].text).toContain('what this host made beside the publish did not go on')
+    expect(red[0].text).toContain('GitHub answered 503')
+  })
+
+  it('drops what it made when the Mac half fails, and never lets it near a release', async () => {
+    const { asked, half } = aheadHalf()
+    const { w, b, review } = boxEnding({ releaseState: fakeFeed().releaseState, windowsHalf: half, feedRereadMs: 1 })
+    const run = review()
+    await until(() => w.publish.calls.length === 1)
+    w.publish.finish({ ok: false, exit: 1, version: '1.0.277', text: 'sign failed' })
+    await run
+    expect(steps(b.get('m')).publish[0]).toBe('failed')
+    expect(asked).toEqual(['ahead 1.0.277 c0ffee0', 'stop'])
+  })
+
+  it('leaves the Windows files to a Mac that cannot be told to leave them, and to a run somebody else started there', async () => {
+    const old = aheadHalf()
+    const older = boxEnding({ releaseState: fakeFeed().releaseState, windowsHalf: old.half }, false)
+    void older.review()
+    await until(() => older.w.publish.calls.length === 1)
+    expect(older.w.publish.calls[0].args.leaveWindows).toBeUndefined()
+    expect(old.asked).toEqual([])
+
+    const feed = fakeFeed()
+    const { asked, half } = aheadHalf()
+    const { w, b, review } = boxEnding({ releaseState: feed.releaseState, windowsHalf: half, feedRereadMs: 5, winGraceMs: 40 })
+    const run = review()
+    await until(() => w.publish.calls.length === 1)
+    w.publish.fail(new Error('a publish of v1.0.277 is already running'))
+    await until(() => asked.includes('stop'))
+    feed.live('1.0.277', 'live')
+    await run
+    expect(asked).toEqual(['ahead 1.0.277 c0ffee0', 'stop'])
+    expect(steps(b.get('m')).publish[0]).toBe('passed')
+  })
+
   it('an older version waiting for its Mac ends when a newer one is in line, and the newer one publishes', async () => {
     const feed = fakeFeed()
     const w = world({ children: [meta('m'), meta('a', { masterId: 'm', createdAt: 2 }), meta('n'), meta('c', { masterId: 'n', createdAt: 3 })] })
@@ -10072,6 +10268,32 @@ describe('Batches: a publish that checks before it says failed', () => {
     expect(builds).toEqual(['1.0.9'])
     expect(steps(b.get('m')).publish[1]).toMatch(/^v1\.0\.9 is live for the Mac; Windows files added from this host in \d+s$/)
     expect(w.reports.some((r) => r.text.includes("The batch's publish of v1.0.9 went out: this host restarted while it ran"))).toBe(true)
+  })
+
+  it('a restart that cut the Windows files made beside the publish: they are built from the tag at once, with no wait for the Mac', async () => {
+    const feed = fakeFeed()
+    feed.live('1.0.9', 'absent')
+    const w = world()
+    w.store.setSetting(
+      'batch:m',
+      JSON.stringify({
+        masterId: 'm',
+        rules: { land: 'as-they-finish', steps: [S.land, S.gate, S.release, S.publish], then: 'notify' },
+        version: '1.0.9',
+        released: 'c0ffee0000000000000000000000000000000000',
+        winHere: '1.0.9',
+        steps: [{ id: 'publish', status: 'running', detail: 'v1.0.9 on the Mac', at: 1, log: [] }],
+        landed: ['a']
+      })
+    )
+    const builds: string[] = []
+    const windowsHalf = { build: (job: { version: string }) => (builds.push(job.version), feed.set({ windows: 'live' }), { done: Promise.resolve({ ok: true, text: 'done' }), stop: () => {} }) }
+    const b = w.make({ ...quick, releaseState: feed.releaseState, windowsHalf, winGraceMs: 600_000 })
+    await b.resumeAfterBoot()
+    await until(() => steps(b.get('m')).publish[0] !== 'running')
+    expect(builds).toEqual(['1.0.9'])
+    expect(steps(b.get('m')).publish[1]).toMatch(/^v1\.0\.9 is live for the Mac; Windows files added from this host in \d+s$/)
+    expect(JSON.parse(w.store.getSetting('batch:m')!).winHere).toBeUndefined()
   })
 })
 
