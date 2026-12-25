@@ -72,6 +72,7 @@ import { ROUTED_OAUTH, claudeSkillRootFor, claudeSkillsGeneration } from '../ski
 import { userServersHeldBack } from '../userServers'
 import { noteOwnServers, openServersFor, ownHoldAtStart, ownRulesAtStart, ownSendHeld, ownServerGone, ownServerRefusal, startedWithRepoHooks } from '../openServers'
 import { claudeFastFor, noteClaudeInit } from './claudeTiers'
+import { findPrelude } from '../findIndex'
 import { guardInstanceEnv, unwrapBashCommand, wrapBashCommand } from '../processGuard'
 
 /** The editing tools: an orchestrator without self-edit loses them, and a master is refused them while a batch thread is live. */
@@ -2290,11 +2291,13 @@ export const claudeDriver: HarnessDriver = {
       if (!toolUseID || !input || typeof input !== 'object') return { continue: true }
       const command = (input as { command?: unknown }).command
       if (typeof command !== 'string' || !command) return { continue: true }
+      // A whole-disk find by name is answered from the host's index (findIndex.ts), but in a fence it stays a plain find.
+      const prelude = isFenced(session.id) || isReviewSeat(session.id) ? '' : findPrelude(command)
       return {
         continue: true,
         hookSpecificOutput: {
           hookEventName: 'PreToolUse',
-          updatedInput: { ...(input as Record<string, unknown>), command: wrapBashCommand(command, toolUseID, session.id) }
+          updatedInput: { ...(input as Record<string, unknown>), command: wrapBashCommand(prelude + command, toolUseID, session.id) }
         }
       }
     }

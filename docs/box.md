@@ -3247,6 +3247,52 @@ every host:
 Unit tests: processGuard.test.ts, over fake process trees; the first case
 is the incident's tinypool worker.
 
+### Finding a file by name
+
+An agent that wants one file whose folder it does not know runs `find / -name X`. On this disk that walks every
+worktree's node_modules: 24 s on average and often 60 to 120 s, and several at once slow every other thread's tools. So
+the box keeps an index of file names, and a by-name find from a wide folder answers from it. No prompt says so: the
+agent types `find` as before.
+
+- **The index.** `scripts/box/86-file-index.sh` (root, once) installs plocate, masks the package's own daily timer and
+  adds `docket-file-index.timer`: three hours after the last refresh ended, the `agents` user runs
+  `scripts/box/file-index.sh` in the idle I/O class at nice 19. It writes `/var/cache/docket-files/files.db` (0600 in a
+  0700 folder, in no backup). Every folder that user can list is in it, but not the kernel's own and memory file
+  systems, `/tmp`, `.git` folders and the checkpoints' object stores. (updatedb holds open every child of the folder it
+  is in, and `/tmp` held 1.1 million on 2026-12-24.) A folder that did not change is not read again. The file's time is
+  when the walk began. On 2026-12-24 the 25.1 million paths under `/srv/agents/work` took 8 min 26 s to index, 4 min to
+  refresh and 397 MB, on a busy disk. A refresh that fails leaves the last whole index and its age. Until the stage has
+  run, and on a Mac or a PC, nothing here is on.
+- **The way in.** `scripts/find-index.sh` wraps `find` in the agent's shell. Claude's hook puts it ahead of a command
+  that says a by-name find (`findPrelude`, src/main/server/findIndex.ts, in front of `wrapBashCommand`; the transcript
+  shows the command as written), for full access alone, as the guard's marks. Codex has no such hook: its bash reads
+  the script through `BASH_ENV` (`findEnv`). Muse Code and Antigravity are not wired and walk as before.
+- **What it answers.** Every root is wide: it stands in a folder that holds the home (`/`, `/usr`, `/srv/agents/work`,
+  `~`, `~/.m2`), or it holds the thread's checkout and more. A root in a checkout, `/tmp` and the kernel's folders are
+  the shell's own find. The expression needs a name or path every match must meet. `-prune`, `-exec`, `-delete`, `-L`
+  and any test on time go to the shell's own find too.
+- **How it stays right** (`scripts/find-index.mjs`). The index only proposes paths. The real find then runs the
+  caller's whole expression on each (`-files0-from - -maxdepth 0`), so a deleted file is out and every test means what
+  it means. A live look in the thread's own checkout, node_modules left out and half a second at most, adds what was
+  made there since; the line below says so when it got through. With no match under a root the find runs as written, so
+  "not found" is always the disk's word and costs what it cost. With a match, one line on the call's own stderr, past
+  any `2>/dev/null`, says the index's age: a newer copy elsewhere, or one in a place the index leaves out, may be
+  missing, and `command find` walks the disk. A pattern that can mean `.git` always walks. An index over a day old is
+  not asked, and more than 20,000 paths is a walk.
+- **The fence.** The lookup runs as the thread, in its sandbox. It opens every folder above a path before it prints the
+  path, so a thread is told nothing it could not list. A fenced model-test attempt and a review seat get no wrapper.
+- **Who can read the index itself.** It names only what the `agents` user can list, so it is no news to a shell that
+  runs as that user with no folder shut to it: a full-access thread (a job's thread too) on any harness, and every
+  Codex sandbox, which shuts writes and not reads. Where folders are shut, the index is shut with them: a fenced
+  attempt's walls empty `/var` (modelTests/wall.ts), a Claude review seat reads its checkout alone, and the path fence
+  refuses the index's folder to his own desktop as it does the app's data (`ownerSecret`, `ownerHolds`) and to every
+  other key as outside the roots. A fence that comes to shut a folder to reads must shut `/var/cache/docket-files` too.
+- **To see it, or turn it off.** `systemctl status docket-file-index`. Off: `systemctl disable --now
+  docket-file-index.timer` and remove the index; the next find walks. `DOCKET_FILE_INDEX` names another index, for a
+  proof.
+
+Tests: src/main/server/findIndex.test.ts, in a real bash with the real find.
+
 ### The Windows VM: a standing machine the server keeps
 
 The box keeps one Windows 11 machine for Work threads to drive, the

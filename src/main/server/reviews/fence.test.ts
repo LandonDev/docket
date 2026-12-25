@@ -1,14 +1,17 @@
-import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import { REPORT_REVIEW_DESCRIPTION, REPORT_REVIEW_PARAMS, REVIEW_READ_DESCRIPTION, REVIEW_READ_PARAMS, REVIEW_REQUEST_DESCRIPTION, REVIEW_REQUEST_PARAMS } from '@shared/reviewTools'
 import { MacThreadTokens } from '../macTools'
 import { bridgeCallRefusal, bridgeMcpConfig, REVIEW_REQUEST_SHAPE, REVIEW_READ_SHAPE, REPORT_REVIEW_SHAPE, setAppBridge, workBridgeRefusal } from '../apptools'
 import { fenceReviewSeat, insideCheckout, REVIEW_SEAT_ALLOWED } from '../drivers/claude'
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { REVIEW_SEAT_NARROWING, reviewSeatCodexHome } from '../drivers/codex'
 import { statSync } from 'node:fs'
+import { resolveBinary } from '../drivers/binaries'
+import { FILE_INDEX } from '../findIndex'
 import { setSeatCheck } from './seats'
 
 type Tool = { name: string; description: string; inputSchema: { properties: Record<string, { description?: string }>; required?: string[] } }
@@ -177,6 +180,11 @@ describe('a review seat is fenced on every harness', () => {
       ['Grep', { pattern: 'x', path: 'out' }],
       ['LS', { path: 'out' }],
       ['Read', { file_path: '/srv/agents/docket-data/docket.db' }],
+      // The index of file names (findIndex.ts).
+      ['Read', { file_path: FILE_INDEX }],
+      ['Grep', { pattern: 'x', path: FILE_INDEX }],
+      ['Glob', { pattern: `${dirname(FILE_INDEX)}/*` }],
+      ['Bash', { command: `plocate -d ${FILE_INDEX} x` }],
       ['Read', { file_path: '../secret/.credentials.json' }],
       ['Glob', { pattern: `${secret}/*` }],
       ['Glob', { pattern: '../secret/*' }],
@@ -187,6 +195,25 @@ describe('a review seat is fenced on every harness', () => {
     for (const tool of ['Edit', 'Write', 'mcp__app__app_start_thread', 'mcp__orchestrator__spawn_agent', 'mcp__lifeos__send_mail', 'SomeNewTool']) expect(await ask(tool)).toBe('deny')
     expect(await ask('mcp__app__report_review')).toBe('pass')
     expect(insideCheckout(42, tree)).toBe(false)
+  })
+
+  it.runIf(process.platform === 'linux')("Codex: the index of file names tells a seat no more than its sandbox lets it list", async () => {
+    const codex = await resolveBinary('codex')
+    if (!codex) return
+    // Codex's read-only sandbox denies no folder a read (docs/agents/reviews.md): the index is as open to a seat as the
+    // folders it names. The day the sandbox shuts one, this fails, and the index must be shut to the seat with it.
+    const root = mkdtempSync('/var/tmp/rv-index-')
+    try {
+      mkdirSync(join(root, 'private'))
+      writeFileSync(join(root, 'private', 'name'), '')
+      writeFileSync(join(root, 'files.db'), join(root, 'private', 'name'))
+      const seat = (line: string) => spawnSync(codex, ['sandbox', '-c', `sandbox_mode="${REVIEW_SEAT_NARROWING.sandbox}"`, '--', '/bin/bash', '-c', line], { cwd: root, encoding: 'utf8', timeout: 60_000 })
+      if (seat('true').status !== 0) return
+      expect(seat('touch made').status).not.toBe(0)
+      expect(seat(`ls ${join(root, 'private')}`).stdout.trim() === 'name').toBe(seat(`cat ${join(root, 'files.db')}`).stdout.includes('private/name'))
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it("Codex: a seat's home is its own, 0700 all the way down, never the Work home other threads share", () => {
