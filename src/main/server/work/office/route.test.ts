@@ -1,5 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
+// first: the pillar's own index settles its import circle with the held acts
+import './index'
 import type { LifeosClient } from '../lifeos/ctx'
 import { OfficeError, QUIET_REFUSED, type OfficeCarrier } from './carrier'
 import { FakeOffice } from './fake'
@@ -168,7 +170,7 @@ describe("LifeOS's Outlook route", () => {
       { _id: 'c3', kind: 'propose', account: 'owner@purdue.example', payload: {} }
     ]
     await r.pump()
-    expect(calls.find((c) => c.fn === 'calendarOps:localDue')?.args).toEqual({ accounts: ['owner@purdue.example'] })
+    expect(calls.find((c) => c.fn === 'calendarOps:localDue')?.args).toEqual({})
     expect(office.answers).toEqual([{ id: 'uid:abc', answer: 'accept' }])
     expect(office.calendar.map((e) => e.subject)).toEqual(['Standup', 'Review'])
     expect(mutations().filter(([fn]) => !fn.endsWith('localClaim'))).toEqual([

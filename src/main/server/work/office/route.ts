@@ -226,7 +226,9 @@ export class OutlookRoute {
       if (!this.state.accounts.length) return
       const { lifeos, host } = this.deps
       for (const due of await lifeos().query<LocalMail[]>('outbox:localDue', { host, now: this.now })) await this.sendMail(due)
-      for (const op of await lifeos().query<LocalOp[]>('calendarOps:localDue', { accounts: this.state.accounts })) await this.carryOp(op)
+      // The watch's own arguments (`start`), so its live answer serves and nothing goes to LifeOS; the accounts are picked here.
+      const ops = await lifeos().query<LocalOp[]>('calendarOps:localDue', {})
+      for (const op of ops.filter((o) => this.state.accounts.includes(o.account))) await this.carryOp(op)
     } finally {
       this.busy = false
     }
