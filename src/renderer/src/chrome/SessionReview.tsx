@@ -14,7 +14,10 @@ import {
 import { invalidateProjectFiles } from "../lib/fileIndex";
 import { checkoutNames, showRepoHolding } from "../lib/openedRepos";
 import { invalidateWatchedFiles } from "../lib/fileWatch";
-import { basename, notifyGitChanged, subscribeGitChanged } from "../lib/fs";
+import { basename, notifyGitChanged, revealPath, subscribeGitChanged } from "../lib/fs";
+import { copyText } from "../lib/clipboard";
+import { LOCAL_ENVIRONMENT_ID } from "../lib/connection/registry";
+import { REVEAL_LABEL } from "../lib/platform";
 import { Counts } from "../surfaces/transcript/Counts";
 import { confirmAction } from "./ConfirmDialog";
 import { FileTypeIcon } from "./FileTypeIcon";
@@ -148,6 +151,16 @@ export function SessionReview({
       // The strip leaves with nothing to keep; a keyboard user lands back
       // in the composer's field rather than on the page.
       if (status.files.length === 0 && hadFocus) input?.focus();
+      const { kept } = status;
+      if (kept) {
+        const here = environmentId === LOCAL_ENVIRONMENT_ID;
+        void loadToast().then((toast) =>
+          toast("Undone", {
+            description: "The files as they were are kept for 30 days.",
+            action: { label: here ? REVEAL_LABEL : "Copy path", onClick: () => void (here ? revealPath(kept) : copyText(kept)) },
+          }),
+        );
+      }
     } catch (e) {
       const description = failureReason(e) || undefined;
       void loadToast().then((toast) =>

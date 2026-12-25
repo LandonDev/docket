@@ -51,7 +51,9 @@ proof and the sizing rules; the pieces, by name:
   in that turn gives a sync nothing to claim; a touched file that neither HEAD
   nor git's list names, an ignored one or one there, is removed only if it is
   `made`: `CheckpointTurns.look` found none before the tool's write, which
-  Claude's hook alone waits for, `LOOK_MS` at most), a
+  Claude's hook alone waits for, `LOOK_MS` at most; and whatever its plan is
+  wrong about, Undo first copies all it will write over or remove into
+  `undone/` in the data folder, or changes nothing: undoCopies.ts), a
   settled live edit costs a set lookup (a baseline path's is a no-op), a write tool's complete call (Edit,
   MultiEdit, Write, NotebookEdit) touches the path its input names the same
   way (`writtenPath`; the Edit tool writes through a temporary name and

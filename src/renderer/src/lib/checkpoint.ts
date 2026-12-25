@@ -14,6 +14,8 @@ export type CheckpointStatus = {
   files: CheckpointFile[];
   /** More files the thread changed that Undo leaves as they are; absent for none. */
   left?: number;
+  /** An Undo's answer alone: the folder on the thread's host with the files as they were before it. */
+  kept?: string;
 };
 
 /**

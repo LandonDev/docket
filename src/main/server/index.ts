@@ -5547,7 +5547,11 @@ export async function startServer(
       .finally(() => {
         sweeping = null
       }))
-  const archiveTimer = setInterval(() => void runArchiveSweep(), 60 * 60_000)
+  void checkpoints.sweepCopies()
+  const archiveTimer = setInterval(() => {
+    void runArchiveSweep()
+    void checkpoints.sweepCopies()
+  }, 60 * 60_000)
   archiveTimer.unref()
   setOrchestrationRegistry(registry)
   setAppToolsRegistry(registry)

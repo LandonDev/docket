@@ -5,6 +5,7 @@ import { basename, dirname, isAbsolute, join, relative as relativePath, resolve,
 import type { CheckpointFile, CheckpointStatus } from '@shared/contract-checkpoint'
 import type { GitChangedFile } from '@shared/contract-fsgit'
 import { gitDiffIndex, gitHeadFiles } from './gitops'
+import { keepBeforeUndo, sweepUndoCopies, type UndoChange } from './undoCopies'
 
 /**
  * Per-session undo checkpoints (port of the donor's checkpoint.rs).
@@ -35,7 +36,8 @@ import { gitDiffIndex, gitHeadFiles } from './gitops'
  * write (`there`) found none or a sync claimed it, else left and counted.
  * `status` lists touched paths that still differ from their baseline and
  * counts the `skipped` ones a turn changed, which Undo leaves (`left`);
- * `undo` restores bytes, missing state or HEAD and resets the index entry;
+ * `undo` restores bytes, missing state or HEAD and resets the index entry,
+ * once all that stands in its way is copied aside (undoCopies.ts, `kept`);
  * it reads the whole checkout first, and with no whole answer from git it
  * throws and changes nothing;
  * `keep` advances the baseline (one path) or drops the checkpoint (all).
@@ -112,7 +114,12 @@ export class CheckpointStore {
    *  other sessions in the project have claimed; reading thousands of
    *  manifest dirs off disk for each answer was most of its cost. */
   private manifests: Promise<Map<string, IndexedManifest>> | null = null
-  constructor(readonly root: string) {}
+  /** Where Undo's copies stand, beside the checkpoints: dropping a checkpoint leaves them. */
+  private readonly copies: string
+
+  constructor(readonly root: string) {
+    this.copies = join(dirname(root), 'undone')
+  }
 
   /** Before a turn: the session's baseline in this cwd, made at the first
    *  send and refreshed at every later one (`refresh`). */
@@ -264,11 +271,21 @@ export class CheckpointStore {
       const dir = this.sessionDir(sessionId)
       const one = relative == null ? null : repoPath(relative)
       const plan = await planUndo(dir, root, manifest, one).catch(unchanged(root))
-      await restoreAll(dir, root, manifest, plan)
-      if (one !== null) return this.statusUnlocked(sessionId, cwd)
+      const kept = await keepBeforeUndo(this.copies, root, await changesOf(root, plan))
+      await restoreAll(dir, root, manifest, plan).catch((error: Error) => {
+        throw kept ? new Error(`${error.message}. The files as they were are in ${kept}`) : error
+      })
+      if (kept) void this.sweepCopies()
+      const copied = kept ? { kept } : {}
+      if (one !== null) return { ...(await this.statusUnlocked(sessionId, cwd)), ...copied }
       await this.drop(sessionId)
-      return empty()
+      return { ...empty(), ...copied }
     })
+  }
+
+  /** Drops the copies whose time is up; the host asks as it starts and daily, and each Undo after its own. */
+  sweepCopies(): Promise<void> {
+    return sweepUndoCopies(this.copies).catch(() => {})
   }
 
   keep(sessionId: string, cwd: string, relative?: string | null): Promise<CheckpointStatus> {
@@ -476,9 +493,22 @@ async function planUndo(dir: string, root: string, manifest: Manifest, one: stri
   return { toHead: others.filter((relative) => head.has(relative)), toSnapshot, toRemove: others.filter((relative) => !head.has(relative) && !manifest.files.has(relative)) }
 }
 
+/** Every path the plan writes or removes. A submodule's commit is put back in the index alone (`restoreAll`), so its
+ *  folder stays as it is and needs no copy. */
+async function changesOf(root: string, plan: UndoPlan): Promise<UndoChange[]> {
+  const folders: string[] = []
+  for (const relative of plan.toHead) if (await isDir(join(root, relative))) folders.push(relative)
+  const modules = new Set<string>()
+  if (folders.length) for (const entry of (await git(root, ['ls-tree', '-z', 'HEAD', '--', ...folders]).catch(unchanged(root))).split('\0')) if (entry.startsWith('160000 ')) modules.add(entry.slice(entry.indexOf('\t') + 1))
+  return [
+    ...plan.toHead.filter((relative) => !modules.has(relative)).map((relative) => ({ relative, git: true })),
+    ...[...plan.toSnapshot, ...plan.toRemove].map((relative) => ({ relative, git: false }))
+  ]
+}
+
 /** git first and in one child: when it fails, the disk is as it was. What follows asks git for nothing it needs. */
 async function restoreAll(dir: string, root: string, manifest: Manifest, plan: UndoPlan): Promise<void> {
-  if (plan.toHead.length) await git(root, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...plan.toHead]).catch(unchanged(root))
+  if (plan.toHead.length) await git(root, ['restore', '--source=HEAD', '--staged', '--worktree', '--no-recurse-submodules', '--', ...plan.toHead]).catch(unchanged(root))
   for (const relative of plan.toSnapshot) await restoreSnapshot(dir, root, relative, manifest.files.get(relative)!)
   for (const relative of plan.toRemove) {
     await git(root, ['reset', '-q', 'HEAD', '--', relative]).catch(() => {})

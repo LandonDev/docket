@@ -66,7 +66,7 @@ describe('changes the person had at the send, past the snapshots a checkpoint ke
     await t.store.ensure('s1', t.repo)
     await t.turn()
     expect(await t.shown()).toEqual({ files: AGENTS, left: undefined })
-    expect(await t.store.undo('s1', t.repo)).toEqual({ files: [] })
+    expect(await t.store.undo('s1', t.repo)).toEqual({ files: [], kept: expect.any(String) })
     expect(t.lost()).toEqual([])
     expect([t.read('a.txt'), t.read('b.txt'), existsSync(join(t.repo, 'made.txt')), existsSync(join(t.repo, 'z-made.txt'))]).toEqual(['committed\n', 'committed\n', false, false])
   })

@@ -338,7 +338,8 @@ export class CheckpointTurns {
     if (!cwd) return { files: [] }
     await this.flush(sessionId)
     const status = await run(cwd)
-    this.answers.set(answerKey(sessionId, cwd), status)
+    const { kept: _, ...held } = status
+    this.answers.set(answerKey(sessionId, cwd), held)
     // Undo all and Keep all drop the checkpoint; the next send arms a new one.
     if (relative == null) this.forget(sessionId)
     return status

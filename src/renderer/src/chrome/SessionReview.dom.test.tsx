@@ -1,13 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { status, pushListeners, keep, undo, confirm, toastError } = vi.hoisted(() => ({
+const { status, pushListeners, keep, undo, confirm, toast, toastError, reveal, copy, host } = vi.hoisted(() => ({
   status: vi.fn((): Promise<{ files: unknown[]; left?: number }> => Promise.resolve({ files: [] })),
   pushListeners: [] as ((sessionId: string) => void)[],
   keep: vi.fn(),
   undo: vi.fn(),
   confirm: vi.fn(),
+  toast: vi.fn(),
   toastError: vi.fn(),
+  reveal: vi.fn(),
+  copy: vi.fn(),
+  host: { of: 'local' },
 }))
 
 vi.mock('../lib/checkpoint', () => ({
@@ -22,10 +26,11 @@ vi.mock('../lib/checkpoint', () => ({
 }))
 vi.mock('../lib/fs', async () => {
   const real = await vi.importActual<typeof import('../lib/gitChanged')>('../lib/gitChanged')
-  return { basename: (p: string) => p.split('/').pop() ?? p, ...real }
+  return { basename: (p: string) => p.split('/').pop() ?? p, revealPath: reveal, ...real }
 })
 vi.mock('./ConfirmDialog', () => ({ confirmAction: confirm }))
-vi.mock('./toastSync', () => ({ loadToast: () => Promise.resolve({ error: toastError }) }))
+vi.mock('./toastSync', () => ({ loadToast: () => Promise.resolve(Object.assign(toast, { error: toastError })) }))
+vi.mock('../lib/clipboard', () => ({ copyText: copy }))
 vi.mock('../lib/fileIndex', () => ({ invalidateProjectFiles: vi.fn() }))
 vi.mock('../lib/fileWatch', () => ({ invalidateWatchedFiles: vi.fn() }))
 
@@ -33,7 +38,7 @@ import { mountProbe } from '../test/renderProbe'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { SessionReview, SessionReviewView, STATUS_DEBOUNCE_MS } from './SessionReview'
 
-vi.mock('../lib/tcserver/store', () => ({ sessionStore: { environmentOf: (id: string) => id === 's1' ? 'local' : undefined } }))
+vi.mock('../lib/tcserver/store', () => ({ sessionStore: { environmentOf: (id: string) => id === 's1' ? host.of : undefined } }))
 
 const strip = (busy: boolean, cwd = '/w/one') => (
   <SessionReview sessionId="s1" cwd={cwd} busy={busy} onOpenDiff={() => undefined} />
@@ -267,7 +272,8 @@ describe('SessionReview Undo and Keep', () => {
   }
   afterEach(() => {
     cleanup()
-    for (const fn of [keep, undo, confirm, toastError]) fn.mockReset()
+    for (const fn of [keep, undo, confirm, toast, toastError, reveal, copy]) fn.mockReset()
+    host.of = 'local'
     status.mockReset()
     status.mockImplementation(() => Promise.resolve({ files: [] }))
   })
@@ -356,6 +362,32 @@ describe('SessionReview Undo and Keep', () => {
     // "Couldn't undo" over the reason worded, never the raw text as it came.
     expect(toastError).toHaveBeenCalledWith("Couldn't undo", { description: 'Git refused' })
     expect(status.mock.calls.length).toBe(before + 1)
+  })
+
+  it('an Undo that kept a copy says so and shows its folder; on another computer it copies the path', async () => {
+    for (const [of, act_, never] of [['local', reveal, copy], ['env_box', copy, reveal]] as const) {
+      host.of = of
+      status.mockImplementation(() => Promise.resolve({ files }))
+      await mounted(false, true)
+      confirm.mockResolvedValue(true)
+      undo.mockResolvedValue({ files: [], kept: '/data/undone/one' })
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Undo' })))
+      const [title, { description, action }] = toast.mock.lastCall as [string, { description: string; action: { label: string; onClick: () => void } }]
+      expect([title, description]).toEqual(['Undone', 'The files as they were are kept for 30 days.'])
+      expect(action.label === 'Copy path').toBe(of !== 'local')
+      action.onClick()
+      expect(act_).toHaveBeenCalledWith('/data/undone/one')
+      expect(never).not.toHaveBeenCalled()
+      act_.mockReset()
+      cleanup()
+    }
+  })
+
+  it('an Undo that wrote over nothing, and a Keep, say nothing', async () => {
+    await mounted()
+    keep.mockResolvedValue({ files: [] })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Keep' })))
+    expect(toast).not.toHaveBeenCalled()
   })
 
   it('a keyboard Keep that empties the strip leaves focus in the composer', async () => {

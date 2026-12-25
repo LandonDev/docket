@@ -1,4 +1,4 @@
-import { isAbsolute } from 'node:path'
+import { dirname, isAbsolute } from 'node:path'
 import type { CheckpointStatus } from '@shared/contract-checkpoint'
 import type { EventRow, SessionMeta } from '@shared/events'
 import { openedReposOf } from '@shared/openedRepos'
@@ -36,7 +36,9 @@ const ARMED_MS = 60_000
 const NOTHING: CheckpointStatus = { files: [] }
 const merged = (all: readonly CheckpointStatus[]): CheckpointStatus => {
   const left = all.reduce((sum, s) => sum + (s.left ?? 0), 0)
-  return { files: all.flatMap((s) => s.files), ...(left ? { left } : {}) }
+  // Several repos undone at once: the folder their copies stand in.
+  const kept = all.flatMap((s) => s.kept ?? [])
+  return { files: all.flatMap((s) => s.files), ...(left ? { left } : {}), ...(kept.length ? { kept: kept.length === 1 ? kept[0] : dirname(kept[0]!) } : {}) }
 }
 
 export class RepoCheckpoints {

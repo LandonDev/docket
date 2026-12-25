@@ -24,6 +24,7 @@ const ALLOWED: Record<string, string> = {
   "shared/work/clock.ts": "a sheet's 24-hour cell value",
   "main/server/work/clock.ts": "a wall clock's parts in his zone",
   "main/server/work/clashes/zone.ts": "a wall clock's parts for a clash",
+  "main/server/undoCopies.ts": "a folder's name, which has to sort by time",
 };
 
 const HAND_MADE: RegExp[] = [/toLocaleTimeString\(/, /hour12:\s*false/, /hourCycle:\s*['"]h2[34]['"]/, /['"]HH:mm['"]/, /getHours\(\).*getMinutes\(\)/];

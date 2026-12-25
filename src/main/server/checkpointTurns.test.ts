@@ -454,7 +454,7 @@ describe('checkpoint turns', () => {
     await t.end()
     expect((await t.turns.status('s1')).files.map((f) => f.relative)).toEqual(['new.txt'])
     expect(await t.turns.status('gone')).toEqual({ files: [] })
-    expect(await t.turns.undo('s1')).toEqual({ files: [] })
+    expect(await t.turns.undo('s1')).toEqual({ files: [], kept: expect.any(String) })
     expect(existsSync(join(t.dir, 'new.txt'))).toBe(false)
     // Undo all dropped the checkpoint: edits wait for the next send's ensure.
     const writes = t.writes.mock.calls.length
