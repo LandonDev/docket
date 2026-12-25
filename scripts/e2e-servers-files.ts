@@ -431,7 +431,7 @@ try {
     console.log('\na long copy')
     await clear()
     const files = ['database.dump', 'media.tar', 'older.dump']
-    files.forEach((n, i) => put(join(web, 'big', n), randomBytes([190, 60, 40][i]! * 1024 * 1024), 3))
+    files.forEach((n, i) => put(join(web, 'big', n), randomBytes([190, 160, 40][i]! * 1024 * 1024), 3))
     await show('long')
     await until('both folders', has('older.dump'))
     for (const n of files) {
