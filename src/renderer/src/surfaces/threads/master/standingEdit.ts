@@ -27,6 +27,12 @@ function above(master: Chain, metaOf: (id: string) => Chain | null | undefined):
   return chain;
 }
 
+/** The first master above whose row this window does not hold (an archived one is in no live list), else null. */
+export function missingAbove(master: Chain, metaOf: (id: string) => Chain | null | undefined): string | null {
+  const top = above(master, metaOf)[0] ?? master;
+  return top.masterId && !top.parentId && !metaOf(top.masterId) ? top.masterId : null;
+}
+
 /** What stands above a master: the form's values for whatever it has not set itself. */
 export function inheritedBy(master: Chain, metaOf: (id: string) => Chain | null | undefined): EffectiveRules {
   return effectiveStanding(above(master, metaOf).map((m) => m.threadRules?.standing));

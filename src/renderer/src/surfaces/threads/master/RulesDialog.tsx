@@ -68,6 +68,8 @@ export type StandingProps = {
   work?: boolean;
   /** How this master's run plan begins, by the host's own answer; null while it is read, absent where the host keeps no such rule. */
   plans?: "starts" | "asks" | null;
+  /** The masters above are still asked for: `inherited` and `effective` are not whole yet, and the form waits for them. */
+  reading?: boolean;
   /** The rules as edited, and as the form opened on them: the caller writes the fields that differ. */
   onSave: (edited: EffectiveRules, opened: EffectiveRules) => Promise<void>;
 };
@@ -127,12 +129,13 @@ function RulesForm({
     setOpenedRules(draftOf(given));
     setRules(draftOf(given));
   }
-  // The standing rules too, where the host starts keeping them under an open dialog.
-  const [opened, setOpened] = useState<EffectiveRules | null>(() => standing?.effective ?? null);
+  // The standing rules too, where the host starts keeping them under an open dialog, or a master above is still read.
+  const known = standing && !standing.reading ? standing.effective : null;
+  const [opened, setOpened] = useState<EffectiveRules | null>(known);
   const [form, setForm] = useState<StandingForm | null>(() => (opened ? formOf(opened) : null));
-  if (!opened && standing) {
-    setOpened(standing.effective);
-    setForm(formOf(standing.effective));
+  if (!opened && known) {
+    setOpened(known);
+    setForm(formOf(known));
   }
   const [error, setError] = useState<string | null>(null);
   const [shell, setShell] = useState<ShellDraft | null>(null);
@@ -148,7 +151,7 @@ function RulesForm({
   const edited = form && base ? rulesOfForm(form, base) : null;
   // The part that holds Save: where it is the one on screen the button rests, else a press goes to it.
   const fault: RulesTab | null = rules && !stepsValid(steps) ? "done" : form && edited === null ? "threads" : null;
-  const waiting = hasSteps && !rules && tab === "done";
+  const waiting = tab === "done" ? hasSteps && !rules : !form;
   // A shell step still being typed holds Save too: it is not in the steps yet.
   const held = pending || waiting || shell !== null || (fault !== null && (!both || fault === tab));
 
@@ -190,7 +193,11 @@ function RulesForm({
     }
   };
 
-  const threads = standing && form ? <ThreadsFields form={form} setForm={setForm} standing={standing} /> : null;
+  const threads = standing ? (
+    <Region loading={!form} label="Loading the rules" bones={() => <ThreadsFields form={formOf(standing.effective)} setForm={NOOP} standing={standing} />}>
+      {form ? <ThreadsFields form={form} setForm={setForm} standing={standing} /> : null}
+    </Region>
+  ) : null;
   const done = hasSteps ? (
     <Region loading={!rules} label="Loading the steps" bones={() => <StepsFields rules={draftOf(DEFAULT_BATCH_RULES)} setRules={NOOP} shell={null} setShell={NOOP} />}>
       {rules ? <StepsFields rules={rules} setRules={setRules} shell={shell} setShell={setShell} /> : null}

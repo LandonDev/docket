@@ -40,7 +40,7 @@ import {
   installIdleSweep as installSweep,
   skipForgetSessionIds,
 } from "./subscriptions";
-import { FakeMetaLink } from "../test/fakeMetaLink";
+import { FakeMetaLink, wireMeta } from "../test/fakeMetaLink";
 import { historyStore } from "../lib/historyStore";
 import { addContextChip, resetContextChips } from "../work/canvas/chips";
 import { projectDrafts } from "../lib/projectDrafts";
@@ -983,6 +983,56 @@ describe("installProjectDraftWriter", () => {
       environmentId: "env_box",
       projectId: "p-box",
       segments: [{ text: "keep me" }],
+    });
+  });
+
+  describe("after a reload that cut a first send short", () => {
+    beforeEach(() => {
+      const kept = new Map<string, string>();
+      vi.stubGlobal("localStorage", { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) });
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      projectDrafts.reload();
+    });
+    const send = () => {
+      projectDrafts.reload();
+      projectDrafts.put("p1", { ...draftPicksOf(session("sent1", { projectId: "p1" })), segments: [{ text: "sent already" }], attachments: [] });
+      projectDrafts.holdSend("p1", "sent already", []);
+      projectDrafts.reload();
+    };
+    const launch = async (archived: ReturnType<typeof wireMeta>[]) => {
+      const link = new FakeMetaLink();
+      const asks: unknown[] = [];
+      link.request = ((method: string, params?: { archived?: boolean }) => {
+        if (method === "session.list" && params?.archived) asks.push(params);
+        return Promise.resolve(method === "session.list" ? (params?.archived ? archived : []) : null);
+      }) as typeof link.request;
+      teardown = installProjectDraftWriter();
+      sessionStore.attach(link);
+      await sessionStore.ready();
+      for (let i = 0; i < 5; i++) await microtasks();
+      return asks;
+    };
+
+    it("the words are no unsent draft when the thread was made and archived since", async () => {
+      send();
+      await launch([wireMeta("sent1", { archived: true })]);
+      expect(projectDrafts.get("p1")).toBeUndefined();
+    });
+
+    it("they stay his when no host has the thread", async () => {
+      send();
+      await launch([]);
+      expect(projectDrafts.get("p1")).toMatchObject({ segments: [{ text: "sent already" }] });
+    });
+
+    it("a draft he never sent, or changed since a refused send, asks for no archived thread", async () => {
+      send();
+      projectDrafts.put("p1", { segments: [{ text: "other words" }] });
+      projectDrafts.flush();
+      projectDrafts.reload();
+      expect(await launch([])).toEqual([]);
     });
   });
 

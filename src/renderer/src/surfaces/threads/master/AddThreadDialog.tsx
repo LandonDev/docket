@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Reasoning } from "@server/shared/catalog";
 import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { Modal, useModalClose } from "../../../chrome/Modal";
-import { Field, FieldRow } from "../../../chrome/DialogField";
+import { Field, FieldBones, FieldRow } from "../../../chrome/DialogField";
 import { ModelPicker } from "../../../chrome/ModelPicker";
 import { useEnvironments, useEnvironmentStatuses } from "../../../lib/connection/status";
 import { mergeModelSettings, nativeModelId, resolveModel } from "../../../lib/models";
@@ -124,6 +124,8 @@ type AddThreadProps = {
   master: AddThreadMaster;
   /** The batch's other children, for After. */
   siblings: readonly Pick<SessionMeta, "id" | "title">[];
+  /** The masters above are still asked for: their rules may name the model, so its rows wait, and so does Add. */
+  reading?: boolean;
   onClose: () => void;
   onAdded?: (meta: SessionMeta) => void;
 };
@@ -140,6 +142,7 @@ export function AddThreadDialog(props: AddThreadProps) {
 function AddThreadForm({
   master,
   siblings,
+  reading = false,
   onClose,
   onAdded,
   pending,
@@ -163,6 +166,11 @@ function AddThreadForm({
     setChoice(next.choice);
     setSettings(next.settings);
   };
+  const [waited, setWaited] = useState(reading);
+  if (waited && !reading) {
+    setWaited(false);
+    follow(type, host);
+  }
   const changeType = (next: ThreadType) => {
     setType(next);
     follow(next, host);
@@ -216,7 +224,7 @@ function AddThreadForm({
 
   const chosen = hosts.find((h) => h.id === host);
   const target = chosen && usable(chosen) ? chosen.target : null;
-  const canAdd = brief.trim().length > 0 && !!target && !pending;
+  const canAdd = brief.trim().length > 0 && !!target && !pending && !reading;
 
   const add = async () => {
     if (!canAdd || !target) return;
@@ -287,21 +295,25 @@ function AddThreadForm({
           <FieldRow label="Type">
             <ChoiceToggle label="Type" wrap value={type} options={types.map((t) => ({ value: t, label: THREAD_LABELS[t] }))} onChange={changeType} />
           </FieldRow>
-          <FieldRow label="Model">
-            <span className="flex items-center" data-model-picker>
-              <ModelPicker
-                harness={choice.harness}
-                model={choice.model}
-                environmentId={host}
-                onChange={(h, m) => {
-                  setPicked(true);
-                  setChoice({ harness: h, model: m });
-                  setSettings(mergeModelSettings(resolveModel(h, m, host), settings));
-                }}
-              />
-            </span>
-          </FieldRow>
-          {efforts.length > 0 && effort ? (
+          {reading ? (
+            <FieldBones className="gap-0" rows={[{ control: "select", label: "Model" }, { control: "select", label: "Effort" }]} />
+          ) : (
+            <FieldRow label="Model">
+              <span className="flex items-center" data-model-picker>
+                <ModelPicker
+                  harness={choice.harness}
+                  model={choice.model}
+                  environmentId={host}
+                  onChange={(h, m) => {
+                    setPicked(true);
+                    setChoice({ harness: h, model: m });
+                    setSettings(mergeModelSettings(resolveModel(h, m, host), settings));
+                  }}
+                />
+              </span>
+            </FieldRow>
+          )}
+          {!reading && efforts.length > 0 && effort ? (
             <FieldRow label="Effort">
               <ChoiceToggle
                 label="Effort"
@@ -314,7 +326,7 @@ function AddThreadForm({
               />
             </FieldRow>
           ) : null}
-          {contexts ? (
+          {!reading && contexts ? (
             <FieldRow label="Context">
               <ChoiceToggle
                 label="Context"

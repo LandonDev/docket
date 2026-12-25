@@ -11,6 +11,7 @@ import { useMetaById } from "../../../lib/threads/agents";
 import { isWorkThread } from "../../../lib/workRow";
 import { RulesDialog, type RulesTab } from "./RulesDialog";
 import { effectiveOf, inheritedBy } from "./standingEdit";
+import { useMastersAbove } from "./useMastersAbove";
 import { setBatchRules, type Rules } from "./useMasterModel";
 
 /**
@@ -36,6 +37,7 @@ export function MasterRulesDialog({
   onClose: () => void;
 }) {
   const master = useMetaById(masterId);
+  const above = useMastersAbove(master);
   const host = master?.environmentId ?? "";
   // A host from before the standing rules would take the save and keep nothing of it: only one whose hello lists them is offered the part.
   const features = useEnvironmentStatus(host).lastHello?.features;
@@ -98,7 +100,7 @@ export function MasterRulesDialog({
   return (
     <RulesDialog
       {...(showSteps ? { rules: steps ?? null, loading: !steps, onSave: onSaveRules ?? ((rules: Partial<Rules>) => setBatchRules(host, masterId, rules)) } : {})}
-      {...(mayStanding ? { standing: { inherited: inheritedBy(master, metaOf), effective: effectiveOf(master, metaOf), master, work: isWorkThread(master), ...(asksPlans && plans !== "none" ? { plans } : {}), onSave: saveStanding } } : {})}
+      {...(mayStanding ? { standing: { inherited: inheritedBy(master, metaOf), effective: effectiveOf(master, metaOf), master, work: isWorkThread(master), ...(asksPlans && plans !== "none" ? { plans } : {}), reading: !above, onSave: saveStanding } } : {})}
       tab={tab}
       onClose={onClose}
     />
