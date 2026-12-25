@@ -1382,8 +1382,8 @@ Each was tried on throwaway sshds, a made-up home and isolated services. What wo
 1. **`@xterm/addon-serialize` joins the dependencies.** The headless terminal cannot write its screen out; this does.
 2. **On a Mac or a PC the service is Docket's own program with a flag.** The shipped app's fuses refuse to run it as
    plain Node.
-3. **A full update of a PC ends its sessions,** since Windows cannot replace a running program. A Mac's ends them too,
-   until a Mac proves that its installer does not wait on the service.
+3. **A full update of a PC ends its sessions,** since Windows cannot replace a running program. A Mac's ends them too:
+   its installer waits for every running program of the app.
 4. **The service, not Docket's database, keeps the list, access, waits and the record.** On the box a thread can write
    Docket's database, so access kept there would be a word a thread could change.
 5. **A key stays where it was made.** Carrying it from the box to a Mac would undo its protection.

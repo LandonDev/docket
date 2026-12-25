@@ -527,15 +527,16 @@ async function main(): Promise<void> {
     check('held still for 25 seconds as a sleep holds it, it goes on where it was', true)
 
     // the line to one of them drops
-    if (id['db-1'] && marks.size > 1) {
+    if (id['db-1']) {
       await press('db-1')
+      const lost = await front()
       far.cut()
       await him.says('dropped', 60_000)
       await him.shot('14-dropped')
       far.heal()
       await him.w.clickOn(`${PLACE} .docket-terminal-host`)
       await him.w.key('Enter')
-      await wait('a new shell there', 30_000, async () => (await open()).some((t) => t.serverId === id['db-1']))
+      await wait('a new shell there', 30_000, async () => (await open()).some((t) => t.serverId === id['db-1'] && t.id !== lost))
       check('a dropped line is said on the shell, and Enter opens a new one there', true)
       await sleep(800)
       await him.shot('15-again')
