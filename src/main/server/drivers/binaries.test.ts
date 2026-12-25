@@ -1,6 +1,6 @@
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
 const fake = { path: null as string | null }
@@ -500,6 +500,21 @@ describe("the SDK's own Claude in a packed app", () => {
     expect(bundledClaudeExe((() => { throw new Error('missing') }) as unknown as NodeJS.RequireResolve, 'win32', 'x64')).toBeNull()
   })
 
+  // Else the SDK chooses between glibc and musl by a process report, which waits for every worker thread.
+  it('is named on Linux where glibc and its CLI are there, and left to the SDK where one is not', () => {
+    const resolve = (id: string): string => `/app/node_modules/${id}`
+    const cli = (arch: string): string => `/app/node_modules/@anthropic-ai/claude-agent-sdk-linux-${arch}/claude`
+    expect(bundledClaudeExe(resolve, 'linux', 'x64', () => true)).toBe(cli('x64'))
+    expect(bundledClaudeExe(resolve, 'linux', 'arm64', () => true)).toBe(cli('arm64'))
+    // the package's file is missing; a musl computer, with no glibc loader; a processor the SDK has no CLI for
+    expect(bundledClaudeExe(resolve, 'linux', 'x64', (p) => p !== cli('x64'))).toBeNull()
+    expect(bundledClaudeExe(resolve, 'linux', 'x64', (p) => p === cli('x64'))).toBeNull()
+    expect(bundledClaudeExe(resolve, 'linux', 'riscv64', () => true)).toBeNull()
+    // a loose app elsewhere stays the SDK's to resolve
+    expect(bundledClaudeExe(resolve, 'darwin', 'arm64', () => true)).toBeNull()
+    expect(bundledClaudeExe(resolve, 'win32', 'x64', () => true)).toBeNull()
+  })
+
   it("reads the bundled CLI's version from the manifest beside the SDK, which the package does not export", () => {
     const sdk = join(process.cwd(), 'node_modules/@anthropic-ai/claude-agent-sdk')
     const pkg = JSON.parse(readFileSync(join(sdk, 'package.json'), 'utf8')) as { claudeCodeVersion: string }
@@ -508,8 +523,26 @@ describe("the SDK's own Claude in a packed app", () => {
   })
 
   it('a CLI on the PATH wins over the bundled one', () => {
-    expect(claudeExecutable({ path: '/usr/bin/claude', version: '2', bundledExe: 'C:\\x\\claude.exe' })).toBe('/usr/bin/claude')
-    expect(claudeExecutable({ path: null, version: '2', bundledExe: 'C:\\x\\claude.exe' })).toBe('C:\\x\\claude.exe')
-    expect(claudeExecutable({ path: null, version: '2' })).toBeUndefined()
+    const bundled = (): string => 'C:\\x\\claude.exe'
+    expect(claudeExecutable({ path: '/usr/bin/claude' }, bundled)).toBe('/usr/bin/claude')
+    expect(claudeExecutable({ path: null }, bundled)).toBe('C:\\x\\claude.exe')
+    expect(claudeExecutable({ path: null }, () => null)).toBeUndefined()
+  })
+
+  it('is looked up at each start, never kept: an install that takes the package away under a running host leaves the SDK to look, and the next one is named', () => {
+    const app = mkdtempSync(join(tmpdir(), 'tc-sdk-swap-'))
+    const cli = join(app, '@anthropic-ai/claude-agent-sdk-linux-x64/claude')
+    const now = (): string | undefined =>
+      claudeExecutable({ path: null }, () => bundledClaudeExe((id) => join(app, id), 'linux', 'x64', (p) => p.startsWith('/lib64/') || existsSync(p)))
+    expect(now()).toBeUndefined()
+    mkdirSync(dirname(cli), { recursive: true })
+    writeFileSync(cli, 'one version')
+    expect(now()).toBe(cli)
+    rmSync(dirname(cli), { recursive: true })
+    expect(now()).toBeUndefined()
+    mkdirSync(dirname(cli))
+    writeFileSync(cli, 'the next version')
+    expect(now()).toBe(cli)
+    rmSync(app, { recursive: true })
   })
 })

@@ -15,9 +15,10 @@ let loaded: ClaudeSdk | null = null
 
 /**
  * The SDK, imported once: every caller shares the one load, and a failed one is tried again at the next call.
- * On Linux each `query()` reads `process.report.getReport()` to learn the C library, and that report looks up the name
- * behind every open socket, holding the main loop until the name server answers. The switch leaves the lookups out; it
- * stays on, since every query asks again. (@types/node 22 does not know it yet, hence the assign.)
+ * On Linux a `query()` given no path to the CLI reads `process.report.getReport()` to learn the C library, on the main
+ * thread. The host names the path (drivers/binaries.ts `bundledClaudeExe`), so no query asks; where it can't (musl, no
+ * glibc package), the report waits for every worker thread and looks up the name behind every open socket. The switch
+ * leaves the lookups out; it stays on, since each such query asks again. (@types/node 22 does not know it, hence the assign.)
  */
 export function loadClaudeSdk(): Promise<ClaudeSdk> {
   if (process.report) Object.assign(process.report, { excludeNetwork: true })
