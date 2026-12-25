@@ -7,7 +7,7 @@ import { partOf, type ServerStream, type ServicePush } from '@shared/servers/ser
 import type { FileSeen } from '@shared/servers/wire'
 import { ServersError, type ServersErrorCode } from '@shared/servers/words'
 import { expandPath, realSpelling } from '../remote/fence'
-import { dropPart, exists, giveFolder, hashFile, listTo, takeFolder } from './folders'
+import { dropPart, exists, giveFolder, hashFile, listTo, rightsOf, takeFolder } from './folders'
 import { Receiver, Sender, WELL } from './pipes'
 
 /**
@@ -94,7 +94,7 @@ export async function pipeFile(ask: FileAsk, stream: ServerStream, judge: FileJu
 async function look(ask: FileAsk, real: string, stream: ServerStream): Promise<void> {
   const at = ask.write ? partAt(real, ask) : real
   const s = await lstat(at)
-  const found: FileSeen = { kind: s.isFile() ? 'file' : s.isDirectory() ? 'folder' : 'other', size: s.size, modifiedAt: Math.floor(s.mtimeMs), mode: s.mode & 0o7777 }
+  const found: FileSeen = { kind: s.isFile() ? 'file' : s.isDirectory() ? 'folder' : 'other', size: s.size, modifiedAt: Math.floor(s.mtimeMs), mode: rightsOf(s.isDirectory(), s.mode) }
   stream.send({ type: 'end', end: { code: 0, error: null, words: null, found, hash: ask.hash && s.isFile() ? await hashFile(at) : null } })
 }
 

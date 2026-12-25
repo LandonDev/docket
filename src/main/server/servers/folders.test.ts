@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ServerStream } from '@shared/servers/service'
 import type { StreamFrame } from '@shared/servers/wire'
 import { writeTar, type Entry, type Item } from '../../servers/files/tar'
-import { takeFolder } from './folders'
+import { rightsOf, takeFolder } from './folders'
 
 /** A disk that takes `A` and `a` for one name, as a Mac's is: every path the host makes of an entry is in small letters. */
 const disk = vi.hoisted(() => ({ blind: false }))
@@ -32,6 +32,12 @@ async function take(real: string, list: (Partial<Entry> & { path: string; text?:
   send({ type: 'end', end: { code: 0, error: null, words: null } })
   await taking
 }
+
+it('gives what comes from a Windows disk rights a server can use, and no others', () => {
+  // what Node says of any folder and any file there
+  expect([rightsOf(true, 0o40666, true), rightsOf(false, 0o100666, true)]).toEqual([0o755, 0o644])
+  expect([rightsOf(true, 0o40750, false), rightsOf(false, 0o100600, false)]).toEqual([0o750, 0o600])
+})
 
 describe('a folder a server sends', () => {
   let dir: string

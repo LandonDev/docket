@@ -17,6 +17,8 @@ import { Receiver, Sender, WELL } from './pipes'
 
 const NOFOLLOW = process.platform === 'win32' ? 0 : constants.O_NOFOLLOW
 const WINDOWS = process.platform === 'win32'
+/** The rights a server is told. Windows has none of this kind, and Node makes up 0666: a folder nobody opens, and a file everybody writes. */
+export const rightsOf = (folder: boolean, mode: number, windows = WINDOWS): number => (windows ? (folder ? 0o755 : 0o644) : mode & 0o7777)
 
 export async function exists(path: string): Promise<Stats | null> {
   try {
@@ -49,7 +51,7 @@ async function* walk(root: string, judge?: FileJudge): AsyncGenerator<FarEntry &
         why = 'a key, a sign-in or the app’s own data'
       }
       const kind = why ? 'other' : s.isFile() ? 'file' : s.isDirectory() ? 'folder' : s.isSymbolicLink() ? 'link' : 'other'
-      yield { path, real, kind, size: kind === 'file' ? s.size : 0, modifiedAt: Math.floor(s.mtimeMs), mode: WINDOWS ? (kind === 'folder' ? 0o755 : 0o644) : s.mode & 0o7777, ...(kind === 'link' ? { target: await readlink(real) } : {}), ...(why ? { why } : {}) }
+      yield { path, real, kind, size: kind === 'file' ? s.size : 0, modifiedAt: Math.floor(s.mtimeMs), mode: rightsOf(kind === 'folder', s.mode), ...(kind === 'link' ? { target: await readlink(real) } : {}), ...(why ? { why } : {}) }
       if (kind === 'folder') left.push(path)
     }
   }
