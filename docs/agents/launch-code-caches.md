@@ -65,7 +65,10 @@
   elsewhere `import type` alone. `tool` is a copy (claudeSdk.test.ts holds it
   to the SDK's own), so tool lists build with nothing loaded; a Claude start,
   a title or a completion awaits `loadClaudeSdk()` before it builds a server
-  or a query. The MCP SDK waits too: addons/oauthFlow.ts imports
+  or a query. That load also sets `process.report.excludeNetwork`: on Linux the
+  SDK reads the process report at each query, and without the switch the report
+  looks up the name of every open socket and holds the main loop meanwhile.
+  The MCP SDK waits too: addons/oauthFlow.ts imports
   downstream.ts at a sign-in, and addonWire.ts keeps its own `redact` and
   `errorResult`. node-pty stays at boot (src/main/pty.ts).
 - The packaged renderer loads from `tempcode-app://renderer/index.html`
