@@ -40,11 +40,12 @@ export function joinAccounts(provider: AccountProvider, snapshots: Iterable<Acco
       const id = ownId(p)
       if (id && !named.has(p.name)) named.set(p.name, id)
     }
-  const joined = new Map<string, { profile: KeyProfileView; reports: UsageReport[] }>()
+  type Entry = { profile: KeyProfileView; reports: UsageReport[] }
+  const joined = new Map<string, Entry>()
   for (const accounts of held)
     for (const p of accounts.profiles) {
       const id = ownId(p) ?? named.get(p.name) ?? `name:${p.name}`
-      const entry = joined.get(id) ?? { profile: p, reports: [] }
+      const entry: Entry = joined.get(id) ?? { profile: p, reports: [] }
       entry.reports.push(...accounts.reports.filter((r) => r.profileName === p.name))
       joined.set(id, entry)
     }
