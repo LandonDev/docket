@@ -12,6 +12,7 @@ import {
   type RunningReason,
   type RunningReport,
   type RunningScope,
+  type RunningService,
   type RunningThing
 } from '@shared/running'
 import { shownCommand } from '@shared/commandScrub'
@@ -86,6 +87,8 @@ export interface BookInput {
   callOf(pid: number): string | null
   /** Bytes each process has written to disk, where the host reads it. */
   writes: ReadonlyMap<number, number>
+  /** This user's services (services.ts); none off Linux. */
+  services?: readonly RunningService[]
 }
 
 type Whose = Pick<RunningThing, 'threadId' | 'rootId' | 'masterId' | 'threadTitle' | 'threadState' | 'batch'>
@@ -359,6 +362,7 @@ interface Built {
   ended: RunningThing[]
   docket: RunningLine[]
   others: RunningLine[]
+  services: RunningService[]
 }
 
 export class RunningBook {
@@ -373,6 +377,8 @@ export class RunningBook {
   private readonly seenEnds = new Map<string, number>()
   /** The build of the latest look, by the look's clock: reads that come together share it. */
   private building: { clock: number; built: Promise<Built> } | null = null
+  /** The services of the last read, by id. */
+  private services = new Map<string, RunningService>()
   /** Things he asked to stop that still run, by id (running/stop.ts). */
   private readonly stops = new Set<string>()
 
@@ -381,6 +387,17 @@ export class RunningBook {
   /** A running thing of the last read, by its id; null for one the book does not hold (running/stop.ts). */
   known(id: string): RunningThing | null {
     return this.last.get(id) ?? this.ended.get(id) ?? null
+  }
+
+  /** A service of the last read, by its id (running/services.ts). */
+  service(id: string): RunningService | null {
+    return this.services.get(id) ?? null
+  }
+
+  /** He asked to stop a service: a read says so until it goes, or until `on` is false because it was refused. */
+  stoppingService(id: string, on: boolean): void {
+    if (on) this.stops.add(id)
+    else this.stops.delete(id)
   }
 
   /** He asked to stop it: until it goes, a read says `stopping` and offers no second Stop. */
@@ -418,9 +435,10 @@ export class RunningBook {
     const made = thingsOf(tableOk ? input : { ...input, snapshot: { ...snapshot, look: { ...snapshot.look, procs: [] } } })
     const { things } = made
     const live = new Map(things.map((t) => [t.id, t]))
+    this.services = new Map((input.services ?? []).map((s) => [s.id, s]))
 
     // A table that failed says nothing of whether a stopped thing went: its mark is kept.
-    if (tableOk) for (const id of this.stops) if (!live.has(id)) this.stops.delete(id)
+    if (tableOk) for (const id of this.stops) if (!live.has(id) && !this.services.has(id)) this.stops.delete(id)
     for (const thing of things) {
       if (this.stops.has(thing.id)) Object.assign(thing, { state: 'stopping', stop: false })
       const kept = this.kept.get(thing.id) ?? { peak: { cpu: thing.cpu, memory: thing.memory } }
@@ -451,7 +469,7 @@ export class RunningBook {
       const again = things.some((t) => t.threadId === thing.threadId && t.name === thing.name)
       if (again || now - (thing.ended?.at ?? 0) > ENDED_KEEP_MS) this.ended.delete(id)
     }
-    return { snapshot, things, ended: [...this.ended.values()], docket: tableOk ? made.docket : [], others: tableOk ? made.others : [] }
+    return { snapshot, things, ended: [...this.ended.values()], docket: tableOk ? made.docket : [], others: tableOk ? made.others : [], services: [...this.services.values()] }
   }
 
   /** A build as one scope sees it. */
@@ -492,7 +510,9 @@ export class RunningBook {
         threads: new Set(running.map((t) => t.threadId)).size
       },
       docket: hostScope ? built.docket : [],
-      others: hostScope ? built.others : []
+      others: hostScope ? built.others : [],
+      // Said at each report, not in the build: a Stop inside one look's two seconds shows at the read after it.
+      ...(hostScope && built.services.length ? { services: built.services.map((s) => (this.stops.has(s.id) ? { ...s, state: 'stopping' as const, stop: false } : s)) } : {})
     }
   }
 

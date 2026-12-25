@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import os from 'node:os'
 import { linuxMarks } from '../running/marks'
 import { TICK_MS, bootTimeMs, cgroupTreePids, readProcTable } from '../procScan'
@@ -8,6 +8,7 @@ import { execFileOffBudget } from '../spawnBudget'
 import { MAC_PS_ENV, MAC_PS_FORMAT, lookAt, parseLoadPs, unitOf, type LookIo } from './look'
 import type { LoadProc } from './rollup'
 import { HostLoadSampler, WIN_TABLE_MS } from './sampler'
+import { slotWatch, type SlotsIo } from './slots'
 
 /**
  * This computer's load sampler over the real machine (docs/agents/host-load.md):
@@ -81,11 +82,20 @@ const readSelfCgroup = (): string | null => {
   }
 }
 
+/** This computer's small files and its folders' folders, null for what cannot be read. */
+export const smallFiles: SlotsIo = {
+  readFile: (path) => readFile(path, 'utf8').catch(() => null),
+  dirs: (path) => readdir(path, { withFileTypes: true }).then((all) => all.filter((e) => e.isDirectory()).map((e) => e.name), () => null)
+}
+
+/** The log line on who holds the process slots (slots.ts), to be asked on a tick; nothing off Linux. */
+export const hostSlotWatch = (platform: NodeJS.Platform = process.platform): (() => Promise<void>) | null => (platform === 'linux' ? slotWatch(smallFiles, (line) => console.warn(line)) : null)
+
 export function hostLoadSampler(deps: HostLoadDeps, platform: NodeJS.Platform = process.platform): HostLoadSampler {
   const io: LookIo = {
     platform,
     now: () => Date.now(),
-    readFile: (path) => readFile(path, 'utf8').catch(() => null),
+    readFile: smallFiles.readFile,
     cpus: () => os.cpus(),
     loadavg: () => os.loadavg()[0],
     totalmem: () => os.totalmem(),

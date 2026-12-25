@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { BackgroundTask, EndedTask } from '@shared/events'
 import type { HostLoad } from '@shared/hostLoad'
+import type { RunningService } from '@shared/running'
 import type { Look } from '../load/sampler'
 import { RunningBook, thingsOf, type BookInput, type ThreadFacts } from './book'
 import type { LoadProc } from './things'
@@ -191,6 +192,18 @@ describe('the book over time', () => {
     const b = book({ snapshots: [input()] })
     expect((await b.read({ batch: 'master' })).things.every((t) => t.masterId === 'master')).toBe(true)
     expect((await b.read()).docket.length).toBeGreaterThan(0)
+  })
+
+  it("says this user's services in a computer's scope alone; one he stopped says so until it goes", async () => {
+    const lab: RunningService = { id: 'service:lab.service', kind: 'server', name: 'lab', detail: { slots: 9 }, state: 'running', since: NOW, cpu: 0, memory: GIB, processes: 1, tail: false, stop: true }
+    const b = book({ snapshots: [input({ services: [lab] }), input({ services: [lab] }), input({ services: [lab] }), input()] })
+    expect((await b.read({ thread: 'build' })).services).toBeUndefined()
+    expect((await b.read()).services).toEqual([lab])
+    expect(b.service(lab.id)).toEqual(lab)
+    b.stoppingService(lab.id, true)
+    expect((await b.read()).services).toEqual([{ ...lab, state: 'stopping', stop: false }])
+    expect((await b.read()).services).toBeUndefined()
+    expect(b.service(lab.id)).toBeNull()
   })
 
   it('shares one build between reads of one look, whatever their scope', async () => {

@@ -46,6 +46,18 @@ A thing is something a person would name, never a pid: a dev server on a port, a
 - **Ids.** A process thing's id is its top process with the thread (`p:<pid>@<start>/<thread>`), so two threads' jobs under one parent are two things. The id is opaque to a reader. On a Mac the start is `ps`'s `lstart` to the second (`MAC_PS_FORMAT`, run with LC_ALL=C), so a reused pid there is a new thing too.
 - **Tight.** `machine.tight` takes the first of `tightFacts`. When memory is tight and one thing holds a fifth of the whole (`CULPRIT_SHARE`), the report names that thing, whichever thread owns it.
 
+## Services (running/services.ts)
+
+A thread can start a service that outlives it (`systemd-run --user`, or a unit file). It runs under the user's own systemd, outside Docket's unit, so no process table of ours holds it, yet it takes the same memory, swap and process slots. On 2026-12-24 eight such services held 10.0 GB of the box's 12 GB of swap and 1,704 slots, and no screen said so.
+
+- A computer's scope carries `services`: each service under `user@<uid>.service/app.slice`, and under the slices in it, with its name, age, cores, memory, swap (`detail.swap`) and slots (`detail.slots`; threads count). The unit Docket itself runs in is left out.
+- `serviceReader` reads six small files per service and starts no child process: 3 to 4 ms for nine services on the box. Its cores come from the read before, so a first read says none.
+- The manager's group is looked for beside each group above Docket's unit (on the box, in the agents slice), then where systemd puts it by default. A Mac or a PC reads nothing, and the report has no `services`.
+- Nothing ends a service by itself. His Stop does (`stopService`): `systemctl --user --no-block stop -- <unit>`, with the unit's name as the host read it. A thread's scope is refused. The row says Stopping until the group is gone.
+- `systemctl --user` fails under Docket's own environment on the box: `dbus-run-session` starts Docket, and its bus has no systemd on it. `managerEnv` drops `DBUS_SESSION_BUS_ADDRESS` and names `XDG_RUNTIME_DIR`. By hand: `env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user …`.
+
+Who holds the slots when they run short is said in the log as well ([host-load.md](host-load.md) "Process slots").
+
 ## Whose a process is (running/marks.ts)
 
 - **The book has its own mark: `TEMP_CODE_OWNER`** (`OWNER_MARK` in src/shared/bashMarks.ts). It sits on the agent apps that carried no thread mark: Claude (a warm one carries `warm:<id>`) and Cursor. The guard never reads it: `markersOf` is unchanged, so the guard sweeps exactly what it swept before. A job that outlives its shell still counts as its thread's, in the load list and in the book.
@@ -85,7 +97,7 @@ The extra reads (`environ` once per group top, `io` each look) go through the li
 
 ## Per platform
 
-- **Linux (the box):** everything above.
+- **Linux (the box):** everything above. Services are Linux's alone.
 - **macOS:** the table comes from one `ps` (`MAC_PS_FORMAT`). Group, start (`lstart`) and CPU are known. No environment is read, so the tie of a group to its call is the 2 s guess, and a job that outlived its shell counts under another program. There are no disk writes. Those need `proc_pid_rusage` through `tc-computer`, which is a later slice.
 - **Windows:** the CIM table every 15 s, with no per-process CPU and no environment. A thing is found by its tree alone. Windows still needs:
   - `KernelModeTime` and `UserModeTime` in `WIN_PS_TABLE` for cores per thing;
@@ -122,7 +134,7 @@ Classic is unchanged. The shared panel and computer page read one neutral port, 
 
 - **A thread's Running section** (`RunningSection.tsx`). It takes Activity's seat in the panel (`PanelFacts.running`, `sectionsFor`); a Watching line's ask for Activity opens Running. It names the computer by its own mark, then two meters: the computer's CPU and memory, with the thread's share under each ("This thread 11.2 cores"). What is tight goes over them, naming the thing that holds memory when one does. Then each thing: its glyph, its name, its detail line (`detailWords`), its cost, and a Stop under the pointer. A thing that ended badly keeps its row last, its line in red and never cut (`endedLine`). A thing with a background task opens its output under the list (`RunConsole`). An empty list says "Nothing running".
 - **A master's section** asks `{ batch }` of its own computer and of every computer a batch thread lives on, and adds the answers up: "This batch", "8 things in 5 threads, on 2 computers". Each batch thread is a line that unfolds to its things and opens the thread. Its computer's name stands under its memory when the batch spans more than one.
-- **A computer's page** keeps the Load meters. Under them, in place of the Costs, Threads and Batches list, each thread that runs something there is a line, heaviest first, with its things' names under its title, or "At rest", or its bad end in red. Its batch is named ("In Shop launch") only where the page holds lines of more than one batch (`batchesMixed`). Then "Docket itself" and "Other programs", one line each.
+- **A computer's page** keeps the Load meters. Under them, in place of the Costs, Threads and Batches list, each thread that runs something there is a line, heaviest first, with its things' names under its title, or "At rest", or its bad end in red. Its batch is named ("In Shop launch") only where the page holds lines of more than one batch (`batchesMixed`). Then "Services", where there are any: one line with what they hold together ("9.8 GB in swap, 1,704 process slots"), which unfolds to each service with its Stop; a press on the line folds it, as it opens no thread. Then "Docket itself" and "Other programs", one line each.
 - **A computer that cannot answer** (a Docket from before `running.get`, or one gone quiet) loses nothing: its page keeps the old list (`fallback` on the port's `Computer`), and a thread there keeps its Activity under one line, "Update Docket on ‹name› to see what is running".
 - **Stop asks first.** A press opens the app's one confirm (`confirmAction`): "Stop Build in ‹thread› on ‹computer›?", the thing's detail line and how many processes end, and a red Stop. The stop runs inside the confirm, so a refusal is its red line. It names the scope it was pressed in, so a thread's section never stops another thread's thing. A key that may not run `running.stop` sees no Stop.
 - **Rows hold still** (`model.ts` `holdOrder`, `held.ts`). The order last drawn is kept. A line moves only when its weight passes its neighbour's by a tenth, or by half a core, and never while the pointer or the keyboard is in the list: then a new line goes last and nothing slides under a hand. A new line otherwise enters by weight; a gone line leaves. What runs stands over the agent app, and that over what ended.
