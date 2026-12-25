@@ -85,7 +85,8 @@ export const MAY_RUN = 'The server did not say it ended, so it may still run the
 const PID_LINE = /docket-pid:(\d+)\n/
 const PID_MOST = 16 * 1024
 export const namesItself = (command: string): string => `sh -c 'echo docket-pid:$PPID >&2'\n${command}`
-const endThere = (pid: number, signal: 'TERM' | 'KILL'): string => `sh -c 'kill -s ${signal} -- -${pid} 2>/dev/null || kill -s ${signal} ${pid}'`
+/** Dropbear gives a command no group of its own: there the shell's children go first, while it can still be told whose they are. */
+export const endThere = (pid: number, signal: 'TERM' | 'KILL'): string => `sh -c 'kill -s ${signal} -- -${pid} 2>/dev/null || { pkill -${signal} -P ${pid}; kill -s ${signal} ${pid}; } 2>/dev/null'`
 
 /** Takes that line out of what the command says; what the login's own setup said before it stays. */
 export class PidLine {
@@ -348,9 +349,8 @@ export class Runs {
         ch.stderr.on('data', (d: Buffer) => complain(line ? line.take(d) : d))
         const tell = (signal: 'TERM' | 'KILL'): void => {
           told = signal
-          ch.signal(signal)
-          if (!line?.pid) return
-          void conn.exec({ command: endThere(line.pid, signal) }).then((c) => (c.stdin.end(), c.stdout.resume(), c.stderr.resume()), () => {})
+          if (!line?.pid) return ch.signal(signal)
+          void conn.exec({ command: endThere(line.pid, signal) }).then((c) => (c.stdin.end(), c.stdout.resume(), c.stderr.resume()), () => ch.signal(signal))
         }
         const later: NodeJS.Timeout[] = []
         going.end = () => {

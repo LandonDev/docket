@@ -48,3 +48,14 @@ it('gives an awake one three keepalives before it is called dropped', async () =
   await vi.advanceTimersByTimeAsync(20_000)
   expect(quiet.ended()).toBe('The connection to web dropped.')
 })
+
+it('counts on a signal only where the server passes it on to all of a command', () => {
+  const told = (_remoteVer?: string): boolean => {
+    const { conn } = line()
+    Object.assign((conn as unknown as { wires: { client: object }[] }).wires[0].client, { _remoteVer })
+    conn.end(null)
+    return conn.takesSignals
+  }
+  expect(['OpenSSH_7.9p1 Debian-10', 'OpenSSH_10.0', 'OpenSSH_for_Windows_9.5'].map(told)).toEqual([true, true, false])
+  expect(['OpenSSH_7.8', 'OpenSSH_6.6.1p1', 'dropbear_2024.86', undefined].map(told)).toEqual([false, false, false, false])
+})

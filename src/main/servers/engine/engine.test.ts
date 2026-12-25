@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { statSync } from 'node:fs'
 import type { AddressInfo, Socket } from 'node:net'
 import { DatabaseSync } from 'node:sqlite'
@@ -8,7 +8,7 @@ import { SERVERS_ANSWERS, type Server, type ServerRun } from '@shared/contract-s
 import { engineRig, HIM, thread, until, type EngineRig } from '../../../../scripts/lib/serversEngineRig'
 import { delayProxy, hasSshd, startTestSshd, type DelayProxy, type TestSshd } from '../../../../scripts/lib/testSshd'
 import type { Connection } from './connection'
-import { MAY_RUN, PidLine } from './runs'
+import { endThere, MAY_RUN, PidLine } from './runs'
 import { FREE_TRIES, restAfter, retryAfter, tripShown } from './connections'
 import { applyServers } from '@shared/servers/state'
 
@@ -406,6 +406,15 @@ describe.skipIf(!hasSshd)('commands on a real server', () => {
     // a server that names none loses nothing of what it said
     const none = new PidLine(() => {})
     expect(Buffer.concat([none.take(Buffer.from('only this')), none.rest()]).toString()).toBe('only this')
+  })
+
+  it('end the children of a command too where its server gave it no group of its own, as Dropbear does', async () => {
+    const shell = spawn('sh', ['-c', 'sleep 60 & echo $!; sleep 60; true'], { stdio: ['ignore', 'pipe', 'ignore'] })
+    const child = Number(await new Promise((r) => shell.stdout.once('data', r)))
+    const ended = new Promise((r) => shell.once('close', r))
+    execFileSync('sh', ['-c', endThere(shell.pid!, 'TERM')])
+    await ended
+    expect(() => process.kill(child, 0)).toThrow()
   })
 
   it('keep the last of a flood, and slow no other command', async () => {
