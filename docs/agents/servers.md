@@ -489,14 +489,14 @@ The rules bind the `server_*` tools and nothing else. A thread's shell can run `
 ## Speed budgets
 
 Added by Docket over what the network takes, at the 95th centile, on the box at its usual load. The proof threads hold
-them. Distances come from `delayProxy`.
+them. Distances come from `delayProxy`. Section 15 has each beside the code before it and OpenSSH.
 
 | | Budget | Measured (loopback, busy box) |
 |---|---|---|
 | keystroke to its echo, server to a window on home | 5 ms | 0.1 ms to the service and back; Docket's whole path adds 0.8 ms at the median, 1.2 at the 95th centile; 1.9 and 5.3 at 40 ms |
-| a command on a warm connection, to its first byte | 20 ms and two round trips | 3.9 ms; 96 ms at 40 ms |
-| first connection to a command's first byte, at 40 ms | 1 s | 0.35 to 0.40 s; 0.07 s near |
-| second terminal, at 40 ms | 150 ms | |
+| a command on a warm connection, to its first byte | 20 ms and two round trips | 5.5 ms; 87 ms at 40 ms, OpenSSH's own 89 |
+| first connection to a command's first byte, at 40 ms | 1 s | 0.31 to 0.36 s; 0.07 s near |
+| second terminal, at 40 ms | 150 ms | 90 ms at the median, 103 at the 95th centile |
 | an open terminal, from press to its screen | 100 ms | 35 ms |
 | list 500 files, at 40 ms | 500 ms | 254 ms; 18 ms near |
 | 500 small files as a folder, checked and in place, at 40 ms | 500 ms | 302 ms from there, 542 ms to there; 80 ms near |
@@ -504,13 +504,13 @@ them. Distances come from `delayProxy`.
 | keystroke while a large file comes from the same server, at 40 ms | 100 ms | 64 ms; 41 ms quiet |
 | keystroke while another terminal prints without end | 20 ms | 13 ms to the service with three commands printing 480 MB/s together; 1.3 ms at the median and 11 at the 95th centile through Docket, with ten terminals printing |
 | Docket's main loop | no SSH, no file bytes in memory beyond a stream's window | |
-| the service's memory | 90 MB, and 6 MB a terminal at rest with a full scrollback | 83 to 86 MB with nothing open, at a load of 45 to 50; 78 on a quiet box. 1.9 MB a terminal of 120 columns with 5,000 lines, 8.9 before its lines were packed. The budget was 80, set before the service was built. Node alone takes 43; ssh2, the database, the headless xterm and the code are the rest, and none of them can be left out while the service waits for a call |
+| the service's memory | 90 MB, and 6 MB a terminal at rest with a full scrollback | 83 to 86 MB with nothing open, at a load of 45 to 50; 78 on a quiet box. It holds 1.9 MB for a terminal of 120 columns with 5,000 lines, 8.9 before its lines were packed, but gives little of the rest back to the computer (section 15). The budget was 80, set before the service was built. Node alone takes 43; ssh2, the database, the headless xterm and the code are the rest, and none of them can be left out while the service waits for a call |
 | a key to the screen in Chrome, near | a frame, 17 ms | 3.6 ms at the median, 17 at the 95th centile; 28 and 36 before the cursor blinked by a timer |
 | the same, ten others printing without end beside it | 50 ms | 27 ms at the median, 36 at the 95th centile; 32 and 260 before the others kept out of its way |
 | a key to a server the Mac reaches, in a window on that Mac, home 50 ms away | no trip to home | 0.2 ms; 102 to 105 through home |
 
-`scripts/measure-servers-engine.ts` measured the engine's rows, `scripts/measure-servers-files.ts` those of files. 25 more servers were connected, and a command run on
-each, in 0.35 s together. Under a flood the service held 250 MB, and no more as it went on.
+`scripts/measure-servers-engine.ts` measured the engine's rows, `scripts/measure-servers-files.ts` those of files.
+50 more servers were connected, and a command run on each, in 0.37 s together. Under a flood the service held 250 MB, and no more as it went on.
 
 ## The fake
 
@@ -1371,6 +1371,90 @@ linked to it, on seven throwaway sshds; everything by presses, keys and drags, a
 The walk found what no part's own proof could, since those draw a part without the app around it: **the app hears a key
 before the page does** (`lib/appCommands.ts`). ⌘S never reached a server's file, nor ⌘[, ⌘] and ⇧⌘N its folder. A place
 that wants such a key names it in `data-own-keys`; an editor that saves registers with `lib/editorFlush.ts`.
+
+#### 15. Before and after
+
+Measured on 2026-12-25 on the box: median / 95th centile, the box's load average last. "Before" is the tree as it stood
+before this work, run in turns with "now" on the same servers, so the load was the same for both. OpenSSH is `ssh`,
+`scp`, `sftp` or `tar | ssh` on the same line. "0 ms" is loopback.
+
+| | Before | Now | OpenSSH | Load |
+|---|---|---|---|---|
+| a key to its echo, through service and host, 0 ms | 1.4 / 3.1 ms | 1.4 / 2.2 ms | 8.2 / 20.6 ms | 24–50 |
+| the same, over the line's own 40 ms | 2.5 / 7.1 ms | 2.3 / 5.3 ms | | 24–50 |
+| the same, over the line's own 150 ms | 2.6 / 6.9 ms | 3.4 / 8.7 ms | | 24–50 |
+| the same, ten others flood from the same server | 3.1 / 10.9 ms | 3.6 / 11.3 ms | | 24–50 |
+| the same, a large copy from the same server, 40 ms | 3.2 / 12.4 ms | 1.7 / 13.3 ms | | 17–19 |
+| a key to the screen in Chrome, 0 ms | 27 / 35 ms | 4.0 / 17 ms | | 24–50 |
+| the same, over the line's own 40 ms | 16 / 35 ms | 4.9 / 19 ms | | 24–50 |
+| the same, over the line's own 150 ms | 13 / 22 ms | 4.8 / 10 ms | | 24–50 |
+| the same, ten others print without end, out of sight | 27 / 35 ms | 6.7 / 24 ms | | 24–50 |
+| the same, ten others print without end, in view | 32 / 260 ms | 27 / 36 ms | | 32–41 |
+| first terminal of a server, to its prompt, 0 ms | 67 / 75 ms | 68 / 75 ms | 179 / 192 ms | 19–22 |
+| the same, 40 ms | 352 / 399 ms | 314 / 348 ms | 424 / 463 ms | 19–23 |
+| the same, 150 ms | 1,231 / 1,257 ms | 1,078 / 1,094 ms | 1,308 / 1,340 ms | 17–23 |
+| a second terminal, 0 ms | 6.8 / 11 ms | 6.9 / 12 ms | 6.5 / 7.4 ms | 19–22 |
+| the same, 40 ms | 129 / 135 ms | 90 / 103 ms | 89 / 102 ms | 19–23 |
+| the same, 150 ms | 460 / 482 ms | 309 / 312 ms | 309 / 321 ms | 17–22 |
+| back to a terminal of 5,000 lines, 0 ms | 45 / 88 ms | 52 / 107 ms | | 19–21 |
+| the same, a line of 24 ms and 10 Mbit | 371 / 420 ms | 382 / 407 ms | | 19–20 |
+| a command on an open connection, 0 ms | 5.1 / 14 ms | 5.5 / 14 ms | 6.1 / 12 ms | 21–24 |
+| the same, 40 ms | 88 / 97 ms | 87 / 101 ms | 89 / 96 ms | 20–24 |
+| the same, 150 ms | 309 / 319 ms | 308 / 343 ms | 309 / 312 ms | 20–26 |
+| a command on a server not yet connected, 40 ms | 306 / 322 ms | 306 / 362 ms | 419 / 444 ms | 21–24 |
+| one command on 50 servers, none connected, 0 ms | 608 ms | 368 ms | 395 ms | 27–29 |
+| the same, 40 ms | 615 ms | 516 ms | 609 ms | 26–29 |
+| the same, 150 ms | 1,265 ms | 1,243 ms | 1,492 ms | 27–42 |
+| what Docket is told of it, 0 ms | 401 pushes, 3,820 kB | 12 pushes, 302 kB | | 27–29 |
+| the same, all 50 connected, five at once, 0 ms | 277 / 373 ms | 94 / 142 ms | | 27–29 |
+| 10,000 files, first rows, 40 ms | 168 / 334 ms | 126 / 337 ms | | 17–24 |
+| 10,000 files, whole, 40 ms | 749 / 916 ms | 709 / 923 ms | 4,996 / 5,045 ms | 17–24 |
+| 10,000 files, whole, 0 ms | 40 / 60 ms | 46 / 89 ms | 278 / 308 ms | 17–24 |
+| 200 saved servers, nothing open: the service | 94 MB | 95 MB | | 21–30 |
+| 50 of them connected, ten terminals: the service | 141 MB | 121 MB | | 21–30 |
+| the same: Docket's end of it alone | 129 MB | 115 MB | | 21–30 |
+| a terminal at rest with a full history: what the service holds for it | 8.9 MB | 1.9 MB | | 24–50 |
+| thirty of them, filled at once: what the computer sees the service take | 393 MB | 368 MB | | 24–50 |
+| at rest a minute, 50 connected: rows written | 0 | 0 | | 22–25 |
+| at rest a minute, 50 connected: pushes | 27 pushes, 142 kB | 2 pushes, 11 kB | | 22–25 |
+| at rest, 50 connected: processor of the service | 0.2 % | 0.2 % | | 22–25 |
+| ten that print steadily: processor of the service | 9.5 % | 9.6 % | | 19–23 |
+@@COPIES@@
+
+The built app itself (`scripts/e2e-servers-app.ts`; one instance that never had a server, one with 200 saved, 50 of them
+connected and ten terminals open; memory with the process's share of what it has in common with others):
+
+| | No server ever | With Servers in use | Load |
+|---|---|---|---|
+| launch to first paint, 4 starts each | 902 ms, 789 to 913 | 839 ms, 677 to 967 | 29 |
+| the page's own first paint | 352 ms, 280 to 448 | 368 ms, 264 to 460 | 29 |
+| Docket's main process, at rest | 244 MB, 2.3 % of a core | 234 MB, 3.1 % | 27–28 |
+| the window, at rest | 137 MB, 1.7 % | 133 MB, 1.3 %; 172 MB, 2.6 % with a terminal in front | 21–28 |
+| the service, at rest | none | 48 MB, 0.3 % | 28 |
+| ten programs print steadily | | service 193 MB, 8.3 %; main process 253 MB, 1.3 %; window 202 MB, 1.6 % | 21 |
+| six threads stream after that | | service 210 MB, 0.1 %; main process 267 MB, 5.3 %; window 249 MB, 6.3 % | 25 |
+| a key to the screen, alone | | 4.7 / 18.5 ms | 22 |
+| a key to the screen, ten others print steadily | | 6.4 / 22.8 ms | 21 |
+| a key to the screen, six threads stream | | 27.7 / 35.8 ms | 23 |
+
+The first bundle is 2,091 kB of the 2,112 it may be; Servers loads at first use.
+
+**Still slower than it should be, and why.** None of these is begun:
+
+- **Memory the service does not give back.** Packing frees a terminal's cells, but Node collects nothing while the
+  service rests, and a collection made by hand gave the computer little: the room is used again by the next terminals,
+  not returned. Ten that printed held it near 200 MB after they had stopped. Look at how the freed cells are laid out in
+  the process, and at a collection when it comes to rest.
+- **A key while threads stream** waits for a frame, 28 ms at the median: text that streams in asks for frames without end,
+  and Chrome holds the echo behind each (section 4, "Speed"). The same goes for ten that print in view.
+- **A large file on a near server** goes at half of `scp`'s speed or less. The first 0.4 s of an upload pass before
+  any progress shows, and one run in two or three stood 1 to 2 s more, in the old code and the new. The disk is the
+  likely cause of the second; neither was traced.
+- **Back to a terminal of 5,000 lines** sends the whole screen and history, 368 kB, so 0.4 s on a line of 10 Mbit.
+- **Docket's own terminal** (`TerminalView.tsx`) still has xterm's endless blink, and with it the late echo.
+
+**Not measured:** one large file and a folder while the disk is idle; how much slower the others scroll in the second after a key;
+a window on his Mac over the real line between his computers; Windows.
 
 #### 16. What was attacked
 
