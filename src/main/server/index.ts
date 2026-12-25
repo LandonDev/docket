@@ -3525,6 +3525,8 @@ export async function startServer(
   })
   remoteAuth.onRevoke((keyId) => videoRelay.revoke(keyId))
   remoteAuth.onFarewell((keyId) => videoRelay.revoke(keyId))
+  // An unlinked computer's memory list is held no longer (remote/memorySync.ts).
+  remoteAuth.onRevoke(() => memorySync.dropHeld())
   computerHooks.current = computer
   // (the box's browser sets its own once it is wired, below)
   let previews: Pick<ComputerPreviews, 'start' | 'ack' | 'stop' | 'close' | 'dropConnection'> | null = computer ? new ComputerPreviews(computer) : null
