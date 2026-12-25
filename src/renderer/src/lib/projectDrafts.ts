@@ -57,6 +57,8 @@ export type DraftRecord = DraftPlace & {
   scope?: "work";
   segments: ComposerSegment[];
   attachments: Attachment[];
+  /** Its first send left and nothing has said how it ended: after a reload the thread may exist (`installProjectDraftWriter`). */
+  sending?: true;
   seenAt: number;
 };
 
@@ -183,7 +185,7 @@ export const projectDrafts = {
     if (!draft) return;
     const segments = segmentsText(draft.segments) === text ? draft.segments : [{ text }];
     heldSends.delete(draft.id);
-    projectDrafts.put(key, { segments, attachments });
+    projectDrafts.put(key, { segments, attachments, sending: true });
     heldSends.set(draft.id, "sending");
     projectDrafts.flush();
   },
@@ -198,10 +200,10 @@ export const projectDrafts = {
     }
     const saved = projectDrafts.get(key)!;
     const later = takeComposerDraft(id);
-    if (later) projectDrafts.put(key, {
+    projectDrafts.put(key, later ? {
       segments: [...saved.segments, { text: "\n\n" }, ...later.segments],
       attachments: [...saved.attachments, ...later.attachments],
-    });
+    } : { segments: saved.segments });
     heldSends.set(id, "refused");
     return projectDrafts.get(key);
   },
@@ -226,6 +228,8 @@ export const projectDrafts = {
     }
     const next = { ...prev, ...rest, id, attachments: stored, seenAt: now } as DraftRecord;
     if (!next.segments) next.segments = [];
+    // Words written after the send are his again.
+    if (patch.segments && !patch.sending) delete next.sending;
     projectDraftsStore.setState({ records: capped({ ...records, [key]: next }) });
     scheduleWrite();
   },

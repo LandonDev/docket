@@ -34,6 +34,7 @@ vi.mock("../../../lib/projectHostChoice", async (importOriginal) => ({
 vi.mock("../../../chrome/ModelPicker", () => ({ ModelPicker: () => <span /> }));
 
 import { AddThreadDialog, firstChoice, hostChoices } from "./AddThreadDialog";
+import { sessionStore } from "../../../lib/tcserver/store";
 import { registerWorkspacePolicy } from "../../../lib/workspacePolicy";
 import { tooltipChunk, warmTooltips } from "@renderer/components/ui/tooltip";
 
@@ -286,6 +287,26 @@ describe("AddThreadDialog", () => {
     expect(h.startThread.mock.calls[0][0]).toMatchObject({ threadType: "implementation", model: "claude-fable-5-2", reasoning: "low", context1m: true });
     // On the master's own host its row is there to read: nothing rides the create.
     expect(h.startThread.mock.calls[0][0]).not.toHaveProperty("masterRules");
+  });
+
+  it("opens at once while a master above is read: the brief can be written, the model's rows and Add wait for its rules", async () => {
+    const top = { id: "top", threadRules: { standing: { recipe: { implementer: { provider: "claude", model: "claude-opus-5-5", reasoning: "xhigh", context1m: true } } } } };
+    const held = vi.spyOn(sessionStore, "metaOf").mockReturnValue(null);
+    const sub = { ...(master as object), masterId: "top" } as never;
+    const sheet = (reading: boolean) => <AddThreadDialog master={sub} siblings={[]} reading={reading} onClose={() => {}} onAdded={() => {}} />;
+    const { rerender } = render(sheet(true));
+    await flush();
+    fireEvent.change(screen.getByLabelText("Brief"), { target: { value: "Build it." } });
+    expect(screen.queryByRole("group", { name: "Effort" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(true);
+    held.mockImplementation((id) => (id === "top" ? top : null) as never);
+    rerender(sheet(false));
+    await flush();
+    expect(within(screen.getByRole("group", { name: "Effort" })).getByRole("button", { pressed: true }).textContent).toBe("Extra high");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await flush();
+    expect(h.startThread.mock.calls[0][0]).toMatchObject({ reasoning: "xhigh", context1m: true });
+    held.mockRestore();
   });
 
   it("a thread added on another host carries the master's standing rules with the create, since that host holds no row for the master", async () => {

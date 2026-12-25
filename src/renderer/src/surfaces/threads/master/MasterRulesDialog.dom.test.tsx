@@ -10,6 +10,10 @@ import type { SessionMeta } from "../../../lib/tcserver/types";
 
 const h = vi.hoisted(() => ({
   metas: new Map<string, unknown>(),
+  archived: new Map<string, unknown>(),
+  asked: [] as string[],
+  /** Holds each ask for an archived thread until it settles. */
+  gate: Promise.resolve() as Promise<void>,
   may: new Set<string>(["session.setThreadRules", "batch.setRules"]),
   features: ["rules.standing"] as string[],
   setThreadRules: vi.fn(async () => {}),
@@ -18,7 +22,16 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../lib/threads/agents", () => ({ useMetaById: (id: string) => h.metas.get(id) ?? null }));
-vi.mock("../../../lib/tcserver/store", () => ({ sessionStore: { metaOf: (id: string) => h.metas.get(id) ?? null } }));
+vi.mock("../../../lib/tcserver/store", () => ({ sessionStore: {
+  metaOf: (id: string) => h.metas.get(id) ?? null,
+  onMetaChange: () => () => {},
+  ensureMeta: async (id: string) => {
+    h.asked.push(id);
+    await h.gate;
+    if (h.archived.has(id)) h.metas.set(id, h.archived.get(id));
+    return h.metas.get(id) ?? null;
+  },
+} }));
 vi.mock("../../../lib/linkMay", () => ({ useLinkMay: (_env: string, method: string) => h.may.has(method) }));
 vi.mock("../../../lib/connection/status", () => ({ useEnvironmentStatus: () => ({ lastHello: { features: h.features } }) }));
 vi.mock("../../../lib/tcserver/commands", () => ({ setThreadRules: (...args: unknown[]) => h.setThreadRules(...(args as [])) }));
@@ -39,6 +52,9 @@ const save = async () => {
 
 beforeEach(() => {
   h.metas.clear();
+  h.archived.clear();
+  h.asked = [];
+  h.gate = Promise.resolve();
   h.may = new Set(["session.setThreadRules", "batch.setRules"]);
   h.features = ["rules.standing"];
   h.setThreadRules.mockClear();
@@ -77,6 +93,46 @@ describe("MasterRulesDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "1" }));
     await save();
     expect(h.setThreadRules).toHaveBeenCalledWith("sub", { standing: { review: { opus: 9, sol: 8, rounds: 1 } } });
+  });
+
+  it("a sub-master whose masters are archived opens on their rules, asked for one after the other", async () => {
+    h.archived.set("root", meta("root", { archived: true, threadRules: { standing: { tests: "suite" } } }));
+    h.archived.set("top", meta("top", { archived: true, masterId: "root", threadRules: { standing: { lines: ["Use Kobra."] } } }));
+    h.metas.set("sub", meta("sub", { masterId: "top" }));
+    render(<MasterRulesDialog masterId="sub" rules={LAND} onSaveRules={async () => {}} onClose={() => {}} />);
+    await flush();
+    expect(screen.getByRole("button", { name: "Whole suite", pressed: true })).toBeTruthy();
+    expect((screen.getByLabelText("Standing lines") as HTMLTextAreaElement).value).toBe("Use Kobra.");
+    expect(h.asked).toEqual(["top", "root"]);
+  });
+
+  it("opens at once while a master above is read: bones where its rules go, no Save, then the rules", async () => {
+    let answer = () => {};
+    h.gate = new Promise((resolve) => (answer = resolve));
+    h.archived.set("top", meta("top", { archived: true, threadRules: { standing: { lines: ["Use Kobra."], tests: "suite" } } }));
+    h.metas.set("sub", meta("sub", { masterId: "top" }));
+    render(<MasterRulesDialog masterId="sub" rules={LAND} onSaveRules={async () => {}} onClose={() => {}} />);
+    await flush();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(document.querySelector('[data-rules-part="threads"] [aria-busy="true"]')).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    answer();
+    await flush();
+    expect(document.querySelector('[data-rules-part="threads"] [aria-busy="true"]')).toBeNull();
+    expect((screen.getByLabelText("Standing lines") as HTMLTextAreaElement).value).toBe("Use Kobra.");
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText("Standing lines"), { target: { value: "Use Kobra.\nNo glows." } });
+    await save();
+    // Only the field he changed, laid on what the masters above say.
+    expect(h.setThreadRules).toHaveBeenCalledWith("sub", { standing: { lines: ["Use Kobra.", "No glows."] } });
+  });
+
+  it("a master above that no host has holds nothing up", async () => {
+    h.metas.set("sub", meta("sub", { masterId: "deleted" }));
+    render(<MasterRulesDialog masterId="sub" rules={LAND} onSaveRules={async () => {}} onClose={() => {}} />);
+    await flush();
+    expect(screen.getByText("Model for each role")).toBeTruthy();
+    expect(h.asked).toEqual(["deleted"]);
   });
 
   it("from the thread menu it asks the host for the steps once and saves them itself", async () => {

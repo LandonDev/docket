@@ -7,6 +7,7 @@ import { AddThreadDialog } from "./AddThreadDialog";
 import { AdoptThreadDialog } from "./AdoptThreadDialog";
 import { adoptCandidates, pairedProjectIds } from "./boardActions";
 import { adoptThreads, masterChildrenOf } from "./useMasterModel";
+import { useMastersAbove } from "./useMastersAbove";
 
 /**
  * The batch's two add dialogs for one master, whoever opens them: the
@@ -17,6 +18,7 @@ import { adoptThreads, masterChildrenOf } from "./useMasterModel";
  */
 export function BatchAddDialog({ masterId, kind, onClose }: { masterId: string; kind: "new" | "adopt"; onClose: () => void }) {
   const master = useMetaById(masterId);
+  const above = useMastersAbove(master);
   const metas = useSessionMetasWhen(true);
   const workspaces = useWorkspaces();
   const projects = useProjects();
@@ -27,7 +29,7 @@ export function BatchAddDialog({ masterId, kind, onClose }: { masterId: string; 
     return adoptCandidates(metas, master, pairedProjectIds(master, workspaces, projects));
   }, [kind, metas, master, workspaces, projects]);
   if (!master) return null;
-  if (kind === "new") return <AddThreadDialog master={master} siblings={siblings} onClose={onClose} />;
+  if (kind === "new") return <AddThreadDialog master={master} siblings={siblings} reading={!above} onClose={onClose} />;
   return (
     <AdoptThreadDialog
       candidates={candidates}
