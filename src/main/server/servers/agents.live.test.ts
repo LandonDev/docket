@@ -171,6 +171,9 @@ beforeAll(async () => {
   process.env.TEMP_CODE_DIRECT_PROVIDERS = 'claude,codex'
   process.env.ANTHROPIC_AUTH_TOKEN = 'routed'
   process.env.CLAUDE_CONFIG_DIR = join(root, 'claude')
+  // a harness keeps its sessions and logs where these say, not in the home of whoever runs this
+  process.env.XDG_DATA_HOME = join(root, 'share')
+  process.env.XDG_CACHE_HOME = join(root, 'cache')
   delete process.env.SSH_AUTH_SOCK
   const app = join(root, 'app')
   const data = join(root, 'data')
