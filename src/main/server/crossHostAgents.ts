@@ -299,7 +299,7 @@ export const MOVABLE_PREFIX = 'balance.movable.'
 /** How a start's refusal begins when he (or the master) took the thread out while its answer was on the way: the
  *  thread is gone by his word, so nothing starts it again anywhere (apptools.ts, a start the app placed). */
 export const TAKEN_OUT_WORDS = 'it was taken out of the batch before'
-/** How long a pick counts against a computer's free slots when its `threads` fact has not moved: four quick reads. */
+/** How long a pick counts against a computer's slots and cores when its `threads` fact has not moved: four quick reads. */
 export const PICKED_KEPT_MS = 60_000
 
 export interface CrossHostAgentsDeps {
@@ -627,14 +627,14 @@ export class CrossHostAgents {
       const short = (numbers && pressureWords(numbers)) || 'full'
       return { host: self, why: `this computer: it is ${short}, and no other computer of his can take this start`, here: true, stays: true }
     }
-    // A burst of starts: each pick counts against a computer's free slots while its threads fact still carries the
+    // A burst of starts: each pick counts as a thread running there and a slot taken while its threads fact still carries the
     // stamp it had at the pick (it has not said its threads again), a minute at most. The stamp is that computer's
     // own clock and is only ever compared with itself; the minute is this computer's.
     const now = this.now()
     const counted = rows.map((h) => {
       const t = h.facts.threads
       const since = t ? (this.picked.get(h.environmentId) ?? []).filter((p) => p.stamp === t.at && now - p.at < PICKED_KEPT_MS).length : 0
-      return since && t ? { ...h, facts: { ...h.facts, threads: { ...t, free: Math.max(0, t.free - since) } } } : h
+      return since && t ? { ...h, facts: { ...h.facts, threads: { ...t, running: t.running + since, free: Math.max(0, t.free - since) } } } : h
     })
     const placed = pickHost({ asker: true, balance: true }, counted, table.order, self)
     // None open: the start stays with its starter, and its answer says why it was not spread.

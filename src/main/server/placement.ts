@@ -16,7 +16,9 @@ import { numbersOf, pressureWords } from '@shared/hostPressure'
  *
  * A batch start nobody sent anywhere (`balance`, "Placement by load") is ranked the same way, over the computers
  * that hold its project and serve its model. Where he set no order the box is first, then the computers he is not
- * at, then the one he is at (`defaultOrder`). None open: no computer is picked, and the start stays with its starter.
+ * at, then the one he is at (`defaultOrder`). An open computer that already runs a thread for each of its cores is
+ * passed while another open one does not (`coresTaken`). None open: no computer is picked, and the start stays with its
+ * starter.
  */
 
 /** What a start asks of its computer: `needs` is an open list of names, a platform (`PLATFORM_NEEDS`) read in the
@@ -73,6 +75,12 @@ export function isOpen(facts: HostFacts): boolean {
   return (facts.threads?.free ?? 1) > 0 && !facts.load?.tight.length
 }
 
+/** A thread runs here for each core: load and memory are read after a burst has landed, this count before it. A computer
+ *  that does not say its threads or its cores is never past the line. */
+export function coresTaken({ threads, load }: HostFacts): boolean {
+  return !!threads && !!load && load.cores > 0 && threads.running >= load.cores
+}
+
 /** Each id's place in the order: its first, when an id is there twice (the default Mac after his order). */
 function places(order: readonly string[]): Map<string, number> {
   const out = new Map<string, number>()
@@ -90,12 +98,12 @@ export function defaultOrder(hosts: readonly HostEntry[]): string[] {
   return [...hosts].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || a.environmentId.localeCompare(b.environmentId)).map((h) => h.environmentId)
 }
 
-/** Why a computer placement passed over is not open: what is short there in its own numbers, or its slots. */
+/** Why placement passed a computer over: what is short there in its own numbers, its slots, or its cores. */
 function shortWords(h: HostEntry): string {
   const numbers = numbersOf(h.facts)
   const tight = numbers ? pressureWords(numbers) : null
   if (tight) return `${h.name} is ${tight}`
-  return `${h.name} has no free slot`
+  return isOpen(h.facts) ? `${h.name} runs a thread for each of its ${h.facts.load!.cores} cores` : `${h.name} has no free slot`
 }
 
 /**
@@ -145,7 +153,8 @@ export function pickHost(need: Need, hosts: readonly HostEntry[], order: readonl
       a.environmentId.localeCompare(b.environmentId)
   )
 
-  const open = ranked.find((h) => isOpen(h.facts))
+  // Every open one past a thread a core: the first open one, as ever. No start is held for the count.
+  const open = (need.balance && ranked.find((h) => isOpen(h.facts) && !coresTaken(h.facts))) || ranked.find((h) => isOpen(h.facts))
   if (!open && need.balance) return { host: null, why: `no ${what} of his is open: ${ranked.map(shortWords).join('; ')}` }
   const chosen = open ?? [...ranked].sort((a, b) => (a.facts.threads?.waiting ?? 0) - (b.facts.threads?.waiting ?? 0))[0]
   const why: string[] = []

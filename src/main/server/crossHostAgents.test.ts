@@ -516,6 +516,50 @@ describe('CrossHostAgents: placement (E2)', () => {
       expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(BOX)
     })
 
+    describe('a burst of starts, every load reading 0.3 throughout', () => {
+      /** The three computers with their cores, nothing running, and the box's running cap. */
+      const idle = (cap: number): HostEntry[] => {
+        const sized = (h: HostEntry, cores: number, cap: number): HostEntry => ({ ...h, facts: { ...h.facts, load: { ...h.facts.load!, cores, cpu: cores * 0.3 }, threads: { at: 1, running: 0, waiting: 0, cap, free: cap } } })
+        return [sized(box(), 32, cap), sized(mini(), 10, 64), sized(book(), 18, 64)]
+      }
+      /** How many of `starts` each computer took, in the box's, the mini's and the MacBook's place. */
+      const burst = async (rows: HostEntry[], starts: number, before?: (i: number) => void): Promise<number[]> => {
+        const { agents } = balanced(rows)
+        const landed = [0, 0, 0]
+        for (let i = 0; i < starts; i++) {
+          before?.(i)
+          landed[[BOX, MINI, MAC].indexOf((await agents.placeBalanced({ project: P, serves: all }))!.host)]++
+        }
+        return landed
+      }
+
+      it('fills each computer to a thread a core, its own picks counted on every one, then goes on by his order', async () => {
+        expect(await burst(idle(64), 60)).toEqual([32, 10, 18])
+        // Past a thread a core everywhere: the first open one, as before. None is held.
+        expect(await burst(idle(64), 74)).toEqual([46, 10, 18])
+      })
+
+      it('works with any running cap: one under the cores is met first, one over them is used last', async () => {
+        expect(await burst(idle(16), 44)).toEqual([16, 10, 18])
+        expect(await burst(idle(36), 60)).toEqual([32, 10, 18])
+        expect(await burst(idle(36), 66)).toEqual([36, 12, 18])
+      })
+
+      it('a computer that goes offline, or holds no copy of the project, takes none of it', async () => {
+        const rows = idle(64)
+        expect(await burst(rows, 50, (i) => i === 38 && (rows[1] = { ...rows[1], link: 'down' }))).toEqual([32, 6, 12])
+        const lacks = idle(64)
+        lacks[1].facts.checkouts!.rows = []
+        expect(await burst(lacks, 60)).toEqual([42, 0, 18])
+      })
+
+      it('goes back to a computer whose own count, said again, is under its cores', async () => {
+        const rows = idle(64)
+        const said = { ...rows[0], facts: { ...rows[0].facts, threads: { at: 2, running: 30, waiting: 0, cap: 64, free: 34 } } }
+        expect(await burst(rows, 40, (i) => i === 36 && (rows[0] = said))).toEqual([34, 6, 0])
+      })
+    })
+
     it("counts a pick by the stamp the computer's own fact carried, never by comparing two computers' clocks", async () => {
       // The box's clock is a week ahead of this one's, then a week behind: a pick counts all the same while its
       // threads fact keeps the stamp it had, and stops once the box says its threads again.
