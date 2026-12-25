@@ -20,7 +20,7 @@ function service(files: Record<string, string> = {}) {
   const plans = new RunPlans(store, {
     now: () => ++clock.t,
     pickOf: (_m, th) => th.pick ?? recipe.value,
-    runFact: (_m, run) => sessions.get(run.sessionId),
+    runFacts: () => (run) => sessions.get(run.sessionId),
     ended: () => false,
     masterHere: () => true,
     names: () => true,

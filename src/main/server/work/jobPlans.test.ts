@@ -170,7 +170,7 @@ describe('a run plan of a job\'s master', () => {
     const plans = new RunPlans(new RunPlanStore(db), {
       now: () => Date.now(),
       pickOf: (_id, t) => t.pick ?? pick,
-      runFact: (_id, run) => {
+      runFacts: () => (run) => {
         const s = store.getSession(run.sessionId)
         return s ? { at: s.status === 'done' ? 'rest' : 'running', lands: false, landed: false } : { at: 'gone' }
       },

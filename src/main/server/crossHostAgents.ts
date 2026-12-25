@@ -431,6 +431,15 @@ export function placingWords(hostName: string, doing?: string): string {
   return `kept; starting on ${hostName}: that host has the brief and is placing the thread${doing ? ` (${doing})` : ''}. check_agent reads it meanwhile; if its host refuses it, you are told why.`
 }
 
+/** One thread's far threads, read once for a pass (`recordsFor`). */
+export interface FarRecords {
+  /** the record of one, held or past, by the thread's own id */
+  recordOf(sessionId: string): RemoteChildRecord | undefined
+  /** the thread its work goes on in: itself, or the one it was started again as, elsewhere or on this host (`here`:
+   *  with no row, that one is deleted) */
+  nowAs(sessionId: string): { id: string; here?: true }
+}
+
 export class CrossHostAgents {
   private readonly log: (line: string) => void
   /** The newest settle of each far agent a read gave each reader (`collected`), by its fixed id: `parentId|agentId`. */
@@ -735,13 +744,20 @@ export class CrossHostAgents {
     }
   }
 
+  /** Every write of a thread's held or past records goes through here, so a reader of them (`recordsFor`) knows to read again. */
+  private writeRecords(prefix: string, sessionId: string, json: string | null): void {
+    this.deps.store.setSetting(`${prefix}${sessionId}`, json)
+    this.recordsWritten++
+  }
+  private recordsWritten = 0
+
   /** A record that is held is never dropped here, however many there are (the cap refuses the next start instead). Of
    *  those he archived by hand the newest stay. */
   private saveChildren(sessionId: string, list: RemoteChildRecord[]): void {
     const over = list.filter((r) => !holds(r)).slice(0, -CROSS_HOST_MAX_PER_THREAD)
     if (over.length) this.keepPast(sessionId, over)
     const kept = over.length ? list.filter((r) => !over.includes(r)) : list
-    this.deps.store.setSetting(`${CHILDREN_PREFIX}${sessionId}`, kept.length ? JSON.stringify(kept) : null)
+    this.writeRecords(CHILDREN_PREFIX, sessionId, kept.length ? JSON.stringify(kept) : null)
   }
 
   /** Kept as at rest, whatever was last heard: no report reaches a past record, so one kept as running would hold a run
@@ -749,7 +765,7 @@ export class CrossHostAgents {
   private keepPast(sessionId: string, gone: readonly RemoteChildRecord[]): void {
     const kept = this.records(PAST_PREFIX, sessionId).filter((p) => !gone.some((r) => r.environmentId === p.environmentId && r.sessionId === p.sessionId))
     const rest = gone.map(({ masterId: _m, pending: _p, resend: _r, placing: _pl, landing: _l, resumes: _s, ...r }) => ({ ...r, status: 'done' as const }))
-    this.deps.store.setSetting(`${PAST_PREFIX}${sessionId}`, JSON.stringify([...kept, ...rest].slice(-PAST_MAX)))
+    this.writeRecords(PAST_PREFIX, sessionId, JSON.stringify([...kept, ...rest].slice(-PAST_MAX)))
   }
 
   /** Far threads a thread no longer holds: out of its records, and kept among its past ones. */
@@ -761,24 +777,41 @@ export class CrossHostAgents {
     this.saveChildren(parentId, list.filter((r) => !gone.includes(r)))
   }
 
+  /**
+   * The far threads `parentId` started, for one who asks about many of them at once (a run plan asks for each of its
+   * runs): the lists are read at the first ask and again after any write of records, never per ask. Hold it for one
+   * pass, and only read what it answers.
+   */
+  recordsFor(parentId: string): FarRecords {
+    let at = -1
+    let held: RemoteChildRecord[] = []
+    let past: RemoteChildRecord[] | null = null
+    const recordOf = (sessionId: string): RemoteChildRecord | undefined => {
+      if (at !== this.recordsWritten) {
+        at = this.recordsWritten
+        held = this.children(parentId)
+        past = null
+      }
+      const mine = (r: RemoteChildRecord): boolean => r.sessionId === sessionId
+      return held.find(mine) ?? (past ??= this.records(PAST_PREFIX, parentId)).findLast(mine)
+    }
+    const nowAs = (sessionId: string): { id: string; here?: true } => {
+      const again = recordOf(sessionId)?.again
+      if (!again) return { id: sessionId }
+      return isRemoteAgentId(again) ? nowAs(decodeAgentId(again)!.sessionId) : { id: again, here: true }
+    }
+    return { recordOf, nowAs }
+  }
+
   /** The record of a far thread `parentId` started, held or past, by the thread's own id. */
   recordOf(parentId: string, sessionId: string): RemoteChildRecord | undefined {
-    const mine = (r: RemoteChildRecord): boolean => r.sessionId === sessionId
-    return this.children(parentId).find(mine) ?? this.records(PAST_PREFIX, parentId).findLast(mine)
+    return this.recordsFor(parentId).recordOf(sessionId)
   }
 
   /** The far threads a master started that left its batch at rest (archived, gone from their computer), newest last.
    *  One started again elsewhere is the thread that goes on with its work, not this one. */
   pastOf(masterId: string): RemoteChildRecord[] {
     return this.records(PAST_PREFIX, masterId).filter((r) => r.kind === 'started' && !r.again)
-  }
-
-  /** The thread a far thread's work goes on in: itself, or the one it was started again as, elsewhere or on this host
-   *  (`here`: with no row, that one is deleted). */
-  nowAs(parentId: string, sessionId: string): { id: string; here?: true } {
-    const again = this.recordOf(parentId, sessionId)?.again
-    if (!again) return { id: sessionId }
-    return isRemoteAgentId(again) ? this.nowAs(parentId, decodeAgentId(again)!.sessionId) : { id: again, here: true }
   }
 
   /** Far threads that count toward his cap on a thread's subagents in total: those it holds, and every one it ever
@@ -1576,7 +1609,7 @@ export class CrossHostAgents {
     // What waits for its work (a run plan's next round) waits for the thread that goes on with it.
     if (at && parentId) {
       const past = this.records(PAST_PREFIX, parentId).map((r) => (r.environmentId === at.environmentId && r.sessionId === at.sessionId ? { ...r, again } : r))
-      this.deps.store.setSetting(`${PAST_PREFIX}${parentId}`, JSON.stringify(past))
+      this.writeRecords(PAST_PREFIX, parentId, JSON.stringify(past))
     }
     this.deps.store.setSetting(`${BRIEF_PREFIX}${encodedId}`, null)
   }

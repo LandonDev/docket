@@ -55,8 +55,9 @@ export interface RunnerDeps {
   now(): number
   /** the model a thread starts on as things stand: its own pick, else its role's recipe row; null when none names one */
   pickOf(masterId: string, thread: PlanThread): RolePick | null
-  /** where a session that ran a plan thread stands; undefined when the host knows nothing of it */
-  runFact(masterId: string, run: Pick<PlanRun, 'sessionId' | 'host'>): RunFact | undefined
+  /** where a session that ran a plan thread stands; undefined when the host knows nothing of it. Asked once for each
+   *  judgment of a plan (`facts`, `joined`), so the host reads what all its runs share once: never kept past a start */
+  runFacts(masterId: string): (run: Pick<PlanRun, 'sessionId' | 'host'>) => RunFact | undefined
   /** every root thread of the master's batch, here and on other computers, archived ones too; absent: none are read */
   members?(masterId: string): JoinedThread[]
   /** the batch has ended */
@@ -102,7 +103,7 @@ export class RunPlanRunner {
   facts(masterId: string, plan: RunPlan): PlanFacts {
     const bar = this.deps.barOf(masterId)
     return {
-      run: (run) => this.deps.runFact(masterId, run),
+      run: this.deps.runFacts(masterId),
       hash: (t) => sha(contentOf(plan, t, this.deps.pickOf(masterId, t), bar)),
       ended: this.deps.ended(masterId),
       ...(this.deps.begins ? { begins: this.deps.begins(masterId) } : {})
@@ -121,11 +122,12 @@ export class RunPlanRunner {
     const members = this.deps.members?.(masterId) ?? []
     if (!members.length) return []
     const known = new Set<string>()
+    const factOf = this.deps.runFacts(masterId)
     for (const t of plan?.threads ?? []) {
       if (t.starting?.sessionId) known.add(t.starting.sessionId)
       for (const run of t.runs) {
         known.add(run.sessionId)
-        const now = this.deps.runFact(masterId, run)?.sessionId
+        const now = factOf(run)?.sessionId
         if (now) known.add(now)
       }
     }

@@ -36,7 +36,11 @@ function world(db = openDb(':memory:')): World {
     store: w.store,
     now: () => ++t,
     pickOf: (_m, th) => th.pick ?? w.recipe,
-    runFact: (_m, run) => w.sessions.get(run.sessionId),
+    // As the host answers it: where the threads stood when this judgment first asked, for all of it.
+    runFacts: () => {
+      let stood: typeof w.sessions | null = null
+      return (run) => (stood ??= new Map(w.sessions)).get(run.sessionId)
+    },
     ended: () => w.ended,
     masterHere: (m) => m === 'm',
     names: (th) => !th.workspaceId,
@@ -84,6 +88,60 @@ const settle = (w: World, id: string, fact: Partial<RunFact>) => {
   const s = w.sessions.get(sessionOf(w, id))!
   w.sessions.set(sessionOf(w, id), { ...s, at: 'rest', ...fact })
 }
+
+describe('where the runs stand is read for each judgment, never carried past a start', () => {
+  it('a thread that rests, or is gone, while another starts lets the next go in the same look, once each', async () => {
+    const w = world()
+    propose(w, [['r1', 'rest']], [['A', 'r1'], ['B', 'r1'], ['C', 'r1', { after: ['A'] }], ['D', 'r1', { after: ['B'] }], ['E', 'r1', { after: ['D'] }]])
+    const start = w.deps.start
+    w.deps.start = async (m, th, ...rest) => {
+      // A came to rest while B was starting, and B while C was; D is never at rest in this look.
+      if (th.title === 'B') settle(w, 'A', {})
+      if (th.title === 'C') settle(w, 'B', {})
+      return start(m, th, ...rest)
+    }
+    w.runner.start('m', rev(w), 'all', 'window')
+    await w.runner.tick('m')
+    expect(w.calls.map(([title]) => title)).toEqual(['A', 'B', 'C', 'D'])
+    await w.runner.tick('m')
+    expect(w.calls).toHaveLength(4)
+    settle(w, 'D', {})
+    await w.runner.tick('m')
+    expect(w.calls.map(([title]) => title)).toEqual(['A', 'B', 'C', 'D', 'E'])
+    expect(new Set(w.calls.map(([, id]) => id)).size).toBe(5)
+  })
+
+  it('a thread at work again while another starts holds what waits for it', async () => {
+    const w = world()
+    propose(w, [['r1', 'rest']], [['A', 'r1'], ['B', 'r1'], ['C', 'r1', { after: ['A'] }]])
+    const start = w.deps.start
+    w.runner.start('m', rev(w), { items: ['A'] }, 'window')
+    await w.runner.tick('m')
+    settle(w, 'A', {})
+    w.deps.start = async (m, th, ...rest) => {
+      if (th.title === 'B') settle(w, 'A', { at: 'running' })
+      return start(m, th, ...rest)
+    }
+    w.runner.start('m', rev(w), 'all', 'window')
+    await w.runner.tick('m')
+    expect(w.calls.map(([title]) => title)).toEqual(['A', 'B'])
+  })
+
+  it('asks for the facts of its runs a set number of times in a look, however many runs it has', async () => {
+    const asked = async (n: number): Promise<number> => {
+      const w = world()
+      propose(w, [['r1', 'rest']], Array.from({ length: n }, (_, i): [string, string] => [`T${i}`, 'r1']))
+      w.runner.start('m', rev(w), 'all', 'window')
+      await w.runner.tick('m')
+      expect(w.calls).toHaveLength(n)
+      const facts = vi.spyOn(w.deps, 'runFacts')
+      await w.runner.tick('m')
+      w.runner.view(w.store.get('m')!)
+      return facts.mock.calls.length
+    }
+    expect(await asked(30)).toBe(await asked(3))
+  })
+})
 
 describe('a plan that begins by itself (his words: "queue/start everything properly and automatically")', () => {
   /** Files a plan as `plan_threads` does where plans begin by themselves. */

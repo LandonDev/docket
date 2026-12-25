@@ -4454,15 +4454,18 @@ export async function startServer(
   const runPlans = new RunPlans(new RunPlanStore(db), {
     now: () => Date.now(),
     pickOf: runPlanPickOf,
-    runFact: (masterId, run) => {
-      const { id, here } = crossHostAgents.nowAs(masterId, run.sessionId)
-      const local = registry.rowOf(id)
-      if (local) return localRunFact(masterId, local)
-      const far = crossHostAgents.recordOf(masterId, id)
-      // A thread of this host with no row is deleted: gone. One started on another computer with no record here is
-      // not known gone (this host's record may lag a boot or a prune): it never frees a wait.
-      if (!far) return here || run.host === 'here' ? { at: 'gone' } : undefined
-      return farRunFact(far)
+    runFacts: (masterId) => {
+      const records = crossHostAgents.recordsFor(masterId)
+      return (run) => {
+        const { id, here } = records.nowAs(run.sessionId)
+        const local = registry.rowOf(id)
+        if (local) return localRunFact(masterId, local)
+        const far = records.recordOf(id)
+        // A thread of this host with no row is deleted: gone. One started on another computer with no record here is
+        // not known gone (this host's record may lag a boot or a prune): it never frees a wait.
+        if (!far) return here || run.host === 'here' ? { at: 'gone' } : undefined
+        return farRunFact(far)
+      }
     },
     members: (masterId): JoinedThread[] => {
       const pick = (r: { provider?: string | null; model?: string | null; reasoning?: string | null; context1m?: boolean | null }): RolePick | null =>

@@ -37,7 +37,7 @@ function world(begins: NonNullable<PlanFacts['begins']> = 'now', db = openDb(':m
   const plans = new RunPlans(store, {
     now: w.now,
     pickOf: () => ({ model: 'fable' }),
-    runFact: (_m, run) => factOf(run.sessionId),
+    runFacts: () => (run) => factOf(run.sessionId),
     members: () => w.members.map((m) => ({ ...m, fact: w.facts.get(m.sessionId) ?? m.fact })),
     ended: () => false,
     begins: () => w.begins,

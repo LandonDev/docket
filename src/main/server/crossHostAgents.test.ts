@@ -2131,12 +2131,41 @@ describe('the cap on threads held on other hosts', () => {
 
   it('a thread started again elsewhere is waited for as the one that goes on with its work, here or there, however often', () => {
     const { agents } = full([rec('first', { masterId: 'master-1', status: 'running' }), rec('second', { masterId: 'master-1', status: 'running' })])
-    expect(agents.nowAs('master-1', 'first')).toEqual({ id: 'first' })
+    const nowAs = (id: string) => agents.recordsFor('master-1').nowAs(id)
+    expect(nowAs('first')).toEqual({ id: 'first' })
     agents.forgetReplaced('master-1', encodeAgentId(BOX2, 'first'), encodeAgentId(BOX2, 'second'))
-    expect(agents.nowAs('master-1', 'first')).toEqual({ id: 'second' })
-    expect(agents.recordOf('master-1', agents.nowAs('master-1', 'first').id)!.status).toBe('running')
+    expect(nowAs('first')).toEqual({ id: 'second' })
+    expect(agents.recordOf('master-1', nowAs('first').id)!.status).toBe('running')
     agents.forgetReplaced('master-1', encodeAgentId(BOX2, 'second'), 'here-1')
-    expect(agents.nowAs('master-1', 'first')).toEqual({ id: 'here-1', here: true })
+    expect(nowAs('first')).toEqual({ id: 'here-1', here: true })
+  })
+
+  it('one reader asked about many far threads reads each list once, and never answers from a list written since', async () => {
+    const { agents, settings } = full([...many(20, 'held', { masterId: 'master-1', status: 'running' }), rec('second', { masterId: 'master-1', status: 'running' })])
+    settings.set(`${PAST_PREFIX}master-1`, JSON.stringify(many(50, 'past')))
+    const reads: string[] = []
+    const get = settings.get.bind(settings)
+    settings.get = (key) => {
+      if (key.startsWith(CHILDREN_PREFIX) || key.startsWith(PAST_PREFIX)) reads.push(key)
+      return get(key)
+    }
+    const records = agents.recordsFor('master-1')
+    expect(reads).toEqual([])
+    for (let i = 0; i < 50; i++) {
+      expect(records.nowAs(`past${i}`)).toEqual({ id: `past${i}` })
+      expect(records.recordOf(`past${i}`)!.sessionId).toBe(`past${i}`)
+    }
+    expect(records.recordOf('nobody')).toBeUndefined()
+    expect(reads).toEqual([`${CHILDREN_PREFIX}master-1`, `${PAST_PREFIX}master-1`])
+    // Started again elsewhere, archived, started: the same reader, asked before each, says how it stands after it.
+    expect(records.recordOf('held0')!.status).toBe('running')
+    agents.forgetReplaced('master-1', encodeAgentId(BOX2, 'held0'), encodeAgentId(BOX2, 'second'))
+    expect(records.nowAs('held0')).toEqual({ id: 'second' })
+    await agents.batchAction('master-1', 'archive', [encodeAgentId(BOX2, 'held1')])
+    expect(records.recordOf('held1')!.status).toBe('done')
+    expect(records.recordOf('box1')).toBeUndefined()
+    await agents.startThread(master, 'box', go)
+    expect(records.recordOf('box1')!.sessionId).toBe('box1')
   })
 
   it('his cap on subagents in total still counts one archived; a thread that left the batch was never one', async () => {
