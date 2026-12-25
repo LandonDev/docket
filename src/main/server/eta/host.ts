@@ -210,6 +210,8 @@ export interface EtasDeps {
   done?(meta: SessionMeta): boolean
   /** The masters with a batch still open (batch.ts `openMasters`). */
   openMasters?(): string[]
+  /** Whether one master is among them, read from its batch alone (batch.ts `batchOpen`): every look at a batch asks it. */
+  batchOpen?(masterId: string): boolean
   /** One fact for the master's timeline (batchTimeline.ts `eta`). */
   fact?(masterId: string, entry: { at: number; sessionId?: string; title?: string; eta: number; was?: number; why?: EtaMoveWhy; cause?: EtaCause; text?: string }): void
   /** A line the master reads at its next wake, never a turn (registry.whisper). */
@@ -2313,7 +2315,7 @@ export class Etas {
     // The land step is the threads' own landings (open from the first one held to the last): its time is theirs.
     // A batch the engine has closed runs no step, whatever its stored list still holds; one the master has only
     // planned is yet to open.
-    const open = !this.deps.openMasters || this.deps.openMasters().includes(masterId) || this.planned.has(masterId)
+    const open = !this.deps.batchOpen || this.deps.batchOpen(masterId) || this.planned.has(masterId)
     const master = this.deps.meta(masterId)
     const workspace = stepWorkspace(this.deps.db, master)
     const jobs = jobsFor(this.deps.db)
@@ -2806,7 +2808,7 @@ export class Etas {
       this.failed(err)
     }
     const batch = progress ? { ...withHeld, progress } : withHeld
-    if (master && this.deps.openMasters?.().includes(masterId)) {
+    if (master && this.deps.batchOpen?.(masterId)) {
       this.observations.sample(masterId, null, now, batch.finish ? { ...batch.finish, progress: batch.progress } : null, 'batch')
     }
     // No answer is kept past the first moment it names: read then, that time would be one already gone.

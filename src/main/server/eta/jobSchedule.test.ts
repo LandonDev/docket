@@ -56,6 +56,7 @@ function rig() {
     meta: (id) => (id === 'm' ? master : child),
     children: (id) => (id === 'm' && seq ? [child] : []),
     openMasters: () => (active ? ['m'] : []),
+    batchOpen: (id) => active && id === 'm',
     done: (c) => c.status === 'idle',
     landable: () => true,
     reviewRule: () => ({ opus: 9, sol: 8, rounds: 2 }),
@@ -338,6 +339,7 @@ it('waits for a remote host’s open job while its thread is idle', async () => 
     now: () => now,
     children: () => [],
     openMasters: () => ['m'],
+    batchOpen: (id) => id === 'm',
     readRows: async () => [],
     farKnown: () => [{ id: 'mac:x', title: 'Mac build', status: 'idle' }],
     farTimes: async () => ({

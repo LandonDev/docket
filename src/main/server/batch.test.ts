@@ -621,6 +621,80 @@ describe("Batches: what a watching master's line costs (reasonOf)", () => {
   })
 })
 
+describe('Batches: whether one batch is open (batchOpen)', () => {
+  it('says of one id what `openMasters` says of it, for every kind of master, and lists that batch alone', () => {
+    const master = (id: string, patch: Partial<SessionMeta> = {}) => meta(id, { isMaster: true, status: 'watching', ...patch })
+    const w = world({
+      master: null,
+      children: [
+        master('open'), meta('open1', { masterId: 'open', status: 'running' }),
+        master('ended'), meta('ended1', { masterId: 'ended', status: 'done' }),
+        master('step'), meta('step1', { masterId: 'step', status: 'done' }),
+        master('archived', { archived: true }), meta('archived1', { masterId: 'archived', status: 'running' }),
+        master('unloaded'), meta('unloaded1', { masterId: 'unloaded', status: 'running' }),
+        meta('thread'), meta('thread1', { masterId: 'thread', status: 'running' }),
+        master('sub', { masterId: 'open' }), meta('sub1', { masterId: 'sub', status: 'running' }),
+        master('subEnded', { masterId: 'open' }), meta('subEnded1', { masterId: 'subEnded', status: 'done' }),
+        master('empty')
+      ]
+    })
+    const listed: string[] = []
+    const { batchChildren } = w.registry
+    w.registry.batchChildren = (id) => (listed.push(id), batchChildren(id))
+    const b = w.make()
+    for (const id of ['open', 'ended', 'step', 'archived', 'thread', 'sub', 'subEnded', 'empty', 'deleted']) b.get(id)
+    const rows = (b as unknown as { rows: Map<string, { armed: boolean; steps: { status: string }[] }> }).rows
+    for (const id of ['ended', 'step', 'subEnded']) rows.get(id)!.armed = false
+    rows.get('step')!.steps[0].status = 'running'
+    rows.delete('unloaded')
+    const ids = [...w.sessions.keys(), 'deleted', 'nobody']
+    expect(ids.filter((id) => b.batchOpen(id)).sort()).toEqual(['open', 'step', 'sub'])
+    expect(b.openMasters().sort()).toEqual(['open', 'step', 'sub'])
+    // Asking loaded nothing.
+    expect(rows.has('unloaded')).toBe(false)
+    for (const id of ['ended', 'step']) {
+      listed.length = 0
+      b.batchOpen(id)
+      expect(new Set(listed)).toEqual(new Set([id]))
+    }
+  })
+})
+
+describe('Batches: what `open` reads', () => {
+  const settled = (row: { armed: boolean; steps: { status: string }[] }, armed: boolean, step: string): void => {
+    row.armed = armed
+    for (const s of row.steps) s.status = 'passed'
+    row.steps[0].status = step
+  }
+
+  it('is answered by the row where the row settles it, and by the threads only where it does not', () => {
+    const w = world()
+    const listed: string[] = []
+    const { batchChildren } = w.registry
+    w.registry.batchChildren = (id) => (listed.push(id), batchChildren(id))
+    w.registry.hasBatchChildren = (id) => batchChildren(id).length > 0
+    const b = w.make()
+    b.get('m')
+    const row = (b as unknown as { rows: Map<string, Parameters<typeof settled>[0]> }).rows.get('m')!
+    for (const done of [false, true])
+      for (const armed of [false, true])
+        for (const step of ['pending', 'running', 'passed', 'failed']) {
+          for (const id of ['a', 'b']) w.set(id, { status: done ? 'done' : 'running' })
+          settled(row, armed, step)
+          listed.length = 0
+          expect(b.open('m'), `${done} ${armed} ${step}`).toBe(!done || armed || step === 'running')
+          expect(listed, `${done} ${armed} ${step}`).toEqual(armed || step === 'running' ? [] : ['m'])
+        }
+  })
+
+  it('a batch with no thread left is closed, armed or not; one on another computer alone keeps it open', () => {
+    const w = world({ children: [meta('m'), meta('a', { masterId: 'm', archived: true })] })
+    w.registry.hasBatchChildren = (id) => w.registry.batchChildren(id).length > 0
+    expect(w.make().open('m')).toBe(false)
+    expect(w.make({ remote: fakeRemote([far('x1')]) }).open('m')).toBe(true)
+  })
+})
+
 describe('Batches: land', () => {
   it('as they finish: land runs from the first landing with a log line and progress, and the batch stays open', () => {
     const w = world()

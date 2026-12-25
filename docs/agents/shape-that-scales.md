@@ -27,10 +27,17 @@ proof and the sizing rules; the pieces, by name:
   batch's list is read once per starter. Guards: batch.test.ts "what a
   watching master's line costs", sessions-liveness.test.ts "decorated
   without its batch", run.test.ts "judges a fence from the stored rows".
-  What is left, by the same measure: the engine's `review` and `open` still
-  list (and so decorate) the batch once per burst of a child's changes, and
-  the expected-time look (`eta/host.ts` `outlookOf`) is the largest single
-  cost of a busy minute.
+  Whether ONE batch is open is `Batches.batchOpen(id)`, never
+  `openMasters().includes(id)`: an expected-time look asks it twice, and the
+  whole list decorated every thread of every open batch each time. `open`
+  answers from the row (a phase, the end armed, a step running) before it
+  lists a thread (`registry.hasBatchChildren` says whether there is one, none
+  decorated); guards: batch.test.ts "what `open` reads", engine.test.ts "a
+  look at one batch lists no other batch's threads".
+  What is left, by the same measure: the engine's `review` still lists (and
+  so decorates) the batch once per burst of a child's changes, `open` does
+  when its row does not settle it, and the expected-time look (`eta/host.ts`
+  `outlookOf`) lists its own batch each time.
 - Checkpoints are the host's (src/main/server/checkpointTurns.ts): every
   send refreshes the baseline (`CheckpointStore.ensure`: one `git diff`
   listing per send, none per path; a path that became dirty between turns

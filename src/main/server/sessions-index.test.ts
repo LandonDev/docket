@@ -175,7 +175,15 @@ it("byMaster follows a batch: children created, adopted, archived and removed, w
   const a = await registry.create({ cwd: root, provider: 'claude', masterId: master.id, title: 'A' })
   const loose = await registry.create({ cwd: root, provider: 'claude', title: 'Loose' })
   const lists = vi.spyOn(store, 'listSessions')
-  const children = (): string[] => registry.batchChildren(master.id).map((s) => s.id).sort()
+  const children = (): string[] => {
+    const ids = registry.batchChildren(master.id).map((s) => s.id).sort()
+    expect(registry.hasBatchChildren(master.id)).toBe(ids.length > 0)
+    return ids
+  }
+  expect(children()).toEqual([a.id])
+  await registry.setArchived(a.id, true)
+  expect(children()).toEqual([])
+  await registry.setArchived(a.id, false)
   expect(children()).toEqual([a.id])
   registry.setBatchMembership(loose.id, master.id)
   const b = await registry.create({ cwd: root, provider: 'claude', masterId: master.id, title: 'B' })

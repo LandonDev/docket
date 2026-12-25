@@ -28,6 +28,7 @@ function host(metas: SessionMeta[], over: Partial<EtasDeps> = {}): { etas: Etas;
     children: (masterId) => metas.filter((m) => m.masterId === masterId),
     readRows: async () => [],
     openMasters: () => metas.filter((m) => m.isMaster).map((m) => m.id),
+    batchOpen: (id) => metas.some((m) => m.isMaster && m.id === id),
     stall: (line) => void lines.push(line),
     now: () => T0,
     ...over
