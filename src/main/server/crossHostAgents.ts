@@ -49,6 +49,8 @@ import {
   type ThreadReadResult,
   type ThreadSpawnArgs,
   type WorkHome,
+  type ThreadSendArgs,
+  type ThreadSendResult,
   type ThreadStartArgs,
   type ThreadStartResult,
   type ThreadWaitResult
@@ -61,6 +63,7 @@ import { batchGone, batchMembershipFrom, CODE_REPLY_IS_MATERIAL, farMasterWords,
 import { landsNothing } from './landsNothing'
 import type { HostTransport } from './remote/hostLinks'
 import { nanoid } from 'nanoid'
+import type { SentWord } from './sentWords'
 import { ARCHIVE_THREADS_TOOL_NAME } from '@shared/gate'
 import { BRIEF_MAX, BRIEF_PREFIX } from './startAgain'
 import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from './remote/peerCalls'
@@ -301,6 +304,9 @@ export const MOVABLE_PREFIX = 'balance.movable.'
 export const TAKEN_OUT_WORDS = 'it was taken out of the batch before'
 /** How long a pick counts against a computer's free slots when its `threads` fact has not moved: four quick reads. */
 export const PICKED_KEPT_MS = 60_000
+/** A lost link while a sent message's outcome is asked for: how long between tries, and how long in all. */
+const WENT_AGAIN_MS = 5_000
+const WENT_GIVE_UP_MS = 30 * 60_000
 
 export interface CrossHostAgentsDeps {
   /** This host's own environment id. */
@@ -317,6 +323,8 @@ export interface CrossHostAgentsDeps {
     append(id: string, event: { type: 'agent-spawned'; childSessionId: string; environmentId?: string }): void
     admitThreadWrite?(target: string, writer: true): void
     whisper?(id: string, text: string): void
+    /** Follow a message answered for before it went (sentWords.ts); absent, a send waits for its harness. */
+    followWord?(word: SentWord, went: Promise<'sent' | 'steered' | 'queued'>): void
     repoProjectOf?(session: SessionMeta): string | null
     deliverAgentReport(id: string, report: { agentId: string; title: string; status: string; text: string; settle?: boolean; settledAt?: number; settleSeq?: number; gaveUp?: boolean; fenced?: boolean }): void
   }
@@ -1861,13 +1869,14 @@ export class CrossHostAgents {
     if (home === undefined) throw new WorkRefused('this computer cannot name this thread\'s job to another computer, so its subagents run here')
     if (home === 'orphan') throw new WorkRefused('this thread has no workspace for its job on this computer, so it spawns nothing on another one')
     const host = this.resolveHost(session.id, environmentId)
-    const started: { agentId: string; title: string; cwd: string; host: string; cwdNote?: string; job?: string }[] = []
+    type Started = { agentId: string; title: string; cwd: string; host: string; cwdNote?: string; job?: string }
     // A Work child lands in that host's workspace for the job, never in a code project.
     const project = home ? null : this.projectFacts(session.projectId ?? this.deps.sessions.repoProjectOf?.(session))
     // The standing rules its subagents obey go with each: the far host holds no row for this parent to find them by.
     const rules = this.deps.rulesUnder?.(session) ?? null
     const noMerge = landsNothing(session, { get: (id) => this.deps.sessions.get(id), getSetting: (key) => this.deps.store.getSetting(key) })
-    for (const r of specs) {
+    let beside = false
+    const spawnOne = async (r: ResolvedSpawn): Promise<Started> => {
       const wire: ThreadSpawnArgs = {
         provider: r.provider,
         model: r.model,
@@ -1901,6 +1910,7 @@ export class CrossHostAgents {
         ...(noMerge ? { noMerge: true } : {})
       }
       const result = await this.call<ThreadStartResult>(host, session, 'thread.spawn', wire)
+      beside ||= result.beside === true
       this.record(session.id, {
         environmentId: host,
         sessionId: result.sessionId,
@@ -1922,9 +1932,27 @@ export class CrossHostAgents {
       // resolves the plain id to the session it holds).
       this.deps.sessions.append(session.id, { type: 'agent-spawned', childSessionId: result.sessionId, environmentId: host })
       this.log(`thread=${session.id} spawned ${result.sessionId} on ${host} in ${result.cwd}`)
-      started.push({ agentId: encodeAgentId(host, result.sessionId), title: result.title, cwd: result.cwd, host, ...(result.cwdNote ? { cwdNote: result.cwdNote } : {}), ...(result.job ? { job: result.job } : {}) })
+      return { agentId: encodeAgentId(host, result.sessionId), title: result.title, cwd: result.cwd, host, ...(result.cwdNote ? { cwdNote: result.cwdNote } : {}), ...(result.job ? { job: result.job } : {}) }
+    }
+    // The first alone: a refusal of the host's stops the batch there, and its answer says whether the rest may come side
+    // by side (an older host names a batch's worktrees by the millisecond, so two at once could share one).
+    const [first, ...rest] = specs
+    const started: Started[] = [await spawnOne(first!)]
+    if (beside) {
+      const outcomes = await Promise.allSettled(rest.map(spawnOne))
+      started.push(...outcomes.flatMap((o) => (o.status === 'fulfilled' ? [o.value] : [])))
+      const failed = outcomes.find((o) => o.status === 'rejected')
+      if (failed) throw this.partly(failed.reason, started, specs.length)
+    } else {
+      for (const r of rest) started.push(await spawnOne(r).catch((err: unknown) => Promise.reject(this.partly(err, started, specs.length))))
     }
     return started
+  }
+
+  /** A batch its host took in part: the reason, and the agents that did start, so the caller does not start them twice. */
+  private partly(err: unknown, started: readonly { agentId: string }[], of: number): Error {
+    const why = err instanceof Error ? err.message : String(err)
+    return new Error(`${why.replace(/\.$/, '')}. ${started.length} of the ${of} agents started and are working: ${started.map((s) => s.agentId).join(', ')}`)
   }
 
   private notChild(agentId: string): string {
@@ -1947,12 +1975,38 @@ export class CrossHostAgents {
         if (known < CROSS_HOST_MASTER_WORD_PROTOCOL)
           return `refused: ${this.deps.hostName?.(rec.environmentId) ?? rec.environmentId} runs an older Docket, which would take this as a master's order though this thread is no master now; it goes once Docket there is updated.`
       }
-      const r = await this.call<{ ok: true; kind?: 'sent' | 'steered' | 'queued'; paused?: boolean }>(rec.environmentId, session, 'thread.send', { sessionId: rec.sessionId, message })
+      const follow = this.deps.sessions.followWord?.bind(this.deps.sessions)
+      const r = await this.call<ThreadSendResult>(rec.environmentId, session, 'thread.send', { sessionId: rec.sessionId, message, ...(follow ? { early: true as const } : {}) } satisfies ThreadSendArgs)
+      // On its thread there, its harness still to take it: asked for behind the answer, and told to the sender if it did not go.
+      if (r?.went && follow) follow({ id: nanoid(12), from: session.id, to: agentId, title: this.titleFor(rec, session, rec.title), text: message, far: r.went }, this.whereWent(session, rec, r.went))
       // An older host says ok alone: sent, as it always read.
       return r?.kind === 'queued' ? queuedNote(!!r.paused) : 'sent'
     } catch (err) {
       return `failed: ${this.offlineText(err, rec)}`
     }
+  }
+
+  /** Where a message its host answered early went (`ThreadSendResult.went`): asked until that host says, through a lost
+   *  link for WENT_GIVE_UP_MS; rejects with why it was not delivered. */
+  private async whereWent(session: SessionMeta, rec: RemoteChildRecord, name: string): Promise<'sent' | 'steered' | 'queued'> {
+    const until = this.now() + WENT_GIVE_UP_MS
+    for (;;) {
+      try {
+        const r = await this.call<ThreadSendResult>(rec.environmentId, session, 'thread.send', { sessionId: rec.sessionId, message: 'outcome', outcomeOf: name } satisfies ThreadSendArgs)
+        if (!r.went) return r.kind ?? 'sent'
+      } catch (err) {
+        if (err instanceof PeerRefusal) throw err
+        if (this.now() > until) throw new Error(`whether its harness took it is not known, its host is out of reach (${this.offlineText(err, rec)})`)
+        await new Promise<void>((resolve) => void setTimeout(resolve, WENT_AGAIN_MS).unref())
+      }
+    }
+  }
+
+  /** Boot: a message to a thread there that the last process never heard the end of; null when its sender no longer holds that thread. */
+  wentAtBoot(word: { from: string; to: string; far?: string }): Promise<'sent' | 'steered' | 'queued'> | null {
+    const sender = this.deps.sessions.get(word.from)
+    const rec = sender && this.childOf(sender, word.to)
+    return sender && rec && word.far ? this.whereWent(sender, rec, word.far) : null
   }
 
   /** `read`: told the status the host answered live (never a last-seen one) and when the host read it, so the caller

@@ -73,6 +73,8 @@ async function startPaths(work: 'unset' | 'off' | 'on'): Promise<Record<string, 
   await mk('codex', () => registry.startWith({ threadType: 'chat', projectId: project.id, provider: 'codex', title: 'Codex' }, 'hi codex'))
   ids.started = ((await appStartThread(registry, registry.get(ids.impl)!, { threadType: 'research', provider: 'claude', firstMessage: 'research it', title: 'Started' })) as { threadId: string }).threadId
   ids.spawned = JSON.parse(await orchSpawnAgent(registry.get(ids.impl)!, { task: 'explore', model: 'claude-opus-5-5', provider: 'claude', agentType: 'explorer', title: 'Spawned' })).agentId
+  // Both answer before their harness has the brief.
+  await vi.waitFor(() => expect([ids.started!, ids.spawned!].every((id) => sent.has(id) && store.getSession(id)?.status === 'running')).toBe(true))
   const snap: Record<string, unknown> = {}
   for (const [name, id] of Object.entries(ids)) {
     if (name === 'workspace' || name === 'project') continue

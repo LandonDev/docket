@@ -545,6 +545,33 @@ describe('CrossHostThreads', () => {
     const own = await registry.create({ provider: 'claude', cwd: '/x', title: 'T' })
     await expect(svc.handle('thread.read', { caller, args: { sessionId: own.id } }, ctx)).rejects.toThrow('cannot read threads')
   })
+  it('a message its harness has not taken yet: a caller that asks early hears its name and asks for the rest; an older caller waits', async () => {
+    const { svc, registry } = service()
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+    let end = (_kind: 'sent' | 'failed'): void => {}
+    Object.assign(registry, {
+      queueAdd: () => ({ kind: 'steered', id: 'q' }),
+      queueSteer: async () => 'sent',
+      steerOutcome: () => new Promise((resolve) => (end = resolve))
+    })
+    const send = (args: Record<string, unknown>): Promise<unknown> => svc.handle('thread.send', { caller, args: { sessionId, message: 'go on', ...args } }, ctx) as Promise<unknown>
+    const first = (await send({ early: true })) as { went: string }
+    expect(first).toEqual({ ok: true, kind: 'sent', went: expect.any(String) })
+    const asked = send({ outcomeOf: first.went })
+    end('sent')
+    expect(await asked).toEqual({ ok: true, kind: 'sent' })
+    const second = (await send({ early: true })) as { went: string }
+    end('failed')
+    await expect(send({ outcomeOf: second.went })).rejects.toThrow('not delivered')
+    // A name this process never gave (it restarted) is said so, never read as delivered.
+    await expect(send({ outcomeOf: 'gone' })).rejects.toThrow('its host restarted')
+    let answered = false
+    const old = send({}).then((r) => ((answered = true), r))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(answered).toBe(false)
+    end('sent')
+    expect(await old).toEqual({ ok: true, kind: 'sent' })
+  })
   it('requires a durable press stamp before a far answer or message, including a forward', async () => {
     const { svc, registry } = service()
     const { sessionId } = await svc.handle('thread.start', { caller, args: startArgs }, ctx) as { sessionId: string }

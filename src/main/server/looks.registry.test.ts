@@ -157,6 +157,7 @@ describe('a prototype thread on a real registry', () => {
     const proto = registry.get((started as { threadId: string }).threadId)!
     expect(proto).toMatchObject({ threadType: 'prototype', masterId: master, startedBy: master, title: 'Menu looks' })
     // Its first message carries the type's rules.
+    await vi.waitFor(() => expect(sends.has(proto.id)).toBe(true))
     expect(sends.get(proto.id)![0]).toContain('You are running a PROTOTYPE thread')
     expect(sends.get(proto.id)![0]).toContain('pin_look')
 

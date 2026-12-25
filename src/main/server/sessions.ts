@@ -180,6 +180,8 @@ import {
   strayWorktrees,
   switchBranch
 } from './git'
+import { followWord, sentWordsAtBoot, type SentWord } from './sentWords'
+import { stopFilling, worktreeFilling } from './worktreeFill'
 import { sharePackages } from './worktreePackages'
 import { gitConfigMtime, githubRepoFromRemote, originRemoteUrl } from './gitRemote'
 import { stopProjectLsp } from './lsp'
@@ -479,6 +481,12 @@ export type SendArgs = RunSettings & {
   handing?: { holds: () => boolean; stored: (retry: QueuedSendOpts) => void; back: (error?: unknown) => void; stopped: () => boolean }
 }
 
+/** A message's place among those on their way to a thread's harness (SessionRegistry.joinLine). */
+interface HandOver {
+  ahead: Promise<void> | null
+  done: () => void
+}
+
 /** Where a send went, on the host's own record: handed to a harness (or a card it answered), kept in the queue (a
  *  pause, the running cap, a harness that would not start or takes no words mid-turn), or nowhere (stopped while it
  *  booted, the host closing). */
@@ -609,6 +617,11 @@ export type StartWithOpts = RunSettings & {
    *  `dropUnbriefed` leaves it to the receiver, which sends the kept brief once. `stored` runs as the brief's row reaches
    *  disk, in the same step. */
   kept?: { stored: () => void; gate?: () => void }
+  /** `stored`: answered once the brief is the thread's first row, on disk, and any refusal is known; its harness boots
+   *  and takes the brief behind the answer (the agent tools: a caller needs the id, the folder and a refusal). What
+   *  goes wrong after that is on the thread, whose settle tells whoever hears it (`startFailedLate`). Absent: answered
+   *  once the harness took the brief. */
+  answerAt?: 'stored'
 }
 
 // ── thread references (send)─────────────────────────────────────────
@@ -2648,7 +2661,10 @@ export class SessionRegistry {
     if (this.closed || this.store.sisterOf(sessionId)) return Promise.resolve()
     const cwd = checkpointCwd(this.store.getSession(sessionId))
     if (!this.checkpoints || !cwd) return Promise.resolve()
-    const armed = this.checkpoints.ensure(sessionId, cwd).catch(() => {})
+    const checkpoints = this.checkpoints
+    // A new worktree's files are still being written: its baseline is the whole tree.
+    const ensure = (): Promise<void> => checkpoints.ensure(sessionId, cwd)
+    const armed = (worktreeFilling(cwd)?.then(ensure) ?? ensure()).catch(() => {})
     this.baselines.set(sessionId, armed)
     void armed.then(() => {
       if (this.baselines.get(sessionId) === armed) this.baselines.delete(sessionId)
@@ -6064,7 +6080,7 @@ export class SessionRegistry {
    *  handoff (link, handoff row, archive) waits for that row too. */
   async startWith(raw: CreateSessionInput, text: string, opts: StartWithOpts = {}): Promise<SessionMeta> {
     if (this.closed) throw new BootStopped()
-    const { routineRunId, farWork, farStarter, projectPress, ceiling, before, linkFrom, plainFar, lateJob, kept, trial, ...sendOpts } = opts
+    const { routineRunId, farWork, farStarter, projectPress, ceiling, before, linkFrom, plainFar, lateJob, kept, trial, answerAt, ...sendOpts } = opts
     // The promise holds across a restart: the thread is owed its brief from its row's write until the brief is stored
     // (`create`'s `owesBrief`), so a host that exits in between removes it at its next boot (`dropUnbriefed`) rather
     // than keep an empty thread a batch waits on.
@@ -6082,8 +6098,10 @@ export class SessionRegistry {
     }
     if (this.closed) throw new BootStopped()
     let stored = false
+    let onDisk = (): void => {}
+    const row = new Promise<void>((resolve) => (onDisk = resolve))
     try {
-      await this.send(created.id, text, {
+      const sending = this.send(created.id, text, {
         ...sendOpts,
         ...(kept ? { ...(kept.gate ? { gate: kept.gate } : {}), owed: true as const } : {}),
         onStored: () => {
@@ -6092,8 +6110,18 @@ export class SessionRegistry {
           if (this.closed) return
           stored = true
           linkPlanHandoff(this.planFlow(), this.store.getSession(created.id) ?? created)
+          onDisk()
         }
       })
+      if (answerAt !== 'stored') await sending
+      else {
+        // The status the store's step left (starting, or queued behind the cap) is written before this goes on.
+        await Promise.race([row, sending])
+        sending.then(
+          (outcome) => this.startWentWrong(created.id, outcome),
+          (err: unknown) => this.startWentWrong(created.id, 'failed', err)
+        )
+      }
     } catch (err) {
       if (!this.closed && !stored && this.store.getSession(created.id)) await this.delete(created.id).catch(() => {})
       if (!this.closed && !this.store.getSession(created.id)) this.oweBrief(created.id, false)
@@ -6101,6 +6129,25 @@ export class SessionRegistry {
     }
     if (this.closed) throw new BootStopped()
     return this.get(created.id) ?? created
+  }
+
+  /** A start answered at its brief's store whose harness then did not take the brief: said on the thread, and told to
+   *  its parent, master or starter, whose answer read working. The status rows tell them of a turn that ends, never of
+   *  one that did not begin (`isSettleReport`). A boot that failed wrote its own reason (`handleFor`); one his Stop
+   *  ended wakes no one, and is read with their next turn. */
+  private startWentWrong(sessionId: string, outcome: SendOutcome, err?: unknown): void {
+    const status = this.row(sessionId)?.status
+    if (this.closed || !status || (outcome !== 'failed' && status !== 'error')) return
+    if (err !== undefined && isWorking(status)) {
+      this.append(sessionId, { type: 'error', message: err instanceof Error ? err.message : String(err) })
+      this.append(sessionId, { type: 'status', status: 'error' })
+      // Its turn had begun: that status told them.
+      if (status === 'running') return
+    }
+    const now = this.store.getSession(sessionId)
+    const said = this.store.lastEvents(sessionId, 20).findLast((r) => r.event.type === 'error')?.event
+    const why = said?.type === 'error' ? said.message.trim() : 'it was stopped before its harness took the brief'
+    if (now) notifyParentOfSettle(this, now, { hold: now.status !== 'error', neverBegan: /[.!?]$/.test(why) ? why : `${why}.` })
   }
 
   /** A kept far start's owed brief (`SendArgs.owed`) is owed no more: its driver has it, or this process gave it up. */
@@ -6299,7 +6346,7 @@ export class SessionRegistry {
     if (!stamp && linkFrom?.by === 'thread' && (!params.parentId || !this.store.getSession(params.parentId))) {
       // The branch it lands is this one alone (work/links/rule.ts `linkBranch`: `tc/link-<id>`).
       const base = project?.cwd ?? workspace?.path
-      const own = base ? await jobWorktree(base, project?.branch ?? null, `link-${id}`, params.worktree) : null
+      const own = base ? await jobWorktree(base, project?.branch ?? null, `link-${id}`, params.worktree, { later: true }) : null
       if (!own) {
         // The place he picked, never the row under it: a repo is one project (docs/agents/one-docket.md).
         const place = workspace ?? this.store.listWorkspaces().find((w) => w.id === project?.workspaceId) ?? null
@@ -6679,8 +6726,10 @@ export class SessionRegistry {
 
   /** One message into a thread (sendTurn). A /compact typed straight takes the one-compaction claim at admission, as
    *  the Compact press and the queue do: one sent while another boots, runs or waits is that one, never a second. A
-   *  claim the send did not use (it queued, or nothing went) is let go; one the queue released is its own. */
-  async send(sessionId: string, text: string, opts?: SendArgs): Promise<SendOutcome> {
+   *  claim the send did not use (it queued, or nothing went) is let go; one the queue released is its own.
+   *  `onRow`: told once the message is a row of the thread on disk (deliver.ts `acceptAsPerson`), its harness yet to
+   *  take it; never told of one that was queued. */
+  async send(sessionId: string, text: string, opts?: SendArgs, onRow?: () => void): Promise<SendOutcome> {
     this.admitMessage(sessionId, opts?.by)
     // A sound a window sent as a file is a sound from here on: its row says so and its driver reads it.
     if (opts?.attachments?.length) opts = { ...opts, attachments: withAudioKind(opts.attachments) }
@@ -6707,11 +6756,11 @@ export class SessionRegistry {
       return 'queued'
     }
     if (!command || opts?.echoed || opts?.released) {
-      if (!opts?.owed) return this.sendTurn(sessionId, text, opts)
+      if (!opts?.owed) return this.sendTurn(sessionId, text, opts, onRow)
       // An owed brief that did not reach its driver in this process (a harness that failed, a queue that held it) is
       // owed no more: only a host that stops keeps it for the boot.
       try {
-        return await this.sendTurn(sessionId, text, opts)
+        return await this.sendTurn(sessionId, text, opts, onRow)
       } finally {
         if (!this.closed) this.dropKeptOwed(sessionId, text)
       }
@@ -6723,9 +6772,9 @@ export class SessionRegistry {
       return 'queued'
     }
     // Into a live turn it waits in the queue (sendTurn), and the queued item is its claim.
-    if (PHASE_STATUSES.has(this.store.getSession(sessionId)?.status ?? 'idle')) return this.sendTurn(sessionId, text, opts)
+    if (PHASE_STATUSES.has(this.store.getSession(sessionId)?.status ?? 'idle')) return this.sendTurn(sessionId, text, opts, onRow)
     this.compactions.add(sessionId)
-    const outcome = await this.sendTurn(sessionId, text, opts).catch((err: unknown) => {
+    const outcome = await this.sendTurn(sessionId, text, opts, onRow).catch((err: unknown) => {
       this.compactions.delete(sessionId)
       this.drainIfSettled(sessionId, false)
       throw err
@@ -6736,13 +6785,58 @@ export class SessionRegistry {
     return outcome
   }
 
-  private async sendTurn(
+  /** Follow a message this host answered for before its harness took it: its sender hears of one that did not go (sentWords.ts). */
+  followWord(word: SentWord, went: Parameters<typeof followWord>[3]): void {
+    followWord(this.store, this, word, went)
+  }
+
+  /** Boot: the messages the last process answered for and never saw go (sentWords.ts). */
+  sentWordsAtBoot(ask: Parameters<typeof sentWordsAtBoot>[2]): void {
+    sentWordsAtBoot(this.store, this, ask)
+  }
+
+  /** The messages of each thread on their way to its harness, newest last (`joinLine`). */
+  private readonly handOvers = new Map<string, Promise<void>>()
+
+  /** A message's place among those on their way to the thread's harness, taken as its row is written: rows and
+   *  hand-overs keep one order, though each is prepared on its own time (a brief reads more than a word after it, and
+   *  a word sent while the thread boots would pass it). `ahead` resolves once the one before it was handed over or
+   *  went elsewhere; `done` lets the next one go. */
+  private joinLine(sessionId: string): HandOver {
+    const ahead = this.handOvers.get(sessionId) ?? null
+    let release = (): void => {}
+    const mine = new Promise<void>((resolve) => (release = resolve))
+    const tail = ahead ? ahead.then(() => mine) : mine
+    this.handOvers.set(sessionId, tail)
+    void tail.then(() => {
+      if (this.handOvers.get(sessionId) === tail) this.handOvers.delete(sessionId)
+    })
+    return { ahead, done: release }
+  }
+
+  private async sendTurn(sessionId: string, text: string, opts?: SendArgs, onRow?: () => void): Promise<SendOutcome> {
+    const line: HandOver = { ahead: null, done: () => {} }
+    try {
+      return await this.sendTurnInLine(sessionId, text, opts, line, onRow)
+    } finally {
+      line.done()
+    }
+  }
+
+  private async sendTurnInLine(
     sessionId: string,
     text: string,
-    opts?: SendArgs
+    opts: SendArgs | undefined,
+    line: HandOver,
+    onRow?: () => void
   ): Promise<SendOutcome> {
     // The hook is startWith's alone: never on a queued item or a retry.
     if (this.closed) return 'failed'
+    const rowed = (): void => {
+      if (!onRow) return
+      this.store.flushEvents()
+      onRow()
+    }
     const { onStored, gate, owed, ts: queuedAt, ask: marked, still: kickoff, cause: standDownCause, handing, ...rest } = opts ?? {}
     // A question starts nothing: it opens no pass, whatever button sent it.
     opts = asksQuestion(text, marked) ? { ...rest, ask: true, newPass: false } : rest
@@ -6839,6 +6933,7 @@ export class SessionRegistry {
         this.storeUserRow(sessionId, meta, text, sisterTurn ? null : this.firstStamp(meta, text, { ...held, remoteRules, ...(successor ? { successor: successor.block } : {}) }), held, onStored)
         this.archiveFollowed(sessionId, successor)
         this.queueAdd(sessionId, text, { ...held, echoed: { first: true } })
+        rowed()
       } else this.queueAdd(sessionId, text, opts)
       return 'queued'
     }
@@ -6957,6 +7052,7 @@ export class SessionRegistry {
     const within = owedRecord ? (): void => this.store.putOwedStart(sessionId, owedRecord) : undefined
     if (!opts?.echoed) this.storeUserRow(sessionId, meta, text, first ? stamp : undefined, receiptId ? { ...opts, steerId: receiptId } : opts, onStored, within)
     if (!opts?.echoed) handing?.stored(echo())
+    rowed()
     if (taken) this.store.flushEvents()
     // The old master is archived once its successor's first message is on record, when its batch has closed.
     this.archiveFollowed(sessionId, successor)
@@ -7063,6 +7159,7 @@ export class SessionRegistry {
       return 'sent'
     }
     let handle: DriverHandle
+    Object.assign(line, this.joinLine(sessionId))
     const hadHandle = this.handles.has(sessionId)
     const steerId = opts?.steerId
     const handleAt = performance.now()
@@ -7396,6 +7493,11 @@ export class SessionRegistry {
       // What each mark of a capture was, under his words; built at each delivery, so a retry carries it once.
       if (expanded?.facts.length) prompt = withCaptureFacts(prompt, expanded.facts)
       const deliver = (h: DriverHandle): Promise<void> => {
+        if (line.ahead) {
+          const ahead = line.ahead
+          line.ahead = null
+          return ahead.then(() => deliver(h))
+        }
         // The driver has the owed brief from here: nothing is owed at a boot.
         if (owedRecord) this.dropKeptOwed(sessionId, text)
         // A native compaction carries the same last check as a send: the release's hold and his halt count since it.
@@ -7405,7 +7507,9 @@ export class SessionRegistry {
         }
         flight.record = silenceRecord()
         this.inFlightOf(sessionId).add(flight)
-        return h.send(prompt, sendAttachments, { ...steer, retry: flight.record })
+        const handed = h.send(prompt, sendAttachments, { ...steer, retry: flight.record })
+        line.done()
+        return handed
       }
       // Kept before the harness has it: a Stop while the send is in flight finds it.
       if (steerId && !this.steerWords.has(steerId))
@@ -9340,6 +9444,8 @@ export class SessionRegistry {
     }
     if (archived) await this.keepResources(sessionId, !!this.row(sessionId)?.isMaster)
     if (!archived) await this.warmForUnarchive(sessionId)
+    // The host closed under it (a plan's archive goes on behind its build's start): the row stays as it is on disk.
+    if (this.closed) return
     const next = this.store.updateSession(sessionId, { archived })
     this.archiving.delete(sessionId)
     if (next) this.notifyMeta(next)
@@ -10480,7 +10586,7 @@ export class SessionRegistry {
    *  when it was deleted along with the directory. */
   private async ensureCwd(meta: SessionMeta): Promise<void> {
     // Asked without holding the loop: a hung mount stalls this start alone (R2-S5).
-    if (await stat(meta.cwd).then(() => true, () => false)) return
+    if (await stat(meta.cwd).then(() => true, () => false)) return worktreeFilling(meta.cwd) ?? undefined
     const project = meta.projectId ? this.store.getProject(meta.projectId) : null
     if (project && project.mode === 'worktree' && project.cwd === meta.cwd) {
       const ws = this.store.listWorkspaces().find((w) => w.id === project.workspaceId)
@@ -11973,7 +12079,9 @@ export class SessionRegistry {
     const from = reader ? this.wordFrom(reader, by) : null
     // This steer until its harness answers it: the watchdog may claim it (recoverSilence), and then only it recovers it.
     const flight: InFlightSend = { claimed: false }
+    const line = this.joinLine(sessionId)
     const deliver = async (): Promise<void> => {
+      if (line.ahead) await line.ahead
       if (handle.alive?.() === false) throw new Error('harness gone')
       this.lastActivity.set(sessionId, Date.now())
       let inTurn = true
@@ -11983,7 +12091,9 @@ export class SessionRegistry {
       flight.record = { kind: 'message', text: payload, retried: false, steerId, ...(forward ? { forward: true } : {}), by, ...(order ? { order: true } : {}) }
       this.inFlightOf(sessionId).add(flight)
       try {
-        await handle.send(payload, undefined, { steerId, notInTurn: () => (inTurn = false), receipt: true, ...(forward ? { literal: true } : {}), ...(order ? { order: true } : {}), ...(still ? { still } : {}), retry: flight.record })
+        const handed = handle.send(payload, undefined, { steerId, notInTurn: () => (inTurn = false), receipt: true, ...(forward ? { literal: true } : {}), ...(order ? { order: true } : {}), ...(still ? { still } : {}), retry: flight.record })
+        line.done()
+        await handed
       } finally {
         this.inFlightDone(sessionId, flight)
       }
@@ -12003,6 +12113,7 @@ export class SessionRegistry {
     // Where it went, for a caller that says so (deliver.ts): into the turn, a turn of its own, back to the queue
     // (a harness that takes no words mid-turn), or nowhere.
     const outcome = deliver()
+      .finally(line.done)
       .then((): SteerOutcome => 'steered')
       .catch(async (err: unknown): Promise<SteerOutcome> => {
         if (this.closed) return 'failed'
@@ -13471,7 +13582,7 @@ export class SessionRegistry {
    *  back to the FRONT of the queue (sends next). */
   /** Where it went, on the send's own record: 'queued' when it stays held (here or put back), the send's outcome
    *  otherwise; null when no such item waits here (another press or the drain took it), which says nothing of it. */
-  async queueSteer(sessionId: string, messageId: string): Promise<SendOutcome | null> {
+  async queueSteer(sessionId: string, messageId: string, onRow?: () => void): Promise<SendOutcome | null> {
     // Held: it stays queued and goes after (`queueHold`). A recovery owed is the drain's hold alone: his Send now goes
     // on, as before, and into a released turn it is a steer.
     const hold = this.queueHold(sessionId)
@@ -13509,7 +13620,7 @@ export class SessionRegistry {
     // His Stop or Pause since this press ends it too: one `still` with the release's (sendTurn's stand-down).
     const opts = { ...item, ...(steerId ? { steerId } : {}), ...(live ? { steer: true } : {}), receipt: true, released: true, ...release.opts, haltsAt: (item as QueuedSendOpts).haltsAt ?? this.haltsOf(sessionId) }
     try {
-      const outcome = await this.send(sessionId, item.text, opts)
+      const outcome = await this.send(sessionId, item.text, opts, onRow)
       if (command && outcome !== 'sent') this.compactions.delete(sessionId)
       release.done(outcome)
       return outcome
@@ -14450,6 +14561,8 @@ export class SessionRegistry {
     this.limited.clear()
     if (this.providerTicker) clearInterval(this.providerTicker)
     this.providerTicker = null
+    // A thread that waits for its new worktree's files boots no more here: git stops writing them (worktreeFill.ts).
+    await Promise.all([...this.starting.keys()].map((id) => stopFilling(this.store.getSession(id)?.cwd ?? '')))
     await this.disposeAll()
   }
 

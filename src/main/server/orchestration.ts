@@ -4,7 +4,7 @@ import { isReviewSeat } from './reviews/seats'
 import { raiseStart, withFloor } from '@shared/playbook/floor'
 import { gaveUpReport } from '@shared/limitResume'
 import { isFenced, isTrial, ownModelHelpers, trialSpawn } from './modelTests/fence'
-import { deliverAsPerson, queuedNote } from './deliver'
+import { acceptAsPerson, queuedNote } from './deliver'
 import { execFileBudgeted as execFileP } from './spawnBudget'
 import { notesMechanicsFor, STEER_MECHANICS } from './notesPrompts'
 import { awayMechanics, BATCH_REPORT, QUIET_BATCH, QUIET_REPORT } from './awayPrompts'
@@ -73,6 +73,7 @@ import { taskReport } from './work/links/rule'
 export { taskChip } from './work/links/rule'
 import { acrossLink, wholeMaster, workHomeOfSession, oneJob, OUTSIDE_FENCE, OUTSIDE_LINKS, reach, readsNow, scopeFactsOf, withinFence, type Reach } from './work/scope'
 import { defaultBranchOf } from './mergeBranch'
+import { fillWorktree, markWorktree, unmarkWorktree } from './worktreeFill'
 import { sharePackages } from './worktreePackages'
 import { deferredTool } from './addons/exposure'
 import { hasUserText, historyReads, PENDING_TAIL_MAX_ROWS, readTail, type TailRegistry } from './historyReadGate'
@@ -249,19 +250,33 @@ export function recipePickProblem(pick: RolePick): string | null {
 export const providerIds = (session?: SessionMeta | null): [ProviderId, ...ProviderId[]] =>
   offeredProviders().filter(p => !session || !projectThread(session) || WORK_PROVIDERS.includes(p)) as [ProviderId, ...ProviderId[]]
 
+/** Adds to one repo go one after another: two at once can race for a lock of the repo's own. */
+const adding = new Map<string, Promise<unknown>>()
+
 /** Writing subagents get a git worktree by default so parallel edits
- *  can't collide. Falls back to the parent cwd outside a git repo. */
-export async function worktreeFor(parentCwd: string, sessionTag: string, startPoint?: string): Promise<string | null> {
-  try {
-    await execFileP('git', ['-C', parentCwd, 'rev-parse', '--git-dir'])
-    const dir = join(homedir(), '.temp-code', 'worktrees', sessionTag)
+ *  can't collide. Falls back to the parent cwd outside a git repo.
+ *  `later`: answered once git made the branch and the folder, its files
+ *  written behind the answer (worktreeFill.ts); only for a folder a
+ *  harness starts in, which waits for them. */
+export async function worktreeFor(parentCwd: string, sessionTag: string, startPoint?: string, opts: { later?: boolean } = {}): Promise<string | null> {
+  const dir = join(homedir(), '.temp-code', 'worktrees', sessionTag)
+  const add = (adding.get(parentCwd) ?? Promise.resolve()).then(async () => {
     mkdirSync(join(homedir(), '.temp-code', 'worktrees'), { recursive: true })
-    await execFileP('git', ['-C', parentCwd, 'worktree', 'add', dir, '-b', `tc/${sessionTag}`, ...(startPoint ? [startPoint] : [])])
-    void sharePackages(parentCwd, dir)
-    return dir
+    if (opts.later) markWorktree(parentCwd, dir)
+    await execFileP('git', ['-C', parentCwd, 'worktree', 'add', ...(opts.later ? ['--no-checkout'] : []), dir, '-b', `tc/${sessionTag}`, ...(startPoint ? [startPoint] : [])])
+  })
+  const line = add.catch(() => {})
+  adding.set(parentCwd, line)
+  void line.then(() => adding.get(parentCwd) === line && adding.delete(parentCwd))
+  try {
+    await add
   } catch {
+    if (opts.later) await unmarkWorktree(dir).catch(() => {})
     return null
   }
+  if (opts.later) void fillWorktree(parentCwd, dir).catch(() => {})
+  else void sharePackages(parentCwd, dir)
+  return dir
 }
 
 /** Whether git itself says this folder is in no checkout. Any other failure (git missing, a folder it will not read) is
@@ -292,7 +307,7 @@ export async function readWorktreeFor(cwd: string, sessionTag: string): Promise<
  * when this checkout knows one, else the local branch. Never from whatever his checkout has out, whose unpushed
  * commits on a branch of his would ride its landing. Null: no project branch to cut it from.
  */
-export async function linkWorktreeFor(cwd: string, branch: string | null, sessionTag: string): Promise<string | null> {
+export async function linkWorktreeFor(cwd: string, branch: string | null, sessionTag: string, opts: { later?: boolean } = {}): Promise<string | null> {
   const name = branch ?? (await defaultBranchOf(cwd))
   if (!name) return null
   for (const ref of [`refs/remotes/origin/${name}`, `refs/heads/${name}`]) {
@@ -300,17 +315,17 @@ export async function linkWorktreeFor(cwd: string, branch: string | null, sessio
       () => true,
       () => false
     )
-    if (known) return worktreeFor(cwd, sessionTag, ref)
+    if (known) return worktreeFor(cwd, sessionTag, ref, opts)
   }
   return null
 }
 
 /** `linkWorktreeFor`, cut from what he picked for the thread (`session.create` `worktree`), else the project's branch. */
-export async function jobWorktree(cwd: string, branch: string | null, tag: string, pick?: { branch?: string; baseRef?: string }): Promise<string | null> {
+export async function jobWorktree(cwd: string, branch: string | null, tag: string, pick?: { branch?: string; baseRef?: string }, opts: { later?: boolean } = {}): Promise<string | null> {
   const plain = (ref: string) => ref.replace(/^origin\//, '')
-  const opened = pick?.branch ? await linkWorktreeFor(cwd, plain(pick.branch), tag) : null
-  if (opened || !pick?.baseRef) return opened ?? linkWorktreeFor(cwd, branch, tag)
-  const cut = await linkWorktreeFor(cwd, plain(pick.baseRef), tag)
+  const opened = pick?.branch ? await linkWorktreeFor(cwd, plain(pick.branch), tag, opts) : null
+  if (opened || !pick?.baseRef) return opened ?? linkWorktreeFor(cwd, branch, tag, opts)
+  const cut = await linkWorktreeFor(cwd, plain(pick.baseRef), tag, opts)
   if (!cut) throw new Error(`${NO_WORKTREE}: invalid reference: ${pick.baseRef}`)
   return cut
 }
@@ -732,8 +747,10 @@ export function prototypeLooksLines(child: SessionMeta, doc: LooksDoc | null | u
 
 /** Called by the registry when a child transitions out of running. Queues
  *  an automatic report to the parent (or the master, for a batch thread),
- *  and to the thread that started it, unless a wait already covers it. */
-export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, opts: { hold?: boolean } = {}): void {
+ *  and to the thread that started it, unless a wait already covers it.
+ *  `neverBegan`: why a start answered early never ran (sessions.ts
+ *  `startWentWrong`). */
+export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, opts: { hold?: boolean; neverBegan?: string } = {}): void {
   const targets = settleTargets(child)
   if (targets.length === 0 || awaited.has(child.id) || settleSuppressed(child)) return
   // Stopped on a usage limit or a cut turn the host resumes by itself: nothing for the parent to do while another
@@ -748,7 +765,9 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
   const question = asked ? `\n${asked}` : ''
   // A turn that ended in a failure says so: the reply's tail alone reads as a finished turn.
   const failure = reg.get(child.id)?.failure
-  const failed = failure
+  const failed = opts.neverBegan !== undefined
+    ? `It did not begin: ${opts.neverBegan} Its brief is on its thread and no harness took it.\n`
+    : failure
     ? `Its last turn failed: ${failure.summary}.${failure.resume?.state === 'spent' ? ` ${gaveUpReport(failure.resume)}` : ''}\n`
     : ''
   const reply = `${failed}${tail ? `Latest reply:\n${tail}` : '(no reply text)'}`
@@ -789,7 +808,7 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
         settle: true,
         fenced: fencedSession(child),
         text: statusOnlyReport({ ...child, name: named(parent, child) })
-      }, opts)
+      }, { hold: opts.hold })
       continue
     }
     // A code thread's words are material to a Work thread, as the job's are to a code thread: its report says so.
@@ -801,7 +820,7 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
       settle: true,
       fenced: fencedSession(child),
       text: `<subagent-report>\nAutomatic notification: ${what} settled with status ${child.status}.\n${task ? taskReport(task) : ''}${material}${body}${batchTimes(child, targetId)}\nUse check_agent for detail, send_to_agent to follow up. Continue your work accordingly — do not reply to this notification itself.\n</subagent-report>`
-    }, opts)
+    }, { hold: opts.hold })
   }
 }
 
@@ -1317,6 +1336,14 @@ export function resolveSpawnSpecs(
   return { resolved, rules, live, researchRoot }
 }
 
+/** The entries of a batch that did not start, by their place in the call, each with why. None started: the first
+ *  one's own error, as a single start's. */
+export function refusedEntries(outcomes: readonly PromiseSettledResult<unknown>[], specs: readonly Pick<ResolvedSpawn, 'title' | 'task' | 'provider' | 'agentType'>[]): { index: number; title: string; why: string }[] {
+  const failed = outcomes.flatMap((o, index) => (o.status === 'rejected' ? [{ index, err: o.reason as unknown }] : []))
+  if (failed.length && failed.length === outcomes.length) throw failed[0]!.err
+  return failed.map(({ index, err }) => ({ index, title: specs[index]!.title ?? taskTitle(specs[index]!), why: err instanceof Error ? err.message : String(err) }))
+}
+
 export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
   const parentNow = registry.get(parent.id) ?? parent
@@ -1385,16 +1412,16 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
     if (n === 1) return JSON.stringify({ ...told[0], ...placed, ...parallel, note: 'working on that host — use wait_for_agent to collect the result' })
     return JSON.stringify({ agents: told, ...placed, ...parallel, note: `${n} agents working on ${started[0]?.host} — wait_for_agent with agentIds and mode "any" collects them in completion order` })
   }
-  const stamp = Date.now() % 100000
-  const started: { agentId: string; title: string; cwd: string; findingsFile?: string; status?: string; floor?: string }[] = []
-  for (const [i, r] of resolved.entries()) {
+  // Two calls of one parent in one millisecond never share a tag.
+  const stamp = `${Date.now() % 100000}-${nanoid(4)}`
+  const reg = registry
+  type Started = { agentId: string; title: string; cwd: string; findingsFile?: string; status?: string; floor?: string }
+  const startOne = async (r: (typeof resolved)[number], i: number): Promise<Started> => {
     const writer = r.agentType === 'implementer' && !researchRoot
-    // Worktrees are added one after another: parallel `git worktree add`
-    // on one repo races for index.lock, and the tag carries the slot so
-    // a batch's entries never share a path.
+    // The tag carries the slot so a batch's entries never share a path.
     const cwd =
       (writer && r.useWorktree
-        ? await worktreeFor(parent.cwd, n > 1 ? `${parent.id}-${stamp}-${i}` : `${parent.id}-${stamp}`)
+        ? await worktreeFor(parent.cwd, n > 1 ? `${parent.id}-${stamp}-${i}` : `${parent.id}-${stamp}`, undefined, { later: true })
         : null) ?? parent.cwd
     const title = r.title ?? taskTitle({ ...r, task: r.asked })
     // Every explorer in a research tree gets a findings file the app
@@ -1402,11 +1429,11 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
     // truncated reply and a stopped run, and which the root synthesizes from.
     const childId = researchRoot ? nanoid(12) : undefined
     const anglePath = researchRoot
-      ? anglePathFor(registry.reportsRootFor(researchRoot), researchRoot.id, childId!, title)
+      ? anglePathFor(reg.reportsRootFor(researchRoot), researchRoot.id, childId!, title)
       : undefined
     // Children follow the parent's permission policy — the user granted it
     // once, and the fleet works under that grant.
-    const child = await registry.startWith(
+    const child = await reg.startWith(
       {
         ...(childId ? { id: childId } : {}),
         ...(anglePath ? { planPath: anglePath } : {}),
@@ -1424,23 +1451,28 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
         parentId: parent.id
       },
       anglePath ? `${r.task}\n\n${findingsContract(anglePath)}` : r.task,
-      { preamble: r.preamble, by: { kind: 'thread', sessionId: parent.id } }
+      { preamble: r.preamble, by: { kind: 'thread', sessionId: parent.id }, answerAt: 'stored' }
     )
     // An agent the spawner did not name gets a title written from its task;
     // the first line stands until it lands, and a rename before that wins.
-    if (!r.title) registry.titleFromTask(child.id, r.asked)
+    if (!r.title) reg.titleFromTask(child.id, r.asked)
     // The parent's minutes stand for the child until it has a list of its own.
-    if (r.minutes) etas()?.expect(registry.get(child.id) ?? child, r.minutes)
-    const queued = registry.get(child.id)?.status === 'queued' ? statusOf({ id: child.id, status: 'queued' }) : null
-    started.push({
+    if (r.minutes) etas()?.expect(reg.get(child.id) ?? child, r.minutes)
+    const queued = reg.get(child.id)?.status === 'queued' ? statusOf({ id: child.id, status: 'queued' }) : null
+    return {
       agentId: child.id,
       title: child.title,
       cwd,
       ...(anglePath ? { findingsFile: anglePath } : {}),
       ...(queued ? { status: queued } : {}),
       ...(r.floor ? { floor: `effort ${r.floor}` } : {})
-    })
+    }
   }
+  // A batch's agents start side by side, and each is answered for once its brief is on its thread: its harness boots
+  // behind the answer, and one that cannot start reports to this thread as any agent's settle does.
+  const outcomes = await Promise.allSettled(resolved.map(startOne))
+  const started = outcomes.flatMap((o) => (o.status === 'fulfilled' ? [o.value] : []))
+  const refused = refusedEntries(outcomes, resolved)
   const anyQueued = started.some((s) => s.status)
   // Live headroom rides every spawn result: the boot prompt's cap goes
   // stale when the user retunes mid-run, and a model told "at most 4"
@@ -1457,9 +1489,10 @@ export async function orchSpawnAgent(parent: SessionMeta, asked: SpawnAgentArgs)
   }
   return JSON.stringify({
     agents: started,
+    ...(refused.length ? { refused } : {}),
     ...placed,
     ...parallel,
-    note: `${n} agents ${anyQueued ? 'started (the ones marked queued start as slots free at this host\'s running cap)' : 'working'} — wait_for_agent with agentIds and mode "any" collects them in completion order`
+    note: `${started.length} agents ${anyQueued ? 'started (the ones marked queued start as slots free at this host\'s running cap)' : 'working'} — wait_for_agent with agentIds and mode "any" collects them in completion order`
   })
 }
 
@@ -1479,10 +1512,15 @@ export async function orchSendToAgent(
   if (!child) return refusedAgent(parent, agentId, 'write')
   // As his own composer sends: into a live turn by the tracked steer path (an id, the running command moved aside),
   // its <master-message> or <parent-message> wrap kept on a queued retry (deliver.ts).
-  // Sent only on the host's record that the harness took it; stopped while it booted, nothing went.
-  const kind = await deliverAsPerson(registry, child, message, { kind: 'thread', sessionId: parent.id }).catch((err: unknown) => (err instanceof Error && err.message.includes('not delivered') ? null : Promise.reject(err)))
-  if (!kind) return 'failed: the message was not delivered (the thread was stopped before its harness started); send it again'
-  return kind === 'queued' ? queuedNote(child.status === 'paused') : 'sent'
+  // Answered once it is on the thread, any refusal in the answer; one its harness then did not take is told to the
+  // sender as a report of its own (sentWords.ts).
+  const sent = await acceptAsPerson(registry, child, message, { kind: 'thread', sessionId: parent.id }).catch((err: unknown) => (err instanceof Error && err.message.includes('not delivered') ? null : Promise.reject(err)))
+  if (!sent) return 'failed: the message was not delivered (the thread was stopped before its harness started); send it again'
+  if (sent.kind === 'stored') {
+    registry.followWord({ id: nanoid(12), from: parent.id, to: child.id, title: named(parent, child), text: message }, sent.went)
+    return 'sent'
+  }
+  return sent.kind === 'queued' ? queuedNote(child.status === 'paused') : 'sent'
 }
 
 /** Where the child stands in its current task list, folded from its log

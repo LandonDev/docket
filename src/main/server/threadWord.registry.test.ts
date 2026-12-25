@@ -73,6 +73,8 @@ afterEach(async () => {
 })
 
 const heard = (id: string): string[] => sends.get(id) ?? []
+/** Its harness has had `n` messages: a start and a send answer before that. */
+const got = (id: string, n: number): Promise<void> => vi.waitFor(() => expect(heard(id).length).toBeGreaterThanOrEqual(n))
 const settle = (id: string): void => ctxs.get(id)!.emit({ type: 'status', status: 'idle' })
 const userRows = (id: string): string[] =>
   registry
@@ -90,6 +92,7 @@ async function master(title = 'Docket Philosophy'): Promise<string> {
 async function child(masterId: string, title = 'Expected times'): Promise<string> {
   const result = await appStartThread(registry, registry.get(masterId)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'build it', title })
   if (typeof result === 'string') throw new Error(result)
+  await got(result.threadId, 1)
   return result.threadId
 }
 
@@ -98,6 +101,7 @@ describe("a master's word to its batch thread", () => {
     const m = await master()
     const c = await child(m)
     expect(await orchSendToAgent(registry.get(m)!, c, 'Stop the review and land the tree as it stands.')).toBe('sent')
+    await got(c, 2)
     const said = heard(c)[1]!
     expect(said.startsWith(`<${MASTER_TAG} from="Docket Philosophy">\nStop the review and land the tree as it stands.\n</${MASTER_TAG}>\n`)).toBe(true)
     expect(said).toContain('Docket delivered it; no tool returned it.')
@@ -114,6 +118,7 @@ describe("a master's word to its batch thread", () => {
     const c = await child(m)
     settle(c)
     await orchSendToAgent(registry.get(m)!, c, 'Land it now.')
+    await got(c, 2)
     const said = heard(c)[1]!
     expect(said).toContain(`<${MASTER_TAG} from="Docket Philosophy">\nLand it now.\n</${MASTER_TAG}>`)
     expect(said).not.toContain('Answer it first')
@@ -163,9 +168,11 @@ describe("a parent's word to its subagent", () => {
     const m = await master()
     const c = await child(m, 'Build the board')
     const sub = JSON.parse(await orchSpawnAgent(registry.get(c)!, { task: 'read the logs', title: 'Logs', provider: 'claude', model: 'claude-opus-5-5', reasoning: 'high', agentType: 'explorer', useWorktree: false })) as { agentId: string }
+    await got(sub.agentId, 1)
     expect(heard(sub.agentId)[0]).not.toContain(MASTER_WORD_RULE)
     expect(heard(sub.agentId)[0]).not.toContain(`<${STARTER_TAG}`)
     await orchSendToAgent(registry.get(c)!, sub.agentId, 'Also read the gate log.')
+    await got(sub.agentId, 2)
     const said = heard(sub.agentId)[1]!
     expect(said.startsWith(`<${STARTER_TAG} from="Build the board">\nAlso read the gate log.\n</${STARTER_TAG}>\n`)).toBe(true)
     expect(said).toContain('The thread that started you wrote this to you.')
@@ -197,6 +204,7 @@ describe('a master on another host', () => {
       { caller, args: { threadType: 'implementation', provider: 'claude', firstMessage: 'from the box', title: 'Mac side', cwd: root, masterId: 'box-master', rules: DEFAULT_STANDING } },
       ctx
     )) as { sessionId: string }
+    await got(started.sessionId, 1)
     expect(heard(started.sessionId)[0]).toContain(MASTER_WORD_RULE)
     await svc.handle('thread.send', { caller: { ...caller, master: true }, args: { sessionId: started.sessionId, message: 'Land it now.' } }, ctx)
     // The master's row is not on this host, so the tag names no title.
@@ -207,6 +215,7 @@ describe('a master on another host', () => {
 
     const spawn = { provider: 'claude' as const, model: 'claude-sonnet-5-5', reasoning: 'medium' as const, context1m: false, agentType: 'explorer' as const, task: 'look around', title: 'Look', useWorktree: false, cwd: root }
     const sub = (await svc.handle('thread.spawn', { caller, args: spawn }, ctx)) as { sessionId: string }
+    await got(sub.sessionId, 1)
     await svc.handle('thread.send', { caller, args: { sessionId: sub.sessionId, message: 'Look at the tests too.' } }, ctx)
     expect(heard(sub.sessionId)[1]!.startsWith(`<${STARTER_TAG}>\nLook at the tests too.\n</${STARTER_TAG}>\n`)).toBe(true)
   })
@@ -218,6 +227,7 @@ describe('a master on another host', () => {
       { caller: { ...caller, master: true }, args: { threadType: 'implementation', provider: 'claude', firstMessage: 'from the box', title: 'Mac side', cwd: root, masterId: 'box-master', rules: DEFAULT_STANDING } },
       ctx
     )) as { sessionId: string }
+    await got(started.sessionId, 1)
     expect(registry.get(started.sessionId)?.status).toBe('running')
     expect(await svc.handle('thread.send', { caller: { ...caller, master: true }, args: { sessionId: started.sessionId, message: 'Stop reviewing and land.' } }, ctx)).toMatchObject({ ok: true, kind: 'steered' })
     expect(heard(started.sessionId)[1]!.startsWith(`<${MASTER_TAG}>\nStop reviewing and land.\n</${MASTER_TAG}>\n`)).toBe(true)
@@ -231,6 +241,7 @@ describe('a master on another host', () => {
       { caller: { ...caller, master: true }, args: { threadType: 'implementation', provider: 'claude', firstMessage: 'from the box', title: 'Mac side', cwd: root, masterId: 'box-master', rules: DEFAULT_STANDING } },
       ctx
     )) as { sessionId: string }
+    await got(started.sessionId, 1)
     // The thread here still names it as its master; its host says it is no master now.
     expect(registry.get(started.sessionId)?.masterId).toBe('box-master')
     await svc.handle('thread.send', { caller: { ...caller, master: false }, args: { sessionId: started.sessionId, message: 'Land it now.' } }, ctx)

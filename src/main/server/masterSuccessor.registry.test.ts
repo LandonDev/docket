@@ -211,6 +211,7 @@ describe('a successor master', () => {
     const made = registry.get(result.threadId)!
     expect(made).toMatchObject({ isMaster: true, title: 'Update 40 Master', masterId: null, startedBy: old })
     expect(firstUser(made.id)!.attachments?.map((a) => a.sessionId)).toEqual([old])
+    await vi.waitFor(() => expect(sends.has(made.id)).toBe(true))
     expect(sends.get(made.id)![0]).toContain('handed this work to you')
     // The kickoff the harness read carries the rules the new master holds.
     expect(sends.get(made.id)![0]).toContain('"Fable plans, Opus builds."')

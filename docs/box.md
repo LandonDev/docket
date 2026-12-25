@@ -544,7 +544,7 @@ lists a foreground command as a task only about 3 s in (a call that
 waited on an approval counts from the moment the turn runs again). Each
 call is asked once. A master's or a parent's message into its thread's live
 turn goes the same way (`send_to_agent`, a far host's `thread.send`, through
-deliver.ts `deliverAsPerson`): a steer id, its `<master-message>` or
+deliver.ts `acceptAsPerson`): a steer id, its `<master-message>` or
 `<parent-message>` wrap, kept on a queued retry and on Send now, and the
 move; it never counts as his steer, so it settles no card of his. The order
 matters twice:

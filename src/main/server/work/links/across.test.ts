@@ -111,8 +111,12 @@ async function setup(linkedToo = true) {
   const codeThread = await registry.startWith({ threadType: 'chat', workspaceId: code.id }, 'mind the code')
   return { job, code, other, project, workThread, codeThread }
 }
-const start = (callerId: string, over: Record<string, unknown>) =>
-  appStartThread(registry, registry.get(callerId)!, { threadType: 'chat', provider: 'claude', firstMessage: 'over to you', ...over } as never)
+/** A start, and its harness with the brief where it runs here: the answer comes before that. */
+const start = async (callerId: string, over: Record<string, unknown>) => {
+  const answer = await appStartThread(registry, registry.get(callerId)!, { threadType: 'chat', provider: 'claude', firstMessage: 'over to you', ...over } as never)
+  if (typeof answer === 'object') await vi.waitFor(() => expect(registry.get(answer.threadId)?.status).not.toBe('starting'))
+  return answer
+}
 
 /** What each start to another computer sent, with no such computer behind it. */
 function farStarts() {

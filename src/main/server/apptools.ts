@@ -1677,7 +1677,8 @@ async function startThread(
             }))
           : undefined,
         // The starter wrote the first message, not the owner.
-        by: { kind: 'thread', sessionId: caller.id }
+        by: { kind: 'thread', sessionId: caller.id },
+        answerAt: 'stored'
       }
     )
   } catch (err) {
@@ -1906,7 +1907,8 @@ async function startAcrossNow(
       args.firstMessage,
       {
         attachments: seeds.length ? seeds.map((s) => ({ path: `thread:${s!.id}`, name: s!.title, kind: 'thread' as const, sessionId: s!.id })) : undefined,
-        by: { kind: 'thread', sessionId: caller.id }
+        by: { kind: 'thread', sessionId: caller.id },
+        answerAt: 'stored'
       }
     )
   } catch (err) {

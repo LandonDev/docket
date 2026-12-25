@@ -98,6 +98,11 @@ afterEach(async () => {
 const firstUser = (id: string): (AgentEvent & { type: 'user-text' }) | undefined =>
   registry.eventsAfter(id, 0).map((r) => r.event).find((e): e is AgentEvent & { type: 'user-text' } => e.type === 'user-text')
 const harnessText = (id: string, n = 0): string => sends.get(id)?.[n] ?? ''
+/** Its harness has its brief: a start answers before that. A codex one is not mocked here, one held in line has none. */
+const briefed = (id: string): Promise<void> => vi.waitFor(() => {
+  const meta = registry.get(id)
+  if (meta?.status === 'starting' && meta.provider === 'claude' && !sends.has(id)) throw new Error('not briefed yet')
+})
 const settle = (id: string): void => ctxs.get(id)!.emit({ type: 'status', status: 'idle' })
 
 /** A master with its first turn behind it. */
@@ -111,6 +116,7 @@ async function master(title = 'Master'): Promise<string> {
 async function start(callerId: string, args: Partial<Parameters<typeof appStartThread>[2]> = {}): Promise<{ threadId: string; recipe?: string }> {
   const result = await appStartThread(registry, registry.get(callerId)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'build it', title: 'Child', ...args })
   if (typeof result === 'string') throw new Error(result)
+  await briefed(result.threadId)
   return result
 }
 
@@ -266,18 +272,22 @@ describe('every start path carries the rules', () => {
     const child = (await start(m)).threadId
     store.updateSession(child, { permission: 'auto' })
     const sub = JSON.parse(await orchSpawnAgent(registry.get(child)!, { task: 'Look around', useWorktree: false, model: 'claude-sonnet-5-5' })) as { agentId: string }
+    await briefed(sub.agentId)
     expect(harnessText(sub.agentId)).toContain('- Use Kobra.')
     // The spawner's opt-out is of the project's rules: the master's still ride, under their own heading.
     const bare = JSON.parse(await orchSpawnAgent(registry.get(child)!, { task: 'Bare errand', useWorktree: false, model: 'claude-sonnet-5-5', preamble: false })) as { agentId: string }
+    await briefed(bare.agentId)
     expect(harnessText(bare.agentId)).not.toContain('Never touch prod.')
     expect(harnessText(bare.agentId)).toContain('- Use Kobra.')
     // A child of that bare subagent follows it: no project rules for a parent that opened without them.
     store.updateSession(bare.agentId, { permission: 'auto' })
     const under = JSON.parse(await orchSpawnAgent(registry.get(bare.agentId)!, { task: 'Under the bare one', useWorktree: false, model: 'claude-sonnet-5-5' })) as { agentId: string }
+    await briefed(under.agentId)
     expect(harnessText(under.agentId)).not.toContain('Never touch prod.')
     expect(harnessText(under.agentId)).toContain('- Use Kobra.')
     store.updateSession(m, { permission: 'auto' })
     const own = JSON.parse(await orchSpawnAgent(registry.get(m)!, { task: 'Check a thing', useWorktree: false, model: 'claude-sonnet-5-5' })) as { agentId: string }
+    await briefed(own.agentId)
     expect(harnessText(own.agentId)).toContain('- Use Kobra.')
   })
 
@@ -501,6 +511,7 @@ describe('a master on another host', () => {
       { caller, args: { threadType: 'implementation', provider: 'claude', firstMessage: 'from the box', title: 'Mac side', cwd: root, masterId: 'box-master', rules } },
       ctx
     )) as { sessionId: string }
+    await briefed(started.sessionId)
     const seen = harnessText(started.sessionId)
     expect(seen).toContain(STANDING_HEADING)
     expect(seen).toContain('- Use Kobra.')
@@ -519,9 +530,11 @@ describe('a master on another host', () => {
     const rules = { ...DEFAULT_STANDING, lines: ['Use Kobra.'] }
     const spawn = { provider: 'claude' as const, model: 'claude-sonnet-5-5', reasoning: 'medium' as const, context1m: false, agentType: 'explorer' as const, task: 'look around', title: 'Look', useWorktree: false, cwd: root }
     const child = (await svc.handle('thread.spawn', { caller, args: { ...spawn, rules } }, ctx)) as { sessionId: string }
+    await briefed(child.sessionId)
     expect(harnessText(child.sessionId)).toContain(STANDING_HEADING)
     expect(harnessText(child.sessionId)).toContain('- Use Kobra.')
     const plain = (await svc.handle('thread.spawn', { caller, args: spawn }, ctx)) as { sessionId: string }
+    await briefed(plain.sessionId)
     expect(harnessText(plain.sessionId)).not.toContain(STANDING_HEADING)
   })
 
@@ -573,6 +586,7 @@ describe('a master on another host', () => {
     const svc = far({ shared: true })
     const rules = { ...DEFAULT_STANDING, ask: 'interview' as const }
     const started = (await svc.handle('thread.start', { caller, args: { threadType: 'implementation', provider: 'claude', firstMessage: 'build', title: 'Mac side', cwd: root, masterId: 'box-master', rules } }, ctx)) as { sessionId: string }
+    await briefed(started.sessionId)
     const id = started.sessionId
     // It asks under interview: the master's host says so, and the card is his.
     ctxs.get(id)!.emit({ type: 'question-request', requestId: 'q1', questions: [{ question: 'Tabs or spaces?', options: [{ label: 'Tabs' }, { label: 'Spaces (Recommended)' }] }] } as AgentEvent)
@@ -661,6 +675,7 @@ describe('a master on another host', () => {
     const svc = far()
     const hosts = { ...DEFAULT_STANDING, lines: ['From the box.'] }
     const started = (await svc.handle('thread.start', { caller, args: { threadType: 'chat', provider: 'claude', firstMessage: 'go', title: 'Mac side', cwd: root, masterId: 'box-master', rules: hosts } }, ctx)) as { sessionId: string }
+    await briefed(started.sessionId)
     settle(started.sessionId)
     const windows = { ...DEFAULT_STANDING, lines: ['From a window.'] }
     const added = await registry.create({ projectId, provider: 'claude', title: 'Added', masterId: 'box-master', masterRules: windows })
