@@ -139,7 +139,7 @@ async function work(provider: string, title: string, message: string, decide: (w
   const { id } = await registry.create({ provider: provider as 'claude', model: MODELS[provider], reasoning: 'high', agentType: 'implementer', permission: 'auto', cwd, threadType: 'chat', parentId: null, title: `${title} on ${provider}` })
   if (open) {
     await registry.send(id, 'Say hello in one word. More comes after.')
-    for (const until = Date.now() + 120_000; registry.get(id)!.status !== 'idle'; await sleep(200)) if (Date.now() > until) throw new Error(`${title} on ${provider} never rested`)
+    for (const until = Date.now() + 120_000; registry.get(id)!.status !== 'idle'; await sleep(200)) if (Date.now() > until || registry.get(id)!.status === 'failed') throw new Error(`${title} on ${provider} never rested`)
     await open()
   }
   await registry.send(id, message)
@@ -164,6 +164,9 @@ async function work(provider: string, title: string, message: string, decide: (w
     woke: rows.flatMap((r) => (r.event.type === 'agent-report' && r.event.agentId === 'servers' ? [r.event.status] : [])),
     said: rows.flatMap((r) => (r.event.type === 'assistant-text' && !r.event.delta ? [r.event.text] : [])).join('\n')
   }
+  // a thread that never ran breaks no rule either: that is no proof
+  const failed = rows.flatMap((r) => (r.event.type === 'error' ? [r.event.message] : []))
+  if (failed.length) throw new Error(`${title} on ${provider} failed: ${failed.join('; ')}`)
   if (OUT) writeFileSync(join(OUT, `${provider}-${title}.json`), JSON.stringify({ ...told, types: [...new Set(rows.map((r) => r.event.type))] }, null, 2))
   return told
 }
@@ -186,9 +189,12 @@ beforeAll(async () => {
   process.env.CLAUDE_CONFIG_DIR = join(root, 'claude')
   for (const key of Object.keys(process.env)) if (/_(KEY|TOKEN|SECRET)(_|$)/.test(key) && !key.startsWith('ANTHROPIC_')) delete process.env[key]
   const muse = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'muse/auth.json')
+  // where an agent app installs itself, and Docket looks for it
+  const bin = join(homedir(), '.local/bin')
   const home = (process.env.HOME = join(root, 'home'))
   Object.assign(process.env, { XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), XDG_STATE_HOME: join(home, '.local/state'), XDG_CACHE_HOME: join(home, '.cache'), CODEX_HOME: join(home, '.codex') })
-  mkdirSync(join(home, '.config/muse'), { recursive: true })
+  for (const d of ['.config/muse', '.local']) mkdirSync(join(home, d), { recursive: true })
+  if (existsSync(bin)) symlinkSync(bin, join(home, '.local/bin'))
   if (LIVE.includes('muse')) symlinkSync(muse, join(home, '.config/muse/auth.json'))
   delete process.env.SSH_AUTH_SOCK
   const app = join(root, 'app')
