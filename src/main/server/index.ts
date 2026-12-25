@@ -6559,9 +6559,17 @@ export async function startServer(
       }
     }
 
+    /** What a handler threw, answered. */
+    const refuse = (req: ClientRequest, sendFrame: (frame: ServerFrame) => void, err: unknown): void => sendFrame({ id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) })
     /** One request, answered through `sendFrame`: the socket's own, or a
      *  bulk request's capture (captureAnswer). Pushes a handler makes go to
-     *  the socket either way. */
+     *  the socket either way.
+     *
+     *  Its way is three functions, each handing on what it does not answer, for
+     *  the typecheck alone: every `if (req.method === …) return` narrows the
+     *  union of all requests, and every later `req` walks back through them.
+     *  In one function that was 64 of the 81 s of the main process's check. A
+     *  function's own `req` starts from the whole union again. */
     const serve = async (req: ClientRequest, sendFrame: (frame: ServerFrame) => void): Promise<void> => {
       try {
         // A pull marks the socket as another host's main process: it hears
@@ -7035,6 +7043,13 @@ export async function startServer(
           const worked = await (work ?? (await workUp)).handle(req, acting(), { signal: workSocket.signal, send: sendFrame, peer: peerCalls.environmentOf(connection) ?? (peerEndpointSocket ? null : undefined) })
           if (worked.handled) return sendFrame({ id: req.id, ok: true, result: worked.result })
         }
+        return serveShared(req, sendFrame)
+      } catch (err) {
+        refuse(req, sendFrame, err)
+      }
+    }
+    const serveShared = async (req: ClientRequest, sendFrame: (frame: ServerFrame) => void): Promise<void> => {
+      try {
         const planned = handleProjectPlan(req, projectPlans)
         if (planned.handled) return sendFrame({ id: req.id, ok: true, result: planned.result })
         if (req.method === 'batch.summarize') {
@@ -7196,6 +7211,13 @@ export async function startServer(
         // A review seat is the engine's: no shell, tool or computer steers, stops or archives it; his press may.
         const seatRefused = seatDoorRefusal(req.method, (req as { params?: unknown }).params, () => needClearRefusal(principal, { desktop: hasDesktop(), peer: peerCalls.environmentOf(connection) !== null }))
         if (seatRefused) throw new Error(seatRefused)
+        return answer(req, sendFrame)
+      } catch (err) {
+        refuse(req, sendFrame, err)
+      }
+    }
+    const answer = async (req: ClientRequest, sendFrame: (frame: ServerFrame) => void): Promise<void> => {
+      try {
         switch (req.method) {
           case 'catalog.get':
             if (req.params?.refresh) {
@@ -9354,11 +9376,7 @@ export async function startServer(
           }
         }
       } catch (err) {
-        sendFrame({
-          id: req.id,
-          ok: false,
-          error: err instanceof Error ? err.message : String(err)
-        })
+        refuse(req, sendFrame, err)
       }
     }
 
