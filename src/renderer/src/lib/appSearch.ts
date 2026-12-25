@@ -301,6 +301,9 @@ export function searchConversationTitles(
   return hits.sort(byScoreThenRecency);
 }
 
+/** One hit a thread: its first matching block, with the thread's other matching blocks counted in `more`, as the merge
+ *  folds messages (foldMessageHits). This runs on every key and a short word is in nearly every block, so a snippet is
+ *  cut for the block shown alone. */
 export function searchSessionMessages(
   sessions: Array<{
     id: string;
@@ -316,26 +319,30 @@ export function searchSessionMessages(
   if (!needle) return [];
   const hits: MessageHit[] = [];
   for (const session of sessions) {
-    const title = sessionDisplayTitle(session.title, session.harness);
+    let first: Block | null = null;
+    let more = -1;
     for (const block of session.blocks) {
       if (!isSearchableRole(block.role)) continue;
-      const text = blockSearchText(block);
-      if (!text.toLowerCase().includes(needle)) continue;
-      hits.push({
-        id: `message:${session.id}:${block.id}`,
-        kind: "message",
-        sessionId: session.id,
-        cwd: session.cwd,
-        harness: session.harness,
-        title,
-        updatedAt: session.updatedAt,
-        blockId: block.id,
-        seq: block.seq,
-        role: block.role,
-        preview: snippetAround(plainSnippet(text), query),
-        score: 20 + recencyBonus(session.updatedAt),
-      });
+      if (!blockSearchText(block).toLowerCase().includes(needle)) continue;
+      first ??= block;
+      more++;
     }
+    if (!first) continue;
+    hits.push({
+      id: `message:${session.id}:${first.id}`,
+      kind: "message",
+      sessionId: session.id,
+      cwd: session.cwd,
+      harness: session.harness,
+      title: sessionDisplayTitle(session.title, session.harness),
+      updatedAt: session.updatedAt,
+      blockId: first.id,
+      seq: first.seq,
+      role: first.role,
+      preview: snippetAround(plainSnippet(blockSearchText(first)), query),
+      score: 20 + recencyBonus(session.updatedAt),
+      ...(more > 0 ? { more } : {}),
+    });
   }
   return hits.sort(byScoreThenRecency);
 }

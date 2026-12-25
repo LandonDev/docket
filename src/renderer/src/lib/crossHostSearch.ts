@@ -432,7 +432,7 @@ export function foldMessageHits(hits: AppSearchHit[]): AppSearchHit[] {
   const counts = new Map<string, number>();
   const keyOf = (hit: MessageHit) => `${hit.host ?? ""}:${hit.sessionId}`;
   for (const hit of hits) {
-    if (hit.kind === "message") counts.set(keyOf(hit), (counts.get(keyOf(hit)) ?? 0) + 1);
+    if (hit.kind === "message") counts.set(keyOf(hit), (counts.get(keyOf(hit)) ?? 0) + 1 + (hit.more ?? 0));
   }
   const out: AppSearchHit[] = [];
   const emitted = new Set<string>();
