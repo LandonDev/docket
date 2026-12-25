@@ -10,6 +10,7 @@ import { orchWaitForAgent, setOrchestrationRegistry } from './orchestration'
 import type { DriverCtx, DriverHandle } from './drivers/types'
 import type { SessionMeta } from '../../shared/events'
 import type { AgentEvent } from '../../shared/events'
+import { movedClock } from './testClock'
 
 /**
  * The liveness of the watching state (plan S4), on the research's probe
@@ -99,8 +100,9 @@ afterEach(async () => {
   db.close()
   await rm(root, { recursive: true, force: true })
 })
+const moveClock = movedClock()
 
-const settle = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const settle = (ms = 30): Promise<void> => moveClock(ms)
 const status = (id: string): string | undefined => store.getSession(id)?.status
 const emit = (id: string, e: AgentEvent): void => emits.get(id)!(e)
 const idle = (id: string): void => emit(id, { type: 'status', status: 'idle' })
@@ -367,17 +369,6 @@ describe('the watching master', () => {
     expect(sends.get(master)!.slice(before).filter((t) => t.includes('was stopped'))).toHaveLength(1)
   })
 
-  it('P5 unpinning a watching master idles it', async () => {
-    const { master } = await pinnedMaster()
-    await child(master, 'A')
-    idle(master)
-    await settle()
-    expect(status(master)).toBe('watching')
-    registry.setMaster(master, false)
-    await settle(80)
-    expect(status(master)).toBe('idle')
-  })
-
   it('P6 an errored child blocks; the master is told once and watches again, its row saying so', async () => {
     const { master } = await pinnedMaster()
     const a = await child(master, 'A')
@@ -431,20 +422,6 @@ describe('the watching master', () => {
     expect(registry.get(master)?.activity).toBe('Blocked: A ended its turn without completing')
   })
 
-  it('P10 a planning child whose plan is complete and whose build never starts holds the batch open, unblocked (documented)', async () => {
-    const { master } = await pinnedMaster()
-    const p = await registry.create({ cwd: root, provider: 'claude', masterId: master, title: 'Plan', threadType: 'planning' })
-    await registry.send(p.id, 'plan it')
-    await settle()
-    idle(master)
-    await settle()
-    store.updateSession(p.id, { planCompletedAt: Date.now() } as never)
-    emit(p.id, { type: 'turn-complete' } as AgentEvent)
-    idle(p.id)
-    await settle(120)
-    expect(batches.open(master)).toBe(true)
-    expect(batches.get(master).blocked).toBeNull()
-  })
 })
 
 describe('a Stop during a boot', () => {

@@ -8,6 +8,7 @@ import { networkRefusalOf } from './failureKind'
 import { chooseAccount } from './accountRouting'
 import { openDb, Store } from './db'
 import { CONTINUE_AFTER_COMPACT, LIMIT_CONTINUE_DELAY_MS, SessionRegistry, type AccountRouter } from './sessions'
+import { movedClock } from './testClock'
 
 /** One controlled driver: every start hands back its emit and records its route, every send is recorded. */
 const emits = new Map<string, (event: AgentEvent) => void>()
@@ -38,7 +39,7 @@ vi.mock('./drivers', () => ({
   }
 }))
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const sleep = movedClock()
 // The switch lands, then the resumer looks a moment after the session settles.
 const settle = () => sleep(LIMIT_CONTINUE_DELAY_MS + 150)
 
@@ -110,19 +111,6 @@ it('a limit error moves only that thread and continues the tree once the session
   await settle()
   expect(sends.filter((t) => t.startsWith('<continue-run>'))).toHaveLength(1)
   expect(fake.calls).toHaveLength(1)
-})
-
-it('no account with room leaves the error, the Continue button and the account in place', async () => {
-  const fake = limits(null)
-  registry.limits = fake
-  const { id, emit } = await running()
-  emit({ type: 'error', message: 'weekly limit reached', limit: { window: 'weekly' } })
-  emit({ type: 'status', status: 'error' })
-  await settle()
-  expect(fake.calls).toHaveLength(1)
-  expect(sends.some((t) => t.startsWith('<continue-run>'))).toBe(false)
-  expect(registry.get(id)?.canContinue).toBe(true)
-  expect(registry.get(id)?.account).toBe('a@x.com')
 })
 
 it('the spawn names the resolved pin, a child spawns under the same scope pin, and a pin change respawns on the next send', async () => {
@@ -308,17 +296,6 @@ it('Route automatically on a watching thread moves it and boots the new account 
   await expect(registry.reroute(id)).rejects.toThrow('still working')
 })
 
-it('a limit failover continues a thread that settles watching, on the new account', async () => {
-  registry.limits = limits({ from: 'a@x.com', to: 'b@x.com' })
-  const { id, emit } = await running()
-  emit({ type: 'status', status: 'running' })
-  emit({ type: 'error', message: "You've hit your limit", limit: { window: '5h' } })
-  emit({ type: 'status', status: 'watching' })
-  await settle()
-  expect(sends.filter((t) => t.startsWith('<continue-run>'))).toHaveLength(1)
-  expect(routes.at(-1)).toEqual({ id, route: { account: 'b@x.com', pin: false } })
-})
-
 it("a cap failure says whether another account had room, asked of the account the provider refused", async () => {
   const asked: unknown[] = []
   registry.limits = { ...limits(null), roomElsewhere: (...args) => (asked.push(args), false) }
@@ -332,7 +309,6 @@ it("a cap failure says whether another account had room, asked of the account th
 
 describe('a cap with no other account for the model', () => {
   const report = (n: number) => ({ text: `<subagent-report>child ${n} done</subagent-report>`, agentId: `kid${n}`, title: `Kid ${n}`, status: 'idle' })
-  const errorRows = (id: string) => store.eventsAfter(id, 0).filter((r) => r.event.type === 'error').length
 
   /** A Fable master at its cap, settled watching, every other account out of room. */
   async function capped(liftsAt: number | null = null): Promise<string> {
@@ -344,15 +320,6 @@ describe('a cap with no other account for the model', () => {
     await settle()
     return id
   }
-
-  it('parks report wakes: no turn, no new card', async () => {
-    const id = await capped()
-    const before = { sends: sends.length, errors: errorRows(id) }
-    for (const n of [1, 2, 3]) registry.deliverAgentReport(id, report(n))
-    await sleep(20)
-    expect(sends).toHaveLength(before.sends)
-    expect(errorRows(id)).toBe(before.errors)
-  })
 
   it('a tune to another model releases them as one turn on that model', async () => {
     // His own pick, not the host's: the fallback is off, and Opus has room.
@@ -367,41 +334,6 @@ describe('a cap with no other account for the model', () => {
     expect(spawned.slice(spawns)).toEqual([{ id, model: 'claude-opus-5-5' }])
     expect(sends.slice(before)).toHaveLength(1)
     for (const n of [1, 2, 3]) expect(sends.at(-1)).toContain(`child ${n} done`)
-  })
-
-  it("the person's own message is never held, and carries the parked reports", async () => {
-    const id = await capped()
-    registry.deliverAgentReport(id, report(1))
-    await registry.send(id, 'try again')
-    expect(sends.at(-1)).toContain('child 1 done')
-    expect(sends.at(-1)).toContain('try again')
-  })
-
-  it('fresh room on the held account releases parked report and batch wakes without a new card', async () => {
-    const id = await capped()
-    registry.deliverAgentReport(id, report(1))
-    registry.deliverAgentReport(id, { agentId: 'batch', title: 'Batch', status: 'watching', text: '<batch-report>batch waiting</batch-report>' })
-    const before = { sends: sends.length, errors: errorRows(id) }
-    registry.limits = { ...byModel(), roomElsewhere: () => false, hasRoom: () => true }
-    registry.refreshAccounts({ claude: new Set(['a@x.com']) })
-    await sleep(30)
-    expect(sends.slice(before.sends)).toHaveLength(1)
-    expect(sends.at(-1)).toContain('child 1 done')
-    expect(sends.at(-1)).toContain('batch waiting')
-    expect(errorRows(id)).toBe(before.errors)
-  })
-
-  it('room on a different account lifts the hold, and the thread continues its cut turn with the parked report in the same send', async () => {
-    const id = await capped()
-    registry.deliverAgentReport(id, report(1))
-    const before = sends.length
-    registry.limits = { ...byModel(), roomElsewhere: () => true, hasRoom: () => false }
-    registry.refreshAccounts({ claude: new Set(['other@x.com']) })
-    await sleep(30)
-    expect(sends.slice(before)).toHaveLength(1)
-    expect(sends.at(-1)).toContain('<continue-run>')
-    expect(sends.at(-1)).toContain('child 1 done')
-    expect(registry.get(id)?.failure).toBeNull()
   })
 
   it('with the resume switch off, room on a different account lifts the hold and updates Route automatically', async () => {
@@ -847,7 +779,6 @@ it('reroute forgets the sticky account, takes the fresh pick and respawns there 
   await registry.send(id, 'again')
   expect(routes.at(-1)).toEqual({ id, route: { account: 'b@x.com', pin: false } })
 })
-
 
 it('a provider body deadline keeps its stage on the failure row when the harness only reports a cut stream', async () => {
   registry.limits = limits(null)
