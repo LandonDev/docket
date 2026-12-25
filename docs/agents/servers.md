@@ -144,8 +144,14 @@ scripts/box/apply.sh --from 86 --through 86
 ```
 
 It is `86-docket-servers.sh` as root on the box. It may run again at any time: it never restarts a service that runs.
-Not proved until he runs it: the unit's fences around the live process, since no thread is root. The stage ends by
-checking the socket's and the folder's modes, and that `agents` cannot read the folder.
+The stage ends by checking the socket's and the folder's modes, and that `agents` cannot read the folder.
+
+Run as root on a scratch Ubuntu 24.04 machine on 2026-12-25, twice: the second run changed nothing. From inside the unit
+`/srv`, `/home` and `/root` are refused and all but its own folder is read-only; as `agents`, the folder, the
+process's memory and its signals are refused and the socket opens. A newer release waited while a terminal was open and
+was in place 19 s after it closed. The keys signed in after a restart, a SIGKILL and a reboot. A server only OpenSSH can
+speak to is one or two `ssh` processes, and the unit allows 64: some 25 such servers at once is the most, untried. Not
+tried: `apply.sh` against that machine, and the live box.
 
 **What cannot end it.** box-update restarts `temp-code.service` alone. The process guard reads only processes of its own
 user, and there those that carry a thread's mark: on the box the service has another user, elsewhere Docket starts it
@@ -169,8 +175,9 @@ service.ts), so a newer Docket drives an older service.
 - Raise `SERVICE_PROTOCOL` only when a frame changes its meaning, and keep `SERVICE_PROTOCOL_MIN` at least two
   published releases back. A new method, field or push needs no raise: name it in `SERVICE_FEATURES`.
 - **A full update of a PC ends its sessions.** Windows cannot replace a program that runs, so the installer stops the
-  service first. A code-only update does not. On a Mac the update ends the service too: ShipIt waits for the bundle's
-  running programs to end, and no Mac has proved it would not wait on this one ("3. Host side").
+  service first. A code-only update does not. On a Mac the update ends the service too: ShipIt lists every running
+  program of the bundle, this one among them, and waits for each to end; one that comes up while it installs stops the
+  install (read in its source, not run). So the service cannot live through it.
 - A server with `tmux` can keep a terminal through anything (`tmux: true` at open): the service attaches to it again.
 
 ## Trust: what holds, and what does not
@@ -380,8 +387,10 @@ it, so a thread's shell reaches none of them on Docket's own port.
 - **A command** has no terminal and finds the end of its input at once. Its two outputs are kept in the order they came;
   `servers.run.output {only}` reads one. The last 4 MiB stay, 256 MiB over all. A flood is read as it comes and
   grows nothing. A watcher asks with `waitMs` and is answered as soon as there is more: that is the live copy.
-- **Stop** sends TERM, KILL after 2 s, and closes the channel after 4. A server that takes no signals (an sshd before
-  7.9, some appliances) leaves the command running with nobody reading it.
+- **Stop** sends TERM, KILL after 2 s, and closes the channel after 4. An sshd before 7.9 passes no signal on, so there
+  the command names its process as it begins and Stop ends that process and its group with a second command (`PidLine`,
+  runs.ts; proved on OpenSSH 7.8). Where nothing says it ended, a program of another user or one in a session of its own,
+  the row, the console and the thread are told it may still run (`MAY_RUN`).
 - **The folder a command starts in** (`folder`, else the server's `startIn`) is a `cd` before it, quoted for the shell
   there: sh, bash, zsh and fish alike, or Windows' cmd or PowerShell (`engine/quote.ts`).
 - **What a server is** (`facts`) is read at its first connection and once a day.
@@ -679,8 +688,8 @@ Otherwise the store says that what it kept no longer opens, and takes new keys b
   Docket carries; one that comes back the same is not ended again. On the box Docket ends none by itself: the service
   goes when root has put other code in its file. When it dies, Docket has it back in under half a second (the fake).
 - **A full update of the app ends the service** on a Mac and on Windows (`endForInstall`, called by update.ts). Squirrel
-  is known to wait for the bundle's running programs; whether it would wait on this one was not tried on a Mac. Until
-  17 proves it need not, an update there ends open sessions.
+  waits for the bundle's running programs, and by its source for this one too ("Updates"). A server with `tmux` keeps
+  its terminals through it.
 
 **For the parts after it:**
 
@@ -759,7 +768,11 @@ real address shows first. The service alone reads one thing from a title or an O
 Section 15 has the numbers. An open terminal shows 35 ms after its press. The window holds 19 MB with one shown, 265 MB
 just after thirty were looked at and 19 MB a minute later.
 
-**tmux** was proved with a stand-in: the box has none. A session is joined again with `reconnect` while someone looks.
+**tmux** was proved with the real one, 3.4, through a cut line, a minute of silence, a restart and a SIGKILL of the
+service: the same shell each time, joined again with `reconnect` while someone looks, its lines above there once. Docket's
+sessions stand on a tmux server of their own (`tmux -L docket`), so his config and sessions are left alone. Limits: output
+faster than tmux draws keeps part of its lines above until the session is joined again; in `less` and `vim` the wheel
+scrolls the terminal; no folder is told, so "Files here" opens the login's home.
 
 #### The far leg
 
