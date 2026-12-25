@@ -6,7 +6,7 @@ import { claudeTaskPaths, keepPath, keptCall } from './runFiles'
 import { RunOutputs } from './runOutput'
 import { RunWatch, UNSEEN, defaultTempRoots, readableFor, type RunSource } from './runWatch'
 import type { SessionRegistry } from './sessions'
-import { handles, lookChecked, openChecked, readTailChecked, type FileLook, type TaskLogDeps } from './taskLog'
+import { handles, lookChecked, openChecked, readTailChecked, readTaskLog, type FileLook, type TaskLogDeps } from './taskLog'
 
 /**
  * What a thread runs, joined to the host (docs/agents/background-work-and-watching.md
@@ -23,7 +23,7 @@ export interface RunWiringDeps {
   registry: Pick<
     SessionRegistry,
     'liveRuns' | 'runTick' | 'runsChanged' | 'taskOfCall' | 'namesCallTasks' | 'get' | 'lastEvents' | 'onEvent' | 'onRemoved'
-  > & { runOutput: SessionRegistry['runOutput']; runsMoved: SessionRegistry['runsMoved']; runLifeOf: SessionRegistry['runLifeOf'] }
+  > & { runOutput: SessionRegistry['runOutput']; runsMoved: SessionRegistry['runsMoved']; runLifeOf: SessionRegistry['runLifeOf']; taskTail: SessionRegistry['taskTail'] }
   /** A thread's stored row: its folder and its harness's session id. */
   row: (sessionId: string) => Pick<SessionMeta, 'cwd' | 'nativeId'> | null
   /** The file the harness writes a task's own output to, in the thread's own output folder (runFiles.ts
@@ -199,6 +199,13 @@ export function wireRuns(deps: RunWiringDeps): { runWatch: RunWatch; runOutputs:
       for (const r of registry.lastEvents(sessionId, 5_000)) if (r.event.type === 'tool-result' && r.event.callId === callId) output = r.event.output
       return output
     }
+  }
+  // The end of a task's output for the result of a wait it ended (waitEnd.ts): read as its console opens it, with the
+  // command the caller knows (mid-turn the list has none).
+  registry.taskTail = async (sessionId, task) => {
+    const log = await readTaskLog({ ...taskLogDeps, task: () => task }, sessionId, task.id, undefined, 'first')
+    // With no file to read, the transcript has only the receipt the call returned when the task began.
+    return log.source === 'transcript' ? '' : log.data
   }
   return { runWatch, runOutputs, taskLogDeps }
 }

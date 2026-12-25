@@ -10,6 +10,7 @@ const {
   handleMessage,
   keepForeground,
   kindOf,
+  endedWaitResult,
   movedNote,
   newStreamState,
   NOTICE_RESULT_GRACE_MS,
@@ -772,4 +773,33 @@ it('taskLabel: the description as written, else a name from the command, else th
   expect(taskLabel('background task', undefined)).toBe('background task')
   // The CLI gives a command with no description its own line as the label, the guard's marks in front.
   expect(taskLabel("export TEMP_CODE_THREAD='t' TEMP_CODE_CALL='c'; until grep -q '^exit' /tmp/x/test.log; do sleep 5; done", undefined)).toBe('Waiting for test.log')
+})
+
+it('a wait the host ended: the rest of it is stopped before the model reads on, and its result says what ended', async () => {
+  const stopped: string[] = []
+  const stop = async (id: string): Promise<void> => void stopped.push(id)
+  state.endedWaits.set('call-w', { taskId: 't', result: 'the build finished' })
+  // Another call, and a wait that returned by itself after all, are as the CLI gave them.
+  expect(await endedWaitResult(state, { tool_use_id: 'call-x', tool_response: { backgroundedByUser: true } }, stop)).toBeNull()
+  expect(await endedWaitResult(state, { tool_use_id: 'call-w', tool_response: { stdout: 'awake' } }, stop)).toBeNull()
+  expect(stopped).toEqual([])
+  const response = { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 't', backgroundOutputPath: '/x', backgroundedByUser: true }
+  const ended = await endedWaitResult(state, { tool_use_id: 'call-w', tool_response: response }, stop)
+  expect(ended).toEqual({ stdout: 'the build finished', stderr: '', interrupted: false })
+  // It goes with the host lines waiting for a result, if any.
+  expect(whisperHookOutput(state, {}, ended)).toEqual({ continue: true, hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: ended } })
+  expect(stopped).toEqual(['t'])
+  expect(state.endedWaits.size).toBe(0)
+})
+
+it('the task of a wait the host ends is never listed, holds nothing and leaves no row', () => {
+  handleMessage(ctx, state, msg({ type: 'system', subtype: 'task_started', task_id: 'w', tool_use_id: 'call-w', description: 'sleep 240', is_backgrounded: false, task_type: 'local_bash' }))
+  // handle.endWait, before the harness is asked.
+  state.ambient.add('w')
+  handleMessage(ctx, state, level([{ task_id: 'w', description: 'sleep 240' }]))
+  handleMessage(ctx, state, msg({ type: 'system', subtype: 'task_updated', task_id: 'w', patch: { is_backgrounded: true } }))
+  handleMessage(ctx, state, msg({ type: 'system', subtype: 'task_notification', task_id: 'w', tool_use_id: 'call-w', status: 'stopped', summary: 'x', output_file: '/x' }))
+  expect(state.tasks.size).toBe(0)
+  expect(state.foreground.size).toBe(0)
+  expect(events.filter((e) => e.type === 'background-task' || e.type === 'background-tasks')).toEqual([])
 })

@@ -333,7 +333,8 @@ Read the file a task touches before changing that subject.
 - **Keep awake** — the Mac's display held awake while threads work (server/keepAwake.ts); a passwordless screen saver is not a lock (shared/screenState.ts). docs/box.md (`docs/box.md`) "Keep awake"
 - **Background work and watching** — what a thread runs, in one line
   (`busyWith`, runWords.ts); a steer backgrounds the command
-  (steerMove.ts); his Stop with a steer waiting answers it once, a press is
+  (steerMove.ts); a foreground wait ends when its background task does
+  (waitEnd.ts `readWait`, `endsWait`, `WaitEnds`; `DriverHandle.endWait`, `endedWaitResult`, `taskTail`); his Stop with a steer waiting answers it once, a press is
   one press, `/compact` queues as the command (the composer's Compact / Queue compact / Compact queued, first in the queue,
   run at the turn's end, a watch's too), ⌥⏎ compacts then sends
   (stopSteer.ts; box.md "Stop with a steer waiting").
