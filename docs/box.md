@@ -249,8 +249,12 @@ alone cannot read them.
   database files are excluded; a mid-write copy is worthless), writes a
   `manifest.json` alongside them with a generation id, schema counts and all
   table counts, backs up `/srv/agents`, `/srv/prod` and `/etc` with `/etc/restic/excludes` (which leaves out
-  the copies made before each update), keeps
+  the copies made before each update and what `next dev` builds), keeps
   7 daily / 4 weekly / 6 monthly, prunes, and runs `restic check`.
+  A file that goes while restic reads it (its exit code 3) is a warning in the
+  journal that names the file: the snapshot is saved and the run goes on.
+  Any other code fails the run. `/srv/agents/tmp` is backed up: threads keep
+  notes and patches there.
 - Postgres dumps come from `prod-postgres-backup.timer` (03:20) into
   `/srv/prod/backups/postgres`; the restic run picks them up.
 - A failed run fires `box-backup-failed.service`, which POSTs a `failed`

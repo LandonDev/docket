@@ -21,6 +21,7 @@ put /etc/restic/excludes 600 <<'EOF'
 **/Cache
 **/Code Cache
 **/GPUCache
+**/.next/dev
 /srv/agents/temp-code
 /srv/agents/temp-code-builds
 /srv/agents/.temp-code-trial-*

@@ -46,8 +46,16 @@ PY
   else servers_failed=1; echo 'ERROR: the copy of the Servers service failed' >&2; fi
 fi
 
+# Exit 3 is a saved snapshot without the files restic could not read, most often temp files gone while it read. Restic
+# names each one; the old snapshots are still thinned and the repository checked. Any other code ends the run here.
+code=0
 restic backup --host tempcode-box --tag daily --quiet \
-  --exclude-file=/etc/restic/excludes /srv/agents /srv/prod /etc "${servers_paths[@]}"
+  --exclude-file=/etc/restic/excludes /srv/agents /srv/prod /etc "${servers_paths[@]}" || code=$?
+case $code in
+  0) ;;
+  3) echo 'WARNING: the snapshot is saved without the files restic names above' >&2 ;;
+  *) echo "ERROR: restic backup ended with exit code $code" >&2; exit "$code" ;;
+esac
 restic forget --host tempcode-box --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune --quiet
 restic check --quiet
 echo "backup done: $(restic snapshots --host tempcode-box --latest 1 --compact 2>/dev/null | tail -1)"
