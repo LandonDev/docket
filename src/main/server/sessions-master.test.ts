@@ -301,6 +301,50 @@ describe('the watching master', () => {
     expect(status(master)).toBe('idle')
   })
 
+  it('a master whose batch closes while its own task still runs stays watching on its harness, and idles when the task ends', async () => {
+    const { projectId, master } = await pinnedMaster()
+    const a = await child(projectId, master, 'A')
+    emit(master, { type: 'background-tasks', tasks: ['suite'] })
+    emit(master, { type: 'status', status: 'watching' })
+    await registry.delete(a)
+    await settle(50)
+    expect(batches.open(master)).toBe(false)
+    expect(status(master)).toBe('watching')
+    expect(registry.liveIds().has(master)).toBe(true)
+    // The driver's word, once its list is empty.
+    emit(master, { type: 'background-tasks', tasks: [] })
+    idle(master)
+    await settle()
+    expect(status(master)).toBe('idle')
+  })
+
+  it('his Stop on a master watching its own task, its batch closed, still ends both at once', async () => {
+    const { master } = await pinnedMaster()
+    emit(master, { type: 'background-tasks', tasks: ['suite'] })
+    emit(master, { type: 'status', status: 'watching' })
+    await registry.interrupt(master)
+    await settle()
+    expect(status(master)).toBe('idle')
+    expect(registry.liveIds().has(master)).toBe(false)
+  })
+
+  it('unpinned with its own task still running, a master keeps its harness and reads watching until the task ends', async () => {
+    const { projectId, master } = await pinnedMaster()
+    await child(projectId, master, 'A')
+    emit(master, { type: 'background-tasks', tasks: ['suite'] })
+    emit(master, { type: 'status', status: 'watching' })
+    registry.setMaster(master, false)
+    await settle()
+    expect(status(master)).toBe('watching')
+    expect(registry.liveIds().has(master)).toBe(true)
+    // The task ends: idle, and the harness that sat through the unpin goes.
+    emit(master, { type: 'background-tasks', tasks: [] })
+    idle(master)
+    await settle()
+    expect(status(master)).toBe('idle')
+    expect(registry.liveIds().has(master)).toBe(false)
+  })
+
   it('his Stop on a running master with a report parked settles it idle: no turn starts, the row is stamped stopped, the report waits (R1-O1)', async () => {
     const { projectId, master } = await pinnedMaster()
     const a = await child(projectId, master, 'A')

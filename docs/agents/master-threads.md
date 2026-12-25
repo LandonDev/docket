@@ -688,7 +688,8 @@ this is the short one.
   thread may start. A pass reserves the slots of the starts it picks before
   launching them, and while rows wait on the cap it puts down the
   longest-idle harnesses (`reclaimIdle`, 3 s grace, never one with a pass,
-  queued messages or reports due), which is how a settle frees a slot. The
+  queued messages or reports due, or work still under it: docs/box.md "Work
+  under an idle harness"), which is how a settle frees a slot. The
   BootResumer resumes up to the cap and leaves the rest `queued` with their
   nudge stored (`queueResume`; their ledger rows stay). A queued row's
   `statusDetail` reads "Waiting for <sibling>" ("(errored)" /
@@ -1265,7 +1266,9 @@ this is the short one.
   ends: the harness stays up, the queue and the completed-turn pass drain
   on that watching as on idle, the boot ledger keeps it so a restart brings
   it back (into a turn, then watching again), and the batch closing idles
-  it (`registry.masterIdle` when nothing is coming). A dead harness under a
+  it (`registry.masterIdle` when nothing is coming), unless its harness still
+  lists a task of its own: then it stays watching and the driver idles it
+  when the last task ends. An unpin does the same. A dead harness under a
   watching row is settled the moment the driver's stream ends
   (`harnessGone` → `settleGoneHarness`), the liveness sweep being the
   fallback past the grace: a master kept watching by its batch reads

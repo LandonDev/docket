@@ -32,6 +32,12 @@ later (a Codex exec session) holds the harness from the sweep
 (`DriverHandle.holdsHarness`, sessions.ts `holdsHarness`);
 docs/agents/provider-traffic.md "What Codex 0.177.1 sends".
 
+A thread whose harness lists a task or a cron reads watching, never idle:
+only the driver's own word, once the list is empty, settles it
+(`masterIdle` and an unpin leave such a row alone). The harness is held by
+the work itself, not by the status: docs/box.md "Work under an idle harness"
+says what holds it and what ends each hold.
+
 - **The words** (src/shared/runWords.ts, src/shared/watch.ts `busyLine`).
   Every reading here runs on the host's main thread at each look at a thread, so each is linear in what it
   reads and reads at most the first 16 KB of a command (`COMMAND_READ_MAX`) and 1 KB of a label
