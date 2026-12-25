@@ -1,28 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   HELD_TIMINGS,
-  LOCAL_CARD_WORDS,
-  READER_WAIT_WORDS,
-  UNREAD_WORDS,
-  cancelledAfterStepsLine,
   cancelledPendingLine,
   heldAnswerLine,
   heldTimings,
   stillHeldLine,
   unknownHeldLine
 } from './heldCalls'
-
-const lines = [
-  heldAnswerLine('c4', 20_000, "Waiting for another thread's turn on the Mac"),
-  stillHeldLine(65_000, 'Waiting for your approval'),
-  cancelledPendingLine('c4', 'perform raise in TextEdit'),
-  cancelledPendingLine('c4', null),
-  cancelledAfterStepsLine('c4', 'click Save in TextEdit'),
-  unknownHeldLine('c9'),
-  READER_WAIT_WORDS,
-  LOCAL_CARD_WORDS,
-  UNREAD_WORDS
-]
 
 describe('held call words', () => {
   it('say what holds the call, its id and what to do', () => {

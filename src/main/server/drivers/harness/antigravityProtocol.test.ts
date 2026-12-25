@@ -21,7 +21,6 @@ import {
   limitWindowOf,
   newUpdateState,
   optionFor,
-  permissionOf,
   promptBlocks,
   promptUsage,
   readHandshake,
@@ -229,17 +228,16 @@ describe('session updates', () => {
 // The live edit turn and failing command (agy 1.5.26, 2026-12-10): each frame as the driver reads it.
 type Step = { dir: string; frame: { method?: string; params?: unknown } }
 type ToolEvent = { callId: string; title?: string; kind?: string; status?: string; detail?: string; preview?: Record<string, unknown>; input?: Record<string, unknown> }
-const played = (name: string): { tools: ToolEvent[]; asks: ReturnType<typeof permissionOf>[] } => {
+const played = (name: string): ToolEvent[] => {
   const state = newUpdateState()
   const steps = fixture(name) as Step[]
   const tools = steps.filter((s) => s.dir === 'agent' && s.frame.method === 'session/update').flatMap((s) => eventsOfUpdate(s.frame.params, state).events.filter((e) => e.type === 'tool.started' || e.type === 'tool.updated'))
-  const asks = steps.filter((s) => s.dir === 'agent' && s.frame.method === 'session/request_permission').map((s) => permissionOf(s.frame.params))
-  return { tools: tools as unknown as ToolEvent[], asks }
+  return tools as unknown as ToolEvent[]
 }
 const lastOf = (tools: ToolEvent[], callId: string): ToolEvent => tools.filter((t) => t.callId === callId).at(-1)!
 
 describe("agy's calls under Claude's keys (recorded live, turn-edit.jsonl)", () => {
-  const { tools, asks } = played('1.5.26/turn-edit.jsonl')
+  const tools = played('1.5.26/turn-edit.jsonl')
 
   it('a list of edits is a MultiEdit with edits of old_string and new_string', () => {
     const end = lastOf(tools, 'call_3670615998818617116')
@@ -297,8 +295,6 @@ describe("agy's calls under Claude's keys", () => {
 })
 
 describe('asks', () => {
-  const params = fixture('1.5.26/turn-question.jsonl').find((l) => (l.frame as { method?: string } | undefined)?.method === 'session/request_permission')!.frame as { params: unknown }
-
   it('Allow takes the once option, Deny the reject one; none offered is null', () => {
     const options = [
       { optionId: 'always', name: 'Always', kind: 'allow_always' },

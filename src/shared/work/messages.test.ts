@@ -8,7 +8,6 @@ const MIN = 60_000
 const HOUR = 60 * MIN
 const src = (kind: ChatSourceState['kind'], over: Partial<ChatSourceState> = {}): ChatSourceState => ({ kind, label: kind, status: 'ok', lastSyncAt: now - MIN, ...over })
 const nov3 = new Date(2026, 10, 3, 9).getTime()
-const nov16 = new Date(2026, 10, 16, 20).getTime()
 
 describe('stale', () => {
   it('is an error, a silence past the source’s limit, or a source never heard from', () => {

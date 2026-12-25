@@ -2215,8 +2215,8 @@ show ends; the publishing window runs a fresh press, drops a stale one and
 ends the show when it unmounts). There is no WebKit run for `/ui` in the
 repo: the clicker was not run in WebKit.
 
-Tests: `builds.test.ts` (the timing tree to steps on the build decks'
-outlines, `fixtures/steps-kinds.json` and `steps-talk.json`, and on trees
+Tests: `builds.test.ts` (the timing tree to steps on a build deck's
+outline, `fixtures/steps-kinds.json`, and on trees
 made by hand: presses, with-previous and after-previous folded, exits,
 paragraph builds, each kind shown whole), `steps.test.ts` (which step
 pictures are made, from which copy, how, and where a show reads them; what

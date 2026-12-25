@@ -10,7 +10,6 @@ import { PREVIEW_STREAM } from './protocol'
 
 const root = join(__dirname, '..', '..', '..')
 const tuning = readFileSync(join(root, 'native/tc-computer/Sources/Capture/CaptureTuning.swift'), 'utf8')
-const contract = readFileSync(join(root, 'native/tc-computer/Sources/ComputerProtocol/Generated/Contract.swift'), 'utf8')
 
 /** The right-hand side of `public static let <name> = …`, one line. */
 function value(name: string): string {

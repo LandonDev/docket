@@ -4,13 +4,12 @@ import { describe, expect, it } from 'vitest'
 import { buildsOf, type BuildShape, type TimingNode } from './builds'
 
 /**
- * The timing tree to steps (builds.ts), on the outlines the deck tool read from the two build decks
- * (`fixtures/steps-make.py`; steps.test.ts holds these outlines equal to what the tool reads today, behind the gate).
+ * The timing tree to steps (builds.ts), on the outline the deck tool read from the build deck of every kind
+ * (`fixtures/steps-make.py`; steps.test.ts holds the outline equal to what the tool reads today, behind the gate).
  */
 type Fixture = Array<{ id: number; title: string; timing?: TimingNode; shapes: BuildShape[] }>
 const read = (name: string): Fixture => JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', name), 'utf8')) as Fixture
 const kinds = read('steps-kinds.json')
-const talk = read('steps-talk.json')
 const slide = (deck: Fixture, title: string) => {
   const s = deck.find((x) => x.title === title)
   if (!s) throw new Error(`no slide ${title}`)

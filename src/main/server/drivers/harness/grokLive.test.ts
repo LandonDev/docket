@@ -23,9 +23,7 @@ mockChild({
   },
 });
 
-const { sendGrokTurn, respondGrokApproval, stopGrokSession } = await import(
-  "./grokEngine"
-);
+const { sendGrokTurn, stopGrokSession } = await import("./grokEngine");
 const { probeCatalog } = await import("./grokCatalog");
 import type { HarnessEvent } from "./types";
 

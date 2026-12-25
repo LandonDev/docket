@@ -19,7 +19,7 @@ mockChild({
   },
 });
 
-const { probeCatalog, toModelInfo } = await import("./fxCatalog");
+const { probeCatalog } = await import("./fxCatalog");
 
 describe("fx catalog", () => {
   beforeEach(() => {

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ BrowserWindow: class {}, net: {}, protocol: {}, app: {} }))
 
-const { migrationMarker, readScript, writeScript } = await import('./originMigration')
+const { readScript, writeScript } = await import('./originMigration')
 
 /** A localStorage stand-in with the two methods the scripts use. */
 function fakeStorage(init: Record<string, string>): {

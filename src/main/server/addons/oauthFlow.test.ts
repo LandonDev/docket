@@ -1,5 +1,4 @@
 import { createServer } from 'node:net'
-import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AddonGrantBlobSchema, addonRedirectUri, type AddonGrantBlob } from '@shared/addonGrant'
 import {
@@ -17,8 +16,6 @@ import type { AddonSpec } from '@shared/contract-addons'
 import { startFakeOAuthServer, type FakeOAuth } from '../../../../scripts/lib/fakeOAuthServer'
 import { fakeProviderRewrite } from '../upstream'
 import { deniedLine, oauthFlow, scopeFor, SignInError, type AddonOAuth, type SignInHooks, type SignInStep } from './oauthFlow'
-
-const FIXTURES = join(__dirname, 'fixtures', 'mobbin')
 
 // The app's fetch as §6 passes it: the fake-provider rewrite works on strings (url.replace), so a URL from the SDK must arrive as one.
 const rewrite = fakeProviderRewrite('http://127.0.0.1:9')

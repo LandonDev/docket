@@ -5,7 +5,7 @@ import type { DriverCtx } from './types'
 
 vi.mock('electron', () => ({ nativeImage: {} }))
 
-const { handleMessage, newStreamState, postToolUseHooks, returnWhispers, settleStreamEnd, whisperHookOutput, whisperInto } = await import('./claude')
+const { handleMessage, newStreamState, postToolUseHooks, settleStreamEnd, whisperHookOutput, whisperInto } = await import('./claude')
 
 /**
  * A host line (DriverHandle.whisper) reaches the model only inside the open

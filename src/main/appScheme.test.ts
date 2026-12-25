@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 vi.mock('electron', () => ({ net: {}, protocol: {}, app: {} }))
 
-const { APP_SCHEME, appIndexUrl, handleAppRequest, mimeFor, resolveAppPath } = await import('./appScheme')
+const { handleAppRequest, mimeFor, resolveAppPath } = await import('./appScheme')
 
 const ROOT = '/app/Contents/Resources/app/out/renderer'
 
@@ -42,7 +42,7 @@ describe('resolveAppPath', () => {
   })
 })
 
-describe('appIndexUrl / mimeFor', () => {
+describe('mimeFor', () => {
   it('types scripts, styles, fonts and html; leaves the rest to the file loader', () => {
     expect(mimeFor('/x/index-abc.js')).toBe('text/javascript; charset=utf-8')
     expect(mimeFor('/x/editor.worker-abc.JS')).toBe('text/javascript; charset=utf-8')

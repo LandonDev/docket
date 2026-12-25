@@ -86,9 +86,6 @@ const COMPOSE_TEXT = `app "Mail" · window "New Message" · 800×600 · focused 
   [5] input "To:" = "dana@example.com" focused caret 16 @0,60 800×24
   [6] text area "Body" = "Hi" @0,100 800×500`
 
-/** The same compose window read without frames. */
-const COMPOSE_NO_FRAMES = COMPOSE_TEXT.replace(/ @-?\d+,-?\d+ \d+×\d+/g, '')
-
 describe('outwardVerb', () => {
   it('finds every verb of the list said alone', () => {
     for (const verb of OUTWARD_VERBS) expect(outwardVerb(verb)).toBe(verb)
@@ -249,7 +246,6 @@ describe('screenOfBook', () => {
 describe('readOutward: clicks', () => {
   const slack = screen(SLACK_TEXT, SLACK)
   const compose = screen(COMPOSE_TEXT, MAIL)
-  const composeBare = screen(COMPOSE_NO_FRAMES, MAIL)
 
   it('holds an unflagged click on a Send button by its index, and not a click on the button beside it', () => {
     expect(readOutward(steps({ action: 'left_click', element: 5 }), slack)).toEqual({ step: 0, why: 'control', label: 'Send now', on: 'button "Send now"' })

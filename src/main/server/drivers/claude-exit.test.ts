@@ -4,7 +4,7 @@ import type { AgentEvent, SessionMeta } from '@shared/events'
 import type { DriverCtx } from './types'
 
 vi.mock('electron', () => ({ nativeImage: {} }))
-const { aliveOf, handleMessage, newStreamState, settleStreamEnd } = await import('./claude')
+const { handleMessage, newStreamState, settleStreamEnd } = await import('./claude')
 
 /**
  * The stream's end (drivers/claude.ts settleStreamEnd): what the driver

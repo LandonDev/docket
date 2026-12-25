@@ -7,7 +7,7 @@ import { setLagForTests } from '../stalls'
 
 vi.mock('electron', () => ({ nativeImage: {} }))
 
-const { goalWatcher, GOAL_POLL_MS, GOAL_SKIP_LAG_MS } = await import('./claude')
+const { goalWatcher, GOAL_SKIP_LAG_MS } = await import('./claude')
 
 /**
  * The goal watcher tails the CLI's transcript JSONL for goal_status

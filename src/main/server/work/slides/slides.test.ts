@@ -45,7 +45,6 @@ import { NEEDS_PRESS } from '../files/policy'
 const { startWork } = await import('../ctx')
 const { canvas } = await import('../canvas')
 const { slides } = await import('.')
-const { deckPreviewer } = await import('./preview')
 const { SLIDES_CONVERTERS, joinStep, splitStep } = await import('./deck')
 const { hands, HAND_STEPS } = await import('./handLine')
 const { deckBase, deckCache, deckKey, tabCache, fileKey, fileMoved, RENDER_FILTER, serial, setSlideRenderer, sweepClosedCopies } = await import('./view')

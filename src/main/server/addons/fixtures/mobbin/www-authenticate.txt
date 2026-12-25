@@ -1,1 +1,0 @@
-Bearer resource_metadata="https://api.mobbin.com/.well-known/oauth-protected-resource/mcp"

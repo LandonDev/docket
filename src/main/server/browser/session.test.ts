@@ -50,7 +50,7 @@ vi.mock('./socks', () => ({
   }
 }))
 
-const { FRESH_PREFIX, JAR_PREFIX, Jars, jarPartition, pagePreferences, permissionAllowed, plainAgent } = await import('./session')
+const { FRESH_PREFIX, JAR_PREFIX, Jars, jarPartition, pagePreferences, permissionAllowed } = await import('./session')
 
 class FakeContents extends EventEmitter {
   static next = 1
