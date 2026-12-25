@@ -471,7 +471,7 @@ async function main(): Promise<void> {
     await rpc('servers.access.set', { of: { at: 'server', id: webId }, access: 'free' })
   })
   await part('[I] a master shows its batch threads’ servers', async () => {
-    const master = (await thread('Ship the shop', { threadType: 'master' })).id
+    const master = (await thread('Ship the shop', { master: true })).id
     const child = (await thread('Check the disks', { masterId: master })).id
     await send(child, 'Check the disk of db-1. SRV-PROOF:batch')
     await wait('its shell', 90_000, async () => (await state()).terminals.some((t) => t.sessionId === child))

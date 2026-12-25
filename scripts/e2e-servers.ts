@@ -172,11 +172,24 @@ class Seat {
   static async at(c: Copy): Promise<Seat> {
     const w = await Window.attach(c.debug, abort.signal, (url) => url.includes('index.html'), 1440, 900, 180_000)
     const seat = new Seat(w, c.name)
-    await wait(`${c.name}'s window to reach its host`, 120_000, () => w.eval<boolean>('!!window.__docket?.registry?.primary()?.connected').catch(() => false))
-    await sleep(1_500)
-    const skip = await w.centre('[role="dialog"] button', 'Skip')
-    if (skip) await w.click(skip)
-    await sleep(500)
+    const ready = async (): Promise<void> => {
+      await wait(`${c.name}'s window to reach its host`, 120_000, () => w.eval<boolean>('!!window.__docket?.registry?.primary()?.connected').catch(() => false))
+      await sleep(1_500)
+      const skip = await w.centre('[role="dialog"] button', 'Skip')
+      if (skip) await w.click(skip)
+      await sleep(500)
+    }
+    await ready()
+    // One Docket, as he has it
+    if (!(await w.eval<boolean>(`localStorage.getItem('docket.oneDocket.enabled.v2') === 'true'`))) {
+      await w.eval(`localStorage.setItem('docket.oneDocket.enabled.v2', 'true')`)
+      await w.reload()
+      await ready()
+    }
+    await w.eval(`(document.documentElement.classList.add('theme-light'), window.dispatchEvent(new Event('docket:schemechange')))`)
+    // the box was linked by a call, not by the window's own form, so the window is told to read its list
+    await w.eval('window.__docket.loadSavedEnvironments()')
+    await wait(`${c.name}'s window to reach the box`, 60_000, () => w.eval<boolean>(`window.__docket.registry.environments().some((e) => e.id !== 'local' && window.__docket.registry.link(e.id)?.connected)`))
     return seat
   }
   has = (text: string, within = PLACE): Promise<boolean> => this.w.eval<boolean>(`[...document.querySelectorAll(${q(within)})].some((e) => e.checkVisibility() && e.textContent.includes(${q(text)}))`)
