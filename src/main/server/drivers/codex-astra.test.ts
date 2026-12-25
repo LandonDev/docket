@@ -80,13 +80,16 @@ const base = {
 let events: AgentEvent[]
 let requests: Frame[]
 
+/** Every model a thread here is on: the driver waits 10 s for one the app-server does not list. */
+const LISTED = [base.model, 'gpt-6.3-astra', 'gpt-6.2-sol']
+
 /** A healthy app-server that records every request; `answer` may answer a method itself (true when it did). */
 const app = (answer?: (proc: FakeProc, frame: Frame) => boolean): Script => (proc, frame) => {
   requests.push(frame)
   if (frame.id === undefined) return
   if (answer?.(proc, frame)) return
   if (frame.method === 'thread/start') proc.reply(frame.id, { thread: { id: 't1' } })
-  else if (frame.method === 'model/list') proc.reply(frame.id, { data: [{ model: base.model, inputModalities: ['text', 'image'] }] })
+  else if (frame.method === 'model/list') proc.reply(frame.id, { data: LISTED.map((model) => ({ model, inputModalities: ['text', 'image'] })) })
   else proc.reply(frame.id, {})
 }
 
