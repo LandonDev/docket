@@ -153,7 +153,7 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
     { kind: "sep" },
     { kind: "item", id: "path", label: "Copy path", icon: Copy },
     ...terminalRow,
-    { kind: "item", id: "refresh", label: "Refresh", icon: RefreshCw, shortcut: "F5" },
+    { kind: "item", id: "refresh", label: "Refresh", icon: RefreshCw, shortcut: keyHint("F5") },
   ];
   const rowsFor = (id: string | null): MenuRow[] => {
     if (id === null) return emptyRows();
@@ -169,7 +169,7 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
       { kind: "item", id: "copy", label: "Copy", icon: Copy, shortcut: keyHint("mod+C") },
       pasteRow,
       { kind: "sep" },
-      ...(one && !search ? [{ kind: "item", id: "rename", label: "Rename", icon: Pencil, shortcut: "F2" } as MenuRow] : []),
+      ...(one && !search ? [{ kind: "item", id: "rename", label: "Rename", icon: Pencil, shortcut: keyHint("F2") } as MenuRow] : []),
       ...(pane.files?.change ? [{ kind: "item", id: "rights", label: "Permissions…", icon: Lock } as MenuRow] : []),
       { kind: "item", id: "path", label: one ? "Copy path" : "Copy paths" },
       ...(one?.folder ? terminalRow : []),
@@ -185,7 +185,7 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
     { kind: "item", id: "go", label: "Go to a path…", shortcut: keyHint("mod+L") },
     { kind: "item", id: "path", label: "Copy path" },
     ...terminalRow,
-    { kind: "item", id: "refresh", label: "Refresh", shortcut: "F5" },
+    { kind: "item", id: "refresh", label: "Refresh", shortcut: keyHint("F5") },
     { kind: "sep" },
     { kind: "item", id: "hidden", label: "Hidden files", checked: hidden, shortcut: keyHint("mod+shift+.") },
     { kind: "item", id: "two", label: "Two sides", checked: two },

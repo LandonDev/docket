@@ -96,7 +96,7 @@ export function Strip({ state, tabs, active, cast, onSplitOut, children }: { sta
             ...(tab.kind === "terminal" && mayPopOut() ? ([{ kind: "item", id: "out", label: "Open in a new window" }] satisfies MenuRow[]) : []),
             ...terminalRows(tab, cast && tab.id === active, true),
             { kind: "sep" },
-            { kind: "item", id: "close", label: "Close tab", shortcut: shortcutFor("Tabs", "Close") },
+            { kind: "item", id: "close", label: "Close tab", shortcut: shortcutFor("Panes", "Close") },
             { kind: "item", id: "others", label: "Close other tabs", disabled: tabs.length < 2 },
           ];
         }}
@@ -146,7 +146,7 @@ export function Strip({ state, tabs, active, cast, onSplitOut, children }: { sta
                   </button>
                 </TruncateTip>
                 <span className={cn("absolute end-1 flex", !on && reveal("item"))}>
-                  <Tip label="Close" shortcut={on ? shortcutFor("Tabs", "Close") : undefined}>
+                  <Tip label="Close" shortcut={on ? shortcutFor("Panes", "Close") : undefined}>
                     <Button variant="ghost" size="icon-xs" data-tab-close aria-label={`Close ${name}`} tabIndex={on ? 0 : -1} className="size-5 text-muted-foreground" onClick={() => page.close(tab.id)}>
                       <X />
                     </Button>

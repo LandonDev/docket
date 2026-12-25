@@ -242,8 +242,8 @@ export function ServersPage({ kept, call, ...frame }: ServersPageProps) {
                     tip={{ label: "Split" }}
                     align="end"
                     rows={[
-                      { kind: "item", id: "right", label: "Split right", shortcut: shortcutFor("Tabs", "Split right") },
-                      { kind: "item", id: "down", label: "Split down", shortcut: shortcutFor("Tabs", "Split down") },
+                      { kind: "item", id: "right", label: "Split right", shortcut: shortcutFor("Panes", "Split right") },
+                      { kind: "item", id: "down", label: "Split down", shortcut: shortcutFor("Panes", "Split down") },
                     ]}
                     onPick={(id) => page.split(id as "right" | "down")}
                     trigger={

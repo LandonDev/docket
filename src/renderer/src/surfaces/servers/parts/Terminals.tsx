@@ -121,7 +121,7 @@ export function TerminalPanes({ env, state, tab, shown, caret }: { env: string; 
                     <span className={cn("min-w-0 flex-1 truncate text-xs font-medium", focused ? "text-foreground" : "text-muted-foreground")}>{name}</span>
                   </TruncateTip>
                   {pane.terminalId ? <TerminalVerb env={env} terminalId={pane.terminalId} agent={agent} /> : null}
-                  <Tip label="Close" shortcut={focused ? shortcutFor("Tabs", "Close") : undefined}>
+                  <Tip label="Close" shortcut={focused ? shortcutFor("Panes", "Close") : undefined}>
                     <Button variant="ghost" size="icon-xs" aria-label={`Close ${name}`} className="text-muted-foreground" onClick={() => page.closePane(pane.id)}>
                       <X />
                     </Button>
