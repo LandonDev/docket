@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { chmodSync, readFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
 import { utils, type ParsedKey } from 'ssh2'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -258,6 +258,52 @@ describe.skipIf(!hasSshd)('a sign-in that needs him', () => {
     expect(await r.call('servers.test', { id: web.id })).toMatchObject({ ok: false, error: { code: 'not-answered' } })
     expect(live(r, web.id)).toMatchObject({ state: 'failed' })
     expect(live(r, web.id)?.asks).toBeUndefined()
+  })
+})
+
+/**
+ * OpenSSH's own software security key (`regress/misc/sk-dummy`), where one was built: docs/agents/servers.md "13" says
+ * how. Its helper is held back a while here, as a finger is.
+ */
+const SK = process.env.DOCKET_SK_DUMMY
+describe.skipIf(!hasSshd || !SK)('a security key, in software', () => {
+  const keyed = async (o: { waits: number; pin?: boolean }, more: Parameters<typeof engineRig>[0] = {}) => {
+    const helper = home.put('helper', `#!/bin/sh\nsleep ${o.waits}\nexec ${SK}/ssh-sk-helper "$@"\n`)
+    chmodSync(helper, 0o700)
+    process.env.DOCKET_SSH_PROGRAM = `${SK}/ssh`
+    process.env.SSH_SK_HELPER = helper
+    keep({ stop: async () => void delete process.env.SSH_SK_HELPER })
+    const provider = `${SK}/regress/misc/sk-dummy/sk-dummy.so`
+    const file = `${home.ssh}/token`
+    execFileSync(`${SK}/ssh-keygen`, ['-q', '-t', 'ed25519-sk', '-w', provider, '-N', '', '-f', file, ...(o.pin ? ['-O', 'verify-required'] : [])], { stdio: 'pipe', env: { ...process.env, SSH_SK_HELPER: `${SK}/ssh-sk-helper` } })
+    home.put('config', `Host web\n  IdentityFile ~/.ssh/token\n  SecurityKeyProvider ${provider}\n`)
+    const s = await sshd()
+    s.allow(readFileSync(`${file}.pub`, 'utf8'))
+    const r = rig(more)
+    const web = await add(r, 'web', s, { auth: { by: 'openssh', configHost: 'web' } })
+    return { s, r, web }
+  }
+  it('is asked for by a touch, and then used for everything with no second one', async () => {
+    const { s, r, web } = await keyed({ waits: 1 })
+    const test = r.call('servers.test', { id: web.id })
+    expect(await until(() => live(r, web.id)?.asks)).toMatchObject({ kind: 'touch' })
+    expect(await test).toMatchObject({ ok: true })
+    expect(live(r, web.id)?.asks).toBeUndefined()
+    await walk(await connect(r, web.id), s)
+    expect(processes(s.port)).toHaveLength(1)
+  })
+  it('gives up when it is not touched in time, and when he says no', async () => {
+    const { s, r, web } = await keyed({ waits: 30 }, { limits: { askMs: 400 } })
+    expect(await r.call('servers.test', { id: web.id })).toMatchObject({ ok: false, error: { code: 'not-answered', words: 'The security key for web was not touched in time.' } })
+    await until(() => processes(s.port).length === 0)
+  })
+  it('is asked for its PIN where it wants one', async () => {
+    const { r, web } = await keyed({ waits: 0.5, pin: true })
+    const test = r.call('servers.test', { id: web.id })
+    // ssh offers the key without one first, in case it reads a finger by itself
+    const pin = await until(() => [live(r, web.id)?.asks].find((a) => a?.kind === 'pin'))
+    await r.call('servers.signIn.answer', { serverId: web.id, ask: pin.id, answer: '1234' })
+    expect(await test).toMatchObject({ ok: true })
   })
 })
 
