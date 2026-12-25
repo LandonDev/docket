@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Tell } from '@shared/work/tell'
 import type { WorkCtx } from '../modules'
 import type { LinkSeen } from '../service/routes/seen'
@@ -13,6 +13,9 @@ const ZONE = 'America/Chicago'
 /** 9:00 PM Central on Nov 24, 2026, and the same evening an hour and a day later. */
 const T = Date.UTC(2026, 10, 25, 3, 0)
 const HOUR = 3_600_000
+// The day is that one: by the real clock every link here ended on Dec 24, 2026, and nothing was told of any.
+beforeEach(() => void vi.useFakeTimers({ now: T, toFake: ['Date'] }))
+afterEach(() => void vi.useRealTimers())
 
 function rig() {
   const db = new DatabaseSync(':memory:')
