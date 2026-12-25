@@ -987,7 +987,7 @@ Built. `src/main/server/servers/`: toolShapes.ts (names, words, shapes, the guid
 toolText.ts (a server's words made plain, marked and cut), tools.ts (`followServerTools` on Claude's `app` server,
 `bridgeServerTools` and `callServerTool` for the bridge, `serversLineFor`). Rows `servers.*` in promptBudget.ts.
 
-- **What it costs a thread:** the list 6,192 bytes, on every request of a bridge's thread and behind tool search on
+- **What it costs a thread:** the list 7,310 bytes, on every request of a bridge's thread and behind tool search on
   Claude; the line 202; the guide 1,336, once. A thread with no server pays nothing, but one name on Claude.
 - **Waits are under 90 s** so that agy, which cuts a long call, is never cut; what is left goes on by `tell`.
 - **A command over at once kept no exit code**: ssh2 says `exit` as it reads it, which for a very fast command is in the

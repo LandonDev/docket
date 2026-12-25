@@ -10,7 +10,7 @@ import { isBuilt } from "./parts";
 import { addressOf, placed, renumber } from "./rows";
 import { count, failed } from "./say";
 import { leftRunning, page, pageStore } from "./tabs";
-import { hisWebs, openWebFromMenu, webName } from "./webs";
+import { fullName, hisWebs, openWebFromMenu, webName } from "./webs";
 
 /** Everything he can do to a server, to several he picked, and to a group: the same rows wherever the menu opens. */
 
@@ -55,7 +55,7 @@ export function serverRows(state: ServersState, ids: readonly string[]): MenuRow
     ...(state.servers.some((s) => s.id !== server!.id && s.reachFrom === server!.reachFrom) ? [{ kind: "item", id: "lend", label: "New terminal with access to…", icon: Key } satisfies MenuRow] : []),
     ...(!mayPopOut() ? [] : [{ kind: "item", id: "pop", label: "Open in a new window", icon: ExternalLink } satisfies MenuRow]),
     ...(isBuilt("files") ? [{ kind: "item", id: "files", label: "Files", icon: FolderOpen } satisfies MenuRow] : []),
-    webs.length ? { kind: "sub", id: "webs", label: "Web apps", icon: Globe, items: [...webs.map((w): MenuRow => ({ kind: "item", id: `web:${w.id}`, label: webName(w) })), { kind: "sep" }, ports()] } : ports(Globe),
+    webs.length ? { kind: "sub", id: "webs", label: "Web apps", icon: Globe, items: [...webs.map((w): MenuRow => ({ kind: "item", id: `web:${w.id}`, label: webs.some((o) => o !== w && webName(o) === webName(w)) ? fullName(w) : webName(w) })), { kind: "sep" }, ports()] } : ports(Globe),
     ...(left.length ? [{ kind: "sub", id: "running", label: "Still running", icon: Terminal, items: left.map((t): MenuRow => ({ kind: "item", id: `terminal:${t.id}`, label: t.title })) } satisfies MenuRow] : []),
     { kind: "sep" },
     { kind: "item", id: "copy", label: "Copy address", icon: Copy },

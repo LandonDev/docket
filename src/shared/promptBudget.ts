@@ -81,9 +81,9 @@ export const PROMPT_BUDGET = {
    * "10. Agent tools"): behind tool search on Claude, on every request of a Codex, Muse or Antigravity thread.
    * Measured 6,809 on 2026-12-25, then 6,192 with the lengths left out of the shapes, which the app checks itself.
    * Raised from 6,656 the same day for the links between servers: `lend` on a run and a terminal, `server_link`'s test
-   * and limits, and one key off one server.
+   * and limits, and one key off one server. Raised from 6,912 for `server_web`: 7,310 with it.
    */
-  'servers.tools': 6_912,
+  'servers.tools': 7_424,
   /** The line such a thread reads with its mechanics (202), and the guide it reads once, at its first call (1,337). */
   'servers.line': 256,
   'servers.guide': 1_536,

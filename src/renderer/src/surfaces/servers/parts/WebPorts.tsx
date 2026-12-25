@@ -9,7 +9,7 @@ import { BusyLabel, Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import type { ServersPartProps } from "../parts";
 import { lineOf } from "../said";
-import { hisWebs, own, portWords, useWebOpen } from "../webs";
+import { fullName, hisWebs, own, portWords, useWebOpen } from "../webs";
 import { OpenButton } from "./OpenWeb";
 
 /**
@@ -98,7 +98,7 @@ function Ports({ server, ...props }: ServersPartProps & { server: Server }) {
                   const words = portWords(p);
                   return (
                     <PageRow key={key} title={name} description={name === words ? undefined : words} error={opener.error(key)}>
-                      <OpenButton name={name} page={p.page} is={opener.is(key)} disabled={opener.busy} onClick={() => void open(key, { serverId: server.id, port: p.port, host: p.host, name: p.name })} />
+                      <OpenButton name={fullName({ ...p, name })} page={p.page} is={opener.is(key)} disabled={opener.busy} onClick={() => void open(key, { serverId: server.id, port: p.port, host: p.host, name: p.name })} />
                     </PageRow>
                   );
                 })}

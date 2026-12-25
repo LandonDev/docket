@@ -141,7 +141,7 @@ describe('over the fake', () => {
     const [web] = fake.state().web
     expect(web).toMatchObject({ sessionId: 't1', kept: false })
     // the host says where it listens (web.ts)
-    fake.put({ web: [{ ...web, at: [{ env: 'env_here', port: 3001, error: null }] }] })
+    ;(fake as unknown as { put(c: unknown): void }).put({ web: [{ ...web, at: [{ env: 'env_here', port: 3001, error: null }] }] })
     expect(await call('server_web', { do: 'list' })).toContain('is open here: browser_open with port 3001 shows its page; for a program, http://127.0.0.1:3001.')
     expect(await call('server_list')).toContain(`Yours now:\n- ${web.id}`)
     expect(await callServerTool({ id: 't2', cwd: '/' }, 'server_web', { do: 'close', id: web.id }).then(() => callServerTool({ id: 't2', cwd: '/' }, 'server_web', { do: 'close', id: web.id }))).toMatchObject({ isError: true })

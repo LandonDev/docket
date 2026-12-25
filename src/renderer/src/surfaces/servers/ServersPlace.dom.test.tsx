@@ -218,14 +218,14 @@ describe("the bodies of keys, access, the record and what waits", () => {
     await waitFor(() => expect(fake.state().groups.find((g) => g.id === "group_a")!.access).toBe("free"));
   });
 
-  it("shows a server's keys, access and links in its settings, and no door to what has no engine", async () => {
+  it("shows a server's keys, access, links and web apps in its settings", async () => {
     await show();
     act(() => page.ask({ is: "settings", serverId: "server_a" }));
     const sheet = within(await screen.findByRole("dialog"));
     expect(await sheet.findByRole("radiogroup", { name: "Agents" })).toBeTruthy();
     expect(await sheet.findByRole("button", { name: "Install…" })).toBeTruthy();
     expect(await sheet.findByText("Can sign in to")).toBeTruthy();
-    expect(sheet.queryByText("Web apps")).toBeNull();
+    expect(await sheet.findByText("Web apps")).toBeTruthy();
   });
 
   it("opens a terminal with a key lent for the servers he picks, and lends nothing to the next", async () => {

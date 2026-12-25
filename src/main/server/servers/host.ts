@@ -705,11 +705,15 @@ export class ServersHost {
     this.touch(...LISTS)
   }
 
+  /** That computer came or went: only a web app opened on it reads otherwise. */
+  private seatMoved(env: string): void {
+    if (this.lists.web.some((w) => w.on.includes(env))) this.touch('web')
+  }
   /** A computer registered its link: what it serves, what waits and what ended for its threads. */
   farUp(env: string): void {
     if (this.deps.home() || !this.deps.far.mayServe(env)) return
     this.up.add(env)
-    this.touch('web')
+    this.seatMoved(env)
     this.asked.delete(env)
     if (this.far.has(env)) void this.sendRows(env, true)
     if (this.link.now()) this.tellAsks()
@@ -717,7 +721,7 @@ export class ServersHost {
   }
   farDown(env: string): void {
     this.up.delete(env)
-    this.touch('web')
+    this.seatMoved(env)
     this.asked.delete(env)
     const view = this.far.get(env)
     if (!view) return

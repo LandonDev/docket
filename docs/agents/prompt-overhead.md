@@ -470,5 +470,6 @@ figures measure registration overhead, not model tokens.
 
 A thread with no server open to it pays nothing for them, but one name (`server_setup`) behind Claude's tool search
 ([servers.md](servers.md) "The tools"). With one, a Codex, Muse or Antigravity thread carries the list on every request,
-6,192 bytes (`servers.tools`), and each reads one line, 202 (`servers.line`). The guide, 1,336 bytes, comes with the
-first call and not before (`servers.guide`). Leaving the lengths out of the listed shapes took the list from 6,809.
+7,310 bytes (`servers.tools`), and each reads one line, 202 (`servers.line`). The guide, 1,336 bytes, comes with the
+first call and not before (`servers.guide`). Leaving the lengths out of the listed shapes took the list from 6,809
+to 6,192; links between servers and `server_web` came after.

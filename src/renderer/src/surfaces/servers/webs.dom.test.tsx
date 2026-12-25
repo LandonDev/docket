@@ -55,7 +55,7 @@ it("reads the ports once, opens a page in one press on this computer, and closes
   const onServer = vi.fn();
   show(Ports, { onServer });
   await screen.findByText("Next.js dev server");
-  press("Open Next.js dev server");
+  press("Open Next.js dev server, Port 3000");
   await waitFor(() => expect(opened).toHaveLength(1));
   const [web] = state().web;
   expect(sent.at(-1)).toEqual({ method: "servers.web.open", params: { serverId: "server_a", port: 3000, host: "127.0.0.1", name: "Next.js dev server", on: HERE } });
@@ -69,7 +69,7 @@ it("reads the ports once, opens a page in one press on this computer, and closes
 it("copies a database's address, and opens a port on a machine the server reaches", async () => {
   show(Ports);
   await screen.findByText("PostgreSQL");
-  press("Copy address of PostgreSQL");
+  press("Copy address of PostgreSQL, Port 5432");
   await screen.findByRole("button", { name: "Copied" });
   expect(copied).toEqual(["127.0.0.1:5432"]);
   expect(opened).toEqual([]);
@@ -100,7 +100,7 @@ it("beside a thread it opens in Docket's browser, and in his own where the serve
   const thread = { id: "t1", key: "env_box:t1" };
   show(Ports, { thread });
   await screen.findByText("Prometheus");
-  press("Open Prometheus");
+  press("Open Prometheus, Port 9090");
   await waitFor(() => expect(pane).toEqual([["t1", 9090]]));
   expect(sent.at(-1)!.params).toMatchObject({ sessionId: "env_box:t1" });
   expect(opened).toEqual([]);
@@ -113,7 +113,7 @@ it("beside a thread it opens in Docket's browser, and in his own where the serve
   }) as ServersPartProps["call"];
   show(Ports, { thread, call: refusing });
   await screen.findByText("Prometheus");
-  press("Open Prometheus");
+  press("Open Prometheus, Port 9090");
   await waitFor(() => expect(opened).toHaveLength(1));
   expect(pane).toHaveLength(1);
 });
@@ -133,7 +133,12 @@ it("keeps what he opened in the server's settings and its menu, and not what a t
   await act(async () => void (await call("servers.web.close", { id: web.id })));
   // closed, it stays, and one press opens it again
   await screen.findByText("Port 3000");
-  press("Open Shop");
+  press("Open Shop, Port 3000");
   await screen.findByText("Port 3000, open at localhost:3000");
   expect(opened).toHaveLength(1);
+
+  // two called the same are told apart by their ports
+  await act(async () => void (await call("servers.web.open", { serverId: "server_a", port: 8080, name: "Shop", on: HERE })));
+  expect(serverRows(state(), ["server_a"]).find((r) => r.kind === "sub" && r.id === "webs")).toMatchObject({ items: [{ label: "Shop, Port 3000" }, { label: "Shop, Port 8080" }, { kind: "sep" }, { id: "web" }] });
+  expect(await screen.findByRole("button", { name: "Open Shop, Port 8080" })).toBeTruthy();
 });

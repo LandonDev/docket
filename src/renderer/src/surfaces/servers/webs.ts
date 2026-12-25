@@ -25,6 +25,8 @@ export const own = (host?: string): boolean => !host || host === "127.0.0.1" || 
 /** "Port 3000", or "10.0.0.5:9200" for a machine the server reaches. */
 export const portWords = ({ host, port }: { host?: string; port: number }): string => (own(host) ? `Port ${port}` : `${host!.includes(":") ? `[${host}]` : host}:${port}`);
 export const webName = (w: Pick<ServerWeb, "name" | "host" | "port">): string => w.name ?? portWords(w);
+/** Its name with its port, where two may be called the same: a program is named by what it is, and a server runs several. */
+export const fullName = (w: Pick<ServerWeb, "name" | "host" | "port">): string => (w.name && w.name !== portWords(w) ? `${w.name}, ${portWords(w)}` : portWords(w));
 
 /** The computer he sits at, by the id its host has; null in a browser, which has none. */
 const here = (): string | null => registry.statusOf(LOCAL_ENVIRONMENT_ID).lastHello?.environmentId ?? null;
@@ -74,17 +76,20 @@ export async function openWebFromMenu(at: At, web: ServerWeb): Promise<void> {
 /** The row being opened, what came of it, and the press. */
 export function useWebOpen(at: At, thread?: Parameters<typeof openWeb>[2]) {
   const [now, setNow] = useState<{ key: string; is: "opening" | "copied" | "failed"; line?: string } | null>(null);
-  const open = async (key: string, ask: WebAsk): Promise<"page" | "copied" | null> => {
+  // `then`, since the React Compiler refuses a branch inside a try
+  const open = (key: string, ask: WebAsk): Promise<"page" | "copied" | null> => {
     setNow({ key, is: "opening" });
-    try {
-      const did = await openWeb(at, ask, thread);
-      setNow(did === "copied" ? { key, is: "copied" } : null);
-      if (did === "copied") setTimeout(() => setNow((was) => (was?.key === key && was.is === "copied" ? null : was)), COPIED_MS);
-      return did;
-    } catch (err) {
-      setNow({ key, is: "failed", line: lineOf(err) });
-      return null;
-    }
+    return openWeb(at, ask, thread).then(
+      (did) => {
+        setNow(did === "copied" ? { key, is: "copied" } : null);
+        if (did === "copied") setTimeout(() => setNow((was) => (was?.key === key && was.is === "copied" ? null : was)), COPIED_MS);
+        return did;
+      },
+      (err: unknown) => {
+        setNow({ key, is: "failed", line: lineOf(err) });
+        return null;
+      },
+    );
   };
   return {
     open,

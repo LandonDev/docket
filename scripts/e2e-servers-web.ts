@@ -103,7 +103,10 @@ try {
   const state = (): Promise<ServersState> => call('servers.state', {})
   const text = (): Promise<string> => page('proof.text()')
   const until = async (what: string, ok: () => Promise<boolean>, within = 30_000): Promise<void> => {
-    for (const end = Date.now() + within; !(await ok().catch(() => false)); await wait(50)) if (Date.now() > end) throw new Error(`${what} never came; the page says: ${(await text()).slice(0, 600)}`)
+    for (const end = Date.now() + within; !(await ok().catch(() => false)); await wait(50)) if (Date.now() > end) {
+      const opened = await his.eval<string>('`${location.href} ${document.readyState}: ${document.body.innerText}`').catch(String)
+      throw new Error(`${what} never came; the page says: ${(await text()).slice(0, 600)}\nthe opened page: ${opened.slice(0, 300)}\nthe list: ${JSON.stringify((await state()).web)}`)
+    }
   }
   const says = (words: string): Promise<void> => until(words, async () => (await text()).includes(words))
   const press = async (name: string): Promise<void> => {
@@ -211,13 +214,13 @@ try {
   const at = Number(new URL(first).port)
   check('it listens while it is open', await answers(at))
   await page(`proof.show(${JSON.stringify({ what: 'server', id: ids['web-1'] })})`)
-  await press('More for Orders')
+  await press(`More for Orders, Port ${orders.port}`)
   await wait(400)
   await shot('menu')
   await press('Close')
   await until('the port to shut', async () => !(await answers(at)))
   check('closed, nothing listens and it stays in his list', (await state()).web.some((w) => w.name === 'Orders' && !w.open))
-  await press('Open Orders')
+  await press(`Open Orders, Port ${orders.port}`)
   await until('it to open again', async () => (await page<string[]>('proof.opened()')).length === 3)
   check('one press opens it again at the same address', (await page<string[]>('proof.opened()'))[2] === first)
 } catch (err) {

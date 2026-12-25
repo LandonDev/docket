@@ -9,7 +9,7 @@ import { copyText } from "../../../lib/clipboard";
 import { NameDialog } from "../NameDialog";
 import type { ServersPartProps } from "../parts";
 import { failed } from "../say";
-import { addressHere, hisWebs, portWords, seatHere, useWebOpen, webName } from "../webs";
+import { addressHere, fullName, hisWebs, portWords, seatHere, useWebOpen, webName } from "../webs";
 import { OpenButton } from "./OpenWeb";
 import { Body as Ports } from "./WebPorts";
 
@@ -40,14 +40,14 @@ export function Body(props: ServersPartProps) {
     >
       {webs.map((web) => (
         <PageRow key={web.id} title={webName(web)} description={factsOf(web)} error={opener.error(web.id) ?? (web.open ? (seatHere(web)?.error ?? web.error) : null)}>
-          <OpenButton name={webName(web)} page={web.scheme !== null} is={opener.is(web.id)} disabled={opener.busy} onClick={() => void opener.open(web.id, web)} />
+          <OpenButton name={fullName(web)} page={web.scheme !== null} is={opener.is(web.id)} disabled={opener.busy} onClick={() => void opener.open(web.id, web)} />
           <RowsMenu
-            label={`More for ${webName(web)}`}
+            label={`More for ${fullName(web)}`}
             align="end"
             rows={menuOf(web)}
             onPick={(id) => pick(web, id)}
             trigger={
-              <Button size="icon-sm" variant="ghost" className="text-muted-foreground" aria-label={`More for ${webName(web)}`}>
+              <Button size="icon-sm" variant="ghost" className="text-muted-foreground" aria-label={`More for ${fullName(web)}`}>
                 <MoreHorizontal />
               </Button>
             }
