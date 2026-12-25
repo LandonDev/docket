@@ -72,6 +72,8 @@ export type MacPeerMethod =
   | VideoPeerMethod
   | AddonSignInPeerMethod
   | import('./contract-browsercall').BrowserCallPeerMethod
+  // `SERVERS_FAR` (contract-servers.ts)
+  | 'servers.far'
 
 export const isMacJobPeerMethod = (m: string): m is MacJobPeerMethod =>
   (MAC_JOB_PEER_METHODS as readonly string[]).includes(m)

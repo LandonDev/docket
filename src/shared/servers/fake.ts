@@ -110,6 +110,12 @@ export interface FakeOptions {
   /** the rows it starts with; see `sampleServers` */
   state?: Partial<Omit<ServersState, 'rev' | 'service'>>
   build?: string
+  /** beyond what this build's service does (service.ts `codeFeature`) */
+  features?: readonly string[]
+  /** before each id it makes, so two fakes make no id alike, as two real services never do */
+  ids?: string
+  /** what `end` does: a process of its own exits */
+  onEnd?: () => void
 }
 
 type Handlers = { [M in ServersMethod]: (params: ServersParams<M>, by: ServerActor) => ServersAnswer<M> | Promise<ServersAnswer<M>> }
@@ -125,6 +131,7 @@ export class FakeServers implements ServersService {
   private readonly tickets = new Map<string, { stream: string; make: () => ServerStream }>()
   private readonly waiting = new Map<string, () => Promise<unknown>>()
   private readonly failing = new Map<string, ServersErrorCode>()
+  private readonly fileAsks = new Map<string, (near: ServerStream) => void>()
   private held: { release: Promise<void>; go: () => void } | null = null
   /** Who signed in with what, for a test to look at: never a secret's words, only that one was given. */
   readonly secrets = new Set<string>()
@@ -177,7 +184,7 @@ export class FakeServers implements ServersService {
   // ── the service ─────────────────────────────────────────────────────────
 
   welcome(): ServiceWelcome {
-    return { protocol: SERVICE_PROTOCOL, protocolMin: SERVICE_PROTOCOL_MIN, build: this.options.build ?? 'fake', features: [...SERVICE_FEATURES], startedAt: this.rows.service.startedAt ?? 0 }
+    return { protocol: SERVICE_PROTOCOL, protocolMin: SERVICE_PROTOCOL_MIN, build: this.options.build ?? 'fake', features: [...SERVICE_FEATURES, ...(this.options.features ?? [])], startedAt: this.rows.service.startedAt ?? 0 }
   }
   state(): ServersState {
     return structuredClone(this.rows)
@@ -213,6 +220,12 @@ export class FakeServers implements ServersService {
     if (ask.kind === 'tcp' && !this.rows.web.some((w) => w.id === ask.webId)) throw new ServersError('not-found', { what: 'such web app' })
     return this.grant(ask.kind, () => {
       const s = new FakeStream(ask.kind)
+      const asked = ask.kind === 'file' ? this.fileAsks.get(ask.ask) : undefined
+      if (ask.kind === 'file' && asked) {
+        this.fileAsks.delete(ask.ask)
+        asked(s.near)
+        return s.far
+      }
       // a web app that answers what it was sent, and a file end that takes all it is given
       s.near.onFrame((f) => {
         if (f.type !== 'data') return
@@ -223,7 +236,23 @@ export class FakeServers implements ServersService {
     })
   }
   mirror(rows: MirrorRows): void {
-    this.put(structuredClone(rows))
+    const own = (s: Server): Server => {
+      const had = this.rows.servers.find((r) => r.id === s.id)
+      return had && !movesServer(had, s) ? { ...s, hasPassword: had.hasPassword, facts: had.facts } : { ...s, hasPassword: false, facts: null }
+    }
+    const servers = structuredClone(rows.servers).map(own)
+    const left = (id: string): boolean => servers.some((s) => s.id === id)
+    this.put({ servers, groups: structuredClone(rows.groups), live: this.rows.live.filter((l) => left(l.serverId)), hostKeys: this.rows.hostKeys.filter((k) => left(k.serverId)) })
+  }
+  end(): void {
+    this.options.onEnd?.()
+  }
+  /** The service asks for a file of a computer, as a transfer does; its stream's near end is this one. */
+  askFile(push: { ask: string; file: string; write: boolean; offset: number; env?: string; replace?: boolean }): Promise<ServerStream> {
+    return new Promise((resolve) => {
+      this.fileAsks.set(push.ask, resolve)
+      for (const fn of this.listeners) fn({ push: 'file', ...push })
+    })
   }
   join(stream: string, ticket: string): ServerStream | null {
     const held = this.tickets.get(ticket)
@@ -234,7 +263,7 @@ export class FakeServers implements ServersService {
   // ── inside ──────────────────────────────────────────────────────────────
 
   private id(kind: string): string {
-    return `${kind}_${++this.count}`
+    return `${kind}_${this.options.ids ?? ''}${++this.count}`
   }
   private grant(kind: StreamKind, make: (stream: string) => ServerStream): StreamGrant {
     const stream = this.id('stream')

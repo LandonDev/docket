@@ -522,7 +522,18 @@ export const ServersRequestSchemas = [
   /** → { tools }: what this thread is listed */
   request('app.serverTools', z.object({ sessionId: z.string() })),
   /** → { text, isError? } */
-  request('app.server', z.object({ sessionId: z.string(), tool: z.string().max(40), args: z.record(z.string(), z.unknown()) }))
+  request('app.server', z.object({ sessionId: z.string(), tool: z.string().max(40), args: z.record(z.string(), z.unknown()) })),
+
+  // another computer's Docket, on the link it registered (servers/peer.ts)
+  request(
+    'peer.servers',
+    z.discriminatedUnion('op', [
+      /** → null: a push of the service there, for the lists home joins */
+      z.object({ op: z.literal('said'), push: z.unknown() }),
+      /** → ServiceAnswer: a thread of that computer asks home, as that thread. No press travels this way */
+      z.object({ op: z.literal('call'), method: z.string().max(60), params: z.unknown(), sessionId: z.string().min(1).max(100) })
+    ])
+  )
 ] as const
 
 export type ServersMethod = Extract<MethodsOf<typeof ServersRequestSchemas>, `servers.${string}`>
@@ -577,7 +588,9 @@ export const SERVERS_CAPS = {
   'servers.import.take': 'approve',
   'servers.record': 'approve',
   'app.serverTools': 'local',
-  'app.server': 'local'
+  'app.server': 'local',
+  // his own computers' links alone: a given one's key holds no admin (ownCaps.ts names it for the `own` ones)
+  'peer.servers': 'admin'
 } satisfies CapsOf<typeof ServersRequestSchemas> as Record<MethodsOf<typeof ServersRequestSchemas>, MethodCapability>
 
 /** His own press alone (hisPress.ts), whatever the caller holds; no thread's tool calls one. `servers.access.set` joins them when it raises (rules.ts `raises`). */

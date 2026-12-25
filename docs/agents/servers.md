@@ -72,6 +72,11 @@ crypto. `scripts/shippedDeps.test.ts` holds it.
 | Its socket | `/run/docket-servers/service.sock`, 0660, group `agents` | `<userData>/servers/service.sock`, 0600 (the temp folder when that path passes 100 bytes); a named pipe on Windows |
 | Keys sealed by | a key file in that folder: no other user but root reads it | the same file, itself sealed by the Keychain, or DPAPI, through `safeStorage` |
 
+**How it is told where it lives.** Two variables, on every computer: `DOCKET_SERVERS_DIR` (its folder) and
+`DOCKET_SERVERS_SOCKET` (what it listens on). The box's unit sets them; Docket sets them when it starts
+`<its own program> --docket-servers`. boot.ts then opens no window, takes no lock, moves no data, waits for Electron's
+ready and requires `out/main/serversServiceProcess.js`, which starts at once (names: service.ts).
+
 An isolated copy (`TEMP_CODE_USER_DATA`) has a service of its own in its own folder, and never opens the installed one's
 socket.
 
@@ -90,7 +95,10 @@ the one file into root's folder from the release asset, by its digest, never fro
 The service keeps running across a Docket update. The first frame settles a protocol both speak (`agree`,
 service.ts), so a newer Docket drives an older service.
 
-- `updateWaits` is true when Docket carries a newer service than the one that runs. It is replaced by itself when no
+- **Which code runs** is `code:<first 16 hex of the sha256 of its file>` in the welcome's `features` (`codeFeature`).
+  Docket hashes the file it carries, so a release that left the service alone replaces nothing. With no such feature
+  it is never called out of date.
+- `updateWaits` is true when Docket carries another service than the one that runs. It is replaced by itself when no
   terminal is open, no command or transfer runs and no session lends a key; before that, only by his press
   (`servers.service.restart`), which ends what is open and says how much.
 - Raise `SERVICE_PROTOCOL` only when a frame changes its meaning, and keep `SERVICE_PROTOCOL_MIN` at least two
@@ -184,6 +192,7 @@ it, so a thread's shell reaches none of them on Docket's own port.
 | `servers.web.open`, `.close` | a web app on a server |
 | `servers.import.read`, `.take`, `servers.record` | hosts of an ssh config; who did what |
 | `app.serverTools`, `app.server` | the bridge's |
+| `peer.servers` | a computer's own Docket to home: its service's pushes, and its threads' calls |
 
 - **No param is named `path` or `cwd`**: the remote fence reads those as paths of this computer. A path on a server is
   `file`, `folder` or `at`.
@@ -199,11 +208,19 @@ it, so a thread's shell reaches none of them on Docket's own port.
 `ServersService`, so the host is tested against the fake over a real socket.
 
 - **Control connection**: one JSON object a line. First `hello {protocol, protocolMin, build, env}`, answered with the
-  service's own. Then `call`, `stream`, `mirror`, `cancel`, `ping`. One Docket holds it at a time.
+  service's own. Then `call`, `stream`, `mirror`, `cancel`, `ping`, `end`. One Docket holds it at a time.
+- `end` is answered, then the service stops and exits 0 (`ServersService.end`): Docket sends it to replace the service
+  and before a full update of the app. systemd, or Docket, starts it again.
 - `call` takes a contract method, its params and `by`. It answers `{done}`, or `{waits}` when an agent's act waits for
   his press. When he decides, a `settled` push says how it went, and the host tells the thread in one line.
 - **Pushes**: `servers` (state), `settled`, and `file`: the service needs a file of the computer Docket runs on, which
-  it may not open itself. The host judges the path, opens it as its own user, and pipes it on a `file` stream.
+  it may not open itself. The host judges the path, opens it as its own user, and pipes it on a `file` stream. `env`
+  names another computer that has the file; `replace` lets a file already there be written over (else `exists`).
+- **`settled` is never lost to a restart**: the door keeps the newest 200 said while no Docket was connected, and sends
+  them after the next welcome.
+- `mirror` replaces the rows, but `hasPassword`, `facts`, the host key and a saved password are that service's own:
+  they stay with a server that points where it did and go with one that does not (`movesServer`).
+- **Ids are random, never a count**: home joins the lists of several services.
 - **Streams**: a connection each. First line `{stream, ticket}`, then frames, each with a 32-bit length before it.
 - A frame, push, field or method an end does not know is skipped or refused in words, never a fault.
 

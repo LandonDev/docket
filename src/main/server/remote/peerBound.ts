@@ -52,7 +52,9 @@ export const BOUND_PEER_METHODS: readonly string[] = [
   'away.apply',
   'wip.put',
   // What waits on this computer for an answer from afar (D1a): its handler takes the socket's computer, never a name.
-  'macBridge.asks.report'
+  'macBridge.asks.report',
+  // A server's pushes and a thread's call from the computer that runs them (servers/far.ts): `<computer>:` is written from the socket.
+  'peer.servers'
 ]
 
 const BOUND = new Set(BOUND_PEER_METHODS)

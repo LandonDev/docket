@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, rmSync } from 'node:fs'
 import { connect, createServer, type Server, type Socket } from 'node:net'
-import { ServiceRequestSchema, StreamClaimSchema, type ServersService, type ServiceReply } from '@shared/servers/service'
+import { ServiceRequestSchema, StreamClaimSchema, type ServersService, type ServicePush, type ServiceReply } from '@shared/servers/service'
 import { decodeFrame, encodeFrame, lengthPrefixed, PieceReader, VIEWER_SENDS } from '@shared/servers/wire'
 import { asServersError, ServersError } from '@shared/servers/words'
 
@@ -17,6 +17,8 @@ import { asServersError, ServersError } from '@shared/servers/words'
 /** A line of the control connection is at most a saved file in base64, and some. */
 const LINE_MAX = 12 * 1024 * 1024
 const FIRST_LINE_MS = 5_000
+/** `settled` pushes kept while no Docket is connected: an act that ends while Docket restarts is still told. */
+const KEPT_SETTLED = 200
 export const BUSY = 'service-busy: another Docket holds the Servers service'
 
 export interface Door {
@@ -64,6 +66,12 @@ export async function openDoor(service: ServersService, path: string, o: { mode?
   const log = o.log ?? (() => {})
   const sockets = new Set<Socket>()
   let control: Socket | null = null
+  const kept: ServicePush[] = []
+  const offKept = service.onPush((push) => {
+    if (control || push.push !== 'settled') return
+    kept.push(push)
+    if (kept.length > KEPT_SETTLED) kept.shift()
+  })
 
   const say = (socket: Socket, frame: unknown): void => {
     if (!socket.destroyed) socket.write(`${JSON.stringify(frame)}\n`)
@@ -96,8 +104,15 @@ export async function openDoor(service: ServersService, path: string, o: { mode?
         )
       switch (req.op) {
         case 'hello':
+          say(socket, { id, ok: true, result: service.welcome() } satisfies ServiceReply)
+          for (const push of kept.splice(0)) say(socket, push)
+          return
         case 'ping':
           return reply(Promise.resolve(service.welcome()))
+        case 'end':
+          if (!service.end) return say(socket, { id, ok: false, error: new ServersError('not-built', { what: 'end the service' }).message } satisfies ServiceReply)
+          // answered first: the process that answers is the one that goes
+          return void socket.write(`${JSON.stringify({ id, ok: true, result: null } satisfies ServiceReply)}\n`, () => service.end!())
         case 'cancel':
           running.get(req.of)?.abort()
           return
@@ -197,6 +212,7 @@ export async function openDoor(service: ServersService, path: string, o: { mode?
   return {
     held: () => control !== null,
     close: async () => {
+      offKept()
       for (const s of sockets) s.destroy()
       await new Promise((resolve) => server.close(resolve))
       if (!pipe) rmSync(path, { force: true })

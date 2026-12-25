@@ -1,0 +1,40 @@
+import { z } from 'zod'
+import { ServerActorSchema, SERVERS_METHODS, ServerWaitSchema, type ServersMethod } from '../contract-servers'
+import { MirrorRowsSchema } from './service'
+
+/**
+ * Between two computers that run Docket (docs/agents/servers.md "Home, and servers another computer reaches"). Home
+ * asks the computer a server is reached from by `servers.far`, a `peer.call` on the link that computer opened; the
+ * computer answers it, and says what moved there by `peer.servers` on the same link, so neither end polls.
+ */
+
+const envId = z.string().min(1).max(200)
+export const FarArgsSchema = z.discriminatedUnion('op', [
+  /** → ServersState of that computer's own service, which now holds `rows` and says each change by `peer.servers` until the link ends */
+  z.object({ op: z.literal('rows'), rows: MirrorRowsSchema }),
+  /** → ServersState: the same with no change, after a missed push */
+  z.object({ op: z.literal('state') }),
+  /** → ServiceAnswer: one call, judged again there. `by` is home's word on who asked, as a relayed press is the box's */
+  z.object({ op: z.literal('call'), call: z.object({ method: z.enum(SERVERS_METHODS as [ServersMethod, ...ServersMethod[]]), params: z.unknown(), by: ServerActorSchema }) }),
+  /** → null: every act of that computer's own threads that waits for him, whole */
+  z.object({ op: z.literal('asks'), asks: z.array(z.object({ wait: ServerWaitSchema, line: z.string().max(300) })).max(1000) }),
+  /** → null: how such an act ended, one line for the thread */
+  z.object({ op: z.literal('tell'), sessionId: envId, line: z.string().max(1000) })
+])
+export type FarArgs = z.infer<typeof FarArgsSchema>
+/** `servers.far`'s params: the asking host and what it asks. */
+export const FarParamsSchema = z.object({ from: envId, args: FarArgsSchema })
+
+/** How long home waits for an answer: a command answers at once and its output is asked for, so only a file or a transfer's start takes long. */
+export const FAR_CALL_MS = 60_000
+export const FAR_ROWS_MS = 30_000
+
+/**
+ * A thread as home's rows name it: its own id for one of home's, `<computer>:<id>` for one that runs on another
+ * computer. Home writes the computer from the link the call came on, so no computer names another's thread.
+ */
+export const farThread = (env: string, sessionId: string): string => `${env}:${sessionId}`
+export function threadPlace(sessionId: string): { env: string | null; id: string } {
+  const at = sessionId.indexOf(':')
+  return at < 0 ? { env: null, id: sessionId } : { env: sessionId.slice(0, at), id: sessionId.slice(at + 1) }
+}

@@ -71,6 +71,27 @@ describe('Docket and the service over its own socket', () => {
     expect(heard.at(-1)).toMatchObject({ push: 'servers', change: { groups: [] } })
   })
 
+  it('keeps how an act ended while no Docket was there, and says it to the next one', async () => {
+    const c = await come()
+    const w = await c.call({ method: 'servers.run', params: { serverId: 'server_a', command: 'echo hi' }, by: { who: 'agent', sessionId: 't1' } })
+    if (!('waits' in w)) throw new Error('it ran')
+    c.close()
+    await until(() => !door.held())
+    await fake.call({ method: 'servers.waits.decide', params: { waitId: w.waits.id, allow: true }, by: owner })
+    const heard: ServicePush[] = []
+    ;(await come()).onPush((p) => heard.push(p))
+    await until(() => heard.length > 0)
+    expect(heard).toEqual([expect.objectContaining({ push: 'settled', allowed: true, wait: expect.objectContaining({ id: w.waits.id }) })])
+  })
+
+  it('answers that it ends before it does', async () => {
+    let ended = false
+    await door.close()
+    door = await openDoor(new FakeServers({ onEnd: () => (ended = true) }), path)
+    await (await come()).end()
+    await until(() => ended)
+  })
+
   it("takes home's rows whole", async () => {
     const c = await come()
     const { servers, groups } = c.state()

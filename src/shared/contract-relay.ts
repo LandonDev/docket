@@ -425,6 +425,7 @@ export const RELAY_NOT_CARRIED: readonly ClientRequest['method'][] = [
   'computer.drive',
   // Servers' home is the box, which the phone reaches itself; home asks a server's own computer (contract-servers.ts `SERVERS_FAR`)
   ...SERVERS_NOT_CARRIED,
+  'peer.servers',
   // Work methods whose rows are this host's own (a pillar's relay row says `'never'`, contract-work.ts)
   ...WORK_NOT_CARRIED
 ]

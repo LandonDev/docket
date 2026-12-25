@@ -19,6 +19,21 @@ export const SERVICE_PROTOCOL_MIN = 1
 /** What this build's service does beyond protocol 1; the host reads the service's own list before it asks for one. */
 export const SERVICE_FEATURES: readonly string[] = []
 
+/** The argument that makes Docket's own program the service (boot.ts), and the two variables that tell it, and the box's unit, where it lives. */
+export const SERVICE_FLAG = '--docket-servers'
+export const SERVICE_DIR_ENV = 'DOCKET_SERVERS_DIR'
+export const SERVICE_SOCKET_ENV = 'DOCKET_SERVERS_SOCKET'
+/** The service's file as built, under `out/`. */
+export const SERVICE_FILE = 'main/serversServiceProcess.js'
+
+/**
+ * Which code runs, in the welcome's `features`: `code:` and the first 16 hex digits of the sha256 of the file the
+ * service was read from. The host hashes the file it carries, so a release that left the service alone replaces nothing.
+ */
+export const SERVICE_CODE_FEATURE = 'code:'
+export const codeFeature = (sha256: string): string => `${SERVICE_CODE_FEATURE}${sha256.slice(0, 16)}`
+export const codeOf = (features: readonly string[]): string | null => features.find((f) => f.startsWith(SERVICE_CODE_FEATURE)) ?? null
+
 export const ServiceHelloSchema = z.object({
   protocol: z.number().int().positive(),
   protocolMin: z.number().int().positive(),
@@ -66,7 +81,9 @@ export type ServiceStreamAsk = z.infer<typeof ServiceStreamAskSchema>
 
 /**
  * Home's rows for the servers reached from the computer this service runs on, each server's `access` already resolved
- * against its group. They replace what it had; it changes none of them itself.
+ * against its group (`groupId` null, no groups). They replace what it had, and it changes none of them itself but what
+ * is its own: `hasPassword` and `facts`, the host key and the saved password stay with a server that still points where
+ * it did, and go with one that points elsewhere (rules.ts `movesServer`), as `servers.save` has it.
  */
 export const MirrorRowsSchema = ServersStateSchema.pick({ servers: true, groups: true })
 export type MirrorRows = Pick<ServersState, 'servers' | 'groups'>
@@ -80,6 +97,8 @@ export const ServiceRequestSchema = z.discriminatedUnion('op', [
   z.object({ id: frameId, op: z.literal('mirror'), rows: MirrorRowsSchema }),
   /** → nothing: the caller gave up on `of`; a wait it made stays */
   z.object({ id: frameId, op: z.literal('cancel'), of: frameId }),
+  /** → null, then the service ends and exits 0: the host replaces it, or is about to replace the app it runs from. Whoever keeps it starts it again */
+  z.object({ id: frameId, op: z.literal('end') }),
   z.object({ id: frameId, op: z.literal('ping') })
 ])
 export type ServiceRequest = z.infer<typeof ServiceRequestSchema>
@@ -92,13 +111,15 @@ export type ServicePush =
   /**
    * The service needs a file of a computer that runs Docket, which it may not open itself: the host judges the path by
    * its fence, opens it as its own user, and pipes it on a `file` stream for `ask`. `write`: the host takes the bytes.
+   * `env`: the computer that has the file, absent for the one the service runs on. `replace`: a file already there may
+   * be written over; without it the stream ends with `exists`.
    */
-  | { push: 'file'; ask: string; file: string; write: boolean; offset: number }
+  | { push: 'file'; ask: string; file: string; write: boolean; offset: number; env?: string; replace?: boolean }
 /** Read loosely: a push this build does not know is skipped. */
 export const ServicePushSchema = z.union([
   z.object({ push: z.literal('servers'), rev: z.number().int(), change: ServersStateSchema.omit({ rev: true }).partial() }),
   z.object({ push: z.literal('settled'), wait: ServerWaitSchema, allowed: z.boolean(), error: z.string().nullable(), result: z.unknown() }),
-  z.object({ push: z.literal('file'), ask: z.string(), file: z.string(), write: z.boolean(), offset: z.number().int().nonnegative() })
+  z.object({ push: z.literal('file'), ask: z.string(), file: z.string(), write: z.boolean(), offset: z.number().int().nonnegative(), env: z.string().max(200).optional(), replace: z.boolean().optional() })
 ])
 
 export type ServiceReply = { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string }
@@ -131,4 +152,6 @@ export interface ServersService {
   /** Spends the ticket whatever the answer; null for one that is unknown, spent, late or another stream's. */
   join(stream: string, ticket: string): ServerStream | null
   onPush(fn: (push: ServicePush) => void): () => void
+  /** Ends everything open and the process with it; the door has answered `end` already */
+  end?(): void
 }

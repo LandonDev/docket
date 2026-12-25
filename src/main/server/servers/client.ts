@@ -27,7 +27,9 @@ import { ServersError, serversErrorOf } from '@shared/servers/words'
  * the fake and the real one alike. It keeps a copy of the state by the service's pushes. It connects once: whoever
  * holds it (host.ts) opens another when it closes.
  */
-export interface ServersClient extends Omit<ServersService, 'join'> {
+export interface ServersClient extends Omit<ServersService, 'join' | 'end'> {
+  /** Asks the service to end; it answers, then goes, and `onLost` is told */
+  end(): Promise<void>
   /** The control connection ended; never told for `close()`. */
   onLost(fn: () => void): void
   /** `join` over a connection of its own; one whose ticket is refused closes at once. */
@@ -50,6 +52,8 @@ export async function connectService(path: string, me: { build: string; env: str
   socket.on('error', () => socket.destroy())
   const asking = new Map<number, { resolve(v: unknown): void; reject(e: Error): void }>()
   const listeners = new Set<(push: ServicePush) => void>()
+  /** what came before anyone listened: the door says what it kept right after the welcome */
+  let early: ServicePush[] | null = []
   const lost = new Set<() => void>()
   let count = 0
   let closed = false
@@ -97,6 +101,7 @@ export async function connectService(path: string, me: { build: string; env: str
         return
       }
     }
+    if (early) return void early.push(said)
     for (const fn of listeners) fn(said)
   }
 
@@ -158,6 +163,7 @@ export async function connectService(path: string, me: { build: string; env: str
     call: <M extends ServersMethod>(call: ServiceCall<M>, signal?: AbortSignal) => ask<ServiceAnswer<M>>({ op: 'call', call }, signal),
     stream: (what: ServiceStreamAsk) => ask<StreamGrant>({ op: 'stream', ask: what }),
     mirror: async (rows: MirrorRows) => void (await ask({ op: 'mirror', rows })),
+    end: async () => void (await ask({ op: 'end' })),
     joinStream: async (grant) => {
       const s = await dial(path)
       s.write(`${JSON.stringify({ stream: grant.stream, ticket: grant.ticket })}\n`)
@@ -165,6 +171,10 @@ export async function connectService(path: string, me: { build: string; env: str
     },
     onPush: (fn) => {
       listeners.add(fn)
+      const missed = early
+      early = null
+      // `servers` pushes are in the state already
+      if (missed?.length) queueMicrotask(() => missed.forEach((p) => p.push !== 'servers' && fn(p)))
       return () => void listeners.delete(fn)
     },
     onLost: (fn) => void lost.add(fn),
