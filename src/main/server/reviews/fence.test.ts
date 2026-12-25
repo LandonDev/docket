@@ -118,6 +118,25 @@ describe('a review seat is fenced on every harness', () => {
     expect(fenced.extraArgs).toBeUndefined()
   })
 
+  it('Claude Code: every tool handed to a seat is one its fence lets through, and no memory index comes with them', async () => {
+    const fenced = fenceReviewSeat({ cwd: '/trees/review-1', env: { PATH: '/bin' }, tools: { type: 'preset', preset: 'claude_code' } } as unknown as Options, true)
+    const hook = fenced.hooks!.PreToolUse![0]!.hooks[0]!
+    const verdict = async (tool_name: string) =>
+      ((await hook({ tool_name, tool_input: {} } as never, undefined, { signal: new AbortController().signal })) as { hookSpecificOutput?: { permissionDecision?: string } }).hookSpecificOutput?.permissionDecision ?? 'pass'
+    // `tools` is the whole list of built-ins the session has: a name missing from it is never sent.
+    const handed = fenced.tools as string[]
+    expect(handed).toEqual(expect.arrayContaining(['Read', 'Grep', 'Glob']))
+    for (const name of handed) {
+      expect(await verdict(name), name).toBe('pass')
+      expect(fenced.disallowedTools, name).not.toContain(name)
+    }
+    for (const name of ['AskUserQuestion', 'ScheduleWakeup', 'ReportFindings', 'ListAgents', 'SendMessage', 'CronCreate', 'TaskCreate', 'EnterWorktree', 'Bash']) {
+      expect(handed).not.toContain(name)
+      expect(await verdict(name), name).toBe('deny')
+    }
+    expect(fenced.env).toEqual({ PATH: '/bin', ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' })
+  })
+
   for (const mode of ['default', 'acceptEdits', 'bypassPermissions', 'plan'] as const) {
     it(`a Claude seat has no shell at all, in ${mode} mode: every command is refused, a git read too`, async () => {
       const fenced = fenceReviewSeat({ cwd: '/trees/review-1', permissionMode: mode } as unknown as Options, true)
