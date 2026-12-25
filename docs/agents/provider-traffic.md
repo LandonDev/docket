@@ -819,7 +819,9 @@ routed to (aliax-core's `forward`). Two listeners:
     boot's `account/rateLimits/read` goes out under the computer's own Codex
     sign-in, but was filed under the thread's routed account: the box's
     sign-in was the full account, so the other read 100% with the full one's
-    reset for a minute at each boot (stats.db). It is now filed only where
+    reset for a minute at each boot (read by hand in the box's stats.db; a
+    headless host has since stopped writing one, as only the Stats page reads
+    it: aliax.ts, aliaxPages.ts). It is now filed only where
     the two are one (codex.ts `ownReadIsOf`, the sign-in from
     codexTiers.ts `codexOwnAccount`). (2) Core asks the `pickNext` hook both
     after a provider's 429 and before a send its cached report holds full;
