@@ -3336,6 +3336,11 @@ export class SessionRegistry {
       .map((s) => this.decorate(s, index))
   }
 
+  /** Whether a master has any thread `batchChildren` would list, with none decorated (batch.ts `open`). */
+  hasBatchChildren(masterId: string): boolean {
+    return (this.indexOf().byMaster.get(masterId) ?? []).some((s) => !s.archived)
+  }
+
   /** Was this session running a disk-writing tool at ts (with grace for
    *  writes that flush just after the result)? Livediff's ownership probe. */
   diskActiveAt(sessionId: string, ts: number): boolean {

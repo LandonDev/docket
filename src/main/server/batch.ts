@@ -507,7 +507,7 @@ export interface BatchesDeps {
   hardware?: string
   /** this host's environment id, stamped on the local children of `batch.get` */
   environmentId?: string
-  registry: Pick<SessionRegistry, 'batchChildren' | 'get' | 'getProject' | 'append'> & Partial<Pick<SessionRegistry, 'listProjects' | 'listWorkspaces' | 'rowOf' | 'archivingMaster' | 'masterArchive'>> & {
+  registry: Pick<SessionRegistry, 'batchChildren' | 'get' | 'getProject' | 'append'> & Partial<Pick<SessionRegistry, 'listProjects' | 'listWorkspaces' | 'rowOf' | 'hasBatchChildren' | 'archivingMaster' | 'masterArchive'>> & {
     /** has the person written into the thread: an idle child with a user turn but no completed one blocks as `no-turn` */
     hasUserText?: (id: string) => boolean
     /** has the thread finished a turn: an idle child counts as done only then (a fresh thread between its first row and its first turn is idle too) */
@@ -1436,12 +1436,18 @@ export class Batches {
     // Read without making a row: open() is asked of threads that are no master too.
     const saved = this.rows.get(masterId) ?? parseRow(this.deps.store.getSetting(`${ROW_PREFIX}${masterId}`))
     if (saved?.phase && !saved.finishedAt) return true
-    const members = this.members(masterId)
-    if (members.length === 0) return false
+    if (!this.hasMembers(masterId)) return false
     // Its own hold: boot's hold on every batch says nothing of this one.
     if (this.gating.own(masterId)) return true
+    // The row's own word first: the threads are listed (each decorated) only when it does not settle it.
     const row = this.row(masterId)
-    return !this.allDone(members) || row.armed || row.steps.some((s) => s.status === 'running')
+    return row.armed || row.steps.some((s) => s.status === 'running') || !this.allDone(this.members(masterId))
+  }
+
+  /** Whether `members` would name any thread, here or on another host, with none decorated. */
+  private hasMembers(masterId: string): boolean {
+    const here = this.deps.registry.hasBatchChildren?.(masterId) ?? batchChildren(this.deps.registry, masterId).length > 0
+    return here || (this.deps.remote?.children(masterId).length ?? 0) > 0
   }
 
   /** The masters here whose batch is open (open()): the status watch's list (boardDigest.ts tellStale). */
