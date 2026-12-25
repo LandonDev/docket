@@ -12,6 +12,8 @@ living page (look B, without Keep and Update) and Tell the master are built.
   live sister a master. She has the master's project or workspace and folder, thread type `chat`, no `parent_id`,
   no `master_id`, no `started_by`. The tie is no field of `SessionMeta`: the store keeps a map of it
   (`Store.sisterOf`, `sisterFor`, `sistersOf`) and the registry asks it (`SessionRegistry.sisterOf`).
+  `sistersOf` is asked on every push of a master with no live sister, so it reads its own partial index
+  (`sessions_sisters`, archived ones too), never the sessions table.
 - **Made at his first question.** `sister.open { masterId, text }` makes the row (`Sisters.open`,
   src/main/server/sister/open.ts) and sends his words. Opening the face makes nothing.
 - **Her model** is his pick, kept in the setting `sister:<masterId>` on the master's computer

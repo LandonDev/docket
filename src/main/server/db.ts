@@ -657,6 +657,8 @@ export function openDb(path: string): DatabaseSync {
     db.exec('ALTER TABLE sessions ADD COLUMN sister_of TEXT')
   }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS sessions_sister ON sessions(sister_of) WHERE sister_of IS NOT NULL AND archived = 0')
+  // Every sister of a master, archived ones too (`sistersOf`): asked on each push of a master with no live sister.
+  db.exec('CREATE INDEX IF NOT EXISTS sessions_sisters ON sessions(sister_of, created_at) WHERE sister_of IS NOT NULL')
   // A thread's first model and effort (playbook/ledger.ts): `session.tune` and a message's own pick overwrite `model`
   // and `reasoning`, never these. Set once by the trigger as the row is made; null on a row from before the columns.
   for (const column of ['born_model', 'born_reasoning']) {
@@ -886,6 +888,46 @@ function parseAccountPins(raw: string | null): AccountPins {
 const serializeAccountPins = (pins: AccountPins): string | null => {
   const kept = Object.fromEntries(Object.entries(pins).filter(([, v]) => typeof v === 'string' && v))
   return Object.keys(kept).length === 0 ? null : JSON.stringify(kept)
+}
+
+interface ProjectRow {
+  id: string
+  workspace_id: string
+  name: string
+  mode: string
+  branch: string | null
+  cwd: string
+  archived: number
+  account_pins: string | null
+  preamble: string | null
+  preamble_enabled: number
+  link_id: string | null
+  link_note: string | null
+  settings_updated_at: number | null
+  start_on: string | null
+  lifeos_project_id: string | null
+  created_at: number
+}
+
+function projectOf(r: ProjectRow): ProjectMeta {
+  return {
+    id: r.id,
+    workspaceId: r.workspace_id,
+    name: r.name,
+    mode: r.mode as ProjectMeta['mode'],
+    branch: r.branch,
+    cwd: r.cwd,
+    archived: !!r.archived,
+    accountPins: parseAccountPins(r.account_pins),
+    preamble: r.preamble,
+    preambleEnabled: r.preamble_enabled !== 0,
+    linkId: r.link_id,
+    ...(r.link_note ? { linkNote: r.link_note } : {}),
+    settingsUpdatedAt: r.settings_updated_at,
+    startOn: r.start_on === 'box' || r.start_on === 'mac' ? r.start_on : null,
+    ...(r.lifeos_project_id ? { lifeosProjectId: r.lifeos_project_id } : {}),
+    createdAt: r.created_at
+  }
 }
 
 function toMeta(r: SessionRowRaw): SessionMeta {
@@ -2987,42 +3029,12 @@ export class Store {
   }
 
   listProjects(): ProjectMeta[] {
-    const rows = this.stmt(`SELECT * FROM projects ORDER BY created_at`).all() as unknown as {
-      id: string
-      workspace_id: string
-      name: string
-      mode: string
-      branch: string | null
-      cwd: string
-      archived: number
-      account_pins: string | null
-      preamble: string | null
-      preamble_enabled: number
-      link_id: string | null
-      link_note: string | null
-      settings_updated_at: number | null
-      start_on: string | null
-      lifeos_project_id: string | null
-      created_at: number
-    }[]
-    return rows.map((r) => ({
-      id: r.id,
-      workspaceId: r.workspace_id,
-      name: r.name,
-      mode: r.mode as ProjectMeta['mode'],
-      branch: r.branch,
-      cwd: r.cwd,
-      archived: !!r.archived,
-      accountPins: parseAccountPins(r.account_pins),
-      preamble: r.preamble,
-      preambleEnabled: r.preamble_enabled !== 0,
-      linkId: r.link_id,
-      ...(r.link_note ? { linkNote: r.link_note } : {}),
-      settingsUpdatedAt: r.settings_updated_at,
-      startOn: r.start_on === 'box' || r.start_on === 'mac' ? r.start_on : null,
-      ...(r.lifeos_project_id ? { lifeosProjectId: r.lifeos_project_id } : {}),
-      createdAt: r.created_at
-    }))
+    return (this.stmt(`SELECT * FROM projects ORDER BY created_at`).all() as unknown as ProjectRow[]).map(projectOf)
+  }
+
+  getProject(id: string): ProjectMeta | null {
+    const row = this.stmt(`SELECT * FROM projects WHERE id = ?`).get(id) as unknown as ProjectRow | undefined
+    return row ? projectOf(row) : null
   }
 
   /** The project's own preamble: null text falls back to the workspace's
@@ -3040,10 +3052,6 @@ export class Store {
 
   setProjectAccounts(id: string, pins: AccountPins): void {
     this.stmt(`UPDATE projects SET account_pins = ? WHERE id = ?`).run(serializeAccountPins(pins), id)
-  }
-
-  getProject(id: string): ProjectMeta | null {
-    return this.listProjects().find((p) => p.id === id) ?? null
   }
 
   deleteProject(id: string): void {

@@ -165,6 +165,13 @@ it('the sessions list and the lookups by project, workspace and parent', async (
   expect(await planOf((s) => s.getSession('a'), /FROM sessions WHERE id = \?/)).toEqual(seek(['sessions USING INDEX sqlite_autoindex_sessions_1 (id=?)']))
 })
 
+it('a master\'s sisters and a project by its id: asked on every push, so a seek, never a walk', async () => {
+  // Newest first straight from the index, archived ones too: no row of an ordinary thread is read.
+  expect(await planOf((s) => s.sistersOf('a'), /sister_of = \? ORDER BY/)).toEqual(seek(['sessions USING INDEX sessions_sisters (sister_of=?)']))
+  expect(await planOf((s) => s.sisterFor('a'), /sister_of = \? AND archived = 0/)).toEqual(seek(['sessions USING INDEX sessions_sister (sister_of=?)']))
+  expect(await planOf((s) => s.getProject('p1'), /FROM projects/)).toEqual(seek(['projects USING INDEX sqlite_autoindex_projects_1 (id=?)']))
+})
+
 // ── a master's facts ────────────────────────────────────────────────────
 
 it('batch_timeline: every read starts at the master\'s own facts', async () => {
