@@ -58,9 +58,11 @@ export function routedProviderOf(provider: string, model: string | null | undefi
 export const SIGN_IN_NAME: Record<PickedProvider, string> = { claude: 'Claude', codex: 'ChatGPT', meta: 'Meta', muse: 'Muse Code', antigravity: 'Antigravity' }
 
 /**
- * A key account's row on the Accounts page: the profile plus the account id
- * inside its key (the numeric part of `LLM_<id>_<secret>`), which the main
- * process adds to the services list. The secret never leaves the vault.
+ * A profile plus its account's own id, the provider's, which the main process
+ * adds from the vault: one account is one id on every computer that holds it,
+ * whatever each calls it (usageSum.ts `joinAccounts`). A key's id is the
+ * numeric part of `LLM_<id>_<secret>`, which its row shows; the secret never
+ * leaves the vault. An older host sends none.
  */
 export type KeyProfileView = ProfileView & { accountId?: string }
 
@@ -127,7 +129,7 @@ export interface ProviderAccounts {
    * Routing's own verdict when the picture was built (main/server/accounts.ts `withVerdicts`). `models`: the models
    * the host judged (its catalog's, for this provider). `closed`, per account: `out`, the account is out of routing
    * whole (a dead sign-in, a setup fault, held by its giver); `models`, those of the judged models it has no room
-   * for now. An account with room for everything has no entry. A usage line reads "limited" from this
+   * for now. An account with room for everything has no entry. A model's room reads "limited" from this
    * (usageMeter.ts `modelMeter`), so it says so exactly when a pick would pass the account by. Absent from an older
    * host, and silent on a model the host did not judge: the reader falls back to the windows.
    */

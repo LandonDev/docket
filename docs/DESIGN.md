@@ -6937,28 +6937,28 @@ name is its word and number ("Needs you, 2") at every width. On Overview
 the line says neither count: the page's own tabs say them. With nothing at
 work and nothing waiting it says Nothing running; before activity arrives,
 nothing. Its right holds usage, Away and the thread menu, in that order.
-Usage is one line per model at work, on any computer: the provider’s mark,
-the model’s short name (“Fable 5.2”), a short bar, then the share left.
-The bar is the tightest window that binds that model on the accounts its
-threads spend from: the account’s general windows and the model’s own cap.
-Name no account in the line; the tooltip and the label name them. Once the
-model is limited or under a tenth, say when room comes back in its place
-(“resets 3:10 PM”), bar and words in the warning tone. A limit on one model
-marks no other model’s line. Draw three lines at most, else the two
-tightest and “+N”; the view a press opens lists the folded lines first, and
-All accounts heads the pooled meters only below them. The lines are one
-button. Usage shows once on a screen. With no thread at work, keep the
-word Usage. Usage opens a popover whose list scrolls above its foot, fades
+Usage is one bar per provider that adds every account up: the provider’s
+mark, a 6px bar, then what is used of the whole (“896% of 1450%”), where
+100% is one account of the largest plan, fully used. Say used, never left.
+Name no account and no model in the line, and keep one order of providers:
+neither the numbers nor the order follow the threads. The bar and number take
+the warning tone only when under a tenth of the provider’s whole is left, or
+when no account has room, which the line then says after the number (“Out,
+next refill 3:10 PM”). The bars stand still on a push. Draw three providers
+at most, else two and “+N”. The bars are one button. Usage shows once on a
+screen. With nothing to add yet, keep the word Usage. In the view a press
+opens, each provider’s bar is 10px, a segment per account as long as its plan
+counts, filled by its use, 1px apart; its tip names the account, its plan, its
+use and its reset. The 5-hour window and each model with a cap of its own are
+4px bars under it, and such a model never shows more left than the week. Usage opens a popover whose list scrolls above its foot, fades
 the edge it cuts and takes the focus on open; the foot, under a hairline, is
 Manage accounts, a muted ghost whose word stands on the popover's text
 edge: it closes the popover and opens Settings at AI accounts. Away is the
 moon, its word and the still track. As the window narrows the least fact
-goes first, and whole: below 1280px each model's name (its mark, tip and
-label still name it), save a short word ("Fable", "Opus") where two shown
-models share a mark; below 1100px Away's word and track; when the left
+goes first, and whole: below 1280px length off the usage bars; below 1100px Away's word and track; when the left
 runs short the master's title is cut, then the master goes, and Needs you
 and Working are never covered; below 760px each fact keeps its mark and
-number, each model its mark and bar. The line does not repeat what the
+number, each provider its mark and bar, and its Out. The line does not repeat what the
 notice rows say (a limit, a computer out of reach). The thread menu is the
 line's on every route with a thread list; the pane's strip shows none
 while the line holds it. Put Agents, Computer and Open beside in the

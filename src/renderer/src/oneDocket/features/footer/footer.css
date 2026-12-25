@@ -37,34 +37,15 @@
   align-items: center;
   gap: 4px;
 }
-/* A model's name on the line is the line's size, not the list's. */
-.one-status .one-usage-line [data-slot="line-name"] {
-  font-size: 12px;
+/* Usage: the bar takes the room the models' names had, and holds enough of it to read at every width. */
+.one-status .one-usage-bar {
+  width: 128px;
 }
-/* As the window narrows the least fact goes first, and whole: each model's name (its mark, the tip and the label
-   still name it), then Away's word and track, then at 760px every word. */
-.one-status .one-name-short {
-  display: none;
-}
+/* As the window narrows the least goes first, and whole: length off the bars, then Away's word and track, then at
+   760px every word but a provider's Out. */
 @media (max-width: 1280px) {
-  .one-status [data-slot="line-name"] {
-    display: none;
-  }
-  .one-status .one-usage-line {
-    grid-template-columns: 1rem 2.5rem auto;
-  }
-  /* Two shown models with one mark ("Fable", "Opus") keep a short word, so the mark still says which is which. */
-  .one-status .one-usage-line[data-shared] {
-    grid-template-columns: 1rem auto 2.5rem auto;
-  }
-  .one-status .one-usage-line[data-shared] [data-slot="line-name"] {
-    display: block;
-  }
-  .one-status .one-name-full {
-    display: none;
-  }
-  .one-status .one-name-short {
-    display: inline;
+  .one-status .one-usage-bar {
+    width: 80px;
   }
 }
 @media (max-width: 1100px) {
@@ -79,16 +60,12 @@
   .one-status button {
     min-height: 44px;
   }
-  /* A narrow window keeps each fact's mark and number, each model's mark and bar. */
-  .one-status :is(.one-status-word, .one-master, [data-slot="line-name"], [data-slot="line-words"]) {
+  /* A narrow window keeps each fact's mark and number, each provider's mark and bar, and its Out. */
+  .one-status :is(.one-status-word, .one-master, .one-usage-sum) {
     display: none;
   }
-  .one-status .one-usage-line,
-  .one-status .one-usage-line[data-shared] {
-    grid-template-columns: 1rem 1.75rem;
-  }
-  .one-status .one-usage-line[data-shared] [data-slot="line-name"] {
-    display: none;
+  .one-status .one-usage-bar {
+    width: 48px;
   }
 }
 @media (pointer: coarse) {

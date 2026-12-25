@@ -1,58 +1,50 @@
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
-import { ACCOUNT_PROVIDERS, type AccountProvider, type AccountsSnapshot } from "@server/shared/accounts";
+import type { AccountsSnapshot } from "@server/shared/accounts";
 import { meterFor, type UsageMeter } from "@server/shared/usageMeter";
+import type { ProviderSum } from "@server/shared/usageSum";
 import { MeterDetails } from "../../../chrome/UsageMeter";
 import { Button } from "../../../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../components/ui/lazy-menus";
 import { registry } from "../../../lib/connection";
-import { useLimitShown } from "../../../lib/limitShown";
 import { desktopOnly } from "../../../lib/nativeWeb";
 import { OVERFLOW_FADE_Y_EDGE, useOverflowEdges } from "../../../hooks/useOverflowEdges";
-import { sessionStore, useSessionMeta } from "../../../lib/tcserver/store";
 import { useSlowClock } from "../../../lib/turnClock";
-import { accountsStore, useAccounts } from "../../../stores/accounts";
+import { accountsStore } from "../../../stores/accounts";
 import { shell } from "../../../stores/shell";
-import { LINE_COLUMNS, ModelLine, RunningUsage, useRunningLines } from "../doors/RunningUsage";
-import { foldLines, type RunningLine } from "../doors/usageLines";
+import { linkIsDown } from "../../../work/shell/hostLinkDown";
+import { ProviderUsage, UsageLine } from "./UsageBars";
+import { foldRows, usageRows } from "./usageWords";
 
-// UsageMeter includes its own LimitStrip. Keep the same meter and details here while the only Resume controls live
-// above the pane.
-function Meter(props: { provider: AccountProvider; meter: UsageMeter; now: number }) {
-  const said = useLimitShown(props.provider) ?? undefined;
-  return <MeterDetails {...props} said={said} />;
+const onLinks = (listener: () => void) => registry.subscribe(listener);
+/** The computers whose link is down, as one string, so only a link that opens or drops redraws the usage. */
+const downHosts = (): string => [...accountsStore.all().keys()].filter(id => linkIsDown(registry.statusOf(id))).join("\n");
+
+/** The accounts as every connected computer reads them. What a computer out of reach last said counts only while every one is. */
+function useSnapshots(): AccountsSnapshot[] {
+  const states = useSyncExternalStore(accountsStore.subscribe, accountsStore.all, accountsStore.all);
+  const down = useSyncExternalStore(onLinks, downHosts, downHosts).split("\n");
+  const near = [...states].filter(([id]) => !down.includes(id));
+  return (near.length > 0 ? near : [...states]).map(([, state]) => state.snapshot);
 }
 
-/** The usage of every provider on one computer, for the view a press opens. */
-export const metersOf = (read: AccountsSnapshot, now: number) =>
-  ACCOUNT_PROVIDERS.flatMap(provider => {
-    const meter = meterFor(provider, read, now);
-    return meter ? [{ provider, meter, now }] : [];
-  });
+/** Meta's keys are paid by use: nothing to add up, only a word while every key is limited, by the newest computer that holds any. */
+function keysLimited(snapshots: AccountsSnapshot[], now: number): UsageMeter | null {
+  const [newest] = snapshots.filter(snapshot => snapshot.providers.meta.profiles.length > 0).sort((a, b) => b.updatedAt - a.updatedAt);
+  return newest ? meterFor("meta", newest, now) : null;
+}
 
 /**
- * The status line's usage: a line per model at work, read without a press, or the word Usage while none is at
- * work. Either opens the Usage view: the folded lines first, then every account's meters. The accounts and the
- * clock are read here, so an accounts push redraws this and not the line.
+ * The status line's usage: one bar per provider that adds every account up, read without a press, or the word Usage
+ * while there is nothing to add yet. Either opens the Usage view. The accounts and the clock are read here, so an
+ * accounts push redraws this and not the line.
  */
-export function LineUsage({ sessionId }: { sessionId?: string }) {
-  const meta = useSessionMeta(sessionId);
-  const environment = (sessionId && sessionStore.environmentOf(sessionId)) || meta?.environmentId || registry.primary().environmentId;
-  const { snapshot } = useAccounts(environment);
+export function LineUsage() {
   const now = useSlowClock(true);
-  const lines = useRunningLines(now);
-  const every = useSyncExternalStore(accountsStore.subscribe, accountsStore.all, accountsStore.all);
+  const snapshots = useSnapshots();
+  const rows = usageRows(snapshots, now);
+  const keys = keysLimited(snapshots, now);
   const [open, setOpen] = useState(false);
-  // The computer in front reads first. When it reports no account and the lines came from another, the view is that
-  // one's, newest first: a press on a line never opens nothing.
-  let meters = metersOf(snapshot, now);
-  if (meters.length === 0 && lines.length > 0) {
-    const others = [...every.values()].map(state => state.snapshot).sort((a, b) => b.updatedAt - a.updatedAt);
-    for (const other of others) {
-      meters = metersOf(other, now);
-      if (meters.length > 0) break;
-    }
-  }
-  if (lines.length === 0 && meters.length === 0) {
+  if (rows.length === 0 && !keys) {
     // The view goes with its line; held open, it would come back by itself when usage did.
     if (open) setOpen(false);
     return null;
@@ -60,19 +52,19 @@ export function LineUsage({ sessionId }: { sessionId?: string }) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        render={lines.length > 0 ? <RunningUsage lines={lines} now={now} /> : <Button variant="ghost" size="xs" className="shrink-0 px-2 font-normal text-muted-foreground">Usage</Button>}
+        render={foldRows(rows).shown.length > 0 ? <UsageLine rows={rows} now={now} /> : <Button variant="ghost" size="xs" className="shrink-0 px-2 font-normal text-muted-foreground">Usage</Button>}
       />
-      <UsageView lines={lines} meters={meters} now={now} onAccounts={desktopOnly(() => { setOpen(false); shell.openSettings("accounts"); })} />
+      <UsageView rows={rows} keys={keys} now={now} onAccounts={desktopOnly(() => { setOpen(false); shell.openSettings("accounts"); })} />
     </Popover>
   );
 }
 
 /**
- * The Usage view a press on the line opens: the folded lines first, then every account's meters, and at its foot the
- * way to Settings › AI accounts. With no `onAccounts` (the web, where that page is not drawn) the foot is not drawn.
+ * The Usage view a press on the line opens: every provider's accounts on one bar with its other limits, and at its
+ * foot the way to Settings › AI accounts. With no `onAccounts` (the web, where that page is not drawn) the foot is
+ * not drawn.
  */
-export function UsageView({ lines, meters, now, onAccounts }: { lines: readonly RunningLine[]; meters: ReturnType<typeof metersOf>; now: number; onAccounts?: () => void }) {
-  const { folded } = foldLines(lines);
+export function UsageView({ rows, keys = null, now, onAccounts }: { rows: readonly ProviderSum[]; keys?: UsageMeter | null; now: number; onAccounts?: () => void }) {
   // The view scrolls above its foot and fades the edge it cuts. Opened, the scroller holds the focus, so the keys
   // scroll it and the foot's button never takes the focus and scrolls a long view to its end. It is no tab stop and
   // draws no ring, as the view drew none before it had a control (and its fade would cut one). Left for Settings, the
@@ -96,23 +88,12 @@ export function UsageView({ lines, meters, now, onAccounts }: { lines: readonly 
     onAccounts?.();
   };
   return (
-    <PopoverContent initialFocus={focusOnOpen} finalFocus={() => !leaving.current} side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-72 gap-0 overflow-hidden p-0">
+    <PopoverContent initialFocus={focusOnOpen} finalFocus={() => !leaving.current} side="top" align="end" aria-label="Usage" className="max-h-[70vh] w-96 max-w-[calc(100vw-1rem)] gap-0 overflow-hidden p-0">
       <div ref={holdScroller} tabIndex={-1} data-usage-scroll className={`min-h-0 overflow-x-hidden overflow-y-auto px-3 outline-none ${OVERFLOW_FADE_Y_EDGE}`}>
         {/* One list in the scroller, so its edges hear every resize of what it holds. */}
         <div>
-          {folded.length > 0 && (
-            <div data-folded className={`${LINE_COLUMNS} border-b border-border py-3 last:border-0`}>
-              {folded.map(line => <ModelLine key={`${line.provider}:${line.model}`} line={line} now={now} />)}
-            </div>
-          )}
-          {/* The folded lines above count the accounts their threads spend from; what follows pools every account. With
-              nothing above it, the label would head the view alone, so it goes. */}
-          {folded.length > 0 && meters.length > 0 && <p data-pooled className="pt-3 text-xs text-muted-foreground">All accounts</p>}
-          {meters.map(row => (
-            <div key={row.provider} className="grid gap-3 border-b border-border py-3 last:border-0">
-              <Meter {...row} />
-            </div>
-          ))}
+          {rows.map(row => <ProviderUsage key={row.provider} row={row} now={now} />)}
+          {keys && <div className="grid gap-3 border-b border-border py-3 last:border-0"><MeterDetails provider="meta" meter={keys} now={now} /></div>}
         </div>
       </div>
       {/* Its hairline parts it from the list; its ghost's word stands on the view's text edge. */}

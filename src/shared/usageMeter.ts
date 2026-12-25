@@ -156,7 +156,7 @@ function othersCap(provider: AccountProvider, model: string, label: string): boo
   return provider === 'claude' && SCOPED_CAPS.some(([re, cap]) => cap === label && !re.test(model))
 }
 
-/** One model on one account, among the lines of the models at work (the One Docket foot). */
+/** One model on one account. */
 export interface ModelMeter {
   /** Room 0..1 in the tightest window that applies to the model on this account. */
   share: number

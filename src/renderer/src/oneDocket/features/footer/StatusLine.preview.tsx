@@ -6,10 +6,11 @@ import type { WorkspaceMeta } from "../../../lib/tcserver/types";
 import { workspaceIdentity } from "../../identity";
 import type { FramePorts, Route } from "../../ports";
 import type { ActivityRow, ActivitySnapshot } from "../activity/activity";
-import { RunningUsage } from "../doors/RunningUsage";
-import type { RunningLine } from "../doors/usageLines";
 import { LineAwayView } from "./Away";
 import { StatusLine } from "./StatusLine";
+import { UsageLine } from "./UsageBars";
+import { FIFTEEN_CLAUDE, madeShape, TWO_CODEX } from "./usageShape.fixtures";
+import { usageRows } from "./usageWords";
 
 // The preview's fresh app stylesheet omits feature sheets loaded by the renderer.
 const styles = readFileSync(new URL("./footer.css", import.meta.url), "utf8");
@@ -55,13 +56,7 @@ const SCENES: Record<string, { rows: ActivityRow[]; route?: Route; loading?: tru
   overview: { rows: [edition(), ...lanes(14), ...asks(2)], route: { version: 2, kind: "overview" } },
 };
 
-const HOUR = 60 * minute;
-const made = (provider: RunningLine["provider"], model: string, share: number, hours: number): RunningLine => {
-  const meter = { share, resetsAt: previewClock + hours * HOUR, limited: share === 0 };
-  return { provider, model, ...meter, accounts: [{ account: "one", ...meter }] };
-};
-// Three models at work, one of them limited: the widest the right end gets before it folds.
-const LINES = [made("claude", "Fable 5.2", 0, 2.3), made("claude", "Opus 5.5", 0.26, 3), made("codex", "GPT-6.3 Astra", 0.95, 90)];
+const ROWS = usageRows([madeShape(previewClock, { claude: FIFTEEN_CLAUDE, codex: TWO_CODEX })], previewClock);
 
 function ports(scene: keyof typeof SCENES): FramePorts {
   const { rows, route = { version: 2, kind: "chats", workspaceKey: "chats" }, loading } = SCENES[scene]!;
@@ -94,7 +89,7 @@ export function StatusLinePreview() {
                 {scene === "quiet" ? (
                   <Button variant="ghost" size="xs" className="shrink-0 px-2 font-normal text-muted-foreground">Usage</Button>
                 ) : (
-                  <RunningUsage lines={LINES} now={previewClock} />
+                  <UsageLine rows={ROWS} now={previewClock} />
                 )}
                 <LineAwayView view={away} onToggle={() => {}} />
               </>
