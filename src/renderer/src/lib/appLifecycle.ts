@@ -1,4 +1,5 @@
 import { APP_NAME } from "@shared/appName";
+import { mayLeave } from "./lastWord";
 import { invoke, ask, windowPersisted } from "./native";
 import {
   hasInFlightSessions,
@@ -286,7 +287,7 @@ export async function persistAndCloseWindow(
   projectCwd: string,
   projectTerminals: ProjectTerminalDock[] = [],
 ): Promise<void> {
-  if (quitting) return;
+  if (quitting || !(await mayLeave()) || quitting) return;
   quitting = true;
   try {
     await persistQuitState(sessions, tabs, activeTabId, projectCwd, projectTerminals);
@@ -359,6 +360,7 @@ async function confirmQuitAndExit(
         return;
       }
     }
+    if (!(await mayLeave())) return void (await invoke("decline_quit"));
     quitting = true;
     try {
       await persistQuitState(sessions, tabs, activeTabId, projectCwd, projectTerminals);

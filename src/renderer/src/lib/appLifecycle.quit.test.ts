@@ -16,7 +16,8 @@ vi.mock("./sessionStore", async (original) => ({
   saveWorkspaceSnapshot: async () => void calls.push("snapshot"),
 }));
 
-const { persistAndCloseWindow, persistQuitState } = await import("./appLifecycle");
+const { handleQuitRequested, persistAndCloseWindow, persistQuitState, setQuitWorkspace } = await import("./appLifecycle");
+const { beforeLeaving, whenAsked } = await import("./lastWord");
 const { QUIT_FLUSH_MS, registerFlush } = await import("../work/canvas/flush");
 
 afterEach(() => {
@@ -52,6 +53,24 @@ describe("quit and window close send what the Files tabs hold", () => {
     expect(calls.indexOf("text sent")).toBeLessThan(calls.indexOf("destroy_window"));
     offText();
     offStuck();
+  });
+
+  it("keeps the window, and the app, while a part holds words he will not let go of", async () => {
+    let may = false;
+    whenAsked(() => void calls.push("told main"));
+    expect(calls).toEqual([]);
+    const off = beforeLeaving(async () => may);
+    expect(calls).toEqual(["told main"]);
+    const release = setQuitWorkspace(() => [], () => [], () => "", () => "/repo", () => []);
+    await handleQuitRequested();
+    expect(calls).toEqual(["told main", "decline_quit"]);
+    await persistAndCloseWindow([], [], "", "/repo");
+    expect(calls).not.toContain("destroy_window");
+    may = true;
+    await handleQuitRequested();
+    expect(calls.at(-1)).toBe("confirm_quit");
+    off();
+    release();
   });
 
   it("fits inside the time main gives a window to persist on quit", () => {

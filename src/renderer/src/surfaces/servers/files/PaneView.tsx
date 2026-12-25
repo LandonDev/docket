@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { FileSort } from "@shared/work/files";
-import { ArrowDownLong, ArrowUpLong, ChevronLeft, ChevronRight, ClipboardPaste, Copy, FilePlus, FolderOpen, FolderPlus, Lock, MoreHorizontal, Pencil, RefreshCw, Scissors, Terminal, Trash2, Undo2 } from "../../../chrome/icons";
+import { ArrowDownLong, ArrowUpLong, ChevronLeft, ChevronRight, ClipboardPaste, Copy, FilePlus, FolderOpen, FolderPlus, Lock, MoreHorizontal, Pencil, RefreshCw, Scissors, Search, Terminal, Trash2, Undo2 } from "../../../chrome/icons";
 import { VirtualRows } from "../../../chrome/railVirtualRows";
 import { RowsContextMenu, RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { Region } from "../../../components/bones";
@@ -14,6 +14,7 @@ import { getPathForFile, invoke, open as openDialog } from "../../../lib/native"
 import { isWebMode } from "../../../lib/nativeWeb";
 import { bareKey, chordKey, keyHint, modOrCtrl } from "../../../lib/keys";
 import { IS_MAC } from "../../../lib/platform";
+import { terminalFinders } from "../../../lib/serverTerminals";
 import { claimFileDrop } from "../../../lib/workSwitch";
 import { dropVerb, howOf, onNameOf, setDragLabel, stepHow, whenDragEnds } from "../../../work/files/rowParts";
 import { MoveTo } from "../../../work/icons";
@@ -21,7 +22,7 @@ import { clips, otherSide, type Computer, type Desk, type Side } from "./desk";
 import { dragNow, setDragNow } from "./dragging";
 import { endKey, endOf, sameEnd, type End } from "./ends";
 import { FileView } from "./FileView";
-import { PathBar } from "./PathBar";
+import { FindInFolder, PathBar } from "./PathBar";
 import { joinPath, nameOf, parentOf } from "./paths";
 import { rowOf, type Row } from "./rows";
 import { COLUMNS, ROW_PX, RowLine, WIDE } from "./RowLine";
@@ -38,6 +39,8 @@ export interface PlaceChoice {
 const SPRING_MS = 900;
 /** Letters typed this close together are one name. */
 const LETTERS_MS = 700;
+/** He has stopped typing: a look goes through every folder under this one. */
+const LOOK_MS = 250;
 
 const SAMPLE: readonly Row[] = ["releases", "shared", "config", "docker-compose.yml", "nginx.conf", "server.js", "package.json", "deploy.sh", "access.log"].map((name, i) =>
   rowOf({ name, kind: i < 3 ? "folder" : "file", leadsTo: null, size: 2048 * (i + 1), modifiedAt: 1_798_000_000_000, mode: 0o644, owner: null, group: null }),
@@ -50,10 +53,14 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
   const pane = desk.pane(side);
   const now = useStore(pane);
   const facing = useStore(desk.pane(otherSide(side)));
-  const { two, undo } = useStore(desk);
+  const { two, undo, active } = useStore(desk);
   const { held } = useStore(clips);
-  const { end, folder, rows, waiting, filling, fault, sort, hidden, picked, naming, reveal, open } = now;
+  const { end, folder, rows, waiting, filling, fault, sort, hidden, picked, naming, reveal, search, open } = now;
   const list = useRef<HTMLDivElement>(null);
+  const findField = useRef<HTMLInputElement>(null);
+  const look = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** what stands in the find field; the pane takes it once he pauses */
+  const [sought, setSought] = useState(() => pane.now.search?.text ?? "");
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   // the box of the folder he leaves goes after the next one has come: it takes only itself away
   const takeScroller = useCallback((el: HTMLDivElement | null) => {
@@ -71,8 +78,27 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
   const nameAt = (at: End): string => places.find((p) => p.value === endKey(at))?.said ?? "";
   const name = nameAt(end);
   const rights = end.at === "server";
+  const finds = !!pane.files?.find && !open;
+
 
   const focus = (): void => list.current?.focus({ preventScroll: true });
+  const openFind = useCallback((): void => {
+    if (pane.now.search) return findField.current?.select();
+    setSought("");
+    void pane.seek("");
+  }, [pane]);
+  const find = (text: string): void => {
+    setSought(text);
+    if (look.current) clearTimeout(look.current);
+    look.current = setTimeout(() => void pane.seek(text), text.trim() ? LOOK_MS : 0);
+  };
+  const endFind = (): void => {
+    if (look.current) clearTimeout(look.current);
+    pane.endSeek();
+    queueMicrotask(focus);
+  };
+  // the app's Find goes to the side he is on
+  useEffect(() => (finds && (active === side || !two) ? terminalFinders.add(desk.seat, openFind) : undefined), [finds, active, side, two, desk, openFind]);
   // a pane he goes into takes the keys once its rows are there
   useEffect(() => {
     if (!waiting && !open && desk.now.active === side && (document.activeElement === document.body || document.activeElement === null)) list.current?.focus({ preventScroll: true });
@@ -83,7 +109,7 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
     if (top < scroller.scrollTop) scrollTo(scroller, top);
     else if (top + ROW_PX + 8 > scroller.scrollTop + scroller.clientHeight) scrollTo(scroller, top + ROW_PX + 8 - scroller.clientHeight);
   }, [scroller, reveal]);
-  useEffect(() => () => void (slow.current && clearTimeout(slow.current)), []);
+  useEffect(() => () => [slow, look].forEach((t) => t.current && clearTimeout(t.current)), []);
 
   const act = (id: string): void => {
     const row = pane.chosen[0];
@@ -92,7 +118,7 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
     else if (id === "save") void saveHere();
     else if (id === "cut" || id === "copy") desk.copy(pane, id === "cut", (text) => void copyText(text));
     else if (id === "paste") void navigator.clipboard.readText().then((text) => desk.paste(pane, text), () => desk.paste(pane, null));
-    else if (id === "rename" && row) pane.set({ naming: row.name });
+    else if (id === "rename" && row && !search) pane.set({ naming: row.name });
     else if (id === "rights") desk.askRights(side);
     else if (id === "path") void copyText((pane.chosen.length ? pane.chosen.map((r) => joinPath(folder, r.name)) : [folder]).join("\n"));
     else if (id === "terminal" && server) onTerminal?.(server, pane.chosen.length === 1 && row?.folder ? joinPath(folder, row.name) : folder);
@@ -102,6 +128,7 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
     else if (id === "refresh") void pane.refresh();
     else if (id === "hidden") pane.showHidden(!hidden);
     else if (id === "undo") void desk.undo();
+    else if (id === "find") openFind();
     else if (id === "go") setTyping(folder);
     else if (id === "two") desk.setTwo(!two);
   };
@@ -142,7 +169,7 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
       { kind: "item", id: "copy", label: "Copy", icon: Copy, shortcut: keyHint("mod+C") },
       pasteRow,
       { kind: "sep" },
-      ...(one ? [{ kind: "item", id: "rename", label: "Rename", icon: Pencil, shortcut: "F2" } as MenuRow] : []),
+      ...(one && !search ? [{ kind: "item", id: "rename", label: "Rename", icon: Pencil, shortcut: "F2" } as MenuRow] : []),
       ...(pane.files?.change ? [{ kind: "item", id: "rights", label: "Permissions…", icon: Lock } as MenuRow] : []),
       { kind: "item", id: "path", label: one ? "Copy path" : "Copy paths" },
       ...(one?.folder ? terminalRow : []),
@@ -154,6 +181,7 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
     { kind: "item", id: "file", label: "New text file", icon: FilePlus },
     ...(undo ? [{ kind: "item", id: "undo", label: undo, icon: Undo2, shortcut: keyHint("mod+Z") } as MenuRow] : []),
     { kind: "sep" },
+    ...(finds ? [{ kind: "item", id: "find", label: "Find in this folder…", icon: Search, shortcut: keyHint("mod+F") } as MenuRow] : []),
     { kind: "item", id: "go", label: "Go to a path…", shortcut: keyHint("mod+L") },
     { kind: "item", id: "path", label: "Copy path" },
     ...terminalRow,
@@ -181,6 +209,7 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
       if (key === "[") return take(() => pane.step("back"));
       if (key === "]") return take(() => pane.step("forward"));
       if (low === "a") return take(() => pane.pickAll());
+      if (low === "f" && finds) return take(openFind);
       if (low === "l") return take(() => setTyping(folder));
       if (low === "z") return take(() => act("undo"));
       if (key === "Enter") return take(send);
@@ -203,6 +232,7 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
     if (key === "Delete" && !IS_MAC) return take(() => act("delete"));
     if (key === "Backspace" && !IS_MAC) return take(() => pane.up());
     if (key === "Escape" && picked.keys.size) return take(() => pane.pick(null));
+    if (key === "Escape" && search) return take(endFind);
     // Tab leaves for the header; the arrows across go between the two lists
     if ((key === "ArrowLeft" || key === "ArrowRight") && two && (key === "ArrowRight") === (side === "left"))
       return take(() => {
@@ -230,7 +260,7 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
     if (slow.current) clearTimeout(slow.current);
     const how = howOf(event);
     // a second, slow press on the name of the one picked row renames it
-    if (row && how === "one" && event.detail === 1 && onNameOf(event) && picked.keys.size === 1 && picked.keys.has(row.name)) slow.current = setTimeout(() => pane.set({ naming: row.name }), 500);
+    if (row && !search && how === "one" && event.detail === 1 && onNameOf(event) && picked.keys.size === 1 && picked.keys.has(row.name)) slow.current = setTimeout(() => pane.set({ naming: row.name }), 500);
     if (row || how === "one") pane.pick(row?.name ?? null, how);
     focus();
   };
@@ -372,18 +402,29 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
             </Button>
           </Tip>
         </span>
-        <PathBar
-          folder={folder}
-          typing={typing}
-          onGo={(to) => void pane.go(to)}
-          onType={setTyping}
-          onTyped={(path) => {
-            setTyping(null);
-            if (path !== null) void pane.type(path);
-            queueMicrotask(focus);
-          }}
-          onDropAt={dropAt}
-        />
+        {search ? (
+          <FindInFolder field={findField} folder={folder} text={sought} busy={filling} onText={find} onEnd={endFind} onDown={() => (focus(), pane.moveTo(0, "one"))} />
+        ) : (
+          <PathBar
+            folder={folder}
+            typing={typing}
+            onGo={(to) => void pane.go(to)}
+            onType={setTyping}
+            onTyped={(path) => {
+              setTyping(null);
+              if (path !== null) void pane.type(path);
+              queueMicrotask(focus);
+            }}
+            onDropAt={dropAt}
+          />
+        )}
+        {finds && !search ? (
+          <Tip label="Find" shortcut={keyHint("mod+F")}>
+            <Button variant="ghost" size="icon-sm" aria-label="Find in this folder" className="hidden text-muted-foreground @lg/pane:inline-flex" onClick={openFind}>
+              <Search />
+            </Button>
+          </Tip>
+        ) : null}
         <Tip label="New folder" shortcut={keyHint("mod+shift+N")}>
           <Button variant="ghost" size="icon-sm" aria-label="New folder" className="text-muted-foreground" onClick={() => act("folder")}>
             <FolderPlus />
@@ -464,7 +505,7 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
             ) : !rows.length && !filling ? (
               <Empty>
                 <EmptyHeader>
-                  <EmptyTitle>{pane.empty ? "Empty folder" : "Only hidden files"}</EmptyTitle>
+                  <EmptyTitle>{pane.empty ? (search?.text.trim() ? `Nothing named “${search.text.trim()}” here` : "Empty folder") : "Only hidden files"}</EmptyTitle>
                 </EmptyHeader>
               </Empty>
             ) : (
@@ -475,6 +516,7 @@ export function PaneView({ desk, side, places, here, onTerminal }: { desk: Desk;
           </Region>
         </div>
       </RowsContextMenu>
+      {search?.more && !filling ? <p className="shrink-0 border-t border-border px-3 py-1.5 text-xs text-muted-foreground">There are more. Type more of the name.</p> : null}
       {fault && rows.length ? (
         <p role="alert" className="shrink-0 border-t border-border px-3 py-1.5 text-xs text-destructive">
           {fault.words}

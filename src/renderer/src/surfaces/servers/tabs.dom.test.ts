@@ -106,7 +106,7 @@ describe("a press on a server", () => {
 it("tells two shells of one server apart", () => {
   const state = { servers: sampleServers().servers!, terminals: [] as never[] };
   expect(titleOf(state, "server_a")).toBe("web-1");
-  expect(titleOf({ ...state, terminals: [{ serverId: "server_a", state: "open", title: "web-1" }, { serverId: "server_a", state: "open", title: "web-1 2" }] as never }, "server_a")).toBe("web-1 3");
+  expect(titleOf({ ...state, terminals: [{ serverId: "server_a", state: "open", title: "web-1" }, { serverId: "server_a", state: "open", title: "web-1 (2)" }] as never }, "server_a")).toBe("web-1 (3)");
 });
 
 it("opens many in one grid, one shell each", async () => {

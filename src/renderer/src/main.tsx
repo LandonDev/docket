@@ -1,6 +1,6 @@
 import React, { Profiler, Suspense, lazy, useLayoutEffect } from "react";
 import ReactDOM from "react-dom/client";
-import { getVersion, listen, sendLaunchFirstPaint, windowSlot } from "./lib/native";
+import { getVersion, listen, sendLaunchFirstPaint, windowSlot, onLeaveRequested } from "./lib/native";
 import { installEditorKeys } from "./lib/editorKeys";
 import { installHeldKeys } from "./lib/heldKeys";
 import { installScrollActivity } from "./lib/scrollActivity";
@@ -33,6 +33,7 @@ import { inboxStore } from "./lib/inboxStore";
 import { rulesStore } from "./lib/tcserver/rules";
 import { workSwitch } from "./lib/workSwitch";
 import { slashCommandStore } from "./lib/tcserver/slashCommands";
+import { mayLeave, whenAsked } from "./lib/lastWord";
 import { handleQuitRequested, loadBootWorkspace, persistLiveWorkspace } from "./lib/appLifecycle";
 import { consumeInstalledUpdate } from "./lib/updateNotice";
 import { bootstrapWorkspace } from "./stores/bootstrap";
@@ -198,6 +199,7 @@ function Root() {
 void listen("quit_requested", () => {
   void handleQuitRequested();
 });
+whenAsked(() => onLeaveRequested(mayLeave));
 void listen("persist_requested", () => {
   void persistLiveWorkspace();
 });

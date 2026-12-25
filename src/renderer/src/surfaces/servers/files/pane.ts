@@ -26,6 +26,8 @@ export interface PaneNow {
   naming: string | null;
   /** brings a row on screen; a new object asks again */
   reveal: { index: number } | null;
+  /** what he looks for here, `text` as typed: the rows are then what was found, each named by its way down from the folder */
+  search: { text: string; more: boolean } | null;
   /** a file open in this pane, over its folder */
   open: OpenFile | null;
 }
@@ -42,7 +44,7 @@ export class Pane extends Store<PaneNow> {
     start: PaneStart,
     private readonly filesOf: (end: End) => EndFiles | null,
   ) {
-    super({ end: start.end, folder: start.folder, rows: [], waiting: true, filling: false, fault: null, sort: start.sort ?? DEFAULT_SORT, hidden: start.hidden ?? false, picked: NOTHING_PICKED, back: [], forward: [], naming: null, reveal: null, open: null });
+    super({ end: start.end, folder: start.folder, rows: [], waiting: true, filling: false, fault: null, sort: start.sort ?? DEFAULT_SORT, hidden: start.hidden ?? false, picked: NOTHING_PICKED, back: [], forward: [], naming: null, reveal: null, search: null, open: null });
   }
 
   get files(): EndFiles | null {
@@ -103,18 +105,47 @@ export class Pane extends Store<PaneNow> {
   async load(folder: string, land?: string): Promise<void> {
     const run = ++this.run;
     this.all = [];
-    this.set({ folder, rows: [], waiting: true, filling: false, fault: null, picked: NOTHING_PICKED, naming: null, reveal: null });
+    this.set({ folder, rows: [], waiting: true, filling: false, fault: null, picked: NOTHING_PICKED, naming: null, reveal: null, search: null });
     await this.list(run, folder, land);
   }
   /** What is there now, behind the rows he sees: they change at once and whole. */
   async refresh(land?: string): Promise<void> {
-    const { folder, fault, waiting } = this.now;
+    const { folder, fault, waiting, search } = this.now;
+    if (search?.text.trim()) return this.seek(search.text);
     if (waiting || (fault && !this.all.length)) return this.load(folder, land);
     await this.list(++this.run, folder, land, true);
   }
   /** On his return to the window: a folder others write to is read again, a moment after the last time at the soonest. */
   revisit(after = 5_000): void {
-    if (this.listed && !this.now.filling && !this.now.naming && Date.now() - this.listedAt > after) void this.refresh();
+    if (this.listed && !this.now.search && !this.now.filling && !this.now.naming && Date.now() - this.listedAt > after) void this.refresh();
+  }
+
+  /** Looks for a name in this folder and all under it. Blank: the folder itself, with the field still there. */
+  async seek(text: string): Promise<void> {
+    const { folder, search, end } = this.now;
+    const run = ++this.run;
+    const find = this.files?.find;
+    if (!find) return;
+    if (!text.trim()) {
+      const had = search?.text.trim();
+      this.set({ search: { text, more: false }, filling: false, picked: NOTHING_PICKED, ...(had ? { rows: [], waiting: true } : {}) });
+      return had ? this.list(run, folder) : undefined;
+    }
+    this.set({ search: { text, more: search?.more ?? false }, filling: true, naming: null });
+    try {
+      const got = await find(folder, text.trim());
+      if (run !== this.run || !sameEnd(this.now.end, end)) return;
+      const under = got.folder.endsWith("/") ? got.folder : `${got.folder}/`;
+      this.all = sortEntries(got.files.filter((f) => f.file.startsWith(under)).map((f) => ({ ...rowOf(f), name: f.file.slice(under.length) })), this.now.sort);
+      this.set({ folder: got.folder, rows: this.seen(), waiting: false, filling: false, fault: null, picked: NOTHING_PICKED, search: { text, more: got.more } });
+    } catch (err) {
+      if (run === this.run) this.set({ filling: false, waiting: false, fault: faultOf(err) });
+    }
+  }
+  /** Back to the folder as it is. */
+  endSeek(): void {
+    if (this.now.search?.text.trim()) void this.load(this.now.folder);
+    else this.set({ search: null });
   }
 
   private async list(run: number, folder: string, land?: string, quiet = false): Promise<void> {
@@ -151,7 +182,7 @@ export class Pane extends Store<PaneNow> {
   // ── how it is shown ──────────────────────────────────────────────────
 
   private seen(): readonly Row[] {
-    return this.now.hidden ? this.all : this.all.filter((r) => !hiddenName(r.name));
+    return this.now.hidden ? this.all : this.all.filter((r) => !r.name.split("/").some(hiddenName));
   }
   sortBy(by: FileSort["by"]): void {
     const { sort } = this.now;

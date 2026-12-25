@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { ServersState, ServerTransfer } from "@shared/contract-servers";
 import { ConfirmHost } from "../../../chrome/ConfirmDialog";
 import { CopiesList } from "./CopiesList";
+import { mayLeave } from "../../../lib/lastWord";
 import { letGo } from "../holds";
 import { deskOf, resetDesks } from "./desk";
 import { FilesScreen } from "./FilesScreen";
@@ -176,6 +177,47 @@ describe("the files screen", () => {
     act(() => letGo("tab", closed));
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+    expect(set.fake.readFile("server_a", "/home/fake/nginx.conf")).toBe("new");
+  });
+  it("finds a name in the folder and all under it, opens what it found, and goes back to the folder", async () => {
+    set.fake.file("server_a", "/home/fake/app/conf/nginx.conf", "inner");
+    await open();
+    key(left(), "f", { ctrlKey: true });
+    const field = screen.getByRole("textbox", { name: "Find in fake" });
+    expect(document.activeElement).toBe(field);
+    fireEvent.change(field, { target: { value: "NGINX" } });
+    await waitFor(() => expect(within(left()).getAllByRole("option").map((r) => r.textContent)).toEqual([expect.stringContaining("nginx.confapp/conf"), expect.stringMatching(/^nginx\.confrw/)]));
+    fireEvent.change(field, { target: { value: "nothing-like-it" } });
+    expect(await screen.findByText("Nothing named “nothing-like-it” here")).toBeTruthy();
+    fireEvent.change(field, { target: { value: "run" } });
+    await waitFor(() => expect(names(left())).toEqual(["run.sh"]));
+    // a name there is a path: it is not renamed from here, and its own menu acts on the file where it lies
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(picked(left())).toEqual(["run.sh"]);
+    key(left(), "F2");
+    expect(within(left()).queryByRole("textbox")).toBeNull();
+    key(left(), "Enter", { ctrlKey: true });
+    await waitFor(() => expect(set.fake.state().transfers[0]).toMatchObject({ from: [{ file: "/home/fake/app/run.sh" }] }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Find in fake" }), { key: "Escape" });
+    await waitFor(() => expect(names(left())).toEqual(["app", "nginx.conf"]));
+    expect(screen.queryByRole("textbox", { name: /Find/ })).toBeNull();
+  });
+  it("asks about words he has not saved before the window goes too", async () => {
+    await open();
+    const desk = deskOf("tab", { serverId: "server_a", state: set.fake.state(), computers: [mac.computer] });
+    await act(() => desk.open(desk.left, desk.left.now.rows.find((r) => r.name === "nginx.conf")!));
+    await waitFor(() => expect(desk.left.now.open?.now.face.is).toBe("text"));
+    expect(await mayLeave()).toBe(true);
+    await act(() => desk.open(desk.left, desk.left.now.rows.find((r) => r.name === "nginx.conf")!));
+    await waitFor(() => expect(desk.left.now.open?.now.face.is).toBe("text"));
+    act(() => desk.left.now.open!.typedNow({ length: 3, read: () => "new" }));
+    const stays = mayLeave();
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(await stays).toBe(false);
+    expect(desk.unsaved).toEqual(["nginx.conf"]);
+    const goes = mayLeave();
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    expect(await goes).toBe(true);
     expect(set.fake.readFile("server_a", "/home/fake/nginx.conf")).toBe("new");
   });
   it("asks who may do what, and sets it", async () => {

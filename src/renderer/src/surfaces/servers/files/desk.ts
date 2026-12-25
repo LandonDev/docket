@@ -145,6 +145,8 @@ export class Desk extends Store<DeskNow> {
     const { end, folder } = pane.now;
     const files = pane.files;
     if (!files) return;
+    // it is made in the folder he looks through: that is what he sees next
+    if (pane.now.search) await pane.load(folder);
     const name = freeName(what === "folder" ? UNTITLED.folder : `${UNTITLED.text}.txt`, (n) => pane.has(n));
     const at = joinPath(folder, name);
     try {

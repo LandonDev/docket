@@ -102,14 +102,14 @@ const forgive = (paneId: string): void => {
   if (gone) pageStore.setState({ trouble });
 };
 
-/** What the service calls a new terminal: its server's name, and a number once there is another. */
+/** What the service calls a new terminal: its server's name, and "web-1 (2)" once there is another: "web-1 2" reads as a server's own name. */
 export function titleOf(state: Pick<ServersState, "servers" | "terminals">, serverId: string): string {
   const name = state.servers.find((s) => s.id === serverId)?.name ?? "Terminal";
   const taken = new Set(state.terminals.filter((t) => t.serverId === serverId && t.state === "open").map((t) => t.title));
   if (!taken.has(name)) return name;
   let n = 2;
-  while (taken.has(`${name} ${n}`)) n++;
-  return `${name} ${n}`;
+  while (taken.has(`${name} (${n})`)) n++;
+  return `${name} (${n})`;
 }
 
 const starting = new Set<string>();
@@ -363,7 +363,7 @@ export function takeCommand(cmd: AppCommand): boolean {
     case "focus_down":
       return did(() => tab && change((x) => focusTo(x, tab.id, cmd.id.slice(6) as "left")));
     case "find":
-      return terminalFinders.run(pane?.terminalId) || terminalFinders.run(LIST);
+      return terminalFinders.run(pane?.terminalId ?? tab?.id) || terminalFinders.run(LIST);
     // ⌘⇧T is Today everywhere else: here, while focus is on the page, it is the tab he just closed
     case "open_today":
       return l.closed.length > 0 && !!document.activeElement?.closest("[data-servers-place]") && did(page.reopen);

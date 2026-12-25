@@ -577,6 +577,11 @@ export function windowPersisted(): void {
   api().win.persisted();
 }
 
+/** Hears that another window confirmed a quit, and answers whether this one lets it go on (main's lastWord.ts). */
+export function onLeaveRequested(ask: () => Promise<boolean>): void {
+  api().app.onLeaveRequested(ask);
+}
+
 /** This window, or its pop-out, over its whole display or back (main's fullScreen.ts); answers whether it was full before. */
 export function setWindowFullScreen(ask: { on: boolean; popOut?: boolean }): Promise<boolean> {
   return api().win.fullScreen(ask).catch(() => false);

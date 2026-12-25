@@ -244,6 +244,7 @@ export const webApi: Api = {
     confirmQuit: done,
     declineQuit: noop,
     onQuitRequested: () => noop,
+    onLeaveRequested: () => noop,
     logoUrl: (absolutePath) => assetHref(logoAssetUrl(absolutePath)),
     // A browser tab cannot tell whether its person is there: always present.
     attention: () => Promise.resolve(true),

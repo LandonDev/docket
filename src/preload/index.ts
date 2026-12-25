@@ -367,6 +367,11 @@ const api = {
       ipcRenderer.send('app:quit-subscribe')
       return on('app:quit-requested', cb)
     },
+    /** This window holds words saved nowhere: main asks it before a quit that another window confirmed. */
+    onLeaveRequested: (cb: () => Promise<boolean>): (() => void) => {
+      ipcRenderer.send('app:holds-words')
+      return on('app:leave-requested', () => void cb().then((may) => ipcRenderer.send('app:may-leave', may), () => ipcRenderer.send('app:may-leave', true)))
+    },
     logoUrl: (absolutePath: string): string => logoAssetUrl(absolutePath),
     /** Whether the person is at this machine: unlocked, awake, input in the last two minutes. */
     attention: (): Promise<boolean> => ipcRenderer.invoke('app:attention'),

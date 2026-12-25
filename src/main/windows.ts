@@ -14,6 +14,7 @@ import { isCaptureWindow } from './captureWindow'
 import { badgeText, shouldBounce } from './dockBadge'
 import { registerNotices } from './notice'
 import { attachLiveFence } from './officeLive'
+import { LastWord } from './lastWord'
 import { QuitGate } from './quitGate'
 import { soakWindow } from './soakWindow'
 import { bootMark } from './server/boot'
@@ -310,6 +311,7 @@ export function createWindow(opts: { slot?: string; from?: number } = {}): Brows
     windows.delete(id)
     closeSubscribers.delete(id)
     quitSubscribers.delete(id)
+    lastWord.gone(id)
     badges.delete(id)
     releaseTransferFor(id)
     ownerClosed(id)
@@ -486,6 +488,9 @@ export function cancelQuit(): void {
   gate.cancel()
 }
 
+/** The windows that hold words saved nowhere: each is asked before a quit that another window confirmed. */
+const lastWord = new LastWord()
+
 /** The persist acks main is waiting on, by webContents id. */
 const persistWaiters = new Map<number, () => void>()
 
@@ -519,6 +524,8 @@ function persistOthers(except: number): Promise<void> {
  *  `before-quit` goes straight through instead of bouncing back. With no
  *  renderer to ask (`from` -1) the quit is confirmed on its own. */
 export async function confirmQuit(from: number): Promise<void> {
+  if (gate.isQuitting()) return
+  if (!(await lastWord.others(from, (id) => alive(id)))) throw new Error('A window stays open.')
   if (!gate.begin()) return
   await persistOthers(from)
   saveStateNow()
@@ -574,6 +581,8 @@ export function registerWindows(hooks: { defaultUserData: string; dropSnapshot?:
   ipcMain.on('app:quit-subscribe', (e: IpcMainEvent) => {
     quitSubscribers.add(e.sender.id)
   })
+  ipcMain.on('app:holds-words', (e: IpcMainEvent) => lastWord.hold(e.sender.id))
+  ipcMain.on('app:may-leave', (e: IpcMainEvent, may: unknown) => lastWord.answer(e.sender.id, may === true))
   ipcMain.on('window:persisted', (e: IpcMainEvent) => {
     persistWaiters.get(e.sender.id)?.()
   })

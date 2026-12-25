@@ -1,5 +1,5 @@
 import type { FsFileDigest, FsFolder, FsPart } from "@shared/contract-fsgit";
-import { SERVERS_EDIT_MAX_BYTES, SERVERS_PIECE_BYTES, type FileWritten, type Server, type ServerFile, type ServersParams, type TransferPlace } from "@shared/contract-servers";
+import { SERVERS_EDIT_MAX_BYTES, SERVERS_PIECE_BYTES, type FileFound, type FileWritten, type Server, type ServerFile, type ServersParams, type TransferPlace } from "@shared/contract-servers";
 import { ServersError, serversErrorOf } from "@shared/servers/words";
 import { bytesToBase64 } from "../../../lib/attachmentUpload";
 import { bytesOfBase64 } from "../../../work/files/fileText";
@@ -32,6 +32,8 @@ export interface EndFiles {
   name: string;
   /** Tells `on` the folder's real path and the rows as they come. `on` answers false once nobody waits for more. */
   list(folder: string, on: (rows: readonly ServerFile[], folder: string) => boolean): Promise<void>;
+  /** What has these letters in its name, in the folder and all under it: a server's alone. */
+  find?(folder: string, name: string): Promise<FileFound>;
   stat(file: string): Promise<ServerFile>;
   /** Some of a file. `now`: as it is this moment, of a log that grows. */
   piece(file: string, offset: number, length: number, now?: boolean): Promise<Piece>;
@@ -69,6 +71,7 @@ export function serverFiles(call: Call, server: Pick<Server, "id" | "name">): En
       let page = await call("servers.files.list", { serverId, folder, pages: true });
       while (on(page.files, page.folder) && page.next) page = await call("servers.files.list", { serverId, folder, pages: true, next: page.next });
     },
+    find: (folder, name) => call("servers.files.find", { serverId, folder, name }) as Promise<FileFound>,
     stat: async (file) => (await call("servers.files.stat", { serverId, file })).entry,
     piece: async (file, offset, length, now) => piece(await call("servers.files.read", { serverId, file, offset, length, ...(now ? { now } : {}) })),
     async open(file) {

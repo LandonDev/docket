@@ -1,10 +1,11 @@
-import { useEffect, useRef } from "react";
-import { ChevronRight, MoreHorizontal } from "../../../chrome/icons";
+import { useEffect, useRef, type KeyboardEvent, type Ref } from "react";
+import { ChevronRight, MoreHorizontal, Search, X } from "../../../chrome/icons";
 import { RowsMenu } from "../../../chrome/menuRows";
 import { Button } from "../../../components/ui/button";
-import { Input } from "../../../components/ui/input";
+import { GroupInput, Input, InputGroup } from "../../../components/ui/input";
+import { Spinner } from "../../../components/ui/spinner";
 import { cn } from "../../../lib/cn";
-import { crumbsOf } from "./paths";
+import { crumbsOf, nameOf } from "./paths";
 
 /** The folders over the last ones, once there are more than a pane has room for. */
 const SHOWN = 3;
@@ -47,6 +48,34 @@ export function PathBar({ folder, typing, onGo, onType, onTyped, onDropAt }: { f
         );
       })}
     </nav>
+  );
+}
+
+/** Stands where the path does while he looks for a name under it. */
+export function FindInFolder({ field, folder, text, busy, onText, onEnd, onDown }: { field: Ref<HTMLInputElement>; folder: string; text: string; busy: boolean; onText(text: string): void; onEnd(): void; /** to the rows */ onDown(): void }) {
+  const label = `Find in ${nameOf(folder)}`;
+  const onKeyDown = (event: KeyboardEvent): void => {
+    event.stopPropagation();
+    if (event.key === "Escape") onEnd();
+    else if (event.key === "ArrowDown" || event.key === "Enter") onDown();
+    else return;
+    event.preventDefault();
+  };
+  return (
+    <InputGroup
+      className="h-7 min-w-0 flex-1 rounded-md"
+      leading={<Search aria-hidden className="size-4" />}
+      trailing={
+        <>
+          {busy ? <Spinner size={14} aria-label="Looking" /> : null}
+          <Button variant="ghost" size="icon-xs" aria-label="Close find" className="text-muted-foreground" onClick={onEnd}>
+            <X />
+          </Button>
+        </>
+      }
+    >
+      <GroupInput ref={field} autoFocus aria-label={label} placeholder={label} spellCheck={false} autoComplete="off" value={text} onChange={(event) => onText(event.target.value)} onKeyDown={onKeyDown} />
+    </InputGroup>
   );
 }
 
