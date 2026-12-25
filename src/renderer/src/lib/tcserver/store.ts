@@ -1509,11 +1509,15 @@ class SessionStore {
       return;
     }
     await this.readList(attached, async (heard) => {
+      let missed = false;
       const lists = await Promise.all([
         this.fetchList(link, undefined, heard),
         ...[...this.archivedScopes]
           .filter((scope) => scopeEnvironment(scope) === environmentId)
-          .map((scope) => this.fetchList(link, this.archivedParams(scope), heard).catch(() => ({ metas: [] as SessionMeta[], paged: false }))),
+          .map((scope) => this.fetchList(link, this.archivedParams(scope), heard).catch(() => {
+            missed = true;
+            return { metas: [] as SessionMeta[], paged: false };
+          })),
       ]);
       const seen = new Set<string>(heard);
       for (const { metas, paged } of lists) {
@@ -1528,10 +1532,11 @@ class SessionStore {
       if (this.attached.get(environmentId) !== attached || attached.resyncs !== turn) return;
       for (const [id, entry] of this.entries) {
         if (!entry.meta || entry.meta.environmentId !== environmentId) continue;
-        // An archived meta that came by push stays until its scope is listed.
-        if (!seen.has(id) && !(entry.meta.archived && !this.archivedScopeLoaded(entry.meta))) this.drop(id);
+        // An archived meta that came by push stays until its scope is listed, and all of them when an ask for them
+        // failed: no word that they are gone. No cursor is kept then, so the next resync lists whole again.
+        if (!seen.has(id) && !(entry.meta.archived && (missed || !this.archivedScopeLoaded(entry.meta)))) this.drop(id);
       }
-      if (head) this.cursors.set(environmentId, head);
+      if (head && !missed) this.cursors.set(environmentId, head);
     });
     this.mirrored.delete(environmentId);
     this.bumpMeta();

@@ -289,6 +289,36 @@ describe("a thread that moves while the list is read", () => {
     expect(transcriptTailCache.has(ENV, "t0")).toBe(true);
   });
 
+  it("an ask for the archived threads that fails drops none of them, and the next resync lists whole again", async () => {
+    for (const id of ["old", "older", "oldest", "gone"]) host.threads.set(id, wire(id, 10, { archived: true }));
+    await boot([]);
+    host.asks = null;
+    await sessionStore.ensureArchived(ENV);
+    await sessionStore.ensureLoaded("old", "open");
+    sessionStore.openForSend("old");
+    host.lose("gone");
+    host.lose("t0");
+    // The live list is read whole; the socket drops at the archive's second page.
+    const request = host.request.bind(host);
+    host.request = <T,>(method: string, params?: unknown) => {
+      const p = params as { archived?: boolean; cursor?: string } | undefined;
+      return method === "session.list" && p?.archived && p.cursor ? Promise.reject<T>(new Error("socket closed")) : request<T>(method, params);
+    };
+    await sessionStore.resync(host);
+    expect(ids()).toEqual(expect.arrayContaining(["old", "older", "oldest", "gone"]));
+    expect(sessionStore.isOpen("old")).toBe(true);
+    expect(sessionStore.get("old")?.loaded).toBe(true);
+    // The live list was heard: what it lacks goes.
+    expect(ids()).not.toContain("t0");
+    expect(sessionStore.cursorOf(ENV)?.generation).toBe("g1");
+    host.request = request;
+    await sessionStore.resync(host);
+    expect(ids()).not.toContain("gone");
+    expect(ids()).toEqual(expect.arrayContaining(["old", "older", "oldest"]));
+    expect(sessionStore.isOpen("old")).toBe(true);
+    expect(sessionStore.cursorOf(ENV)?.generation).toBe("g2");
+  });
+
   it("a thread made here during the walk stays, before its push has come", async () => {
     await boot([]);
     const walk = sessionStore.resync(host);
