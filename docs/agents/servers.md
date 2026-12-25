@@ -1348,7 +1348,22 @@ push merged by its `rev`, asked again after a gap), and the answer to an act tha
 part, `--every` for the parts' own walks after it. Three copies of the built app, a box with no window and two computers
 linked to it, on seven throwaway sshds; everything by presses, keys and drags, and checked on the servers' own files.
 
-WALKED
+**Walked on 2026-12-25**, on the built app under Linux, every part to its end:
+
+- Five servers from pasted lines, grouped and named; one key made, put on all five and replaced.
+- Tabs, a split, a window of its own, one line typed in two panes. **After both ends of Docket had quit and come back every
+  shell was the same one, with its variables.** A dropped line is said on the shell, and Enter opens a new one.
+- Folders dragged and copied each way and between two servers, the line cut in the middle; a server with no tar; a file
+  dropped from the desktop; Find; a file edited and saved where it lies; a quit with unsaved words, which asks.
+- Two servers linked and the link used; one reached through another; a web page of one opened on his computer.
+- A second computer at the same shell, each typing; an update of Servers that waits, then runs on his press.
+- By the parts' own walks: a thread on Ask, watched, allowed, refused, taken over and handed back; the same under Away; a
+  thread that adds a server, makes its key and links it; ten terminals that print while he types in another, each with
+  every line in its order at the end.
+
+The walk found what no part's own proof could, since those draw a part without the app around it: **the app hears a key
+before the page does** (`lib/appCommands.ts`). ⌘S never reached a server's file, nor ⌘[, ⌘] and ⇧⌘N its folder. A place
+that wants such a key names it in `data-own-keys`; an editor that saves registers with `lib/editorFlush.ts`.
 
 #### 16. What was attacked
 
