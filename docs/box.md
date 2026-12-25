@@ -3275,6 +3275,12 @@ agent types `find` as before.
   not asked, and more than 20,000 paths is a walk.
 - **The fence.** The lookup runs as the thread, in its sandbox. It opens every folder above a path before it prints the
   path, so a thread is told nothing it could not list. A fenced model-test attempt and a review seat get no wrapper.
+- **Who can read the index itself.** It names only what the `agents` user can list, so it is no news to a shell that
+  runs as that user with no folder shut to it: a full-access thread (a job's thread too) on any harness, and every
+  Codex sandbox, which shuts writes and not reads. Where folders are shut, the index is shut with them: a fenced
+  attempt's walls empty `/var` (modelTests/wall.ts), a Claude review seat reads its checkout alone, and the path fence
+  refuses the index's folder to his own desktop as it does the app's data (`ownerSecret`, `ownerHolds`) and to every
+  other key as outside the roots. A fence that comes to shut a folder to reads must shut `/var/cache/docket-files` too.
 - **To see it, or turn it off.** `systemctl status docket-file-index`. Off: `systemctl disable --now
   docket-file-index.timer` and remove the index; the next find walks. `DOCKET_FILE_INDEX` names another index, for a
   proof.

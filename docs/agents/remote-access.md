@@ -152,8 +152,8 @@
   `fs.readPart`, `fs.statFiles`, `fs.inspectPaths`, `fs.digest`, and `fs.media`'s URL)
   admit any path but keys, sign-ins and the app's data, judged by real path
   (`ownerSecret`: the Mac bridge's credential folders under home, a key by
-  its name anywhere, `.env*`, and the data folder outside its harness config
-  dirs and attachments); such a read is refused as `forbidden: <method>
+  its name anywhere, `.env*`, the data folder outside its harness config
+  dirs and attachments, and the index of file names, `FILE_INDEX`); such a read is refused as `forbidden: <method>
   names a key or sign-in`. The computer history stays denied. Its writes,
   moves, deletes, listings, git and search pass the same way
   (`OWNER_WIDE_METHODS`, F-default-allow.md row 10a), with a whole, plain
