@@ -253,6 +253,9 @@ export class ServerToolCalls {
     const on = (r: ServerRun): string => s.servers.find((x) => x.id === r.serverId)?.name ?? 'a server'
     const most = Math.min(ONE_MOST, Math.max(400, Math.floor(ANSWER_MOST / runs.length)))
     const shown = await Promise.all(runs.map(async (r) => ({ r, name: on(r), out: r.bytes || r.endedAt === null ? await this.output(by, r, most, only) : '' })))
+    const strange = shown.filter((x) => x.r.lends?.length && x.out.includes('Host key verification failed'))
+    // read anew: Docket may have met that server only now, to lend its key
+    const known = strange.length ? await this.state(by) : s
     // servers that answered the same are told once
     const same = Map.groupBy(shown, (x) => `${x.r.state} ${x.r.exit} ${x.r.error} ${x.out.replaceAll(x.r.id, '')}`)
     const blocks = [...same.values()].map((group) => {
@@ -267,6 +270,7 @@ export class ServerToolCalls {
       ...(runs.length > 1 ? [`${runs.length} servers: ${ok} with exit code 0, ${runs.length - ok - open.length} not, ${open.length} not ended.${set ? ` ${set}` : ''}`] : []),
       ...blocks,
       ...(open.length ? [open.some((r) => r.tell) ? `${set ?? open[0].id} goes on. ${WOKEN} Do other work or end your turn.` : `${set ?? open[0].id} goes on.`] : []),
+      ...strange.map((x) => identities(known, x.name, x.r.lends!)),
       ...(shown.some((x) => SUDO_ASKS.test(x.out)) ? ['sudo wants a password there, which only the owner types: run it in server_terminal.'] : [])
     ].join('\n\n')
   }
@@ -671,6 +675,11 @@ export class ServerToolCalls {
   }
 }
 /** The servers whose keys a command or a terminal is lent. */
+/** ssh there does not know a server whose key was lent: what Docket trusts it by, so that a thread compares and leaves the check on. */
+const identities = (s: ServersState, on: string, lends: readonly string[]): string => {
+  const keys = lends.flatMap((id) => s.hostKeys.filter((k) => k.serverId === id).map((k) => `- ${s.servers.find((x) => x.id === id)?.name}: ${k.trusted.type} ${k.trusted.fingerprint}`))
+  return `ssh on ${on} does not know that server. Docket trusts it by:\n${keys.join('\n')}\nCompare that with what ssh-keyscan gives there (ssh-keygen -lf), and give ssh that line in a UserKnownHostsFile of its own. Leave the check on.`
+}
 const lentTo = (s: ServersState, said: readonly string[] | undefined): { lend?: string[] } => (said ? { lend: said.map((x) => pick(s.servers, 'server', x).id) } : {})
 
 /** One name of `on`: a server, or every server of a group that this thread may use. */

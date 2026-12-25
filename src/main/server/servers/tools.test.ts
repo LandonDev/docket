@@ -206,6 +206,10 @@ describe('over the fake', () => {
 
     expect(await call('server_run', { on: ['staging'], command: 'echo hi', lend: ['web-1'] })).toMatch(/^staging: exit code 0/)
     expect(fake.state().runs.at(-1)).toMatchObject({ lends: ['server_a'] })
+    // ssh there may not know the second server: the thread gets what Docket trusts it by, and need not switch the check off
+    const stranger = await call('server_run', { on: ['staging'], command: 'echo Host key verification failed', lend: ['web-1'] })
+    expect(stranger).toMatch(/ssh on staging does not know that server\. Docket trusts it by:\n- web-1: ssh-ed25519 SHA256:.*\nCompare/)
+    expect(await call('server_run', { on: ['staging'], command: 'echo Host key verification failed' })).not.toContain('Docket trusts')
     expect(await call('server_run', { on: ['staging', 'web-1'], command: 'echo hi', lend: ['web-1'] })).toMatch(/^ERROR A key is lent to a command on one server/)
     // the right on both: what is Free alone runs, and with one on Ask it waits
     await him('servers.access.set', { of: { at: 'server', id: 'server_a' }, access: 'ask' })

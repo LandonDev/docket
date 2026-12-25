@@ -1096,7 +1096,8 @@ end and reads no answer is not read further.
 
 What it cannot hold it refuses, in words: a first server whose ssh is older than 8.9 (it names no host) or whose sshd
 passes no agent on, a server that signs in by password or OpenSSH, and one whose host key another server in the list also has, unless
-both are lent. A session with a lent key never stands in tmux, which would outlive it. Lending from a Windows server has not been tried.
+both are lent. A session with a lent key never stands in tmux, which would outlive it. Lending from a Windows server has not been tried. The first server's
+ssh may not know the second: a thread whose command failed on that is told the identity Docket trusts, to compare.
 
 **A lasting link** (`links.ts`, `farEnd.ts`, `script.ts`). On the first server: `~/.ssh/docket-<alias>`, made there and
 never read by Docket, its `.pub`, its `.known`, and a marked block at the top of `~/.ssh/config`, closed by `Host *` so
