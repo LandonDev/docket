@@ -1900,6 +1900,26 @@ routed to (aliax-core's `forward`). Two listeners:
   burst all adopted (69–91 ms), cold 0.21 s with Starting the CLI at 35 ms,
   and a real low-effort Opus thread streamed its thought (model at 2.7 s,
   the summary at 5.2 s). docs/box.md "Warm start" has the tables.
+- A slow or dead MCP server holds a Claude start for 3 s at most:
+  `CLAUDE_CODE_MCP_STARTUP_WAIT_MS: '3000'` in every thread's env
+  (drivers/claude.ts, after the `process.env` spread; `fenceReviewSeat` and
+  `sisterClaudeOptions` spread that env and keep it). The CLI otherwise
+  sends no model request until every server has connected or failed: a
+  server that refuses after 10 s put the first request at 15 s, one with an
+  expired sign-in at 9 s, and both are now near 3 s. The CLI goes on
+  connecting behind the request. A server that connects late has its tools
+  from then on, and `ToolSearch` or a direct call waits for it. Our own
+  servers (`app`, `work`, `orchestrator`) run in-process, and the CLI waits
+  for them in full whatever the switch says: keep them in-process. Do not go
+  below 3 s: 8 of 3,645 good connections took longer. The switch is in none
+  of the CLI's documents, so `claude-mcp-wait.test.ts` runs the bundled CLI
+  against stand-ins and fails if a new one drops it. Two readings changed:
+  `mcpTiming` (`mcp=<ms>`, source `claude-init`) stops near 3 s, so it no
+  longer says how long a slow server took; and a slow server reads `pending`
+  at the first init, which `noteOwnServers` (openServers.ts) passes over, so
+  the Servers page keeps its last known state until a later turn's init
+  names a new one. Not measured on a Mac or Windows: a local server that
+  starts cold in more than 3 s there has its tools late, not never.
 
 ## Persistent mode
 

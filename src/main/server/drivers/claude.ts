@@ -2386,6 +2386,8 @@ export const claudeDriver: HarnessDriver = {
         ...updatersOffEnv(),
         CLAUDE_CODE_ENABLE_TODO_TOOLS: '1',
         ENABLE_TOOL_SEARCH: 'true',
+        // The first request waits 3 s at most for MCP servers; a later one's tools come when it connects. Ours run in-process and are waited for in full (provider-traffic.md).
+        CLAUDE_CODE_MCP_STARTUP_WAIT_MS: '3000',
         ...guardInstanceEnv(),
         // Whose its processes are, for the book alone (bashMarks.ts OWNER_MARK): a job that outlives its shell stays this thread's.
         [OWNER_MARK]: session.id,

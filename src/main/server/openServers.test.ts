@@ -174,6 +174,9 @@ describe('what a thread is handed', () => {
     // one that failed to start says so, until it next answers
     noteOwnServers('claude', [{ name: 'local', status: 'failed' }])
     expect(ownServerRows(job)[1]).toMatchObject({ name: 'local', failed: true })
+    // one still connecting when the thread went on has said nothing new: the last word of each stands
+    noteOwnServers('claude', [{ name: 'local', status: 'pending' }, { name: 'docs', status: 'pending' }])
+    expect(ownServerRows(job)).toMatchObject([{ name: 'docs', signIn: 'all' }, { name: 'local', failed: true }])
     noteOwnServers('claude', [{ name: 'local', status: 'connected' }])
     // named by both apps, signed in for one: the row names the app that asks, and a later sign-in clears it
     writeFileSync(join(dir, 'config.toml'), '[mcp_servers.docs]\nurl = "https://docs.example/mcp"\n')
