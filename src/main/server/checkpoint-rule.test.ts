@@ -655,6 +655,18 @@ describe('what came after the turn ended, or by a way round it', () => {
     }
   })
 
+  it("a file of his that a shell takes away in such a turn comes back, also after one more message", async () => {
+    const t = setup()
+    t.write('his.txt', 'his\n')
+    await t.turn()
+    t.remove('his.txt')
+    await t.tool('a.txt')
+    await t.end()
+    await t.turn(() => t.tool('a.txt'))
+    await t.undo()
+    expect([t.read('his.txt'), t.read('a.txt')]).toEqual(['his\n', 'committed\n'])
+  })
+
   it("Undo never writes through a link that has the place of the person's file: not into his .env, nor a file two names share", async () => {
     for (const link of [symlinkSync, (to: string, at: string) => linkSync(join(at, '..', to), at)]) {
       const t = setup()

@@ -802,7 +802,8 @@ async function markAll(root: string, manifest: Manifest, written: ReadonlySet<st
     const path = join(root, relative)
     const before = marks.get(relative)
     const same = before && (await sameMark(path, before))
-    const theirs = manifest.settled && before !== undefined && !written.has(relative)
+    // One that is gone keeps no mark of its own: its baseline stays, whoever removed it.
+    const theirs = manifest.settled && before !== undefined && !written.has(relative) && (await present(path))
     manifest.marks.set(relative, same || (theirs ? before : await markOf(path, manifest.send?.at ?? 0)))
   }
   manifest.settled = true
