@@ -9,7 +9,7 @@ import type { SisterCompaction, SisterExchange, SisterMeter, SisterView } from "
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import { Compactions } from "./Compactions";
-import { keepFolds, NO_FOLDS } from "./living";
+import { keepField, keepFolds, NO_FOLDS } from "./living";
 import { clearSent } from "./sent";
 import { SisterFace } from "./SisterFace";
 
@@ -48,6 +48,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   keepFolds("m1", NO_FOLDS);
+  keepField("m1", { text: "", next: null });
   clearSent("m1");
 });
 

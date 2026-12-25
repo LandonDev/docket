@@ -1415,11 +1415,13 @@ this section is drawn or read.
   page", "Raised", "Cleared", "Run plan"), all history in muted ink: what
   still waits on him stands in Needs you, never twice in the warning tone.
   A card opens the transcript at the card; a page opens over the window.
-- **Work log in the header** (a toggle, the news glyph) hides that section and
-  shows it again, for every master at once (his words of 2026-12-20:
-  "completely hide the work log and just show the board"). Hidden, the
-  section is not mounted and `batch.log` is not read (`useTimeline` goes
-  idle); the page is the board alone. His looks still count (`useFeedSeen`):
+- **Hide work log**, the last press in the section's own heading, hides that
+  section for every master at once ("Hide" where the pane is narrow). Hidden,
+  one quiet line stands where the heading stood, **Show work log**, and
+  brings it back; the focus goes from each press to the other. The header
+  has no control for it (AccountRows.tsx `hidden`, `onHide`, `onShow`).
+  Hidden, the section is not mounted and `batch.log` is not read
+  (`useTimeline` goes idle). His looks still count (`useFeedSeen`):
   the board's new marks and the head's ink take their seen mark from them,
   so a line the master said while the log was hidden reads as seen once he
   has looked at the board. The choice is the appearance record's
@@ -1429,7 +1431,31 @@ this section is drawn or read.
   control for one choice. The ⋯ menu's Hide updates is Classic's alone.
 - **The master's field docks under the board column**, log shown or hidden,
   its empty field saying who hears: "Tell the master what to do" (ChatOpts
-  `hearer`).
+  `hearer`). It is one element in every form of the page (SplitShell
+  `foot`), so his draft and the caret stay as the page changes form.
+- **One pane beside a file.** While a canvas item stands on screen beside
+  the page, whoever opened it, the page is one pane at any width. One row of
+  tabs heads it: Transcript, Board, Sister, Resources. The header has no
+  fold control then. The first file brings Transcript forward. The tab he
+  picks after that stands through more files, their tabs, pushes and a trip
+  into a thread, until the last file closes. The two panes then come back
+  with the face and fold he left. His pick beside a file is held apart from
+  that record, in memory (faceMemory.ts `useBesidePick`). The field stands
+  under Transcript and Board; Sister and Resources cover it, and a passage
+  put in his draft from the file (Ask) brings Transcript back. If he types
+  to the sister as a file opens, he stays with her. A sheet's editor takes
+  the focus as it loads; the page puts the caret back where he was typing
+  (keepCaret.ts). Her unsent words and
+  waiting question are kept per master (sister/living.ts `keepField`).
+- **What counts as beside** is what he sees (lib/threads/itemBeside.ts). The
+  canvas seat says it (work/canvas/CanvasSeat.tsx): an open item, or a file
+  still opening. A file's own tab says it for the thread docked beside it.
+  An item the thread lies over, in a pane under 680px, does not count, nor
+  do items of a thread with no seat. A page in the browser pane and the
+  right panel do not count.
+- **The narrow page is the same one pane** (under 680px, `NARROW_FOLD`), with
+  the same row and the field under Transcript. With no file beside it, it
+  opens on the face he left and what he picks is kept.
 - **The pane beside** (MasterPage.tsx, on SplitShell) holds the faces,
   **Transcript** first (his words of 2026-12-21: "transcript tab should be
   first"), built in: the master's own live transcript, to watch what it
@@ -1438,7 +1464,7 @@ this section is drawn or read.
   `bindSideFace`: a `Body`, a `Mark` for its tab's glyph slot, told whether the
   face is in `front`, and an `Unseen` for the fold). Transcript is mounted only
   while it is the face in front of an open pane, never with the field (that
-  stays under the board; a host that gives the chat whole, without slots,
+  is the page's own foot; a host that gives the chat whole, without slots,
   leaves the field in it), and a jump from a log line or a card brings it
   forward at its row (`toTranscript`), as does a place in it asked for elsewhere
   (`pendingTranscriptJump`: a page opened in Resources, a search hit). A master with no board has no
@@ -1460,7 +1486,7 @@ this section is drawn or read.
   resources when there is a new one"). Every tab of the switcher leads with
   a glyph in a 14px slot, 6px before its name (`GlyphSlot`, MasterPage.tsx:
   a conversation, a question in a bubble, Resources' own; the board's
-  columns on the narrow row), and a tab's sign stands in that slot in the glyph's
+  columns on the one pane's row), and a tab's sign stands in that slot in the glyph's
   place: the status vocabulary's mark or the kit's `UnreadMark`, with
   hidden words in the tab's name. It is DESIGN.md's rule for a busy tab
   (state is drawn in the glyph slot, and the slot keeps its 14px). His

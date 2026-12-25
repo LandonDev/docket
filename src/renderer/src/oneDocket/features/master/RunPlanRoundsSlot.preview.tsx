@@ -34,6 +34,7 @@ export function RoundsOnMasterPage() {
           actions={null}
           held={null}
           split={split}
+          foot={() => null}
           board={<BoardColumn board={FIXTURE_BOARD} slot={<Slot masterId="m1" environmentId="local" />} />}
           transcript={null}
           toTranscript={0}

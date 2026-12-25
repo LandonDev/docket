@@ -98,6 +98,10 @@ export type AccountPresses = {
   ruleRef?: (el: Element) => () => void;
   /** The section's heading word; absent, "Updates" (One Docket's master page calls it "Work log"). */
   label?: string;
+  /** Hide the section, from its heading; absent, the heading has no such press (Classic's is in the board's menu). */
+  onHide?: () => void;
+  /** Show it again, from the line that stands in its place. */
+  onShow?: () => void;
   /** Open a page the master made (a work log's `page` line). */
   onPage?: (pageId: string, title: string) => void;
   /** What a later lane draws at the end of an update or a thread line (a time): one short, uncut span. */
@@ -458,6 +462,8 @@ function Loading() {
 
 /** One row of the Updates section. `first`: the section opens the list (no Needs you above it). */
 export const AccountRow = memo(function AccountRow({ item, presses, first = false }: { item: AccountItem; presses: AccountPresses; first?: boolean }) {
+  // With Hide beside them the heading holds three presses: in the narrowest pane they stand closer, so its word keeps one line.
+  const headPress = cn("px-2 font-normal data-pressed:bg-transparent data-pressed:hover:bg-foreground/7", presses.onHide && "@max-[26rem]:px-1");
   switch (item.kind) {
     case "head":
       return (
@@ -470,20 +476,37 @@ export const AccountRow = memo(function AccountRow({ item, presses, first = fals
             <>
               {/* One name, on or off: what the threads said and what happened to them, in their places in time. Pressed
                   is the word in the foreground, with no fill: a filled pill beside a heading reads as a badge. */}
-              <Toggle size="xs" className="px-2 font-normal data-pressed:bg-transparent data-pressed:hover:bg-foreground/7" pressed={item.lines} onPressedChange={presses.onLines} data-thread-lines>
+              <Toggle size="xs" className={headPress} pressed={item.lines} onPressedChange={presses.onLines} data-thread-lines>
                 Show thread lines
               </Toggle>
               {/* His own messages have the same kind of press beside it, each ruling its own thing alone (Landon:
                   "When I asked for the toggle 'Show thread lines' I meant my responses not the models"): pressed
                   while his "You …" entries are listed, which is how a board starts. */}
               {presses.onMessages ? (
-                <Toggle size="xs" className="px-2 font-normal data-pressed:bg-transparent data-pressed:hover:bg-foreground/7" pressed={item.messages} onPressedChange={presses.onMessages} data-my-messages>
+                <Toggle size="xs" className={headPress} pressed={item.messages} onPressedChange={presses.onMessages} data-my-messages>
                   Show my messages
                 </Toggle>
+              ) : null}
+              {/* The section's own way out, last in its heading: the word alone where the pane has no room for the rest. */}
+              {presses.onHide ? (
+                <Button variant="ghost" size="xs" className="font-normal text-muted-foreground" aria-label="Hide work log" onClick={presses.onHide} data-work-log="hide">
+                  <span>
+                    Hide<span className="@max-[32rem]:hidden"> work log</span>
+                  </span>
+                </Button>
               ) : null}
             </>
           }
         />
+      );
+    case "hidden":
+      // Where the heading stood: the same air over it, its word on the same edge and line.
+      return (
+        <div className={cn("flex items-end px-2", first ? "h-7" : "h-14")} data-account="hidden">
+          <Button variant="ghost" size="xs" className="-ms-2 font-normal text-muted-foreground" onClick={presses.onShow} data-work-log="show">
+            Show work log
+          </Button>
+        </div>
       );
     case "update":
       return <Update item={item} watch={presses.watch} onPress={presses.onUpdate} aside={presses.aside?.(item)} />;

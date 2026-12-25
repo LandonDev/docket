@@ -36,6 +36,9 @@ export type SaidMark = "done" | "failed" | "limit" | null;
 export type AccountItem =
   /** The section's heading, with the press that shows the thread lines and, in its menu, whether his own messages are listed. */
   | { kind: "head"; key: string; lines: boolean; messages: boolean }
+  /** He hid the section (One Docket's Work log, lib/threads/workLog.ts): one line in the heading's place, the press that
+   *  shows it again. Nothing of the log is read behind it. */
+  | { kind: "hidden"; key: string }
   /** One update of the master's; `unseen` reads in medium weight. `seq`: its row, which the chat scrolls to.
    *  `summary`: the master wrote it at his press on Summarize, to stand for the updates before it. */
   | { kind: "update"; key: string; at: number; text: string; unseen: boolean; seq?: number; summary?: true }
@@ -292,6 +295,9 @@ export function accountItems(input: AccountInput): AccountItem[] {
   const [head, ...rest] = items[0]?.kind === "head" ? items : [headOf(input), ...items];
   return [head!, { kind: "stale", key: "a:stale" }, ...rest];
 }
+
+/** The section as he hid it: its one line. */
+export const HIDDEN_ACCOUNT: AccountItem[] = [{ kind: "hidden", key: "a:hidden" }];
 
 const headOf = (input: AccountInput): AccountItem => ({ kind: "head", key: "a:head", lines: input.lines, messages: input.messages !== false });
 

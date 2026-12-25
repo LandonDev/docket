@@ -75,6 +75,16 @@ export function keepFolds(masterId: string, folds: Folds): void {
   kept.set(masterId, folds)
 }
 
+/** What he left in her field, by master, for this window: the words he had not sent and the question that waits behind
+ *  her answer. Her page is mounted only while it is in front, and a file that opens beside the master takes it away. */
+export type FieldKept = { text: string; next: string | null }
+const fields = new Map<string, FieldKept>()
+export const fieldOf = (masterId: string): FieldKept => fields.get(masterId) ?? { text: '', next: null }
+export function keepField(masterId: string, field: FieldKept): void {
+  if (field.text || field.next !== null) fields.set(masterId, field)
+  else fields.delete(masterId)
+}
+
 export function toggled<T>(set: ReadonlySet<T>, value: T, on: boolean): ReadonlySet<T> {
   const next = new Set(set)
   if (on) next.add(value)

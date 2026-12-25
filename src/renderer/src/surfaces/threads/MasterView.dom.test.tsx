@@ -3429,7 +3429,7 @@ describe("the board's head, its timeline, its fold and what the master raises", 
   // A layout's frame through the port, as One Docket binds its page at load (oneDocket/features/master/faces.tsx; the
   // page itself is proved in MasterPage.dom.test.tsx): the actions, the board, and the transcript only while its face is
   // in front (the fold, or a press that asks for the transcript).
-  function StubPage({ actions, board, transcript, toTranscript }: MasterPageProps) {
+  function StubPage({ actions, board, foot, transcript, toTranscript }: MasterPageProps) {
     const [open, setOpen] = useState(false);
     return (
       <div data-test-page>
@@ -3438,6 +3438,7 @@ describe("the board's head, its timeline, its fold and what the master raises", 
           Faces
         </button>
         {board}
+        {foot("board")}
         {open || toTranscript > 0 ? transcript : null}
       </div>
     );
@@ -3494,8 +3495,9 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     await flush();
     expect(screen.getByTestId("master-transcript")).toBeTruthy();
     expect(column()).toBeTruthy();
-    // The header's Work log is the log's one control (the ⋯ menu leaves Hide updates out: boardActions.test.ts).
-    expect(screen.getByRole("button", { name: "Work log" }).getAttribute("aria-pressed")).toBe("true");
+    // The heading's Hide is the log's one control: none in the header, and the ⋯ menu leaves Hide updates out (boardActions.test.ts).
+    expect(screen.queryByRole("button", { name: "Work log" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Hide work log" }).closest("[data-group-header='updates']")).toBeTruthy();
   });
 
   it("on One Docket's page a line of the log that asks for the master's transcript brings its face forward", async () => {
@@ -3513,17 +3515,20 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(column()).toBeTruthy();
   });
 
-  it("on One Docket's page hides the work log from the header: the section is gone, its reads stop, and the choice outlasts the page", async () => {
+  it("on One Docket's page hides the work log from its own heading and shows it from the line in its place: the section is gone, its reads stop, and the choice outlasts the page", async () => {
     const view = onOneDocket();
     view();
     await flush();
     await flush();
     expect(logReads()).toBe(1);
-    fireEvent.click(screen.getByRole("button", { name: "Work log" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide work log" }));
     await flush();
-    expect(screen.getByRole("button", { name: "Work log" }).getAttribute("aria-pressed")).toBe("false");
-    expect(column().textContent).not.toContain("Work log");
-    expect(column().querySelector("[data-account]")).toBeNull();
+    await settle(50);
+    // One line where the heading stood, and nothing of the log; the focus goes from the press to the one that undoes it.
+    const back = () => screen.getByRole("button", { name: "Show work log" });
+    expect(document.activeElement).toBe(back());
+    expect(screen.queryByRole("button", { name: "Hide work log" })).toBeNull();
+    expect([...column().querySelectorAll("[data-account]")].map((el) => el.getAttribute("data-account"))).toEqual(["hidden"]);
     expect(localStorage.getItem(WORK_LOG_KEY)).toBe("false");
     // The batch moves: the log would be read again after its settle, and is not.
     act(() => link.push({ push: "board-status", masterId: "m", status: status("Home landed.", 0) } as unknown as ServerPush));
@@ -3538,26 +3543,26 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     await flush();
     await flush();
     expect(logReads()).toBe(0);
-    expect(column().querySelector("[data-account]")).toBeNull();
+    expect([...column().querySelectorAll("[data-account]")].map((el) => el.getAttribute("data-account"))).toEqual(["hidden"]);
     // A second master's page holds the same choice: its board alone, its log never read.
     cleanup();
     view({ ...master, id: "m2" } as Session);
     await flush();
     await flush();
     expect(column()).toBeTruthy();
-    expect(column().querySelector("[data-account]")).toBeNull();
-    expect(screen.getByRole("button", { name: "Work log" }).getAttribute("aria-pressed")).toBe("false");
+    expect([...column().querySelectorAll("[data-account]")].map((el) => el.getAttribute("data-account"))).toEqual(["hidden"]);
+    expect(back()).toBeTruthy();
     expect(logReads()).toBe(0);
     cleanup();
     view();
     await flush();
     await flush();
     // Shown again, it reads at once.
-    fireEvent.click(screen.getByRole("button", { name: "Work log" }));
+    fireEvent.click(back());
     await flush();
     await flush();
     expect(logReads()).toBe(1);
-    expect(column().textContent).toContain("Work log");
+    expect(screen.getByRole("button", { name: "Hide work log" })).toBeTruthy();
     // Shown, the same move is read.
     act(() => link.push({ push: "board-status", masterId: "m", status: status("Home is in review.", 0) } as unknown as ServerPush));
     await settle(600);

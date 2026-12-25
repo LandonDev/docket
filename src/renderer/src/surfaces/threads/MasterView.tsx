@@ -8,8 +8,8 @@ import { ConfirmDialog } from "../../chrome/ConfirmDialog";
 import { RowsContextMenu, RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { HeldTip } from "../../components/heldTip";
 import { useThreadMenu } from "../../chrome/useThreadMenu";
-import { News, MoreHorizontal, PanelLeft, Plus } from "../../chrome/icons";
-import { masterFacesPort, TO_THE_MASTER } from "../../lib/threads/masterFacesPort";
+import { MoreHorizontal, PanelLeft, Plus } from "../../chrome/icons";
+import { masterFacesPort, TO_THE_MASTER, type FieldUnder } from "../../lib/threads/masterFacesPort";
 import { needLinePort } from "../../lib/threads/needLinePort";
 import { openHtmlRenderOverlay } from "../htmlRenderOverlayStore";
 import { HTML_RENDER_MAX_HEIGHT } from "@shared/htmlRenderReference";
@@ -33,7 +33,7 @@ import { useProjects, useWorkspaces } from "../../lib/tcserver/workspaces";
 import { useMetaById } from "../../lib/threads/agents";
 import { rightPanel } from "../../lib/rightPanel";
 import { sessionStore, useSessionMetasWhen, useSessionMetaValue } from "../../lib/tcserver/store";
-import { COLUMN_GUTTER_CLASS, ChatColumn, columnClass, heldRowOf, type ChatOpts, type ChatSlots } from "./chatSlots";
+import { COLUMN_GUTTER_CLASS, ChatColumn, ColumnBand, columnClass, heldRowOf, type ChatOpts, type ChatSlots } from "./chatSlots";
 import { registerToastAnchor } from "../../lib/toastAnchor";
 import { MasterPlan, PlanSlotContext, withPlanHead } from "./master/runPlan/MasterPlan";
 import { useKnownPlan } from "./master/runPlan/usePlan";
@@ -41,7 +41,7 @@ import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
 import { DEFAULT_BATCH_STEPS, PLAN_NEED_ID, updateUnseen, type BatchState, type FeedSeen, type FeedSummary, type NeedsYou } from "@server/shared/contract-batch";
 import { boardItems, clockOf, expiryOf, expiryParts, isHeading, keptLimitRows, limitRowsOf, limitStopOf, needsHim, needsLine, openNeeds, rowTimed, runAgainWords, sortBy, stepRowsOf, stickyHeader, workingOrder, type BoardItem as ListItem, type ComingRow, type LimitRow, type LimitTarget, type WorkingSort } from "./master/boardModel";
-import { accountItems, linesWant, updateTimes, type AccountInput } from "./master/accountModel";
+import { accountItems, HIDDEN_ACCOUNT, linesWant, updateTimes, type AccountInput } from "./master/accountModel";
 import { AccountRow, type AccountPresses } from "./master/AccountRows";
 import { useFeedSeen, type RuleSight } from "./master/feedSeen";
 import { requestTranscriptJump, takeTranscriptJump } from "../../lib/transcriptJump";
@@ -191,6 +191,7 @@ const BoardRow = memo(function BoardRow({
 
 const NOTHING: ReadonlySet<string> = new Set();
 const NOTHING_GONE = () => NOTHING;
+const NO_FOOT = () => null;
 const NO_SUBSCRIBE = () => () => undefined;
 
 /** What the rows that are not threads ask of the batch: each goes to the master's host; one a key may not use is absent. */
@@ -816,19 +817,27 @@ function AnotherDialog({ id, layout, masterEnv, onSend, onClose }: { id: string;
   );
 }
 
-/** The master's field docked under the board column on One Docket's page: on the column's measure and its 12px text
- *  edge, where every row of the board starts, with the working strip over it. Toasts stack above it as above any
- *  footer (chatSlots.tsx `ChatFooter`). */
-function BoardFoot({ slots }: { slots: ChatSlots }) {
+/** The master's field on One Docket's page, with the working strip over it: one element whatever it stands under, so a
+ *  file that opens beside the page moves neither his draft nor the caret. Under the board it takes the column's measure
+ *  and its 12px text edge, where every row of the board starts; in the page's one pane, the transcript's column, as any
+ *  thread's footer does. Toasts stack above it as above any footer (chatSlots.tsx `ChatFooter`). */
+function BoardFoot({ slots, under }: { slots: ChatSlots; under: FieldUnder }) {
   const anchored = !!slots.anchor;
   const ref = useCallback((el: HTMLDivElement | null) => (anchored ? registerToastAnchor(el) : undefined), [anchored]);
+  const board = under === "board";
   return (
-    <div ref={ref} data-toast-anchor={slots.anchor || undefined} data-chat-footer="board" className={cn(BOARD_MEASURE_CLASS, "shrink-0 px-3 pb-2")}>
-      {/* The strip is the transcript column's, centred at 768px: here it takes the field's edges, so its glyph stands on
-          the field's + axis and Resume ends where the field does. */}
-      <div className="*:mx-0! *:max-w-none!">{slots.strip}</div>
+    <ColumnBand
+      bandRef={ref}
+      placement={under === "transcript" ? (slots.placement ?? "hidden") : "hidden"}
+      data-toast-anchor={slots.anchor || undefined}
+      data-chat-footer="board"
+      className={board ? cn(BOARD_MEASURE_CLASS, "ps-3! pe-3! pb-2 *:max-w-none!") : ""}
+    >
+      {/* The strip is the transcript column's, centred at 768px: under the board it takes the field's edges, so its
+          glyph stands on the field's + axis and Resume ends where the field does. */}
+      <div className={board ? "*:mx-0! *:max-w-none!" : undefined}>{slots.strip}</div>
       {slots.composer}
-    </div>
+    </ColumnBand>
   );
 }
 
@@ -1062,7 +1071,7 @@ function MasterBoardView(props: ThreadViewProps) {
     [entries, headAt, status?.line, feed.seen, seenAt, today, boardView.lines, boardView.earlier, boardView.more, boardView.stretches, boardView.messages, timeline.state.summary, timeline.state.pages, timeline.state.busy, timeline.state.olderFailed, timeline.state.loading, timeline.state.failed, timeline.state.stale, boardStale, hostHeld, faces],
   );
   // Keep the timeline to confirm the visible status. Only rows on screen can count as read.
-  const account = useMemo(() => (updatesShown ? accountItems(accountInput) : []), [updatesShown, accountInput]);
+  const account = useMemo(() => (updatesShown ? accountItems(accountInput) : faces ? HIDDEN_ACCOUNT : []), [updatesShown, accountInput, faces]);
   const accountRef = useRef(account);
   accountRef.current = account;
   const savedScroll = useRef(0);
@@ -1176,7 +1185,7 @@ function MasterBoardView(props: ThreadViewProps) {
       if (item.kind === "fold") return FOLD_PX;
       if (item.kind === "account") {
         const row = item.item;
-        if (row.kind === "head") return i === 0 ? FIRST_HEADER_PX : HEADER_PX;
+        if (row.kind === "head" || row.kind === "hidden") return i === 0 ? FIRST_HEADER_PX : HEADER_PX;
         if (row.kind === "update") return row.text.length > 70 ? UPDATE_TWO_PX : UPDATE_LINE_PX;
         if (row.kind === "rule") return RULE_PX;
         if (row.kind === "said" || row.kind === "you" || row.kind === "older") return SAID_PX;
@@ -1390,15 +1399,8 @@ function MasterBoardView(props: ThreadViewProps) {
           />
         ) : null}
         {/* The board's own fold, beside the conversation's: folded, the chat has the pane and the status sits above its
-            composer. On One Docket's page the board stays and its work log shows or hides, for every master. */}
-        {faces ? (
-          <Tooltip>
-            <TooltipTrigger render={<Toggle size="sm" aria-label="Work log" pressed={logShown} onPressedChange={setWorkLogShown} />}>
-              <News />
-            </TooltipTrigger>
-            <TooltipContent>Work log</TooltipContent>
-          </Tooltip>
-        ) : (
+            composer. On One Docket's page the board stays, and its work log is hidden and shown where it stands. */}
+        {faces ? null : (
           <Tooltip>
             <TooltipTrigger render={<Toggle size="sm" aria-label="Board" pressed onPressedChange={() => foldBoard()} />}>
               <PanelLeft />
@@ -1408,7 +1410,7 @@ function MasterBoardView(props: ThreadViewProps) {
         )}
       </>
     ),
-    [candidateCount, doneCount, pausableCount, pausedCount, pick, rowCount, mayBatch, mayCreate, mayAdopt, maySend, mayEditRules, hostHeld, foldBoard, boardView.updates, faces, logShown],
+    [candidateCount, doneCount, pausableCount, pausedCount, pick, rowCount, mayBatch, mayCreate, mayAdopt, maySend, mayEditRules, hostHeld, foldBoard, boardView.updates, faces],
   );
 
   // The presses of the rows that are not threads, stable across board renders: all go to the master's host.
@@ -1641,6 +1643,12 @@ function MasterBoardView(props: ThreadViewProps) {
           const root = shell.current;
           (root?.querySelector<HTMLElement>('[data-fold="earlier"]') ?? root?.querySelector<HTMLElement>("[data-thread-lines]") ?? root?.querySelector<HTMLElement>("[data-board-key]"))?.focus();
         });
+      // The one choice for every master (lib/threads/workLog.ts). The press he made leaves with it: the one that undoes
+      // it, in its place, takes the focus.
+      const chooseLog = (shown: boolean) => {
+        setWorkLogShown(shown);
+        requestAnimationFrame(() => shell.current?.querySelector<HTMLElement>("[data-work-log]")?.focus({ preventScroll: true }));
+      };
       return {
       onLines: () => {
         const on = !viewRef.current.lines;
@@ -1704,6 +1712,8 @@ function MasterBoardView(props: ThreadViewProps) {
       ...(faces
         ? {
             label: "Work log",
+            onHide: () => chooseLog(false),
+            onShow: () => chooseLog(true),
             // A page the master made opens over the window, from the master's own host.
             onPage: (pageId: string, title: string) => openHtmlRenderOverlay({ sessionId: masterId, pageId, title, height: HTML_RENDER_MAX_HEIGHT }, masterHost),
           }
@@ -1767,10 +1777,10 @@ function MasterBoardView(props: ThreadViewProps) {
     const opts: ChatOpts = { hearer: TO_THE_MASTER, ...(strip ? { topSlot: strip } : {}) };
     if (!renderSlots) {
       const whole = renderChat(opts);
-      return { whole, transcript: whole, foot: null };
+      return { whole, transcript: whole, foot: () => null };
     }
     const slots = renderSlots(opts);
-    return { whole: <ChatColumn slots={slots} />, transcript: slots.transcript, foot: <BoardFoot slots={slots} /> };
+    return { whole: <ChatColumn slots={slots} />, transcript: slots.transcript, foot: (under: FieldUnder) => <BoardFoot slots={slots} under={under} /> };
   }, [faces, renderSlots, renderChat, strip]);
   // A row, or a subagent opened from a row's agent lines (it lives on its own host).
   const openHost = shownHost;
@@ -1855,12 +1865,8 @@ function MasterBoardView(props: ThreadViewProps) {
           actions={actions}
           held={heldRowOf(props, session)}
           split={split}
-          board={
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-              {board}
-              {facesChat?.foot}
-            </div>
-          }
+          board={board}
+          foot={facesChat?.foot ?? NO_FOOT}
           transcript={facesChat?.transcript}
           toTranscript={toTranscript}
           onCovered={setFacesCover}

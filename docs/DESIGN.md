@@ -6981,9 +6981,10 @@ keyboard moves take effect without animation.
 
 A master's page is its board: the board's column holds the status, Needs
 you, the Work log section, then Working, with the master's field docked
-under it saying who hears ("Tell the master what to do"). Work log, a
-toggle in the header, hides that section for every master and shows it
-again; hidden, the page is the board alone and the field stays docked. The
+under it saying who hears ("Tell the master what to do"). Hide work log,
+the last press in that section's heading ("Hide" under 32rem), hides it for
+every master; one muted line where the heading stood, Show work log, brings
+it back, and the field stays docked. The
 log's own lines share the account's grid: the time column, then the master's
 words on the updates' edge in their seen and unseen ink, or a word in the
 name's column ("Asked you", "Made a page", "Raised", "Cleared", "Run plan")
@@ -6993,14 +6994,16 @@ row is a press only when there is more to open. A pane folded by default
 holds the faces: Transcript first, the master's own transcript to watch,
 mounted only while it is in front, then Sister and Resources once bound.
 They sit under one segmented `Tabs` at the header's 36px, its pill gliding,
-the pane a third of the page to start and dragged by the sash. Narrow, the
-pane lies over the board's body and one row of tabs (Board first) is the
-one control. Bones of a sample stand in while a face's code loads. The tabs
+the pane a third of the page to start and dragged by the sash. Narrow, and
+at any width while a file stands beside the page, the page is one pane: the
+faces lie over the board's body, one row of tabs (Transcript, Board, Sister,
+Resources) is the one control, and the field stands under Transcript and
+Board on the transcript's column. Nothing glides as the page changes form. Bones of a sample stand in while a face's code loads. The tabs
 are one control, and they keep the busy tab's rule: every tab leads with
 its own glyph in a 14px slot, 6px before its name, inside a tab's 10px each
 side, and a tab's sign is drawn in that slot in the glyph's place. The slot
 holds the tab's glyph (a conversation, a question, Resources' folder; the
-board's columns on the narrow row), or the status vocabulary's own glyph,
+board's columns on the one pane's row), or the status vocabulary's own glyph,
 or the kit's unread dot, and nothing else. So a sign takes no room: no tab
 changes width, no name moves, the gap from a name to the next tab's glyph
 is 20px in every state, and the pill is the whole tab with its glyph and

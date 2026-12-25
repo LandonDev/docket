@@ -96,5 +96,19 @@ describe("the log's other lines", () => {
   it("heads the section with the page's word", () => {
     row({ kind: "head", key: "h", lines: false, messages: true }, presses({ label: "Work log" }));
     expect(screen.getByText("Work log")).toBeTruthy();
+    // Classic's heading, and any with no press to give, has none.
+    expect(screen.queryByRole("button", { name: "Hide work log" })).toBeNull();
+  });
+
+  it("hides from its heading and comes back from one worded line", () => {
+    const onHide = vi.fn();
+    const onShow = vi.fn();
+    row({ kind: "head", key: "h", lines: false, messages: true }, presses({ label: "Work log", onHide }));
+    act(() => fireEvent.click(screen.getByRole("button", { name: "Hide work log" })));
+    expect(onHide).toHaveBeenCalledTimes(1);
+    cleanup();
+    row({ kind: "hidden", key: "h" }, presses({ onShow }));
+    act(() => fireEvent.click(screen.getByRole("button", { name: "Show work log" })));
+    expect(onShow).toHaveBeenCalledTimes(1);
   });
 });

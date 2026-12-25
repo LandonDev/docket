@@ -504,7 +504,7 @@ Host: src/main/server/batchLog.ts (`BatchLog`, `logStep`, `logRow`, `plainWords`
 `LOG_FILL_PREFIX` `batchLogFill:<id>`), the `batch_log` table (db.ts `addLogFact`, `logFacts`, `closeLogAsk`,
 `dropLogFact`), src/shared/contract-log.ts (`batch.log`, `LogEntrySchema`, `logOnly`, `LOG_SAID_CHARS`). Window:
 lib/threads/masterFacesPort.ts (`masterFacesPort`, `TO_THE_MASTER`), oneDocket/features/master/ (faces.tsx
-`bindMasterPage`, `bindSideFace`, `bindRunPlan`, `useBoundFaces`; MasterPage.tsx; faceMemory.ts `faceOf`,
+`bindMasterPage`, `bindSideFace`, `bindRunPlan`, `useBoundFaces`; MasterPage.tsx; faceMemory.ts `faceOf`, `useBesidePick`, itemBeside.ts `useItemBeside`,
 `keepFace`), surfaces/threads/MasterView.tsx (`BoardFoot`), master/accountModel.ts (`logOf`, `gapAtRest`),
 master/AccountRows.tsx (`MasterSaid`), master/useTimeline.ts (`lacksLog`, `FILL_AGAIN_MS`), ChatOpts `hearer`,
 SplitShell `chatToggle={false}`.

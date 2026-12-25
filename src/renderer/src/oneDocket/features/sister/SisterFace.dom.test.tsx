@@ -4,7 +4,7 @@ import type { SisterExchange, SisterView } from "@shared/contract-sister";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../../components/ui/tooltip";
 import { noteComposerSent, takeComposerDraft } from "../../../lib/composerDrafts";
-import { keepFolds, NO_FOLDS } from "./living";
+import { fieldOf, keepField, keepFolds, NO_FOLDS } from "./living";
 import { clearSent, SENT_ID } from "./sent";
 import { SisterFace } from "./SisterFace";
 
@@ -47,6 +47,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   keepFolds("m1", NO_FOLDS);
+  keepField("m1", { text: "", next: null });
   clearSent("m1");
   takeComposerDraft("m1");
 });
@@ -57,6 +58,20 @@ it("a new master: one title, one line, and her field with Answers only", () => {
   expect(screen.getByText("Ask about this batch", { selector: "[data-slot=empty-title], *" })).toBeTruthy();
   expect(screen.getByText("Answers only")).toBeTruthy();
   expect(screen.getByLabelText("Ask the sister")).toBeTruthy();
+});
+
+it("keeps what he typed and the question that waits when her page leaves and comes back, for this master alone", () => {
+  h.view = base([ex({ state: "answering", endedAt: null })]);
+  draw();
+  const type = (value: string) => fireEvent.change(screen.getByLabelText("Ask the sister"), { target: { value } });
+  type("And the docs?");
+  fireEvent.keyDown(screen.getByLabelText("Ask the sister"), { key: "Enter" });
+  type("Half a que");
+  cleanup();
+  draw();
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Ask the sister").value).toBe("Half a que");
+  expect(document.querySelector("[data-next]")!.textContent).toContain("And the docs?");
+  expect(fieldOf("m2")).toEqual({ text: "", next: null });
 });
 
 it("asks on Enter and sends nothing but the question to her", async () => {
