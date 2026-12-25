@@ -3,11 +3,18 @@ import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { expect, it } from 'vitest'
-import { openRunFolder, runBase } from './testRunFolder'
+import { dropGitEnv, openRunFolder, runBase } from './testRunFolder'
 
 it('this run’s temp folder is its own, named by the process that started the workers', () => {
   expect(basename(tmpdir())).toBe(process.env.VITEST_RUN_FOLDER)
   expect(basename(dirname(tmpdir()))).toMatch(/^vt(-\d+)?$/)
+})
+
+it('no test is told of a repo by whoever started the run, so a fixture’s git acts in its own folder', () => {
+  const env = { GIT_DIR: '/x/.git/worktrees/y', GIT_INDEX_FILE: '/x/index', HOME: '/h' }
+  dropGitEnv(env)
+  expect(env).toEqual({ HOME: '/h' })
+  expect(Object.keys(process.env).filter((name) => name.startsWith('GIT_'))).toEqual([])
 })
 
 it('a run removes the folders of runs whose process is gone, and leaves a live run’s and anything else', () => {

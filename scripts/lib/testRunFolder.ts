@@ -53,9 +53,19 @@ export function openRunFolder(base: string, pid = process.pid): string {
   return dir
 }
 
+/**
+ * A run that git started (a hook, `git bisect run`, `git rebase --exec`) is told which repo git is in (`GIT_DIR` and its
+ * like), and every git command of every test would act there, wherever it stands: a fixture's `git init` made the shared
+ * repo bare and its commits went on the branch under test (2026-12-25). The gate drops them too (`plainEnv`).
+ */
+export function dropGitEnv(env: NodeJS.ProcessEnv = process.env): void {
+  for (const name of Object.keys(env)) if (name.startsWith('GIT_')) delete env[name]
+}
+
 /** Vitest calls this once per project, all in one process: the first call makes the folder and removes it at the end. */
 export default function setup(): (() => void) | undefined {
   if (process.env.VITEST_RUN_FOLDER === String(process.pid)) return
+  dropGitEnv()
   const dir = openRunFolder(runBase())
   process.env.VITEST_RUN_FOLDER = String(process.pid)
   for (const name of VARS) process.env[name] = dir
