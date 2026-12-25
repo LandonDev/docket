@@ -468,7 +468,7 @@ function hostCommand(): [string, string[]] {
   const burst = args.burstMs ? ['--burst', String(args.burstMs)] : []
   const thought = args.thought ? ['--thought'] : []
   const history = args.scene === 'send' || args.scene === 'scroll' ? ['--history', String(args.history)] : []
-  if (!mac && args.scene !== 'reconnect') return [process.execPath, ['--preload', 'scripts/lib/electron-stub.ts', 'scripts/soak-host.ts', '--scene', args.scene, ...burst, ...thought, ...history]]
+  if (!mac && args.scene !== 'reconnect') return [process.execPath, ['--preload', './scripts/lib/electron-stub.ts', 'scripts/soak-host.ts', '--scene', args.scene, ...burst, ...thought, ...history]]
   const out = join(REPO, 'scripts', '.out', 'soak-host.mjs')
   execFileSync('bun', ['scripts/bundle-server.ts', 'scripts/soak-host.ts'], { cwd: REPO, stdio: ['ignore', 'ignore', 'inherit'] })
   return ['node', [out, '--scene', args.scene, ...burst, ...thought, ...history, ...(still ? ['--still'] : [])]]
