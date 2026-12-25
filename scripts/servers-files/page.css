@@ -1,0 +1,11 @@
+@import "../../src/renderer/src/index.css";
+@source "../../src/renderer/src";
+
+/* the box has no system face: a picture made on it takes Inter, where a Mac draws its own */
+@font-face { font-family: "Box Sans"; font-weight: 400; src: url("../../node_modules/@blocknote/core/src/fonts/inter-v12-latin/inter-v12-latin-regular.woff2"); }
+@font-face { font-family: "Box Sans"; font-weight: 500; src: url("../../node_modules/@blocknote/core/src/fonts/inter-v12-latin/inter-v12-latin-500.woff2"); }
+@font-face { font-family: "Box Sans"; font-weight: 600; src: url("../../node_modules/@blocknote/core/src/fonts/inter-v12-latin/inter-v12-latin-600.woff2"); }
+@font-face { font-family: "Box Sans"; font-weight: 700; src: url("../../node_modules/@blocknote/core/src/fonts/inter-v12-latin/inter-v12-latin-700.woff2"); }
+:root {
+  --font-sans: "Box Sans", system-ui, sans-serif;
+}

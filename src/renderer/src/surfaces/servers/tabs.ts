@@ -39,6 +39,7 @@ import {
   type Side,
   type Tab,
 } from "./layout";
+import { letGo } from "./holds";
 
 /**
  * What is open on the Servers page, and every act on it. Kept for the window and on this computer, so the page comes
@@ -208,7 +209,7 @@ export const page = {
 
   activate: (tabId: string): void => change((l) => activate(l, tabId)),
   reorder: (ids: readonly string[]): void => change((l) => reorder(l, ids)),
-  close: (tabId: string): void => change((l) => closeTab(l, tabId)),
+  close: (tabId: string): void => letGo(tabId, () => change((l) => closeTab(l, tabId))),
   closePane: (paneId: string): void => change((l) => dropPane(l, paneId)),
   focus: (paneId: string): void => change((l) => focusPane(l, paneId)),
   /** null makes the panes of its row or column equal. */

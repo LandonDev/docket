@@ -49,9 +49,9 @@ export const SERVERS_PARTS = {
   waits: part("waits", () => import("./parts/Waits"), "stub"),
 
   /** the files of `serverId`, in a tab, the copies under them */
-  files: part("files", () => import("./parts/Files"), "stub"),
+  files: part("files", () => import("./parts/Files")),
   /** the copies, on their way and done; nothing while there are none */
-  transfers: part("transfers", () => import("./parts/Transfers"), "stub"),
+  transfers: part("transfers", () => import("./parts/Transfers")),
 
   /** the web apps of `serverId`, in its settings */
   web: part("web", () => import("./parts/Web"), "stub"),
