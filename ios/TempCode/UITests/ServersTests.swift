@@ -419,7 +419,7 @@ final class ServersTests: XCTestCase {
         wait(2)
 
         call("servers.run", ["serverId": db, "command": "df -h"], thread: "backup")
-        guard until({ !self.rows("waits").isEmpty }), let waiting = rows("waits").first?["id"] as? String else { return check("one more waits", false) }
+        guard until(10, { !self.rows("waits").isEmpty }), let waiting = rows("waits").first?["id"] as? String else { return check("one more waits", false) }
         XCUIDevice.shared.press(.home)
         wait(1)
         ask("/notice", ["device": device, "thread": "backup", "wait": waiting, "body": "Run on db-1: df -h"])
