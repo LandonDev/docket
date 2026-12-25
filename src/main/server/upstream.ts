@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash } from 'node:crypto'
 import { subscribe } from 'node:diagnostics_channel'
+import type { ClientHttp2Stream } from 'node:http2'
 import { Pool, fetch as undiciFetch, type Dispatcher } from 'undici'
 
 /**
@@ -68,7 +69,8 @@ export interface UpstreamOptions {
   idlePoolMs?: number
   /** Least time between two pre-connects of one account. Default 60 s. */
   preconnectEveryMs?: number
-  /** Time to response headers, including the pool queue. Default 60 s; a Codex turn's stream waits at least `CODEX_STREAM_HEADERS_MS`. */
+  /** Time to response headers, from the last piece of the body that left (`inPieces`) or, before any, from the send, the
+   *  pool queue included. Default 60 s; a Codex turn's stream waits at least `CODEX_STREAM_HEADERS_MS`. */
   headersTimeoutMs?: number
   /** Longest gap between body chunks. Default 120 s; a Codex turn's stream is given at least `CODEX_STREAM_IDLE_MS`. */
   bodyIdleMs?: number
@@ -113,12 +115,54 @@ const envMs = (name: string, fallback: number): number => {
   return Number.isFinite(value) && value > 0 ? value : fallback
 }
 
-/** Undici nests its timeout code under fetch's TypeError. */
+/** Undici nests its timeout code under fetch's TypeError. Any other code goes into the words: `fetch failed` alone tells
+ *  no log whether the connection never opened, was reset or was closed. */
 function timeoutError(error: unknown, headersMs: number, bodyMs: number): unknown {
   const code = (error as { code?: string; cause?: { code?: string } } | null)?.cause?.code ?? (error as { code?: string } | null)?.code
   if (code === 'UND_ERR_HEADERS_TIMEOUT') return new UpstreamTimeout('headers', headersMs)
   if (code === 'UND_ERR_BODY_TIMEOUT') return new UpstreamTimeout('body', bodyMs)
+  if (error instanceof TypeError && error.message === 'fetch failed') {
+    // HTTP/2 has one code for every way a stream ends; the name in its words says which.
+    const why = /NGHTTP2_\w+/.exec(String((error.cause as Error | undefined)?.message))?.[0] ?? code
+    if (why) return new TypeError(`fetch failed (${why})`, { cause: error.cause })
+  }
   return error
+}
+
+/** A request's body goes to its connection in pieces of this size: 37 at once, and `LOST_MAX`, come to less than the 10 MB
+ *  (`maxSessionMemory`) Node's HTTP/2 session may hold. */
+const PIECE_BYTES = 192 * 1024
+/** A pool whose ended calls left this much behind gives way to another. */
+const LOST_MAX = 2 * 1024 * 1024
+
+/** One request's body on its way. `piece`: the bytes handed over that have not left; `left`: told as each piece has. */
+interface Upload {
+  signal: AbortSignal
+  piece: number
+  left: () => void
+}
+/** The request whose fetch is running. */
+const uploading = new AsyncLocalStorage<Upload>()
+
+/**
+ * A body in pieces. Undici asks for the next only once the socket (or the HTTP/2 stream) has drained the last, so `left`
+ * means the kernel has taken it: what is still in the kernel's own buffer is not seen.
+ * Whole, a history of some MB was one write. On a slow line the wait for headers ran out while it was still leaving; and it
+ * lay in Node's HTTP/2 session, which with over 10 MB in it resets every stream an answer arrives on: a tiny call beside it
+ * read `fetch failed` (NGHTTP2_ENHANCE_YOUR_CALM), and the CLI sent its own history again. Nor does Node give back what a
+ * call that ended early had not sent (`lose`): three histories cut at 60 s, and no answer came over that connection again.
+ */
+async function* inPieces(body: AsyncIterable<Uint8Array>, upload: Upload): AsyncGenerator<Uint8Array> {
+  for await (const chunk of body)
+    for (let at = 0; at < chunk.byteLength; at += PIECE_BYTES) {
+      const piece = chunk.subarray(at, at + PIECE_BYTES)
+      upload.piece = piece.byteLength
+      yield piece
+      // Asked on because the call was cut, not because the piece left: it stays in the count (`lose`).
+      if (upload.signal.aborted) return
+      upload.piece = 0
+      upload.left()
+    }
 }
 
 export type PreconnectOutcome =
@@ -159,6 +203,10 @@ interface Entry {
   pool: Pool
   dispatcher: Dispatcher
   lastUsed: number
+  /** Bytes handed to the pool that had not left when their call ended (`lose`). */
+  lost: number
+  /** The pool that takes over, its connection on the way. */
+  next?: Entry
 }
 
 /** The record the dispatch in flight belongs to, for the synchronous `request:create` window. */
@@ -187,6 +235,12 @@ function subscribeOnce(): void {
     record.reused = used.has(socket)
     record.protocol = socket.alpnProtocol || (socket.encrypted ? 'http/1.1' : 'http')
     used.add(socket)
+  })
+  // A server may refuse a call in full (a 401, a 429) and reset its stream while the body still waits. Node then closes the
+  // stream but never destroys it, and what waited stays in memory until the connection goes.
+  subscribe('http2.client.stream.created', (message) => {
+    const { stream } = message as { stream: ClientHttp2Stream }
+    stream.once('end', () => setImmediate(() => { if (stream.closed && !stream.destroyed) stream.destroy() }))
   })
 }
 
@@ -327,6 +381,16 @@ export class Upstream {
     const key = `${origin}|${account}`
     let entry = this.pools.get(key)
     if (entry) return entry
+    entry = this.open(key, origin)
+    this.pools.set(key, entry)
+    if (!this.sweeper) {
+      this.sweeper = setInterval(() => this.sweep(), Math.max(1_000, Math.min(this.ttl, 60_000)))
+      this.sweeper.unref()
+    }
+    return entry
+  }
+
+  private open(key: string, origin: string): Entry {
     const pool = new Pool(origin, {
       connections: this.maxSockets,
       pipelining: 1,
@@ -337,13 +401,35 @@ export class Upstream {
       headersTimeout: this.headersTimeoutMs,
       bodyTimeout: this.bodyIdleMs
     })
-    entry = { key, origin, pool, dispatcher: tracing(pool, this.headersTimeoutMs, this.bodyIdleMs), lastUsed: this.now() }
-    this.pools.set(key, entry)
-    if (!this.sweeper) {
-      this.sweeper = setInterval(() => this.sweep(), Math.max(1_000, Math.min(this.ttl, 60_000)))
-      this.sweeper.unref()
-    }
-    return entry
+    return { key, origin, pool, dispatcher: tracing(pool, this.headersTimeoutMs, this.bodyIdleMs), lastUsed: this.now(), lost: 0 }
+  }
+
+  /**
+   * Node's HTTP/2 session counts the unsent bytes of a call that ended early against its 10 MB for good. Before they fill
+   * it another pool takes over: once its connection stands, or ten calls at that moment would open ten; at twice the
+   * loss, whether it stands or not.
+   */
+  private lose(entry: Entry, bytes: number): void {
+    entry.lost += bytes
+    if (entry.lost < LOST_MAX) return
+    if (entry.next) return entry.lost < 2 * LOST_MAX ? undefined : this.replace(entry, entry.next)
+    const next = (entry.next = this.open(entry.key, entry.origin))
+    void upstreamTrace.run(newTrace(), () => this.send(next, `${entry.origin}/`, { method: 'GET' }))
+      .then((res) => res.arrayBuffer())
+      .catch(() => {})
+      .then(() => {
+        this.replace(entry, next)
+        // Swept or closed meanwhile: nothing would send over it.
+        return this.pools.get(entry.key) === next ? undefined : next.pool.close()
+      })
+      .catch(() => {})
+  }
+
+  /** `entry` takes no new call, and closes when its running ones have ended. */
+  private replace(entry: Entry, next: Entry): void {
+    if (this.pools.get(entry.key) !== entry) return
+    this.pools.set(entry.key, next)
+    void entry.pool.close().catch(() => {})
   }
 
   private send(entry: Entry, url: string, init: RequestInit | undefined): Promise<Response> {
@@ -358,7 +444,8 @@ export class Upstream {
     return this.withDeadlines(
       (target, options) => undiciFetch(target, { ...(options as object), dispatcher: entry.dispatcher } as Parameters<typeof undiciFetch>[1]) as unknown as Promise<Response>,
       url,
-      init
+      init,
+      entry
     )
   }
 
@@ -369,7 +456,7 @@ export class Upstream {
   }
 
   /** Keep the deadlines alive until the body ends or its reader cancels. */
-  private async withDeadlines(fetch: Fetch, url: string, init?: RequestInit): Promise<Response> {
+  private async withDeadlines(fetch: Fetch, url: string, init?: RequestInit, entry?: Entry): Promise<Response> {
     const trace = upstreamTrace.getStore()
     const { headersMs, bodyIdleMs, totalMs } = this.deadlinesFor(url)
     const abort = new AbortController()
@@ -388,14 +475,25 @@ export class Upstream {
       handle.unref?.()
       return handle
     }
-    const headers = timer('headers', headersMs)
+    let headers = timer('headers', headersMs)
+    let waiting = true
+    /** The wait for headers starts again with each piece that left: a slow upload lives, one that stands still ends. */
+    const left = (): void => {
+      if (!waiting || abort.signal.aborted) return
+      clearTimeout(headers)
+      headers = timer('headers', headersMs)
+    }
+    const upload: Upload = { signal: abort.signal, piece: 0, left }
     const total = totalMs === null ? undefined : timer('total', totalMs)
     const onAbort = (): void => cancel(init?.signal?.reason)
     const cleanup = (): void => {
+      waiting = false
       clearTimeout(headers)
       clearTimeout(total)
       clearTimeout(idle)
       init?.signal?.removeEventListener('abort', onAbort)
+      if (entry && upload.piece) this.lose(entry, upload.piece)
+      upload.piece = 0
     }
     const resetIdle = (): void => {
       clearTimeout(idle)
@@ -412,7 +510,7 @@ export class Upstream {
             trace.firstByteAt = undefined
             trace.dispatch()
           }
-          return fetch(url, { ...init, signal: abort.signal })
+          return uploading.run(upload, () => fetch(url, { ...init, signal: abort.signal }))
         }).then((response) => {
           // A fetch implementation may ignore the signal and reply late.
           if (abort.signal.aborted) {
@@ -422,6 +520,7 @@ export class Upstream {
           return response
         })
       ])
+      waiting = false
       clearTimeout(headers)
       if (!response.body) {
         cleanup()
@@ -471,7 +570,10 @@ function tracing(pool: Pool, headersTimeout: number, bodyTimeout: number): Dispa
         pending = record
         created = false
         try {
-          const dispatched = target.dispatch({ ...opts, headersTimeout, bodyTimeout }, handler)
+          const upload = uploading.getStore()
+          // Fetch hands every body on as an async iterable; its length is already in the headers.
+          const body = upload && isIterable(opts.body) ? (inPieces(opts.body, upload) as unknown as Dispatcher.DispatchOptions['body']) : opts.body
+          const dispatched = target.dispatch({ ...opts, body, headersTimeout, bodyTimeout }, handler)
           if (record && !created) {
             record.queued = true
             record.reused = true
@@ -484,6 +586,8 @@ function tracing(pool: Pool, headersTimeout: number, bodyTimeout: number): Dispa
     }
   }) as Dispatcher
 }
+
+const isIterable = (body: unknown): body is AsyncIterable<Uint8Array> => typeof (body as AsyncIterable<Uint8Array> | null)?.[Symbol.asyncIterator] === 'function'
 
 function originOf(url: string): string | null {
   try {

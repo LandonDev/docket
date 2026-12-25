@@ -1656,6 +1656,19 @@ routed to (aliax-core's `forward`). Two listeners:
   and the socket it went on, and `upstreamTrace` ties them to the gateway's
   request. The fake provider (TEMP_CODE_FAKE_PROVIDERS) is pooled too, by
   the original origin.
+- Node's HTTP/2 session may hold 10 MB (`maxSessionMemory`; undici has no
+  option for it). Over that it resets every stream an answer arrives on:
+  `fetch failed (NGHTTP2_ENHANCE_YOUR_CALM)` for each call of the account,
+  tiny ones too. A failed fetch names its code when it has one. Two things
+  fill it, and both are held off in upstream.ts: bodies that wait to leave,
+  so a body goes in 192 kB pieces and 37 can wait at once; and the unsent
+  bytes of a call that ended early (Stop, a deadline, a refusal before the
+  body was read), which Node never takes off again. `lose` counts those, one
+  piece a call at most, and at 2 MB another pool takes over once its
+  connection stands (at 4 MB without waiting for it); the old one closes
+  when its running calls have ended.
+  A stream the server refused and reset is destroyed by us: Node leaves it,
+  and its body, in memory.
 - Deadlines (S7 of the stability sweep): a gateway control call (the
   child asking main for a credential, an account) times out at 30 s
   (gatewayWire.ts `GatewayControlTimeout`; a credential miss is
@@ -1664,7 +1677,10 @@ routed to (aliax-core's `forward`). Two listeners:
   and total 10 min deadlines (upstream.ts; `TEMP_CODE_UPSTREAM_HEADERS_MS`
   and `_BODY_IDLE_MS` are the seams), the stage named in the failure; a
   Codex turn's stream alone has no total deadline and 300 s for each of
-  the other two (`deadlinesFor`); a
+  the other two (`deadlinesFor`). The wait for headers starts again with
+  each 192 kB of the body the socket has taken (`inPieces`), so a slow
+  upload is not cut while it moves and one that stands still ends 60 s
+  after its last piece; the total stays. A
   codex app-server RPC past its timer (30 s, `turn/start` 60 s) fails the
   turn instead of hanging it, and one stalled at boot is released or
   retried. The gateway tells main when a forwarded request goes out and

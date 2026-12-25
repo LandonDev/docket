@@ -178,7 +178,9 @@ describe('upstream pools', () => {
       if (_req.url === '/body') res.write('first')
     })
     await expect(up.fetch(`${a.url}/headers`)).rejects.toMatchObject({ name: 'UpstreamTimeout', stage: 'headers', timeoutMs: 30 })
-    const res = await up.fetch(`${a.url}/body`)
+    // The body's limit alone: on a busy computer 30 ms were too few for this one's headers.
+    vi.stubEnv('TEMP_CODE_UPSTREAM_HEADERS_MS', '10000')
+    const res = await make().fetch(`${a.url}/body`)
     await expect(res.text()).rejects.toMatchObject({ name: 'UpstreamTimeout', stage: 'body', timeoutMs: 30 })
   })
 
