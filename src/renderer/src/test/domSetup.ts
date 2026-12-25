@@ -40,6 +40,24 @@ if (typeof window.matchMedia !== 'function') {
     }) as MediaQueryList
 }
 
+// A custom property (`--ring`) read off a computed style. jsdom asks every ancestor, and each of them every one of its own
+// again: twice the work a level, 75 of the 99 s of one file's tests. Where no sheet on the page names it, the answer is
+// the nearest style attribute's.
+const computed = window.getComputedStyle.bind(window)
+window.getComputedStyle = (element, pseudo) => {
+  const style = computed(element, pseudo)
+  const read = style.getPropertyValue.bind(style)
+  style.getPropertyValue = (name) => {
+    if (!name.startsWith('--') || [...document.styleSheets].some((sheet) => sheet.ownerNode?.textContent?.includes(name))) return read(name)
+    for (let at: Element | null = element; at; at = at.parentElement) {
+      const own = (at as HTMLElement).style?.getPropertyValue(name)
+      if (own) return own.includes('var(') ? read(name) : own
+    }
+    return ''
+  }
+  return style
+}
+
 // Base UI's popups read their running animations; jsdom has none. The flag keeps every popup's exit as immediate as it was without
 // getAnimations (Base UI's own switch for tests).
 if (typeof Element.prototype.getAnimations !== 'function') {

@@ -669,6 +669,8 @@ bun run gate [--tier commit|publish|all] [--since <ref>] [--full]
 - **vitest** asks no real model: src/main/server/drivers/modelSetup.ts, a setup
   file of both projects, makes the one-shot call (drivers/title.ts) answer null
   in every test. A file's own mock wins; `vi.unmock` brings the real one back.
+- **vitest** reads a module's own imports ahead (scripts/lib/importsAhead.ts): asked for one at a time, the
+  host's 1,200 modules took 34 s on a busy box, and a test that boots the real server ran out of its hook.
 - **vitest** keeps its cache in `node_modules/.vite/vitest`; the gate never
   passes `--no-cache` or clears it.
 - **The Xcode** for `ios` and `ios-client` is scripts/ios-xcode.sh's pick
@@ -678,6 +680,16 @@ bun run gate [--tier commit|publish|all] [--since <ref>] [--full]
 - **SwiftPM** keeps each package's `.build` (gitignored); `ios:test` runs
   `swift build` then `swift test` incrementally, and the gate never cleans
   them.
+
+### Writing a test
+
+- A test that waits for the host's own timer: `const sleep = movedClock()` at the top of the file
+  (src/main/server/testClock.ts). Timers and `Date` stand still, `sleep(ms)` moves them at once and lets real file
+  reads and children go on; not for one that waits on another process's clock.
+- One that waits for a thing: wait for it (`vi.waitFor`, `untilShown`, `bonesGone` in renderer/src/test). `waitFor(() =>
+  document.querySelector(x))` waits for nothing. A budget on the loop is `watchLoop` (loopBlock.testkit.ts), never the wall clock.
+- Not worth a test: what another test already turns red for, what the types prove, a copy of the source's own words,
+  order or constants, a feature that is gone, zod or React themselves. Break the code by hand once and see the test go red.
 
 ## Measured times
 

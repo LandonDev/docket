@@ -9,6 +9,7 @@ import { PASS_GAP_MS, ThreadScheduler, type SchedulerRegistry } from './schedule
 import { setLagForTests } from './stalls'
 import type { DriverCtx, DriverHandle } from './drivers/types'
 import type { AgentEvent, SessionMeta } from '../../shared/events'
+import { movedClock } from './testClock'
 
 /**
  * The thread scheduler (scheduler.ts) on a real registry with a fake
@@ -68,7 +69,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-const settle = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const moveClock = movedClock()
+const settle = (ms = 30): Promise<void> => moveClock(ms)
 const status = (id: string): string | undefined => store.getSession(id)?.status
 const line = (id: string): string | null | undefined => registry.get(id)?.activity
 const detail = (id: string): string | null | undefined => registry.get(id)?.statusDetail
