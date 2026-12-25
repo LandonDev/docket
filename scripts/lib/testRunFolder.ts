@@ -1,0 +1,46 @@
+import { mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+/**
+ * One temp folder per test run (vitest.config.ts `globalSetup`): `<temp>/vt/<pid>`, removed with everything the tests
+ * left in it. The name is short because the host moves a socket whose path passes 100 bytes (work/service/config.ts), and
+ * a Mac's temp path takes 48 of them. On Linux every user shares /tmp, so the user's id is in the name.
+ */
+const RUNS = process.platform === 'linux' ? `vt-${process.getuid!()}` : 'vt'
+const VARS = process.platform === 'win32' ? ['TEMP', 'TMP'] : ['TMPDIR']
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+// A child of a test may still write there: what is left goes with the next run's sweep.
+const drop = (dir: string): void => {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+  } catch {}
+}
+
+/** Makes this run's folder under `base`, after removing those of runs whose process is gone. */
+export function openRunFolder(base: string, pid = process.pid): string {
+  const runs = join(base, RUNS)
+  mkdirSync(runs, { recursive: true, mode: 0o700 })
+  for (const name of readdirSync(runs)) if (/^\d+$/.test(name) && !alive(Number(name))) drop(join(runs, name))
+  const dir = join(runs, String(pid))
+  mkdirSync(dir, { recursive: true })
+  return dir
+}
+
+/** Vitest calls this once per project, all in one process: the first call makes the folder and removes it at the end. */
+export default function setup(): (() => void) | undefined {
+  if (process.env.VITEST_RUN_FOLDER === String(process.pid)) return
+  const dir = openRunFolder(tmpdir())
+  process.env.VITEST_RUN_FOLDER = String(process.pid)
+  for (const name of VARS) process.env[name] = dir
+  return () => drop(dir)
+}

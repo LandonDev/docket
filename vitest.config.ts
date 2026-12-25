@@ -35,6 +35,8 @@ export default defineConfig({
   },
   test: {
     passWithNoTests: true,
+    // Every run's temp files go in one folder of its own, removed at the end.
+    globalSetup: [resolve(__dirname, 'scripts/lib/testRunFolder.ts')],
     // The release train runs all 4,300 tests in parallel lanes beside the
     // build and the Swift packages on the Mac; tests that take a second alone
     // run four to six under that load, and the 5 s default failed the train
