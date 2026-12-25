@@ -57,7 +57,7 @@ import type { SessionMeta, SessionStatus } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
 import type { EffectiveRules } from '@shared/standingRules'
 import { FENCED_TITLE, fencedSession, sessionScopeOf, statusOnlyReport, wordsReach } from '@shared/work/ids'
-import { batchGone, batchMembershipFrom, CODE_REPLY_IS_MATERIAL, farMasterWords, OWN_HOST_ONLY, INTERRUPT_WORDS, taskTitle, type ResolvedSpawn } from './orchestration'
+import { batchGone, batchMembershipFrom, CODE_REPLY_IS_MATERIAL, farMasterWords, OWN_HOST_ONLY, INTERRUPT_WORDS, taskTitle, WAIT_RAN_OUT, type ResolvedSpawn } from './orchestration'
 import { landsNothing } from './landsNothing'
 import type { HostTransport } from './remote/hostLinks'
 import { nanoid } from 'nanoid'
@@ -2156,7 +2156,7 @@ export class CrossHostAgents {
         const pending = r.pending ? { pending: words ? r.pending : { kind: r.pending.kind, requestId: r.pending.requestId } } : {}
         return { agentId, status: r.status, reply: words ? r.reply || '(no reply yet)' : '', ...pending, title: this.titleFor(rec, session, r.title, words ? r.reply : ''), settled: true, ...(r.at !== undefined ? { at: r.at } : {}), ...(r.settleSeq !== undefined ? { settleSeq: r.settleSeq } : {}), ...(words ? {} : { note: REACH_UNSAID }) }
       }
-      if (this.now() >= end) return { agentId, status: r.status, reply: '', title: this.titleFor(rec, session, r.title), note: r.placing ? this.keptWords(rec.environmentId, r.placingNote) : 'timeout — still running; check_agent shows progress' }
+      if (this.now() >= end) return { agentId, status: r.status, reply: '', title: this.titleFor(rec, session, r.title), note: r.placing ? this.keptWords(rec.environmentId, r.placingNote) : WAIT_RAN_OUT }
     }
   }
 

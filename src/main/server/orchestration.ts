@@ -1566,6 +1566,9 @@ async function checkAgent(parent: SessionMeta, agentId: string): Promise<string>
   })
 }
 
+/** What a wait whose timeoutSeconds ran out says: the way to sleep, never the next look. */
+export const WAIT_RAN_OUT = 'still running; without timeoutSeconds this call sleeps until it settles'
+
 export interface WaitForAgentArgs {
   agentId?: string
   agentIds?: string[]
@@ -1706,7 +1709,7 @@ async function waitForAgent(
       if (steered(first)) return steerReport(first[STEERED])
       if (wasAborted(first)) return abortedReport()
       if (first === HELD_LONG) return await heldAnswer()
-      if (!first) return JSON.stringify({ status: 'timeout', note: 'still running — check_agent shows progress' })
+      if (!first) return JSON.stringify({ status: 'timeout', note: WAIT_RAN_OUT })
       const got = (first as { agentId?: unknown; status?: unknown; settled?: unknown; at?: unknown; settleSeq?: unknown }) ?? {}
       const far = typeof got.agentId === 'string' && remoteIds.includes(got.agentId)
       if (typeof got.agentId === 'string' && got.status !== 'refused' && got.status !== 'timeout') {
@@ -1722,7 +1725,7 @@ async function waitForAgent(
     if (!settled) {
       return JSON.stringify({
         status: 'timeout',
-        note: 'still running — check_agent shows progress'
+        note: WAIT_RAN_OUT
       })
     }
     collected(parent, settled.id)
@@ -1980,7 +1983,7 @@ export function orchestratorMcp(parent: SessionMeta): McpSdkServerConfigWithInst
       ),
       tool(
         'wait_for_agent',
-        'Block until a subagent or batch thread (or the first of several) finishes its current turn, then return its latest reply and status. The wait also returns when the person sends a message into your turn (status steered: act on it, then wait again), when your turn is stopped (aborted), when a child\'s turn ends behind background work it keeps watching (status watching, with waitingOn: its reply is complete), and when a child\'s harness dies (status stopped). Timeouts are normal for long tasks — check_agent, then wait again.',
+        'Block until a subagent or batch thread (or the first of several) finishes its current turn, then return its latest reply and status. The wait also returns when the person sends a message into your turn (status steered: act on it, then wait again), when your turn is stopped (aborted), when a child\'s turn ends behind background work it keeps watching (status watching, with waitingOn: its reply is complete), and when a child\'s harness dies (status stopped).',
         {
           agentId: z.string().optional().describe('One agent to wait for'),
           agentIds: z

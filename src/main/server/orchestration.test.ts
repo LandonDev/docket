@@ -652,7 +652,8 @@ describe('a wait gives its slot up and takes one back (sessions.ts holdWait)', (
     expect(out).toBeNull()
     give()
     await wait
-    expect(JSON.parse(out!)).toMatchObject({ status: 'timeout' })
+    // It says how to sleep, not to look again.
+    expect(JSON.parse(out!)).toEqual({ status: 'timeout', note: 'still running; without timeoutSeconds this call sleeps until it settles' })
   })
 })
 

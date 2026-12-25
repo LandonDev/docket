@@ -430,7 +430,7 @@ export const TOOLS = [
   {
     name: 'wait_for_agent',
     description:
-      'Block until a subagent (or the first of several) finishes its current turn, then return its latest reply and status. Timeouts are normal for long tasks — check_agent, then wait again.',
+      'Block until a subagent (or the first of several) finishes its current turn, then return its latest reply and status.',
     inputSchema: {
       type: 'object',
       properties: {
