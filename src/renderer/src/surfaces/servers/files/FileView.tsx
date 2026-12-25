@@ -36,7 +36,7 @@ export function FileView({ open, onBack }: { open: OpenFile; onBack(): void }) {
   // the file itself takes his keys, no button of it: a button's tooltip would take his Escape
   useEffect(() => keysTo(root.current), []);
   const save = (): void => {
-    if (text && dirty) void open.save().catch((err: unknown) => loadToast().then((toast) => toast.error(faultOf(err).words)));
+    void open.save().catch((err: unknown) => loadToast().then((toast) => toast.error(faultOf(err).words)));
   };
   return (
     <div
