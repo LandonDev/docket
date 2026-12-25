@@ -1,5 +1,5 @@
 import { connect } from 'node:net'
-import { Client } from 'ssh2'
+import { Client, type BaseAgent } from 'ssh2'
 import { ServersError } from '@shared/servers/words'
 
 /**
@@ -35,6 +35,8 @@ interface Inside {
   }
   _sock: { write(data: Buffer): boolean; writable: boolean }
   _remoteVer?: string
+  /** without one ssh2 leaves out the word that a session may use it */
+  _agent?: BaseAgent
 }
 
 const words = (...n: number[]): Buffer => {
@@ -62,8 +64,8 @@ const PING = ((): Buffer => {
   return bare(p)
 })()
 
-/** `version`: what the server said it runs, for what ssh2 asks of an OpenSSH alone. */
-export async function muxClient(socketPath: string, version: string | null, on: string): Promise<Client> {
+/** `version`: what the server said it runs, for what ssh2 asks of an OpenSSH alone. `lent`: the agent the master answers a session with. */
+export async function muxClient(socketPath: string, version: string | null, on: string, lent?: BaseAgent): Promise<Client> {
   const client = new Client()
   const inside = client as unknown as Inside
   const sock = connect(socketPath)
@@ -119,6 +121,7 @@ export async function muxClient(socketPath: string, version: string | null, on: 
     }
     p._authenticated = true
     inside._remoteVer = version ?? 'unknown'
+    if (lent) inside._agent = lent
   }).catch((err) => {
     client.destroy()
     throw err

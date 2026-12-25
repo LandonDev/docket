@@ -11,7 +11,8 @@ import { ServersError } from '@shared/servers/words'
  * a private key only as far as its first bytes, to tell what kind it is.
  *
  * OpenSSH takes the home from the system's user entry, whatever $HOME says. So a proof names a made-up home in
- * `DOCKET_SSH_HOME`, and gets a config rewritten to it; a test without one is refused, and never reads the real one.
+ * `DOCKET_SSH_HOME`, and gets a config rewritten to it; a test without one is refused, and never reads the real one. An
+ * isolated instance (`TEMP_CODE_USER_DATA`) has the home its $HOME names, or none where that is the real one.
  */
 export const SSH_HOME_ENV = 'DOCKET_SSH_HOME'
 /** A proof's own ssh agent, its security-key library, and its `ssh`: the real ones are not used beside a made-up home. */
@@ -33,17 +34,41 @@ const real = (path: string): string => {
   }
 }
 const inside = (path: string, dir: string): boolean => real(path) === real(dir) || real(path).startsWith(real(dir) + sep)
+/** The homes that are his: the one ssh would take, and the one this process was given. */
+const realHomes = (): string[] => [userInfo().homedir, homedir()]
+const isReal = (dir: string): boolean => real(dir) === real(userInfo().homedir)
+/** In place of a home: this process reads nobody's. */
+const NO_HOME = 'none'
+
+/** The home an instance names for its ssh; undefined where that is the system's own. `child`: for the service it starts, which on a host with no window has none, as the box's own unit has none. */
+export function namedHome(env: NodeJS.ProcessEnv, child = false): string | undefined {
+  if (env[SSH_HOME_ENV] || !env.TEMP_CODE_USER_DATA) return env[SSH_HOME_ENV]
+  if (env.HOME && !isReal(env.HOME)) return env.HOME
+  return child || env.TEMP_CODE_HEADLESS !== '1' ? NO_HOME : undefined
+}
 
 /** Throws where a proof would touch the real home. */
 export function sshHome(env: NodeJS.ProcessEnv = process.env): SshHome {
-  const named = env[SSH_HOME_ENV]
-  const own = [userInfo().homedir, homedir()]
+  const testing = !!env.VITEST || env.NODE_ENV === 'test'
+  const named = testing ? env[SSH_HOME_ENV] : namedHome(env)
+  if (named === NO_HOME) throw new Error('this instance names no ssh home of its own')
   if (named) {
-    if (own.some((h) => real(named) === real(h) || inside(named, join(h, '.ssh')))) throw new Error(`${SSH_HOME_ENV} is the real home`)
+    if (isReal(named) || realHomes().some((h) => inside(named, join(h, '.ssh')) || (!isSame(h, named) && inside(join(named, '.ssh'), join(h, '.ssh'))))) throw new Error(`${SSH_HOME_ENV} is the real home`)
     return { dir: named, made: true }
   }
-  if (env.VITEST || env.NODE_ENV === 'test') throw new Error(`a test names a made-up home in ${SSH_HOME_ENV}: the real ~/.ssh is his`)
+  if (testing) throw new Error(`a test names a made-up home in ${SSH_HOME_ENV}: the real ~/.ssh is his`)
   return { dir: userInfo().homedir || homedir(), made: false }
+}
+const isSame = (a: string, b: string): boolean => real(a) === real(b)
+/** Throws where a made-up setup points into the real home: by the path as it stands, so nothing there is opened to find out. */
+function keepOut(path: string, home: SshHome): void {
+  if (home.made && !inside(path, home.dir) && realHomes().some((h) => inside(path, h))) throw new Error('a made-up ssh config names a file of the real home')
+}
+/** The same for a word that ssh reads by itself: a path into the real `.ssh` anywhere in it, or a `~` that ssh would open to the real home. */
+function keepWordOut(word: string, home: SshHome): void {
+  if (!home.made) return
+  const there = realHomes().filter((h) => !isSame(h, home.dir)).some((h) => word.includes(join(h, '.ssh')))
+  if (there || /(^|[\s=:'"])~/.test(word)) throw new Error('a made-up ssh config names a file of the real home')
 }
 /** Whether this process has an ssh setup to speak of: a test with no home of its own has none, nor has the box's service user. */
 export function hasSshHome(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -56,8 +81,8 @@ export function hasSshHome(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 export const sshDir = (home: SshHome): string => join(home.dir, '.ssh')
-/** A path of a config, whole: `~/` and `%d` are the home. */
-export const expand = (path: string, home: SshHome): string => path.replace(/^~(?=[/\\]|$)/, () => home.dir).replace(/%d/g, () => home.dir)
+/** A path of a config, whole: `~/`, `%d` and `${HOME}` are the home. */
+export const expand = (path: string, home: SshHome): string => path.replace(/^~(?=[/\\]|$)/, () => home.dir).replace(/%d|\$\{HOME\}/g, () => home.dir)
 
 // ── the lines ────────────────────────────────────────────────────────────
 
@@ -118,11 +143,15 @@ export function readConfig(home: SshHome, start = join(sshDir(home), 'config')):
       for (const arg of args) {
         const at = expand(arg, home)
         const path = isAbsolute(at) ? at : join(sshDir(home), at)
-        if (home.made && inside(path, userInfo().homedir) && !inside(path, home.dir)) throw new Error('a made-up config includes a file of the real home')
+        keepOut(path, home)
         const files = /[*?[]/.test(path) ? globSync(path).sort() : existsSync(path) ? [path] : []
         if (!files.length && !/[*?[]/.test(path)) out.faults.push({ line, why: 'That file is not there' })
         if (depth >= DEEP) out.faults.push({ line, why: 'Too many files inside one another' })
-        else for (const f of files) read(f, now, depth + 1)
+        else
+          for (const f of files) {
+            keepOut(f, home)
+            read(f, now, depth + 1)
+          }
       }
     })
   }
@@ -175,11 +204,15 @@ export function configArgs(home: SshHome, dir: string, program = sshProgram()): 
     const under = l.under === null ? null : l.under === 'match' ? was : `Host ${l.under.map(quote).join(' ')}`
     if (l.word === 'include') continue
     if (l.word !== 'host' && l.word !== 'match' && under && under !== was) out.push(under)
-    out.push([l.word, ...l.args.map((a) => quote(expand(a, home)))].join(' '))
+    const args = l.args.map((a) => expand(a, home))
+    for (const a of args) keepWordOut(a, home)
+    out.push([l.word, ...args.map(quote)].join(' '))
     was = l.word === 'match' ? out.at(-1)! : under
   }
   const file = join(dir, 'config')
-  writeFileSync(file, [...out, 'Host *', ...DEFAULT_KEYS.map((k) => `IdentityFile ${quote(join(sshDir(home), k))}`), ''].join('\n'), { mode: 0o600 })
+  // what ssh would look for by itself, it would look for in the real home; a jump's own ssh reads this file too
+  const ends = [`UserKnownHostsFile ${quote(join(sshDir(home), 'known_hosts'))}`, 'GlobalKnownHostsFile /dev/null']
+  writeFileSync(file, [...out, 'Host *', ...ends, ...DEFAULT_KEYS.map((k) => `IdentityFile ${quote(join(sshDir(home), k))}`), ''].join('\n'), { mode: 0o600 })
   return ['-F', file, ...unknown]
 }
 const ignored = (home: SshHome): string[] => {
@@ -194,6 +227,7 @@ const ignored = (home: SshHome): string[] => {
 export function sshEnv(home: SshHome, more: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', ...more }
   if (home.made) {
+    env.HOME = home.dir
     delete env.SSH_AUTH_SOCK
     if (process.env[SSH_AGENT_ENV]) env.SSH_AUTH_SOCK = process.env[SSH_AGENT_ENV]
   }

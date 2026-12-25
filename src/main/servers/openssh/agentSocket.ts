@@ -8,10 +8,12 @@ import type { BaseAgent, ParsedKey } from 'ssh2'
  * know, and OpenSSH opens with one (`session-bind@openssh.com`), so the few bytes are read here.
  */
 const FAILURE = 5
+const SUCCESS = 6
 const LIST = 11
 const LISTED = 12
 const SIGN = 13
 const SIGNED = 14
+const EXTENSION = 27
 const RSA_SHA256 = 2
 const RSA_SHA512 = 4
 /** The largest request taken: what is signed is a sign-in, a few hundred bytes. */
@@ -101,13 +103,43 @@ export const keySocket = (path: string, key: ParsedKey): Promise<{ stop(): void 
     })
   })
 
-/** A link's own agent, as ssh2 would hand it to a session that lends. */
+/**
+ * Whether a request is the word OpenSSH sends before it passes a server's own through: it names its connection to that
+ * server, and says that the one who asks next stands behind it. The lent agent (pairs/agent.ts) refuses whoever says so.
+ */
+export function isOwnWord(request: Buffer): boolean {
+  if (request[0] !== EXTENSION || request.at(-1) !== 1) return false
+  try {
+    const { parts, rest } = strings(request.subarray(1), 4)
+    return parts[0].toString('latin1') === 'session-bind@openssh.com' && rest.length === 1
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A lent key's agent, as ssh2 would hand it to a session that lends. The first request alone may be ssh's own word,
+ * answered here: a server that sent it itself would have told the agent nothing, and proved nothing.
+ */
 export const lentSocket = (path: string, agent: BaseAgent): Promise<{ stop(): void }> =>
   listen(path, (socket) =>
     (agent as unknown as { getStream(cb: (err: Error | null | undefined, stream?: Duplex) => void): void }).getStream((err, stream) => {
       if (err || !stream) return void socket.destroy()
       stream.on('error', () => socket.destroy()).on('close', () => socket.destroy())
       socket.on('close', () => stream.destroy())
-      socket.pipe(stream).pipe(socket)
+      stream.pipe(socket)
+      let first: Buffer = Buffer.alloc(0)
+      const read = (d: Buffer): void => {
+        first = Buffer.concat([first, d])
+        const length = first.length < 4 ? 0 : first.readUInt32BE(0)
+        if (first.length < 4 || (length <= MOST && first.length < 4 + length)) return
+        socket.off('data', read)
+        const own = isOwnWord(first.subarray(4, 4 + length))
+        if (own) socket.write(string(Buffer.from([SUCCESS])))
+        const rest = own ? first.subarray(4 + length) : first
+        if (rest.length) stream.write(rest)
+        socket.pipe(stream)
+      }
+      socket.on('data', read)
     })
   )

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { codeFeature, SERVICE_DIR_ENV, SERVICE_FLAG, SERVICE_SOCKET_ENV } from '@shared/servers/service'
+import { namedHome, SSH_AGENT_ENV, SSH_HOME_ENV, SSH_PROGRAM_ENV } from '../../servers/openssh/config'
 import type { ServiceRuntime } from './link'
 import type { ServicePlace } from './place'
 
@@ -10,13 +11,15 @@ import type { ServicePlace } from './place'
 const PASSED = [
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TMPDIR', 'SSH_AUTH_SOCK', 'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS',
   'SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'USERNAME', 'USERDOMAIN', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles',
-  // a proof's made-up ssh home (openssh/config.ts): without it the service would read his
-  'DOCKET_SSH_HOME', 'DOCKET_SSH_AGENT', 'DOCKET_SSH_PROGRAM'
+  // a proof's own, beside its made-up ssh home
+  SSH_AGENT_ENV, SSH_PROGRAM_ENV
 ]
 export function serviceEnv(env: NodeJS.ProcessEnv, place: ServicePlace, code?: string): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {}
   for (const name of PASSED) if (env[name] !== undefined) out[name] = env[name]
-  return { ...out, [SERVICE_DIR_ENV]: place.dir, [SERVICE_SOCKET_ENV]: place.socket, ...(code ? { [SERVICE_TREE_ENV]: code } : {}) }
+  // it cannot tell an isolated instance from his own by itself, and would read the real ~/.ssh
+  const home = namedHome(env, true)
+  return { ...out, ...(home ? { [SSH_HOME_ENV]: home } : {}), [SERVICE_DIR_ENV]: place.dir, [SERVICE_SOCKET_ENV]: place.socket, ...(code ? { [SERVICE_TREE_ENV]: code } : {}) }
 }
 /** The staged code-only tree boot.ts takes the service's file from, by its commit; it checks the tree itself. */
 export const SERVICE_TREE_ENV = 'DOCKET_SERVERS_TREE'

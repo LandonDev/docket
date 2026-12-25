@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Duplex } from 'node:stream'
@@ -9,7 +9,7 @@ import { ServersError } from '@shared/servers/words'
 import type { OfferedKey } from '../engine/ssh'
 import { keySocket, lentSocket } from './agentSocket'
 import { askpass, type SshAnswer, type SshQuestion } from './askpass'
-import { configArgs, hasSshHome, lastWords, ownKeys, resolveHost, sshEnv, sshHome, sshProgram, type SshHome } from './config'
+import { configArgs, expand, hasSshHome, lastWords, ownKeys, resolveHost, sshEnv, sshHome, sshProgram, type SshHome } from './config'
 import { eachClient } from './each'
 import { muxClient } from './mux'
 
@@ -149,8 +149,9 @@ function optionsOf(o: OpensshSignIn, dir: string, at: { host: string; port: numb
     RequestTTY: 'no',
     Tunnel: 'no',
     ...(o.through ? { ProxyJump: 'none', ProxyCommand: 'none' } : {}),
-    ...(at.agent ? { IdentityAgent: at.agent, IdentityFile: 'none' } : {}),
-    ...(o.keysOnly || at.agent ? { PreferredAuthentications: 'publickey' } : {})
+    ...(at.agent ? { IdentityAgent: at.agent } : {}),
+    ...(o.key ? { IdentityFile: 'none' } : {}),
+    ...(o.keysOnly || o.key ? { PreferredAuthentications: 'publickey' } : {})
   }
   return [...Object.entries(set).flatMap(([k, v]) => (v === null ? [] : ['-o', `${k}=${v}`])), '-l', o.user, '-p', String(at.port)]
 }
@@ -183,10 +184,12 @@ export async function opensshSignIn(o: OpensshSignIn): Promise<OpensshClient> {
     if (o.key) stops.push((await keySocket(agent!, o.key)).stop)
     const lend = o.lent ? join(dir, 'l') : null
     const lender = o.lent ? await lentSocket(lend!, o.lent) : null
+    // ssh lends nothing where it finds no agent for itself; the lent one shows a sign-in no key
+    const asked = agent ?? (lend && !(await hasAgent(o.configHost ?? o.host, home, dir)) ? lend : null)
     const at = o.through ? { host: '127.0.0.1', port: await wayOf(o.through, stops, apart) } : { host: o.host.replace(/^\[(.*)\]$/, '$1'), port: o.port }
     const target = o.configHost ?? at.host
     const program = sshProgram({ securityKey: await wantsUsbKey(target, home, dir) })
-    const run: SshRun = { program, args: [...configArgs(home, dir, program), ...optionsOf(o, dir, { ...at, lend, agent })], target, env: sshEnv(home), dir }
+    const run: SshRun = { program, args: [...configArgs(home, dir, program), ...optionsOf(o, dir, { ...at, lend, agent: asked })], target, env: sshEnv(home), dir }
     const made = apart ? { client: await eachClient(o, run), asked: false } : await shared(o, run)
     for (const blob of readKnownBy(dir, o.id)) o.known?.(blob)
     if (lender) made.client.once('close', lender.stop)
@@ -205,6 +208,19 @@ async function wantsUsbKey(target: string, home: SshHome, dir: string): Promise<
   if (process.platform !== 'darwin' || sshProgram() === sshProgram({ securityKey: true })) return false
   const own = await resolveHost(target, home, dir).then((r) => ownKeys(r, home), () => null)
   return !!own && !own.device && own.files.some((f) => f.kind === 'security-key')
+}
+
+/** Whether an agent answers where this host's sign-in would ask for one. */
+async function hasAgent(target: string, home: SshHome, dir: string): Promise<boolean> {
+  const said = await resolveHost(target, home, dir).then((r) => r.get('identityagent')?.[0] ?? 'SSH_AUTH_SOCK', () => 'none')
+  const env = sshEnv(home)
+  const path = said === 'none' ? null : said === 'SSH_AUTH_SOCK' ? env.SSH_AUTH_SOCK : said.startsWith('$') ? env[said.replace(/[${}]/g, '')] : expand(said, home)
+  if (!path) return false
+  return new Promise((resolve) => {
+    const socket = connect(path)
+    const done = (yes: boolean): void => (socket.destroy(), resolve(yes))
+    socket.once('connect', () => done(true)).once('error', () => done(false)).setTimeout(2_000, () => done(false))
+  })
 }
 
 /** A port of this computer whose connections go through another server: one for a master, one a process where each signs in. */
@@ -309,7 +325,7 @@ async function shared(o: OpensshSignIn, run: SshRun): Promise<OpensshClient> {
       await new Promise((r) => (child.stderr.readableEnded ? r(null) : (child.stderr.once('end', r), setTimeout(r, 500))))
       throw refused ?? readFailure(stderr, o.on)
     }
-    return { client: await muxClient(socket, /remote software version (\S+)/.exec(stderr)?.[1] ?? null, o.on), asked }
+    return { client: await muxClient(socket, /remote software version (\S+)/.exec(stderr)?.[1] ?? null, o.on, o.lent), asked }
   } finally {
     ended = true
     clearInterval(clock)

@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { chmodSync, readFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
+import { homedir, userInfo } from 'node:os'
 import { utils, type ParsedKey } from 'ssh2'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Server, ServersParams } from '@shared/contract-servers'
@@ -8,8 +9,9 @@ import { engineRig, until, type EngineRig } from '../../../../scripts/lib/server
 import { delayProxy, hasSshd, startTestSshd, type TestSshd } from '../../../../scripts/lib/testSshd'
 import { insideOf } from '../engine/inside'
 import type { ServerConnection, ServiceCtx } from '../parts'
-import { answerAs } from './agentSocket'
-import { sshHome } from './config'
+import { answerAs, isOwnWord } from './agentSocket'
+import { serviceEnv } from '../../server/servers/launch'
+import { configArgs, hasSshHome, sshHome } from './config'
 import { madeHome, type MadeHome } from './openssh.testkit'
 import { HOST_QUESTION, readFailure, readQuestion } from './signIn'
 
@@ -40,7 +42,7 @@ const run = async (c: ServerConnection, command: string): Promise<{ out: string;
 const live = (r: EngineRig, id: string) => r.state().live.find((l) => l.serverId === id)
 /** The ssh processes of this test's servers. */
 const processes = (port: number): string[] =>
-  execFileSync('ps', ['-Axww', '-o', 'pid=,args='], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(`-p ${port} `) && /(^|\/)ssh /.test(l) && !l.includes('sshd'))
+  execFileSync('ps', ['-A', '-ww', '-o', 'pid=,args='], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(`-p ${port} `) && /(^|\/)ssh /.test(l) && !l.includes('sshd'))
 /** All that a server is used for, over whichever way it is reached. */
 async function walk(c: ServerConnection, s: TestSshd): Promise<void> {
   expect(await run(c, 'echo out; echo err >&2; exit 7')).toEqual({ out: 'out\n', err: 'err\n', code: 7 })
@@ -81,10 +83,41 @@ async function walk(c: ServerConnection, s: TestSshd): Promise<void> {
 }
 
 describe('the made-up home', () => {
+  // only as words: nothing here opens, lists or makes anything in either of them
+  const real = [...new Set([homedir(), userInfo().homedir])]
   it('is all a test may read: the real one is refused, and so is none at all', () => {
     expect(sshHome()).toEqual({ dir: home.dir, made: true })
     expect(() => sshHome({ VITEST: 'true' })).toThrow(/made-up home/)
-    expect(() => sshHome({ DOCKET_SSH_HOME: process.env.HOME })).toThrow(/real home/)
+    for (const at of real) {
+      for (const named of [at, `${at}/`, `${at}/.ssh`, `${at}/.ssh/deeper/still`, `${at}/x/..`]) expect(() => sshHome({ DOCKET_SSH_HOME: named }), named).toThrow(/real home/)
+    }
+  })
+  it('is what an isolated instance has, with its service: its own $HOME, or none where that is the real one', () => {
+    const data = { TEMP_CODE_USER_DATA: '/tmp/x/data', NODE_ENV: 'production' }
+    const at = userInfo().homedir
+    expect(sshHome({ ...data, HOME: home.dir })).toEqual({ dir: home.dir, made: true })
+    expect(() => sshHome({ ...data, HOME: at })).toThrow(/no ssh home/)
+    expect(hasSshHome({ ...data, HOME: at })).toBe(false)
+    const place = { by: 'docket', dir: '/d', socket: '/s' } as never
+    expect(serviceEnv({ ...data, HOME: home.dir }, place).DOCKET_SSH_HOME).toBe(home.dir)
+    for (const headless of ['0', '1']) expect(hasSshHome({ ...serviceEnv({ ...data, HOME: at, TEMP_CODE_HEADLESS: headless }, place), NODE_ENV: 'production' })).toBe(false)
+    expect(hasSshHome({ DOCKET_SERVERS_KEPT: '1' })).toBe(false)
+    // his own app, on his own computer
+    expect(serviceEnv({ HOME: at }, place).DOCKET_SSH_HOME).toBeUndefined()
+  })
+  it('names nothing of the real one, in an Include or in a line ssh reads by itself', () => {
+    const args = (config: string): string => {
+      home.put('config', config)
+      return readFileSync(configArgs(sshHome(), home.dir)[1], 'utf8')
+    }
+    for (const at of real) {
+      for (const line of [`Include ${at}/.ssh/config`, `Include ${at}/.ssh/*.conf`, `Include ${at}/anything`, `IdentityFile ${at}/.ssh/id_ed25519`, `ProxyCommand ssh -F ${at}/.ssh/config -W %h:%p x`, 'IdentityFile ~somebody/.ssh/id_ed25519']) {
+        expect(() => args(`Host x\n  ${line}\n`), line).toThrow(/real home/)
+      }
+      const made = args('Host x\n  IdentityFile ~/.ssh/a\n  IdentityFile %d/.ssh/b\n  IdentityFile ${HOME}/.ssh/c\n')
+      expect(made).not.toContain(`${at}/`)
+      for (const name of ['a', 'b', 'c', 'known_hosts']) expect(made).toContain(`${home.dir}/.ssh/${name}`)
+    }
   })
 })
 
@@ -124,6 +157,9 @@ describe("a stored key's own agent", () => {
       expect(answerAs(mine, req(13, str(other.getPublicSSH()), str('data'), Buffer.alloc(4)))).toEqual(Buffer.from([5]))
       expect(answerAs(mine, req(13, Buffer.from([0, 0, 9, 9])))).toEqual(Buffer.from([5]))
     }
+    // ssh's own word before it passes a server's requests on, and what only looks like it
+    const bind = (name: string, ...last: number[]): Buffer => req(27, str(name), str('host key'), str('id'), str('signature'), Buffer.from(last))
+    expect([bind('session-bind@openssh.com', 1), bind('session-bind@openssh.com', 0), bind('session-bind@openssh.com', 0, 1), bind('other@openssh.com', 1), req(27, Buffer.from([0, 0, 9, 1])), req(11)].map(isOwnWord)).toEqual([true, false, false, false, false, false])
   })
 })
 
@@ -163,7 +199,7 @@ describe.skipIf(!hasSshd)("a server through the system's ssh", () => {
   })
 
   it('speaks to a server whose algorithms ssh2 lacks, with a key the service holds', async () => {
-    const s = await sshd({ config: ['KexAlgorithms mlkem768x25519-sha256'] })
+    const s = await sshd({ config: ['KexAlgorithms sntrup761x25519-sha512@openssh.com'] })
     const r = rig()
     const web = await r.add('web', s)
     expect((await r.call('servers.test', { id: web.id })).error).toBeNull()
@@ -216,6 +252,24 @@ describe.skipIf(!hasSshd)("a server through the system's ssh", () => {
     expect(many.map((m) => m.out.trim())).toEqual(Array.from({ length: 12 }, (_, i) => String(i)))
   })
 
+  it.each([['shared', false], ['a process a channel', true]])('lends a key to a session and links to another server, which is known by its host key (%s)', async (_way, apart) => {
+    // neither can be reached by ssh2: the first by a key of his alone, the second by its algorithms
+    const [a, b] = [await sshd(), await sshd({ config: ['KexAlgorithms sntrup761x25519-sha512@openssh.com'] })]
+    a.setAllowed([readFileSync(`${home.key('id_ed25519')}.pub`, 'utf8').trim()])
+    const r = rig({ limits: { apart } })
+    const [web, db] = [await add(r, 'web', a), await r.add('db', b)]
+    const there = `ssh -F none -o IdentityFile=none -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -p ${b.port} ${b.user}@127.0.0.1 'echo in'`
+    const ran = async (lend?: string[]): Promise<string> => {
+      const { id } = await r.call('servers.run', { serverId: web.id, command: `${there} 2>&1`, lend })
+      await until(() => r.state().runs.find((x) => x.id === id && x.endedAt !== null))
+      return (await r.call('servers.run.output', { runId: id })).text
+    }
+    expect(await ran([db.id])).toBe('in\n')
+    expect(await ran()).toMatch(/Permission denied/)
+    expect([...insideOf(svcOf(r)).connections.hostKeys(db.id).keys()]).toEqual([b.hostFingerprint])
+    expect(await r.call('servers.pairs.add', { fromId: web.id, toId: db.id })).toMatchObject({ state: 'ready', error: null })
+  }, 60_000)
+
   it('says why it could not sign in', async () => {
     const s = await sshd()
     home.key('id_ed25519')
@@ -249,6 +303,19 @@ describe.skipIf(!hasSshd)('a sign-in that needs him', () => {
     bulk.end()
     expect(processes(s.port)).toHaveLength(1)
     expect(r.said.map((p) => JSON.stringify(p)).join()).not.toContain('open sesame')
+  })
+  it('asks once more for a session with a lent key, which has a connection of its own', async () => {
+    const { r, web, asked } = await locked()
+    const say = async (): Promise<void> => void (await r.call('servers.signIn.answer', { serverId: web.id, ask: (await asked()).id, secret: 'open sesame' }))
+    const other = await r.add('db', await sshd())
+    const test = r.call('servers.test', { id: web.id })
+    await say()
+    expect(await test).toMatchObject({ ok: true })
+    const { id } = await r.call('servers.run', { serverId: web.id, command: 'test -S "$SSH_AUTH_SOCK" && echo lent', lend: [other.id] })
+    await say()
+    await until(() => r.state().runs.find((x) => x.id === id && x.endedAt !== null))
+    expect((await r.call('servers.run.output', { runId: id })).text).toBe('lent\n')
+    expect(live(r, web.id)).toMatchObject({ state: 'ready' })
   })
   it('ends when he says no, and when he does not answer', async () => {
     const { r, web, asked } = await locked({ limits: { askMs: 300 } })
