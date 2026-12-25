@@ -1253,8 +1253,8 @@ this is the short one.
   minute and pushes what moved meanwhile. A new socket while parked asks
   on the next show (master/useBoard.dom.test.tsx).
   The host answers at once with what it holds (boardDigest.ts `board`): a
-  child whose first tail read (its newest 400 rows, once a boot) is not in
-  yet answers without its last words and question, and they follow as its
+  child whose first tail read (its newest 400 rows, streamed text pieces
+  left in the store, once a boot) is not in yet answers without its last words and question, and they follow as its
   `board` push once the read lands; the asking socket watches the master
   from its ask (boardWatch.ts), so the push reaches it. A first open after
   a host boot waits on no child's rows (batch.test.ts "answers before a
