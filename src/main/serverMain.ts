@@ -537,6 +537,7 @@ function shutDown(): void {
   // A downloaded release installs on this quit (Squirrel does that on its
   // own); remember it so the next boot can tell whether it landed.
   noteInstallOnQuit()
+  server?.servers.leaving(installsOnQuit())
   // Threads mid-turn are remembered before their harnesses go: the next
   // boot resumes them (server/resumeAfterBoot.ts).
   recordResumeAfterBoot()
@@ -571,6 +572,7 @@ export function exiting(): void {
 /** A signal: threads mid-turn are recorded, then every helper and terminal goes. */
 export function signalled(): void {
   snapshot?.finish()
+  server?.servers.leaving(installsOnQuit())
   recordResumeAfterBoot()
   releaseGateway()
   killAllPtys()

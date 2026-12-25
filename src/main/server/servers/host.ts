@@ -999,6 +999,10 @@ export class ServersHost {
     this.sayUnsaid()
   }
 
+  /** Docket quits: called while it still can, before the closing that may not finish. */
+  leaving(installs: boolean): void {
+    this.link.leaving(installs)
+  }
   /** The app is about to be replaced on this computer (update.ts). */
   endForInstall(): void {
     this.link.endForInstall()

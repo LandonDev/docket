@@ -250,10 +250,18 @@ export class ServiceLink {
     if (!this.runtime.kill?.()) void this.client?.end().catch(() => undefined)
   }
 
-  /** Docket ends; the service goes on, unless Docket could not be opened again beside it. */
+  /**
+   * Docket quits, and waits for nothing: what must end with it is told now. That is the service where a downloaded
+   * release goes in as Docket ends (`installs`: a Mac's installer waits for every program of the app), and one beside
+   * which no Docket could be opened again.
+   */
+  leaving(installs: boolean): void {
+    if (installs || this.runtime?.inTheWay?.()) this.endForInstall()
+  }
+
+  /** Docket ends; the service goes on. */
   close(): void {
     this.shut = true
-    if (this.runtime?.inTheWay?.()) this.runtime.kill?.()
     if (this.timer) clearTimeout(this.timer)
     this.client?.close()
     this.client = null
