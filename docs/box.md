@@ -4538,6 +4538,20 @@ port, nor a test runner's) is kept until the port closes. The box's headed
 browser stops after 5 idle minutes (chromium.ts `IDLE_STOP_MS`), or 90 s after
 the Outlook busy report when only the report used it (`BRIEF_STOP_MS`).
 
+**Work under an idle harness.** Neither the sweep nor the queue's reclaim
+(`reclaimIdle`) puts down a harness that still has work, whatever the row's
+status says. Two things hold it, and each hold ends:
+- A task or cron the CLI lists (the driver's `holdsHarness`, Claude's
+  `liveWork`). It ends when the CLI reports the task ended, when the model
+  stops it (the driver asks about a task nobody used after 10 minutes, then
+  every 30), or when the process dies.
+- A process the agent left below the harness that no task names
+  (`workUnder`). It ends with the process, or 30 minutes after the thread's
+  last activity (`WORK_HOLD_MS`), whichever is first.
+The reclaim looks at the process tree once, from the start of its 3 s grace,
+so a harness with nothing below it goes when it did before; while a command
+holds one, it looks again every 5 s. Stop and Archive end it all at once.
+
 **Parking a quiet watch.** A `watching` thread whose harness is quiet (the
 driver's `quiet()`: no turn open, no background task, cron, steer or whisper
 of its own) for 60 s on the box (headless Linux) and macOS, 90 s elsewhere (`WATCH_PARK_MS`), is put

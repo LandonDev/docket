@@ -10,6 +10,7 @@ const {
   handleMessage,
   keepForeground,
   kindOf,
+  liveWork,
   movedNote,
   newStreamState,
   NOTICE_RESULT_GRACE_MS,
@@ -772,4 +773,35 @@ it('taskLabel: the description as written, else a name from the command, else th
   expect(taskLabel('background task', undefined)).toBe('background task')
   // The CLI gives a command with no description its own line as the label, the guard's marks in front.
   expect(taskLabel("export TEMP_CODE_THREAD='t' TEMP_CODE_CALL='c'; until grep -q '^exit' /tmp/x/test.log; do sleep 5; done", undefined)).toBe('Waiting for test.log')
+})
+
+it('work that starts inside the settle wait keeps the thread watching: the idle the empty list armed never comes', () => {
+  vi.useFakeTimers()
+  startTurn()
+  handleMessage(ctx, state, level([{ task_id: 't1', description: 'suite' }]))
+  handleMessage(ctx, state, result())
+  handleMessage(ctx, state, level([]))
+  vi.advanceTimersByTime(2_000)
+  handleMessage(ctx, state, level([{ task_id: 't2', description: 'second suite' }]))
+  vi.advanceTimersByTime(60_000)
+  expect(statuses()).toEqual(['watching'])
+  // The last task ends: idle after the wait, as before.
+  handleMessage(ctx, state, level([]))
+  vi.advanceTimersByTime(5_000)
+  expect(statuses()).toEqual(['watching', 'idle'])
+})
+
+it('holds its harness while a task or a cron is listed, and lets go when the CLI reports the task ended or drops the cron', async () => {
+  expect(liveWork(state)).toBe(false)
+  startTurn()
+  handleMessage(ctx, state, level([{ task_id: 't1', description: 'suite' }]))
+  expect(liveWork(state)).toBe(true)
+  handleMessage(ctx, state, notification('t1'))
+  expect(liveWork(state)).toBe(false)
+  const hook = stopHookFor(ctx, state)
+  const run = (crons: { schedule: string; recurring: boolean }[]) => (hook as (i: HookInput) => Promise<unknown>)(stopInput(crons))
+  await run([{ schedule: '* * * * *', recurring: true }])
+  expect(liveWork(state)).toBe(true)
+  await run([])
+  expect(liveWork(state)).toBe(false)
 })

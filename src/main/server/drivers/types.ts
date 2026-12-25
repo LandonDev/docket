@@ -219,8 +219,9 @@ export interface DriverHandle {
   /** The harness process's pid, for the admission sampler's RSS reading
    *  (admission.ts); null or absent when the driver has no process of its own. */
   pid?: () => number | null
-  /** Something of the thread's own still runs in the harness between turns (Codex's background exec session, a
-   *  command the model left running to poll later): the idle sweep leaves the process up. Absent: nothing. */
+  /** Something of the thread's own still runs in the harness between turns (Claude's background tasks and crons;
+   *  Codex's background exec session, a command the model left running to poll later): the idle sweep and the queue's
+   *  reclaim leave the process up, whatever the row's status says. Absent: nothing. */
   holdsHarness?: () => boolean
   /** Asked at a turn start beside the model, effort and pin: a reason this
    *  process must be put down and the turn run on a fresh one (codex: a

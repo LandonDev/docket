@@ -538,6 +538,11 @@ export const IDLE_DISPOSE_MS = (COMPACT_HOST ? 60 : 120) * 1000
 export const WATCH_PARK_MS = (COMPACT_HOST ? 60 : 90) * 1000
 /** How often the idle sweep looks. */
 export const IDLE_SWEEP_EVERY_MS = 20_000
+/** A process the agent left below an idle harness (threadPorts.ts `workUnder`) keeps it up this long after the thread's
+ *  last activity and no longer: no task names it, so nothing else would end the hold. */
+export const WORK_HOLD_MS = 30 * 60_000
+/** While such a process keeps a harness a queued thread waits for, how often it is looked for again (reclaimIdle). */
+const WORK_LOOK_EVERY_MS = 5_000
 /** One wait_for_agent in flight (holdWait): `stale` once the turn that made it ended under it (a wait over the
  *  bridge carries no abort and can outlive its turn); `back` while its answer waits for a slot, ending that wait. */
 type HelperWait = { stale: boolean; back: (() => void) | null }
@@ -1982,22 +1987,35 @@ export class SessionRegistry {
    *  threads get their slots (scheduler.ts); what the idle sweep does after
    *  ten minutes, sooner because someone waits. A thread with anything
    *  still coming at its idle (the turn pass, queued messages, reports, a
-   *  drain) keeps its harness; one idle under the grace is counted in
-   *  `nextAt`. */
+   *  drain) or still at work in the harness (a task, a command below it)
+   *  keeps its harness; one idle under the grace is counted in `nextAt`. */
   reclaimIdle(n: number, now = Date.now()): { freed: number; nextAt: number | null } {
     const ready: { id: string; last: number }[] = []
     let nextAt: number | null = null
+    const look: { handle: DriverHandle; pid: number; last: number }[] = []
     const index = this.indexOf()
-    for (const id of this.handles.keys()) {
+    for (const [id, handle] of this.handles) {
       // A continue in flight (its harness booted, its nudge preparing) reads idle and is busy all the same.
       if (index.byId.get(id)?.status !== 'idle' || this.holdsHarness(id)) continue
       const last = this.lastActivity.get(id) ?? 0
+      // Looked at from the grace's start, so a harness with nothing below it goes the moment the grace is up.
+      const pid = now - last < WORK_HOLD_MS ? (handle.pid?.() ?? null) : null
+      const seen = this.belowIdle.get(handle)
+      const work = pid !== null && (seen?.last !== last || seen.work)
+      const lookAgainAt = seen?.last === last ? seen.at + WORK_LOOK_EVERY_MS : now
+      if (work && now >= lookAgainAt) look.push({ handle, pid: pid!, last })
       if (now - last < this.reclaimGraceMs) {
         nextAt = Math.min(nextAt ?? Infinity, last + this.reclaimGraceMs)
         continue
       }
+      if (work) {
+        // A look that is due runs the queue again when it is in.
+        if (now < lookAgainAt) nextAt = Math.min(nextAt ?? Infinity, lookAgainAt)
+        continue
+      }
       ready.push({ id, last })
     }
+    if (look.length) this.lookBelow(look)
     ready.sort((a, b) => a.last - b.last)
     const picked = ready.slice(0, n)
     for (const { id } of picked) {
@@ -2006,6 +2024,26 @@ export class SessionRegistry {
       void handle?.dispose().catch(() => {})
     }
     return { freed: picked.length, nextAt: picked.length < n ? nextAt : null }
+  }
+
+  /** What the last look showed below an idle harness, for the idle stretch that began at `last` (reclaimIdle). */
+  private readonly belowIdle = new WeakMap<DriverHandle, { last: number; at: number; work: boolean }>()
+  private lookingBelow = false
+
+  /** Look once for commands the agents left below these idle harnesses, then run the queue. A failed scan shows none,
+   *  as for the sweep. */
+  private lookBelow(idle: { handle: DriverHandle; pid: number; last: number }[]): void {
+    if (this.lookingBelow) return
+    this.lookingBelow = true
+    void this.idleScan(0)
+      .catch(() => null)
+      .then((scan) => {
+        this.lookingBelow = false
+        if (this.closed) return
+        const at = Date.now()
+        for (const { handle, pid, last } of idle) this.belowIdle.set(handle, { last, at, work: scan !== null && workUnder(scan, pid) })
+        this.scheduler.schedule()
+      })
   }
 
   /** Live harnesses by provider and the app version each started on (`setSessionAppVersion`), for the Doctor's "threads still on". */
@@ -2676,11 +2714,11 @@ export class SessionRegistry {
     this.sweepTimer.unref?.()
   }
 
-  /** The host's listeners and process tree for the idle sweep's port guard (threadPorts.ts `scanHost`), shared
+  /** The host's listeners and process tree for the idle sweep's guards (threadPorts.ts `scanHost`), shared
    *  by every sweep within a few seconds; tests set their own. */
-  idleScan: () => Promise<Scan> = (() => {
+  idleScan: (maxAgeMs?: number) => Promise<Scan> = (() => {
     const scanner = new SharedScanner()
-    return () => scanner.get(5_000)
+    return (maxAgeMs = 5_000) => scanner.get(maxAgeMs)
   })()
 
   /** How long one thread's idle harness stays: its driver's own, else the sweep's, else IDLE_DISPOSE_MS. */
@@ -2693,13 +2731,15 @@ export class SessionRegistry {
    *  nudge): its harness stays, for the sweep as for reclaimIdle. */
   private holdsHarness(id: string): boolean {
     if (this.passActive.has(id) || this.passPending.has(id) || this.draining.has(id)) return true
-    // The harness runs something of the thread's own between turns (Codex's background exec session).
+    // The harness runs something of the thread's own between turns (Claude's tasks and crons, Codex's background exec
+    // session), whatever the row's status says.
     if (this.handles.get(id)?.holdsHarness?.() === true) return true
     return (this.queues.get(id)?.length ?? 0) > 0 || this.reportsDue(id) || this.nudging.has(id)
   }
 
   /** One pass of the idle sweep. A harness whose process tree still listens on a port (a dev server the agent
-   *  started, maybe under nohup) stays up: putting it down could take the server with it (T3 Code #50037).
+   *  started, maybe under nohup) stays up: putting it down could take the server with it (T3 Code #50037). So does one
+   *  with a command of the agent's still running below it, for WORK_HOLD_MS after the thread's last activity.
    *  Returns the ids put down. */
   async sweepIdle(now = Date.now(), idleMs?: number): Promise<string[]> {
     const due: Array<{ id: string; handle: DriverHandle; last: number; park: boolean }> = []
@@ -2733,6 +2773,7 @@ export class SessionRegistry {
       const pid = handle.pid?.() ?? null
       if (scan && pid !== null && listensUnder(scan, pid)) continue
       if (park && (pid === null || !scan || workUnder(scan, pid))) continue
+      if (!park && scan && pid !== null && now - last < WORK_HOLD_MS && workUnder(scan, pid)) continue
       this.handles.delete(id)
       if (park) this.parked.add(id)
       void handle.dispose().catch(() => {})
@@ -5034,8 +5075,9 @@ export class SessionRegistry {
     const booted = this.handles.has(sessionId)
     const up = booted || this.starting.has(sessionId)
     this.dropNotices(sessionId, master ? (t) => t.startsWith('<master-unpinned>') : (t) => t.startsWith('<master-pinned>'))
-    // Unpinned, a master watching its batch has nothing to watch: idle.
-    const unwatched = !master && thread.status === 'watching'
+    // Unpinned, a master watching its batch has nothing to watch: idle. One with tasks of its own watches those, on the
+    // harness they run in, and hears the change as a thread mid-turn does.
+    const unwatched = !master && thread.status === 'watching' && !this.watching.get(sessionId)?.length
     if (unwatched) this.append(sessionId, { type: 'status', status: 'idle' })
     const dropped = booted && (thread.status === 'idle' || unwatched)
     if (dropped) void this.dropHandle(sessionId)
@@ -11941,11 +11983,14 @@ export class SessionRegistry {
   }
 
   /** The batch closed with nothing coming (batch.ts review): a master left
-   *  watching, with no report on its way, idles. */
+   *  watching, with no report on its way, idles. One whose own tasks still
+   *  run in its harness watches those: an idle here put the harness down
+   *  with them, and the driver settles the row when the last one ends. */
   masterIdle(sessionId: string): void {
     if (this.closed) return
     if (this.store.getSession(sessionId)?.status !== 'watching') return
     if (this.reportsDue(sessionId) || this.draining.has(sessionId)) return
+    if (this.watching.get(sessionId)?.length) return
     this.append(sessionId, { type: 'status', status: 'idle' })
   }
 
