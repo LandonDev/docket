@@ -218,11 +218,16 @@ export class Rounds {
   private readingListeners = new Set<(ids: string[]) => void>()
   private writes = 0
   private upsert?: ReturnType<DatabaseSync['prepare']>
+  /** `of` and `live` run at every look at a thread: compiled once. */
+  private readonly within: ReturnType<DatabaseSync['prepare']>
+  private readonly unended: ReturnType<DatabaseSync['prepare']>
   private fields?: (keyof Omit<RoundRow, 'id'>)[]
   constructor(private db: DatabaseSync, private deps?: Deps, private backfill = false) {
     db.exec(schema)
     // Added after the table: which kept review wrote a round (null for one read back from the thread).
     if (!db.prepare("SELECT 1 FROM pragma_table_info('eta_rounds') WHERE name='review_id'").get()) db.exec('ALTER TABLE eta_rounds ADD COLUMN review_id TEXT')
+    this.within = db.prepare('SELECT * FROM eta_rounds WHERE session_id=? AND began_at BETWEEN ? AND ? ORDER BY began_at,id')
+    this.unended = db.prepare('SELECT * FROM eta_rounds WHERE session_id=? AND ended_at IS NULL ORDER BY began_at DESC LIMIT 1')
   }
 
   /**
@@ -283,11 +288,11 @@ export class Rounds {
         if (closed) this.landed(sessionId, Math.max(Number(closed.ended_at), ...reads.map((r) => r.ended ?? r.at)))
       }
     }
-    return this.db.prepare('SELECT * FROM eta_rounds WHERE session_id=? AND began_at BETWEEN ? AND ? ORDER BY began_at,id').all(sessionId, from, to).map(decode)
+    return this.within.all(sessionId, from, to).map(decode)
   }
 
   live(sessionId: string): RoundRow | null {
-    const value = this.db.prepare('SELECT * FROM eta_rounds WHERE session_id=? AND ended_at IS NULL ORDER BY began_at DESC LIMIT 1').get(sessionId)
+    const value = this.unended.get(sessionId)
     return value ? decode(value) : null
   }
 

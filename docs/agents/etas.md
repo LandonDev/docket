@@ -1327,7 +1327,12 @@ fresh batches before drawing conclusions about a model or effort.
   with the batch's own times (`onThreads(ids, together)`, which the board
   digests send at once, then `board-eta`), so a head never shows one
   forecast over a row from the one before. A read inside that turn is of
-  a fresh look. These looks are the forecast and its pushes
+  a fresh look. Inside that flush each thread is timed once, and each
+  one still to start has its length worked out once, for every batch that
+  asks (`Once`, eta/flush.test.ts), but for what turns on when it is
+  asked: a thread at a limit or queued, one at rest with a time, a
+  subagent asked after for the thread above it. A change heard inside the flush drops what it touches,
+  and nothing is kept past it. These looks are the forecast and its pushes
   alone (`publish`); the reads of other hosts and the lines for the master
   stay the tick's, and a batch has one read of its far threads out at a
   time, so a late answer never lands over a newer one (`readFar`). A batch

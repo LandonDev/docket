@@ -294,8 +294,9 @@ export class Jobs {
   private closedListeners = new Set<(job: JobRow) => void>()
   private inserts = 0
   private readonly registry: boolean
-  /** `latest` runs at every look at a thread's job: compiled once, and gone with this store's database. */
+  /** `latest` and `jobAt` run at every look at a thread's job: compiled once, and gone with this store's database. */
   private readonly latestJob: StatementSync
+  private readonly jobBy: StatementSync
   constructor(
     private db: DatabaseSync,
     private now = Date.now
@@ -310,6 +311,7 @@ export class Jobs {
       CREATE INDEX IF NOT EXISTS eta_jobs_end ON eta_jobs(ended_at);
       CREATE INDEX IF NOT EXISTS eta_jobs_master ON eta_jobs(master_id,closed);`)
     this.latestJob = db.prepare('SELECT * FROM eta_jobs WHERE session_id=? ORDER BY started_at DESC LIMIT 1')
+    this.jobBy = db.prepare('SELECT * FROM eta_jobs WHERE session_id=? AND started_at<=? ORDER BY started_at DESC LIMIT 1')
     this.registry = hasTable(db, 'sessions')
     if (this.registry && hasTable(db, 'eta_runs')) this.backfill()
   }
@@ -434,8 +436,7 @@ export class Jobs {
   }
 
   jobAt(id: string, at: number): JobRow | null {
-    const j = this.db.prepare('SELECT * FROM eta_jobs WHERE session_id=? AND started_at<=? ORDER BY started_at DESC LIMIT 1').get(id, at) as unknown as
-      Stored | undefined
+    const j = this.jobBy.get(id, at) as unknown as Stored | undefined
     if (!j) return null
     this.settle(j, this.now())
     return j.closed && j.ended_at! < at ? null : j
