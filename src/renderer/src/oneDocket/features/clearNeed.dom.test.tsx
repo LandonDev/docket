@@ -315,7 +315,7 @@ it("says beside a mark Clear does not put away what does", () => {
   expect(clearBlock([])).toBe(CLEAR_NOTHING);
   expect(clearBlock([{ ref: ref("a"), kept: "failed" }])).toBe(CLEAR_FAILED);
   expect(clearBlock([{ ref: ref("a"), kept: "signIn" }])).toBe(CLEAR_SIGN_IN);
-  expect(clearBlock([{ ref: ref("a"), kept: "server" }])).toBe("Allow or deny what it asks to do");
+  expect(clearBlock([{ ref: ref("a"), kept: "server" }])).toBe("Answer its server card");
   expect(clearBlock([{ ref: ref("a"), kept: "far" }])).toBe(CLEAR_NO_REACH);
   // Beside something it can clear, it clears that.
   expect(clearBlock([{ ...own, kept: "failed" }])).toBeNull();

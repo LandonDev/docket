@@ -1233,7 +1233,7 @@ does not reach that thread’s computer”, “Clear it from a computer that
 manages the box”, the link’s own words while a computer is away, or,
 where the mark stands for a need Clear does not put away
 (`NeedTarget.kept`), where to look: “Open it to see what failed”, “Answer its
-sign-in card”, “Allow or deny what it asks to do” (an act on a server, whose card
+sign-in card”, “Answer its server card” (an act on a server, whose card
 stands in the row: servers.md section 7). A mark with no cause the window knows says “Nothing here
 to clear”;
 the menu’s row is disabled with the same words. Off, it is
