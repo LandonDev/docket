@@ -47,6 +47,8 @@ const chunk = vi.hoisted(() => ({ loading: false }));
 // Which threads the store says are Work threads (`SessionMeta.scope`).
 const canvas = vi.hoisted(() => ({ asked: [] as string[], work: new Set<string>(), repo: new Set<string>() }));
 vi.mock("../../lib/tcserver/store", () => ({
+  // which servers a thread used (lib/threadServers.ts): none here
+  sessionStore: { metaOf: () => null, threadsOf: () => [], onMetaChange: () => () => {} },
   useSessionMetaValue: (id: string, read: (meta: { scope?: string; linkFrom?: object }) => unknown) =>
     read({ scope: canvas.work.has(id) ? "work" : undefined, ...(canvas.repo.has(id) ? { linkFrom: { host: "h", workspaceId: "job", by: "thread", projectSector: "purdue" } } : {}) }),
 }));

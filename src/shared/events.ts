@@ -6,6 +6,7 @@ import type { AgentType, ProviderId, Reasoning } from './catalog'
 import type { ThreadType } from './domain'
 import type { SessionScope } from './work/ids'
 import type { ThreadOutcome } from './work/threadRecord'
+import type { ServerUse } from './servers/used'
 import type { WorkingOn } from './work/working'
 
 /**
@@ -933,6 +934,8 @@ export interface SessionMeta {
    *  kinds alone, never a name, a path or a range. Null when it has touched nothing; absent on a root, a code thread and a
    *  subagent whose parents are not all on this host. */
   working?: WorkingOn | null
+  /** The servers it has used (src/shared/servers/used.ts), ids alone, kept by its host; absent on a thread that used none. A root's hold its subagents' too. */
+  servers?: ServerUse[]
   createdAt: number
   updatedAt: number
 }

@@ -124,6 +124,8 @@ import { segmentsSince, segmentsText, type ComposerSegment } from '../lib/compos
 import { sessionStore, useSessionMetaValue } from '../lib/tcserver/store'
 import { useMentionThreads } from '../lib/mentionThreads'
 import { threadToken } from '../lib/threadMentions'
+import { rankServers, serverMention, useServerNames, type ServerName } from '../lib/serverNames'
+import { openServerNamed } from '../lib/threadServers'
 import { tune as tuneSession } from '../lib/tcserver/commands'
 import { nativeModelId } from '../lib/models'
 import type { SessionMeta, ThreadType } from '../lib/tcserver/types'
@@ -422,6 +424,16 @@ export function Composer({
     [files, notes]
   )
   const mentionIndex = useMemo(() => buildMentionIndex(mentionFiles), [mentionFiles])
+  // His servers are asked for at the first `@`, and stay known for the paint of their names.
+  const [askServers, setAskServers] = useState(false)
+  if (mentionOpen && !askServers) setAskServers(true)
+  const serverNames = useServerNames(askServers)
+  const mentionLabels = useMemo(() => {
+    if (!serverNames?.length) return mentionIndex.labels
+    const labels = new Map(mentionIndex.labels)
+    for (const { name } of serverNames) if (!labels.has(name)) labels.set(name, { name, relative: name, path: `server:${name}`, isDir: false })
+    return labels
+  }, [mentionIndex, serverNames])
   // Plain `/skill` and `@file` runs get their colour; connector tokens are
   // chips already, so their command parts are skipped.
   const tokensFor = useCallback(
@@ -435,7 +447,7 @@ export function Composer({
           }
         } else {
           let inner = offset
-          for (const run of fileMentionParts(part.text, mentionIndex.labels)) {
+          for (const run of fileMentionParts(part.text, mentionLabels)) {
             if (run.file) out.push({ start: inner, end: inner + run.text.length, kind: 'mention' })
             inner += run.text.length
           }
@@ -444,7 +456,7 @@ export function Composer({
       }
       return out.length === 0 ? NO_TOKENS : out
     },
-    [commandsByName, mentionIndex]
+    [commandsByName, mentionLabels]
   )
   // The paint runs once per frame, not per keystroke, and renders only when
   // a token actually moved — plain typing leaves the composer alone.
@@ -492,15 +504,16 @@ export function Composer({
     const threadHits: AtMatch[] = threads.map((session) => ({ kind: 'thread', session }))
     const noteHits: AtMatch[] = rankNoteFiles(notes, mentionQuery).map((file) => ({ kind: 'note', file }))
     const workHits: AtMatch[] = workMentions.rows.map((row) => ({ kind: 'work', row }))
+    const serverHits: AtMatch[] = rankServers(serverNames ?? [], mentionQuery).map((server) => ({ kind: 'server', server }))
     const loading = looksLikeProject(executionCwd) && filesFor !== executionCwd
     // A Work thread is about mail, tasks and the rest more than its folder's files: those lead there.
-    const rows = workMentions.lead ? [...workHits, ...fileHits, ...threadHits, ...noteHits] : [...fileHits, ...threadHits, ...noteHits, ...workHits]
+    const rows = workMentions.lead ? [...workHits, ...fileHits, ...threadHits, ...serverHits, ...noteHits] : [...fileHits, ...threadHits, ...serverHits, ...noteHits, ...workHits]
     // A failed file read is said, never a bare "No matches"; Work's own failure, in its state's words, keeps the line.
     const workFailed = workMentions.note !== undefined && workMentions.note !== 'Loading…'
     const filesFailed = filesFailedFor === executionCwd
     const note = filesFailed && !workFailed ? "Couldn't search files" : workMentions.note
     return { mode: 'file', rows, loading, note, failed: filesFailed || workFailed }
-  }, [executionCwd, fileHits, filesFailedFor, filesFor, mentionOpen, mentionQuery, notes, threads, workMentions.rows, workMentions.lead, workMentions.note])
+  }, [executionCwd, fileHits, filesFailedFor, filesFor, mentionOpen, mentionQuery, notes, serverNames, threads, workMentions.rows, workMentions.lead, workMentions.note])
   const matches = commandOpen ? commandMatches : mentionMatches
   const rows = matches?.rows.length ?? 0
   // Mounted from the first `/` or `@` on, so its close keeps its fade.
@@ -828,6 +841,12 @@ export function Composer({
         if (sessionId) void workCanvasChunk.load().then((w) => w.pickWorkMention(sessionId, m.row))
         return
       }
+      if (m.kind === 'server') {
+        el.replaceRange(live.start, caret, { text: `${serverMention(m.server.name)} ` })
+        setTrigger(null)
+        if (isThread && sessionId) void openServerNamed(sessionId, m.server.id, null, true)
+        return
+      }
       // A thread on another host than this draft's names its host (`env_…`), so the draft's host reads it there.
       const inserted =
         m.kind === 'thread'
@@ -1153,6 +1172,13 @@ export function Composer({
     input.insertText(triggerInsert(draftRef.current, caretRef.current, mark))
   }
 
+  /** The `+` menu's server: beside the thread; in a draft, which has no pane yet, its name goes into the words. */
+  const pickServer = (server: ServerName) => {
+    if (isThread && sessionId) return void openServerNamed(sessionId, server.id)
+    const at = caretRef.current
+    inputRef.current?.insertText(`${at > 0 && !/\s/.test(draftRef.current[at - 1] ?? ' ') ? ' ' : ''}${serverMention(server.name)} `)
+  }
+
   return (
     <div
       data-composer
@@ -1264,6 +1290,7 @@ export function Composer({
                 fieldOf={fieldOf}
                 work={work}
                 onOpenBeside={work && sessionId && metaEnvironmentId ? () => openBesidePicker(sessionId) : undefined}
+                onServer={pickServer}
                 also={isMaster && sessionId ? <AlsoSendMenu sessionId={sessionId} picked={alsoTo} onToggle={toggleAlso} /> : undefined}
               />
               <ComposerInput

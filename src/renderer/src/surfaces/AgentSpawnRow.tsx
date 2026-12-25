@@ -11,6 +11,7 @@ import type { SessionStatus } from "@server/shared/events";
 import { bareAgentId } from "@shared/watch";
 import { SelectSessionContext } from "./AgentMarkdown";
 import { useOpenAgentDetail } from "./agentDetailContext";
+import { ChildServerLinks } from "./serverLinksChunk";
 import { ProviderMark } from "./ToolChips";
 import { SwapIcon } from "../motion/IconSwap";
 import { ActionLine } from "./transcript/ActionLine";
@@ -150,6 +151,7 @@ export function SpawnedAgentMarks({ id }: { id: string }) {
   const [arrived] = useState(!state);
   return (
     <>
+      {meta?.servers?.length ? <ChildServerLinks id={meta.id} /> : null}
       <HostGlyph environmentId={meta?.environmentId ?? hostOfAgentId(id)} />
       {state ? <StatusMark state={state} still className={arrived ? "z-fade-in" : undefined} /> : null}
     </>

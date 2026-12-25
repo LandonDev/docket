@@ -6,6 +6,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../components/ui/lazy-menus";
 import { Kbd } from "../components/ui/kbd";
@@ -16,7 +19,8 @@ import { sessionStore } from "../lib/tcserver/store";
 import type { HarnessId, RuntimeMode } from "../lib/session";
 import { AccessPicker } from "./AccessPicker";
 import { HeldTip } from "../components/heldTip";
-import { ArrowUp, AtSign, CornerDownRight, ListPlus, PanelLeft, Paperclip, Pause, Plus, Slash } from "./icons";
+import { ArrowUp, AtSign, CornerDownRight, ListPlus, PanelLeft, Paperclip, Pause, Plus, Slash, Terminal } from "./icons";
+import { hadServers, useServerNames, type ServerName } from "../lib/serverNames";
 
 /**
  * The quiet row under the composer's box, 4px below it and 24px tall
@@ -124,6 +128,29 @@ function BesideRow({ fieldOf, onOpen }: { fieldOf: () => HTMLElement | null; onO
   );
 }
 
+/** Open a server: his servers by name, beside the thread at a press. Drawn once he has any; read as the menu opens. */
+function ServersRow({ onPick }: { onPick: (server: ServerName) => void }) {
+  const [had] = useState(hadServers);
+  const names = useServerNames(had);
+  if (!had || names?.length === 0) return null;
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        <Terminal />
+        Open a server
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="max-h-72 max-w-64 overflow-x-hidden overflow-y-auto" aria-label="Open a server">
+        {names?.map((server) => (
+          <DropdownMenuItem key={server.id} onClick={() => onPick(server)}>
+            <Terminal />
+            <span className="truncate">{server.name}</span>
+          </DropdownMenuItem>
+        )) ?? <DropdownMenuItem disabled>Loading…</DropdownMenuItem>}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
 /** The box's `+` (28px, at the field's bottom-left): attach, mention and the
  *  skills list, the three ways to add to a message; in a master's composer,
  *  Also send to, which adds the threads it goes to. */
@@ -134,6 +161,7 @@ export function AddMenu({
   fieldOf,
   work = false,
   onOpenBeside,
+  onServer,
   also,
 }: {
   /** A master's Also send to (chrome/AlsoSend.tsx), last in the menu. */
@@ -146,6 +174,8 @@ export function AddMenu({
   work?: boolean;
   /** An existing Work thread's Open beside chat… (lib/besidePort.ts): a row only where its pane is beside this composer. */
   onOpenBeside?: () => void;
+  /** One of his servers, picked: it opens beside the thread. */
+  onServer?: (server: ServerName) => void;
 }) {
   return (
     <DropdownMenu>
@@ -186,6 +216,7 @@ export function AddMenu({
             <Kbd size="sm">/</Kbd>
           </DropdownMenuShortcut>
         </DropdownMenuItem>
+        {onServer ? <ServersRow onPick={onServer} /> : null}
         {also}
       </DropdownMenuContent>
     </DropdownMenu>

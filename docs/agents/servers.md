@@ -10,11 +10,10 @@ The keys (section 2) are built too: kept, made, installed, replaced. So are the 
 its process, and the box's stage, which root has not run yet), Docket's host side (section 3),
 terminals, from the shell to the window (section 4), files and copies (section 5), the Servers page (section 6), the
 screens of keys, access, the record and setup with the card of an act that waits (section 7), the files screen
-(section 8) and the threads' tools (section 10).
-**Not built:** the screens of web apps and import (each has its seat on the page), links between servers (their
-screen is there, their engine is not), and terminals inside threads. Where the service does not run, `servers.state` answers
-`absent`, every other call is refused with "Servers is not set up on this computer.", the page says so, and threads are
-listed no tool.
+(section 8), a server beside the thread that works on it (section 9) and the threads' tools (section 10).
+**Not built:** the screens of web apps and import (each has its seat on the page), and links between servers (their
+screen is there, their engine is not). Where the service does not run, `servers.state` answers `absent`, every other
+call is refused with "Servers is not set up on this computer.", the page says so, and threads are listed no tool.
 
 A thread that builds a part reads this file, then its own section under "Who owns what", and edits only the files named
 there. When a part is built, its section says so in the past tense, with what was measured.
@@ -925,10 +924,47 @@ Tests: `files/*.test.ts` on the fake, `files/FilesScreen.dom.test.tsx`.
 
 ### 9. Terminals in threads
 
-Files: `surfaces/servers/canvas.ts`, `TerminalCanvas.tsx` (a job's thread, canvas kind `terminal`), a seat for code
-threads beside the in-app browser's (`oneDocket/features/`), and the mount in `ThreadView.tsx`.
-A terminal the thread opened shows by itself, live, with Take over and Hand back. Closing the pane leaves it running.
-`canvas_open` neither lists nor takes the kind: only `server_terminal` opens one.
+**Built (2026-12-25)**, and walked with real Claude threads on two test servers in an isolated window
+(`bun scripts/e2e-servers-threads.ts`; the model's turns are scripted, every call, shell and screen is the real one).
+
+| File | Does |
+|---|---|
+| `src/shared/servers/used.ts` | which servers a thread used (`SessionMeta.servers`): ids, and what that very session started there |
+| `src/renderer/src/lib/threadServers.ts` | first paint: the servers beside a thread, how its pane is set, `SERVER_DRAG` |
+| `src/renderer/src/lib/serverBeside.ts` | its own chunk: what of a server is the thread's, where he is in it, his own open (`openServerNamed`) |
+| `src/renderer/src/lib/serverSteps.ts`, `serverStepAt.ts` | a server call as a step of the transcript; the place it opens |
+| `src/renderer/src/surfaces/serverLinksChunk.ts`, `ServerLinks.tsx` | the links of a step and of a subagent's servers, their own chunk |
+| `src/renderer/src/lib/serverRuns.ts`, `RunsConsole.tsx` | the commands as a console: prompt, output as it comes, exit code |
+| `ThreadServer.tsx` | one server's body and presses, the same in both seats |
+| `canvas.ts`, `TerminalCanvas.tsx` | the seat of a job's thread: a tab of its canvas (kind `terminal`, source `{at: 'server', serverId}`) |
+| `ThreadSeat.tsx`, `ThreadSeatPane.tsx` | the seat of a code thread or a chat, in Classic and One Docket |
+
+- **The thread's row says which servers it used.** Its own host writes them as `ServersHost.agent` answers
+  (`threads.used`): on the session that called and on its root. So a thread that used none costs one read of its row and
+  asks nothing, and what one did can be found after a restart and after it ended. The list, a test and setup are no use.
+  The row holds ids alone: session rows go to every key.
+- **First paint** holds the words of a step, the seat's shell and the drop. The store of servers (`lib/servers.ts`), its
+  error words, `serverBeside.ts` and the links load at the first use; `check-bundle-size.ts` `NEVER_IN_ENTRY` holds them out.
+- **What stands beside a thread** is its own, its subagents' and, for a master, its batch threads' (`answersFor`). Each
+  agent has its own shell. A subagent's is told from its root's by the `made` of its row, since home names both by the root.
+- **It opens by itself and takes nothing**: in a job's canvas behind the tab he is on (`CanvasStore.open` `behind`), in
+  a code thread at the left with the caret where it was. In a row under 680px it waits for his press, then stands in
+  the thread's place until he goes back. A tab he closed stays closed, and closing ends nothing on the server.
+- **The view is the newest** command or shell until he picks one, by its tab or by a step of the transcript. The record is
+  home's: the newest 200 commands, 4 MB each. In the one console no output can reach an earlier command's lines
+  (`onlyForward`): the codes that move up, clear or open another screen are ignored there.
+- **Take over** stops the agent's typing at once (`someone-drives`, section 4), and **Hand back** tells it. A command has no
+  keyboard, so it has Stop.
+- **He opens one himself** by `@`, from the composer's `+`, by dropping it on the thread, or from the pane: all are
+  `openServerNamed`, which writes the row by `session.server` and opens a shell of the thread's where it has none, so its
+  agent can use the same one. A pick by `@` leaves the caret in the message. In a draft the first two put its name in the words. What is dragged, a row
+  of the page or a tab of the pane, carries `SERVER_DRAG` (`lib/threadServers.ts`).
+- **Selected words** go into the message as the server's name and a quote (`terminalQuote.ts`).
+- **A step names its server and command.** The row opens the call's own record; the server's name opens the command, the
+  terminal or the folder. An act that waits reads "Asked to", for it has not run. A subagent's or a batch thread's
+  servers stand on the row that started it.
+
+The Files press shows section 8's screen in the same pane. `canvas_open` neither lists nor takes the kind.
 
 ### 10. Agent tools
 

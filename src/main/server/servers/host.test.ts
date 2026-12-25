@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ServersMethod, ServersParams, ServersPush, ServersState, StreamOpenAnswer } from '@shared/contract-servers'
 import { FakeServers, sampleServers, type FakeOptions } from '@shared/servers/fake'
 import { applyServers } from '@shared/servers/state'
+import type { ServerUse } from '@shared/servers/used'
 import type { StreamFrame } from '@shared/servers/wire'
 import { openDoor, type Door } from '../../servers/door'
 import { PeerCallDropped } from '../remote/peerCalls'
@@ -28,6 +29,7 @@ interface Side {
   woke: string[]
   raised: string[]
   marked: string[][]
+  used: [sessionId: string, uses: ServerUse[]][]
 }
 let linked = true
 let drop: ((env: string) => boolean) | null = null
@@ -45,14 +47,15 @@ async function side(env: string, o: FakeOptions, deps: Partial<ServersHostDeps>)
   const door = await openDoor(fake, socket)
   // the box is dialed on its listener by key holders; each has its stream sockets on a port of its own
   const net = await streamHost(env === HOME ? 'remote' : 'local')
-  const out = { env, fake, door, net, woke: [] as string[], raised: [] as string[], marked: [] as string[][] }
+  const out = { env, fake, door, net, woke: [] as string[], raised: [] as string[], marked: [] as string[][], used: [] as [string, ServerUse[]][] }
   const host = new ServersHost({
     env, build: '1.0.2', runtime: { place: { by: 'unit', socket, dir }, carried: () => null }, home: () => null,
     far: { mayServe: () => false, online: () => false, name: (id) => id, call: () => Promise.reject(new Error('no')) },
     threads: {
       root: (id) => (id === 'gone' ? null : id.replace(/\.child$/, '')), barred: (id) => id.startsWith('barred'),
       jobs: (id) => (id === 'jobbed' ? ['job_a'] : []),
-      wake: (id, line) => void out.woke.push(`${id}: ${line}`), raise: (id, line) => void out.raised.push(`${id}: ${line}`), mark: (ids) => void out.marked.push(ids)
+      wake: (id, line) => void out.woke.push(`${id}: ${line}`), raise: (id, line) => void out.raised.push(`${id}: ${line}`), mark: (ids) => void out.marked.push(ids),
+      used: (id, uses) => void out.used.push([id, uses])
     },
     streams: net.streams,
     judgeFile: (real, by) => judgeFile({ managed: () => [realpathSync(root) + '/managed'], threadRoots: (id) => [`${realpathSync(root)}/${id}`], fenced: (id) => id.startsWith('job'), denied: [], secret: (p) => p.includes('secret'), holds: () => false }, real, by),
@@ -126,6 +129,17 @@ describe('who asked', () => {
     expect(await box.host.agent('t1', 'servers.access.set', { of: { at: 'server', id: 'server_a' }, access: 'free' })).toMatchObject({ waits: { act: 'owner' } })
     expect(box.fake.state().servers.map((s) => s.access)).toEqual([null, 'off', null, null])
     for (const id of ['barred1', 'gone']) await expect(box.host.agent(id, 'servers.state', {})).rejects.toMatchObject({ code: 'refused' })
+  })
+
+  it('tells the thread’s own host which servers it used, under the very thread that called, there and on another computer', async () => {
+    const ran = (await box.host.agent('t1.child', 'servers.run', { serverId: 'server_c', command: 'whoami' })) as { done: { id: string } }
+    await box.host.agent('t1', 'servers.state', {})
+    await expect(box.host.agent('t1', 'servers.run', { serverId: 'nowhere', command: 'id' })).rejects.toThrow()
+    expect(box.used).toEqual([['t1.child', [{ id: 'server_c', made: [ran.done.id] }]]])
+    await mac.host.agent('m1', 'servers.run', { serverId: 'server_c', command: 'whoami' })
+    expect(mac.used.map(([id, uses]) => [id, uses[0].id])).toEqual([['m1', 'server_c']])
+    expect(box.used).toHaveLength(1)
+    expect([await box.host.nameFor('t1', 'server_c'), await mac.host.nameFor('m1', 'server_c'), await mac.host.nameFor('m1', 'nowhere')]).toEqual(['staging', 'staging', 'Server'])
   })
 
   it('keeps a server to the jobs he picked: a thread of no such job neither sees nor uses it, here or from another computer', async () => {

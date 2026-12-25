@@ -245,6 +245,15 @@ describe('through the mount', () => {
       expect(work.ctx.canvas.get('nope')).toBeNull()
     })
 
+    it('opens a server behind the tab he is on: one tab a server, and none is told to come forward', () => {
+      const open = (behind: boolean) => store().open('t1', { kind: 'terminal', source: { at: 'server', serverId: 'web' }, title: 'web-1', behind })
+      const item = open(true)
+      expect(pushes.at(-1)).toMatchObject({ push: 'work.canvas', sessionId: 't1', items: [{ id: item.id, title: 'web-1' }] })
+      expect(pushes.at(-1)).not.toHaveProperty('opened')
+      expect(open(false).id).toBe(item.id)
+      expect(pushes.at(-1)).toMatchObject({ opened: item.id })
+    })
+
     it('lists both tools to a Work thread and runs them for that thread alone', async () => {
       const session = sessions.get('t1')!
       expect(work.tools.listing(session).map((t) => t.name)).toEqual(['canvas_open', 'canvas_close', 'work_connections'])

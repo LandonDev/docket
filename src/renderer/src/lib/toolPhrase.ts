@@ -1,5 +1,7 @@
 import type { Block } from "./session";
 import { displayPath } from "./paths";
+import { plainForm } from "./plainVerb";
+import { serverStep, serversOn } from "./serverSteps";
 
 const last = <T,>(xs: T[]): T | undefined => xs[xs.length - 1];
 
@@ -95,6 +97,8 @@ export function kindOf(block: Block): ToolKind {
   if (name) {
     const known = NAME_KIND[name];
     if (known) return known;
+    // a command on a server is a command: its row opens onto the same card
+    if (shortName(name) === "server_run") return "run";
     if (name.startsWith("mcp__") || name.includes(".")) return "mcp";
   }
   const kind = block.tool?.kind?.trim().toLowerCase() ?? "";
@@ -190,32 +194,6 @@ export function isAsking(block: Block): boolean {
 /** A call that never ran, refused or still asked: its words keep the plain verb. */
 function unrun(block: Block): boolean {
   return isRefused(block) || isAsking(block);
-}
-
-/** The settled verbs a refused call takes back to their plain form: "Created" → "Create". */
-const PLAIN: Record<string, string> = {
-  ran: "run",
-  read: "read",
-  wrote: "write",
-  created: "create",
-  edited: "edit",
-  deleted: "delete",
-  moved: "move",
-  searched: "search",
-  listed: "list",
-  fetched: "fetch",
-  updated: "update",
-  asked: "ask",
-  used: "use",
-};
-
-/** The phrase's first word in its plain form, its capital kept. */
-function plainForm(verb: string): string {
-  const [first, ...rest] = verb.split(" ");
-  const plain = PLAIN[first.toLowerCase()];
-  if (!plain) return verb;
-  const head = first.charAt(0) === first.charAt(0).toUpperCase() ? cap(plain) : plain;
-  return [head, ...rest].join(" ");
 }
 
 export function isLive(block: Block): boolean {
@@ -626,6 +604,8 @@ export interface PhraseParts {
   object: string;
   /** The object's full form (the shown path), for the tooltip. */
   title?: string;
+  /** A step on one of his servers (lib/serverSteps.ts). */
+  server?: true;
 }
 
 /**
@@ -636,9 +616,15 @@ export interface PhraseParts {
 export function toolPhraseParts(block: Block, cwd?: string, live = isLive(block)): PhraseParts {
   // A call asking his Allow reads as asked, from its settled words taken back to the plain verb.
   const asking = isAsking(block);
-  const parts = settledParts(block, cwd, asking ? false : live);
+  const parts = serverParts(block, asking ? false : live) ?? settledParts(block, cwd, asking ? false : live);
   // A refused or asked call never ran: "Create notes.txt", not "Created notes.txt" (a run's clauses are already plain).
-  return (asking || (!live && isRefused(block))) && kindOf(block) !== "run" ? { ...parts, verb: plainForm(parts.verb) } : parts;
+  return (asking || (!live && isRefused(block))) && (kindOf(block) !== "run" || parts.server) ? { ...parts, verb: plainForm(parts.verb) } : parts;
+}
+
+/** "Ran" + "uptime on web-1"; the row draws the server apart, as a link (surfaces/transcript/actionModel.ts). */
+function serverParts(block: Block, live: boolean): PhraseParts | null {
+  const step = serverStep(block, live);
+  return step && { verb: step.verb, object: [step.object, step.on.length ? `on ${serversOn(step.on)}` : ""].filter(Boolean).join(" "), title: step.title, server: true };
 }
 
 function settledParts(block: Block, cwd: string | undefined, live: boolean): PhraseParts {

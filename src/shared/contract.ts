@@ -553,6 +553,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       })).max(5000)
     })
   }),
+  // → null: he opened a server beside a thread (servers/used.ts): the thread's row keeps it, and a job's thread has its tab
+  z.object({ id: z.string(), method: z.literal('session.server'), params: z.object({ sessionId: z.string(), serverId: z.string().min(1).max(64), title: z.string().trim().min(1).max(80) }) }),
   z.object({
     id: z.string(),
     method: z.literal('session.markUnread'),

@@ -6,12 +6,12 @@ import { Button } from "../../../components/ui/button";
 import { cn } from "../../../lib/cn";
 import { serverTerminals } from "../../../lib/serverTerminals";
 import { shortcutFor } from "../../../lib/settings";
+import { SERVER_DRAG } from "../../../lib/threadServers";
 import { Sash } from "../../paneChrome";
 import { ServerTerminal, TerminalVerb } from "../ServerTerminal";
 import { placesOf, panesOf, tabOf, type Pane, type Rect, type Side, type TerminalTab } from "../layout";
 import { page, pageStore, usePage } from "../tabs";
 import { castTo, isTyping } from "../typing";
-import { SERVER_DRAG } from "./List";
 import { Connecting, Trouble } from "./States";
 
 /**

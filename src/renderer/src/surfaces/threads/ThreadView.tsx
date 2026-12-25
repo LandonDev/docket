@@ -41,6 +41,8 @@ import { rightPanelChunk } from "../chunks";
 import { useSessionById } from "../../lib/threads/agents";
 import { useSessionMetaValue } from "../../lib/tcserver/store";
 import { isJobThread } from "../../lib/workRow";
+import { ThreadSeat } from "../servers/ThreadSeat";
+import { ServerDropLayer, useServerDrop } from "../servers/serverDrop";
 
 
 export type { ChatOpts } from "./chatSlots";
@@ -113,9 +115,12 @@ export function ThreadView(props: ThreadViewProps) {
     >
       {own}
     </CanvasSeat>
+  ) : root ? (
+    <ThreadSeat sessionId={session.id}>{own}</ThreadSeat>
   ) : (
     own
   );
+  const dropping = useServerDrop(root ? row : null, session.id);
   if (!root) return view;
   // A layout's browser pane (lib/browserPanePort.ts): One Docket seats the thread beside its pages; Classic has none.
   const Seat = browserPanePort.Seat;
@@ -128,6 +133,7 @@ export function ThreadView(props: ThreadViewProps) {
       style={pane.drawn ? ({ "--pane-width": `${pane.width ?? panel.width}px` } as CSSProperties) : undefined}
     >
       {seatedView}
+      {dropping ? <ServerDropLayer /> : null}
       {pane.drawn ? (
         <PaneRightPanel
           pane={session}

@@ -13,6 +13,8 @@ import type { MentionAnswer } from "@shared/work";
 import type { SessionMeta } from "../lib/tcserver/types";
 
 const search = vi.hoisted(() => vi.fn());
+const openServer = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../lib/threadServers", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/threadServers")>()), openServerNamed: openServer }));
 vi.mock("./ComposerBar", async (importOriginal) => ({ ...(await importOriginal<typeof import("./ComposerBar")>()), useDraftRow: () => false }));
 vi.mock("../lib/contextCache", () => ({ useContextReading: () => null, useContextRead: () => ({ read: null, retry: async () => {} }) }));
 vi.mock("../lib/tcserver/slashCommands", () => ({ useSlashCommands: () => ({ commands: [], loaded: true, failed: false }) }));
@@ -29,6 +31,7 @@ vi.mock("../work/canvas/mentions", async (importOriginal) => {
 import { Composer } from "./Composer";
 import { commandMenuChunk, workCanvasChunk } from "../surfaces/chunks";
 import { contextChipsOf, resetContextChips } from "../work/canvas/chips";
+import { servers } from "../lib/servers";
 import { sessionStore } from "../lib/tcserver/store";
 import { setWorkOn, workSwitch } from "../lib/workSwitch";
 
@@ -157,5 +160,22 @@ describe("@ in a code thread", () => {
     type(field, "@ball");
     await act(async () => {});
     expect(search).not.toHaveBeenCalled();
+  });
+});
+
+describe("@ for one of his servers", () => {
+  it("lists them under Servers, and a pick writes the name and opens it beside the thread", async () => {
+    sessionStore.adopt(meta("srv1", {}));
+    vi.spyOn(servers, "start").mockImplementation(() => {});
+    servers.store.setState({ state: { servers: [{ id: "s1", name: "web-1", user: "deploy", host: "10.0.0.4" }] } as never, refused: null });
+    const { container } = render(<Composer {...props("srv1")} />);
+    const field = container.querySelector<HTMLElement>("[data-composer-input]")!;
+    field.focus();
+    type(field, "@web");
+    await waitFor(() => expect(container.querySelector('[data-mention="server"]')?.textContent).toBe("web-1deploy@10.0.0.4"));
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(field.textContent?.trim()).toBe("@web-1"));
+    expect(openServer).toHaveBeenCalledWith("srv1", "s1", null, true);
+    servers.store.setState({ state: null, refused: null });
   });
 });

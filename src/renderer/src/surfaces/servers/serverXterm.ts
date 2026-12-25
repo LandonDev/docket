@@ -4,6 +4,7 @@ import { openUrl } from "../../lib/native";
 import { IS_MAC } from "../../lib/platform";
 import { isOscColorQuery, oscColorReply } from "../../lib/terminalChrome";
 import { terminalCell } from "../../lib/terminalFind";
+import { keepScrollbarTrue } from "../../lib/terminalLayout";
 import { monoFont, oscColors, terminalScheme } from "../TerminalView";
 
 /**
@@ -65,6 +66,7 @@ export function serverXterm(host: HTMLElement, size: { cols: number; rows: numbe
     linkHandler: { activate: (event, uri) => open(event, uri), hover: (_event, uri) => over(uri), leave: () => o.link(null) },
   });
   term.open(host);
+  keepScrollbarTrue(term);
 
   const taken = (): boolean => true;
   const off: IDisposable[] = [

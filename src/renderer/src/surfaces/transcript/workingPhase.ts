@@ -2,6 +2,7 @@
 import { computerPhrase, liftIn } from "@shared/computer/words";
 import { leadOf } from "@shared/runWords";
 import { groupPhrase } from "../../lib/groupPhrase";
+import { serversOn } from "../../lib/serverSteps";
 import { inputOf } from "../../lib/toolDetails";
 import type { Block } from "../../lib/session";
 import type { TitleOf } from "../../lib/threadMentions";
@@ -106,7 +107,8 @@ export function workingPhase(
   if (told?.lead && busy && named)
     return { key: `call:${named.id}`, words: busy.line, call: { block: named, verb: told.lead, object: told.about }, said: true, ...(busy.notStarted ? { alarm: true } : {}) };
   if (calls.length === 1) {
-    const { verb, object } = actionOf(calls[0], cwd, null, true);
+    const { verb, object: what, on } = actionOf(calls[0], cwd, null, true);
+    const object = on?.length ? [what, `on ${serversOn(on)}`].filter(Boolean).join(" ") : what;
     return { key: `call:${calls[0].id}`, words: [verb, object].filter(Boolean).join(" "), call: { block: calls[0], verb, object } };
   }
   if (calls.length > 1) return { key: "calls", words: groupPhrase(calls, cwd, true, titleOf) };

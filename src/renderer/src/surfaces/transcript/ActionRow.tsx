@@ -10,10 +10,12 @@ import { useOpenAgentDetail } from "../agentDetailContext";
 import { subagentPort } from "../../lib/subagentPort";
 import { SpawnedAgentMarks } from "../AgentSpawnRow";
 import { CallPortLink, ItemLink } from "../CallPortLink";
+import { ServerStepLinks } from "../serverLinksChunk";
 import { itemOpenedBy } from "../itemLink";
 import { FileRefMenu } from "../FileRefMenu";
 import { ReconnectChip, SubagentSteps } from "../ToolChips";
 import { ToolDetails } from "../ToolDetails";
+import { serversOn } from "../../lib/serverSteps";
 import { inputOf } from "../../lib/toolDetails";
 import { useTranscriptThread } from "../transcriptSession";
 import { ActionLine } from "./ActionLine";
@@ -93,7 +95,7 @@ export function ActionRow({
           else onOpenFile(filePath, action.line ? { line: action.line } : undefined);
         }
       : undefined;
-  const label = [action.verb, action.object, action.tally].filter(Boolean).join(" ") || "Tool call";
+  const label = [action.verb, action.object, action.on?.length ? `on ${serversOn(action.on)}` : "", action.tally].filter(Boolean).join(" ") || "Tool call";
 
   const line = (
     <ActionLine
@@ -104,7 +106,7 @@ export function ActionRow({
       label={label}
       onObject={openThread}
       tally={action.tally}
-      trailing={<Extras block={block} />}
+      trailing={<Extras block={block} on={action.on} />}
       open={shown}
       onToggle={
         hasBody && !action.pending
@@ -168,17 +170,18 @@ function useThreadOpener(action: Action): (() => void) | undefined {
   return id && open ? () => subagentPort.openChild(id, open) : undefined;
 }
 
-/** The trailing slot, in its order: steps, the one child a spawn made (host, state), the dev server it opened, reconnect. */
-function Extras({ block }: { block: Block }) {
+/** The trailing slot, in its order: the servers a step was for, steps, the one child a spawn made (host, state), the dev server it opened, reconnect. */
+function Extras({ block, on }: { block: Block; on?: readonly string[] }) {
   const steps = block.tool?.subCount;
   const reauth = block.tool?.reauth;
   // "Spawned 3 agents" has no one child to mark; a call that asked for one does.
   const child = !Array.isArray(inputOf(block).agents) && block.tool?.spawned?.length === 1 ? block.tool.spawned[0] : null;
   // A Work call that opened an item: Show brings it back beside the chat, once the call has answered.
   const item = block.tool?.status === "completed" ? itemOpenedBy(block.tool.detail) : null;
-  if (!steps && !block.tool?.callId && !reauth && !item) return null;
+  if (!steps && !block.tool?.callId && !reauth && !item && !on?.length) return null;
   return (
     <>
+      {on?.length ? <ServerStepLinks block={block} on={on} /> : null}
       <SubagentSteps count={steps} />
       {child ? <SpawnedAgentMarks id={child} /> : null}
       <CallPortLink callId={block.tool?.callId} />

@@ -27,6 +27,23 @@ export function cellSize(term: Terminal): CellSize | null {
   return dims;
 }
 
+/**
+ * xterm measures its scrollbar in the frame after a resize. A terminal resized while xterm still takes it for off screen
+ * has its old height then, so the bar is drawn for that and stays, over a screen that needs none. The frame it is next
+ * drawn in has the right height: it is measured again there. The end of it is the terminal's own.
+ */
+export function keepScrollbarTrue(term: Pick<Terminal, "onResize" | "onRender">): void {
+  let resized = false;
+  term.onResize(() => {
+    resized = true;
+  });
+  term.onRender(() => {
+    if (!resized) return;
+    resized = false;
+    (term as unknown as { _core?: { _viewport?: { queueSync?(): void } } })._core?._viewport?.queueSync?.();
+  });
+}
+
 function availableSize(
   host: HTMLElement,
   mode: TerminalFitMode,

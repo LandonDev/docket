@@ -505,6 +505,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // The person's read marks: a read key watches without moving them.
   'session.markRead': 'operate',
   'session.markUnread': 'operate',
+  // He opened a server beside a thread: its row and tab alone; what is done there asks its own right.
+  'session.server': 'operate',
   // Clearing a Needs you hides what asks for him: the key that may answer an approval, and only as his press (server/needClear.ts).
   'session.clearNeed': 'approve',
   // A master's run plan (contract-runplan.ts): reads, and his presses, which also pass only his press (server/hisPress.ts).

@@ -1,5 +1,6 @@
 import type { Block } from "./session";
 import { displayPath, projectName } from "./paths";
+import { isServerCall, serverPhrases, serverStep } from "./serverSteps";
 import { isLive, isRefused, kindOf, pathOf, runClauses, shortName, toolPhrase } from "./toolPhrase";
 import { editModel, isEditBlock } from "../surfaces/editModel";
 import { splitEditCards } from "../surfaces/editCards";
@@ -84,7 +85,7 @@ function editsPhrases(edits: { verb: EditVerb; path: string }[], live: boolean):
   });
 }
 
-type Stretch = "read" | "edit" | "run" | "search" | "report" | "task" | `app:${string}` | "other";
+type Stretch = "server" | "read" | "edit" | "run" | "search" | "report" | "task" | `app:${string}` | "other";
 
 /** App calls whose stretch folds into one count: the plural, settled and live. */
 const COUNTED: Record<string, [past: string, live: string]> = {
@@ -111,6 +112,7 @@ function stretchOf(block: Block): Stretch {
   }
   const short = shortName(block.tool?.name ?? "");
   if (COUNTED[short]) return `app:${short}`;
+  if (isServerCall(block)) return "server";
   const kind = kindOf(block);
   if (kind === "read" && pathOf(block)) return "read";
   if (isEditBlock(block) || ((kind === "edit" || kind === "write" || kind === "patch") && pathOf(block)))
@@ -213,6 +215,8 @@ function stretchPhrases(
   work = false,
 ): string[] {
   switch (stretch) {
+    case "server":
+      return serverPhrases(blocks.flatMap((b) => serverStep(b, live) ?? []), live);
     case "read":
       return [readsPhrase([...new Set(blocks.map(pathOf))], cwd, live)];
     case "edit":

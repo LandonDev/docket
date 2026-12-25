@@ -11,6 +11,7 @@ import type { Block } from "../lib/session";
 import type { LiveEditState } from "../lib/tcserver/store";
 import type { TitleOf } from "../lib/threadMentions";
 import { groupPhrase } from "../lib/groupPhrase";
+import { isServerCall, serverStep } from "../lib/serverSteps";
 import { kindOf, shortName, toolPhrase } from "../lib/toolPhrase";
 import { editModel, isEditBlock } from "./editModel";
 import { splitEditCards } from "./editCards";
@@ -604,6 +605,7 @@ const THREAD_CALLS = new Set([...AGENT_TOOLS, "app_start_thread", "list_agents",
 export function toolCategory(block: Block): ActivityWorkKind {
   if (block.role === "system") return block.agent ? "agents" : "other";
   if (THREAD_CALLS.has(shortName(block.tool?.name ?? ""))) return "agents";
+  if (isServerCall(block)) return serverStep(block, false)?.runs ? "run" : "other";
   const kind = block.tool?.kind;
   const title = block.text || block.tool?.title;
   const preview = block.tool?.preview;

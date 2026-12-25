@@ -29,6 +29,8 @@ vi.mock("../lib/contextCache", () => ({ useContextReading: () => null, useContex
 import { AddMenu, ComposerBar, SendButton, useDraftRow } from "./ComposerBar";
 import { ContextMeter } from "./ContextMeter";
 import type { HarnessId } from "../lib/session";
+import { rememberAny } from "../lib/serverNames";
+import { servers } from "../lib/servers";
 import { menuChunk } from "../surfaces/chunks";
 import { warmMenus } from "./menuRows";
 
@@ -99,6 +101,25 @@ describe("ComposerBar, the row under the box", () => {
 });
 
 describe("AddMenu", () => {
+  it("has his servers by name once he has any, and asks home for none of them otherwise", async () => {
+    const start = vi.spyOn(servers, "start").mockImplementation(() => {});
+    const picked = vi.fn();
+    const menu = () => render(<AddMenu attachable onAttach={() => {}} onInsert={() => {}} fieldOf={() => null} onServer={picked} />);
+    const none = menu();
+    expect(within(await openAdd()).queryByText("Open a server")).toBeNull();
+    expect(start).not.toHaveBeenCalled();
+    none.unmount();
+    rememberAny(true);
+    servers.store.setState({ state: { servers: [{ id: "s1", name: "web-1", user: "deploy", host: "10.0.0.4" }] } as never, refused: null });
+    menu();
+    const row = within(await openAdd()).getByText("Open a server");
+    await act(async () => void fireEvent.click(row));
+    await act(async () => void fireEvent.click(await screen.findByText("web-1")));
+    expect(picked).toHaveBeenCalledWith({ id: "s1", name: "web-1", login: "deploy@10.0.0.4" });
+    rememberAny(false);
+    servers.store.setState({ state: null, refused: null });
+  });
+
   // J31 step 4 (M9-journey-r3.md): the picker Open beside chat… opens must keep the keys once the menu has closed,
   // even when its chunk is already in hand and it mounts in the same pass as the press.
   it("leaves the keys with a picker that opens at once from Open beside chat…, not with the composer the menu returns to", async () => {

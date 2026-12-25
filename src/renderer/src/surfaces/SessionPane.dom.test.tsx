@@ -33,6 +33,8 @@ vi.mock("./EmptySession", () => ({ EmptySession: () => <div data-testid="empty-s
 vi.mock("./threads/ThreadView", () => ({
   ThreadView: ({ quiet }: { quiet?: React.ReactNode }) => <div data-testid="thread-view">{quiet}</div>,
 }));
+const beside = vi.hoisted(() => ({ ids: [] as string[] }));
+vi.mock("../lib/threadServers", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/threadServers")>()), useThreadServers: () => beside.ids }));
 vi.mock("./threads/WorkingStrip", () => ({ WorkingStrip: ({ bare }: { bare?: boolean }) => <div data-testid="strip" data-bare={String(!!bare)} /> }));
 /** The thread's own need by its row's rule: null in the old app. */
 const own = vi.hoisted(() => ({ need: null as "asks" | "failed" | "stopped" | null, asked: [] as (string | null)[] }));
@@ -46,6 +48,7 @@ vi.mock("../lib/preconnect", () => ({ askPreconnect: () => {}, idleForPreconnect
 vi.mock("../lib/notes", () => ({ createNote: () => {}, noteTitle: () => "" }));
 
 import { SessionPane, loadLineText } from "./SessionPane";
+import { SERVER_DRAG } from "../lib/threadServers";
 import { markKeyNav, resetKeyNav } from "../lib/navByKey";
 import { SessionActionsContext } from "./threadChat";
 import { subagentPort } from "../lib/subagentPort";
@@ -157,6 +160,24 @@ describe("the pane while a transcript loads", () => {
     const view = screen.getByTestId("thread-view");
     expect(view.querySelector("[data-no-rows]")?.textContent).toBe("No messages yet");
     expect(view.querySelector('[data-testid="composer"]')).toBeTruthy();
+  });
+
+  it("a thread with a server beside it sits in its own view before its first message and while its rows come, and one with none is a place to drop one", () => {
+    store.draft = false;
+    const empty = session({ phase: "loaded", since: NOW, attempt: 0, empty: true });
+    const { unmount } = pane(empty);
+    expect(screen.queryByTestId("thread-view")).toBeNull();
+    const chat = document.querySelector("[data-no-rows]")!;
+    fireEvent.dragOver(chat, { dataTransfer: { types: [SERVER_DRAG], getData: () => "web", dropEffect: "none" } });
+    expect(screen.getByText("Drop to open")).toBeTruthy();
+    unmount();
+    beside.ids = ["web"];
+    const second = pane(empty);
+    expect(screen.getByTestId("thread-view").querySelector("[data-no-rows]")).toBeTruthy();
+    second.unmount();
+    pane(session({ phase: "loading", since: NOW, attempt: 0 }));
+    expect(screen.getByTestId("thread-view").querySelector('[data-surface-skeleton="transcript"]')).toBeTruthy();
+    beside.ids = [];
   });
 
   it("a Work thread whose rows are still coming sits in its own view too, the skeleton in the chat's place", () => {

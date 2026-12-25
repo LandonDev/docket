@@ -991,6 +991,11 @@ class SessionStore {
     return out;
   };
 
+  /** A master's batch threads this window holds, none for any other thread. */
+  threadsOf(masterId: string): SessionMeta[] {
+    return [...(this.masterThreads.get(masterId) ?? NO_IDS)].flatMap((id) => this.metaOf(id) ?? []);
+  }
+
   /** The id itself, then its parent chain; a missing parent still names an ancestor. */
   ancestorsOf(id: string): string[] {
     const out: string[] = [];

@@ -7,6 +7,7 @@ import { WorkSettingsSchema } from './work/scope'
 import { PillarIdSchema } from './work/ids'
 import { ThreadOutcomeSchema } from './work/threadRecord'
 import { WorkingOnSchema } from './work/working'
+import { ServersUsedSchema } from './servers/used'
 import { HostFactsSchema, type HostsAnswer } from './hostFacts'
 import { HostMarkSchema } from './hostOrder'
 import { SyncStatusSchema, type SyncAnswer } from './syncStatus'
@@ -504,6 +505,7 @@ export const SessionMetaSchema = z.object({
   linkFrom: z.object({ host: z.string(), workspaceId: z.string(), by: z.enum(['thread', 'owner']), projectSector: z.string().optional(), projectPress: z.literal(true).optional() }).optional(),
   workOutcome: ThreadOutcomeSchema.nullable().optional(),
   working: WorkingOnSchema.nullable().optional(),
+  servers: ServersUsedSchema.optional(),
   createdAt: z.number().int(),
   updatedAt: z.number().int()
 })

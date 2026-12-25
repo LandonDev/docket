@@ -7,7 +7,7 @@ export class Terminal {
   rows = 24
   options: Record<string, unknown> = {}
   buffer = { active: { type: 'normal', cursorY: 0, cursorX: 0, viewportY: 0, baseY: 0, length: 0, getLine: () => undefined } }
-  parser = { registerCsiHandler: nothing, registerDcsHandler: nothing, registerOscHandler: nothing }
+  parser = { registerCsiHandler: nothing, registerEscHandler: nothing, registerDcsHandler: nothing, registerOscHandler: nothing }
   open(parent: HTMLElement): void {
     this.element = parent
   }
@@ -31,6 +31,14 @@ export class Terminal {
   onBinary = nothing
   onRender = nothing
   onScroll = nothing
+  onSelectionChange = nothing
+  registerMarker(): undefined {
+    return undefined
+  }
+  scrollToLine(): void {}
+  getSelectionPosition(): undefined {
+    return undefined
+  }
   hasSelection(): boolean {
     return false
   }

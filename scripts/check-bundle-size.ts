@@ -88,6 +88,11 @@ export const NEVER_IN_ENTRY = [
   'src/shared/hostFacts.ts',
   // The full capability table imports every Work contract (333 kB); first paint asks lib/linkMayCore.ts (D5).
   'src/shared/capabilities.ts',
+  // A thread that used no server loads none of these (docs/agents/servers.md "9. Terminals in threads").
+  'src/renderer/src/lib/servers.ts',
+  'src/renderer/src/lib/serverBeside.ts',
+  'src/shared/servers/words.ts',
+  'src/renderer/src/surfaces/ServerLinks.tsx',
   // surfaces
   'src/renderer/src/surfaces/SettingsView.tsx',
   'src/renderer/src/surfaces/AliaxPagesView.tsx',

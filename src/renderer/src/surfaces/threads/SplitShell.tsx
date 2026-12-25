@@ -75,11 +75,13 @@ export type SplitState = {
  * the pointer's speed. Escape glides it back to where the drag began. Reduced
  * motion settles at once.
  */
-export function useSplit(initial = 50): SplitState {
+/** `row`: the row it splits, when the caller holds it already. */
+export function useSplit(initial = 50, row?: React.RefObject<HTMLDivElement | null>): SplitState {
   const [split, setSplitState] = useState(initial);
   const [manual, setManual] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const rootRef = useRef<HTMLDivElement | null>(null);
+  const own = useRef<HTMLDivElement | null>(null);
+  const rootRef = row ?? own;
   const splitRef = useRef(initial);
   const settle = useRef<{ stop: () => void } | null>(null);
   const setSplit = useCallback((n: number) => {

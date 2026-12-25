@@ -27,6 +27,7 @@ import type { LogEntry } from '@shared/contract-log'
 import type { GithubInboxRepo } from '@shared/contract-github'
 import { ACCOUNT_PROVIDERS, type AccountPins } from '@shared/accounts'
 import { parseThreadRules } from '@shared/rules'
+import { parseUsed, type ServerUse } from '@shared/servers/used'
 import { resolveModel, type ProviderId } from '@shared/catalog'
 
 /**
@@ -597,6 +598,8 @@ export function openDb(path: string): DatabaseSync {
     `ALTER TABLE session_one_kind ADD COLUMN instructions TEXT`,
     // JSON: what a Work subagent works on, with each thing's private source (work/working.ts); host-only, never on the row's meta.
     `ALTER TABLE sessions ADD COLUMN working_json TEXT`,
+    // JSON: the servers a thread has used, by id (src/shared/servers/used.ts).
+    `ALTER TABLE sessions ADD COLUMN servers_used TEXT`,
     // The LifeOS project this project mirrors.
     `ALTER TABLE projects ADD COLUMN lifeos_project_id TEXT`,
     // What paired the key: 'desktop' | 'phone' (`KeyClient`); NULL for a key from before, a browser's or a bot's.
@@ -857,6 +860,7 @@ interface SessionRowRaw {
   project_press?: number | null
   far_starter?: SessionMeta['farStarter'] | null
   link_from?: string | null
+  servers_used?: string | null
   created_at: number
   updated_at: number
 }
@@ -975,6 +979,7 @@ function toMeta(r: SessionRowRaw): SessionMeta {
     ...(r.opened_repo ? { openedRepo: JSON.parse(r.opened_repo) } : {}),
     ...(r.far_starter ? { farStarter: r.far_starter } : {}),
     ...(r.link_from ? { linkFrom: parseLinkFrom(r.link_from) } : {}),
+    ...(r.servers_used ? { servers: parseUsed(r.servers_used) } : {}),
     createdAt: r.created_at,
     updatedAt: r.updated_at
   }
@@ -1298,6 +1303,12 @@ export class Store {
   setLinkFrom(id: string, linkFrom: LinkFrom): SessionMeta | null {
     this.stmt('UPDATE sessions SET link_from = ? WHERE id = ?').run(JSON.stringify(linkFrom), id)
     return this.rowWritten(id)
+  }
+
+  /** The servers a thread has used (servers/used.ts). Not an edit: updated_at stays put. */
+  setSessionServers(id: string, servers: readonly ServerUse[]): void {
+    this.stmt('UPDATE sessions SET servers_used = ? WHERE id = ?').run(JSON.stringify(servers), id)
+    this.rowWritten(id)
   }
 
   insertSession(meta: SessionMeta): void {

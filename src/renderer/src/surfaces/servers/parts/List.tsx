@@ -13,6 +13,7 @@ import { reveal, yields } from "../../../components/ui/reveal";
 import { StatusMark } from "../../../components/ui/status";
 import { cn } from "../../../lib/cn";
 import { modOrCtrl } from "../../../lib/keys";
+import { SERVER_DRAG } from "../../../lib/threadServers";
 import { groupMenuRows, move, moveBeside, moveGroup, pickGroup, pickServer, serverRows } from "../menus";
 import { isBuilt } from "../parts";
 import { groupRows, rowState, type GroupRows, type RowState } from "../rows";
@@ -23,8 +24,6 @@ import { page } from "../tabs";
  * dragged to its place, onto a group, or onto a terminal, which it then splits (parts/Terminals.tsx).
  */
 
-/** What a dragged row carries: its server's id. */
-export const SERVER_DRAG = "application/x-docket-server";
 const GROUP_DRAG = "application/x-docket-server-group";
 const FOLDED = "docket.servers.folded";
 const NO_GROUP = "none";

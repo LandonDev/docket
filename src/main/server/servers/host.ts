@@ -20,6 +20,7 @@ import { accessFor, accessOf, needsHisPress } from '@shared/servers/rules'
 import type { ServerStream, ServiceAnswer, ServicePush, ServiceStreamAsk, StreamGrant } from '@shared/servers/service'
 import { applyServers } from '@shared/servers/state'
 import type { StreamKind } from '@shared/servers/wire'
+import { useOf, type ServerUse } from '@shared/servers/used'
 import { asServersError, serversWords, ServersError, serversErrorOf } from '@shared/servers/words'
 import type { Press } from '../hisPress'
 import { answerLost, PeerOfflineError } from '../remote/peerCalls'
@@ -92,6 +93,8 @@ export interface ServersHostDeps {
     raise(sessionId: string, line: string): void
     /** these threads' rows moved */
     mark(sessionIds: string[]): void
+    /** a thread used these servers: its row keeps them, and its pane shows them */
+    used?(sessionId: string, uses: ServerUse[], nameOf: (id: string) => Promise<string>): void
   }
   /** the sockets of this host's streams, to a window and to another computer (streams.ts) */
   streams: Pick<ServerStreams, 'offer' | 'expect' | 'dial'>
@@ -473,6 +476,12 @@ export class ServersHost {
   async agent<M extends ServersMethod>(sessionId: string, method: M, params: ServersParams<M>): Promise<ServiceAnswer<M>> {
     const root = this.deps.threads.root(sessionId)
     if (!root || this.deps.threads.barred(sessionId)) throw new ServersError('refused', {}, 'This thread may not use servers.')
+    const answer = await this.asThread(root, method, params)
+    const uses = useOf(method, params, 'done' in answer ? answer.done : null)
+    if (uses.length) this.deps.threads.used?.(sessionId, uses, (id) => this.nameFor(root, id))
+    return answer
+  }
+  private async asThread<M extends ServersMethod>(root: string, method: M, params: ServersParams<M>): Promise<ServiceAnswer<M>> {
     const home = this.deps.home()
     const jobs = this.deps.threads.jobs?.(root) ?? []
     if (!home) return this.asAgent({ who: 'agent', sessionId: root, jobs }, method, params)
@@ -482,6 +491,13 @@ export class ServersHost {
     } catch (err) {
       throw farError(err, home.name)
     }
+  }
+  /** What a server is called, for the tab of a thread here: home says it. */
+  async nameFor(sessionId: string, serverId: string): Promise<string> {
+    const read = (servers: ServersState['servers']): string => servers.find((s) => s.id === serverId)?.name ?? 'Server'
+    if (!this.deps.home()) return read(this.lists.servers)
+    const answer = await this.asThread(sessionId, 'servers.state', {}).catch(() => null)
+    return answer && 'done' in answer ? read(answer.done.servers) : 'Server'
   }
 
   private async asAgent<M extends ServersMethod>(by: Extract<ServerActor, { who: 'agent' }>, method: M, params: ServersParams<M>): Promise<ServiceAnswer<M>> {

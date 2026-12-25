@@ -108,6 +108,8 @@ export interface CanvasOpen {
   kind?: CanvasKind
   source?: CanvasSource
   title?: string
+  /** Its tab comes without being shown over the one he is on (a server a thread began to use). */
+  behind?: boolean
 }
 
 export class CanvasStore {
@@ -313,7 +315,7 @@ export class CanvasStore {
         .run(id, sessionId, session.workspaceId ?? null, o.kind!, o.title!, sourceJson, position, now, now)
     }
     if (source.at === 'thread') mkdirSync(canvasItemDir(this.deps.dataDir, sessionId, id), { recursive: true, mode: 0o700 })
-    this.announce(sessionId, id)
+    this.announce(sessionId, o.behind ? undefined : id)
     return this.get(id)!
   }
 

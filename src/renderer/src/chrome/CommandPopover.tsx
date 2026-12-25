@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { addonTitle } from "@shared/addonNames";
 import { SECTION_LABELS } from "../lib/composerTriggers";
 import type { ProjectFile } from "../lib/fs";
+import type { ServerName } from "../lib/serverNames";
 import type { ProjectMeta, SessionMeta, SlashCommand } from "../lib/tcserver/types";
 import type { WorkMentionRow } from "../work/canvas/mentions";
 import { StatusMark, threadStateOf } from "../components/ui/status";
@@ -11,7 +12,7 @@ import { DUR } from "../lib/ease";
 import { marksAtRest } from "../lib/threadStripModel";
 import { registerToastSeat } from "../lib/toastAnchor";
 import { AddonMark, hasOwnMark } from "./AddonMark";
-import { FileText, MessageSquare, StickyNote } from "./icons";
+import { FileText, MessageSquare, StickyNote, Terminal } from "./icons";
 import { TruncateTip } from "../components/tip";
 import { cn } from "../lib/cn";
 
@@ -63,6 +64,8 @@ export type AtMatch =
   | { kind: "file"; file: ProjectFile }
   | { kind: "thread"; session: SessionMeta }
   | { kind: "note"; file: ProjectFile }
+  /** One of his servers (lib/servers.ts): picked, it opens beside the thread. */
+  | { kind: "server"; server: ServerName }
   /** A Work thing (work/canvas/mentions.ts): its group, glyph and muted facts come with it. */
   | { kind: "work"; row: WorkMentionRow };
 
@@ -90,7 +93,7 @@ export type PopoverMatches =
 
 /** A row's group: a Work thing's kind, else its own kind. */
 const groupOf = (m: AtMatch): string => (m.kind === "work" ? m.row.group : m.kind);
-const GROUP_LABEL: Record<string, string> = { file: "Files", thread: "Threads", note: "Notes" };
+const GROUP_LABEL: Record<string, string> = { file: "Files", thread: "Threads", note: "Notes", server: "Servers" };
 
 /** A menu's row (MENU_ROW), its 8px radius concentric in the 12px popover's 4px inset. */
 const ROW = `${MENU_ROW} flex w-full cursor-default items-center rounded-lg text-left`;
@@ -110,7 +113,7 @@ function shapeOf(matches: PopoverMatches | null): string {
     matches.mode === "command"
       ? matches.rows.map((c) => `${c.source}:${c.scope}:${c.name}`)
       : matches.rows.map((m) =>
-          m.kind === "work" ? `work:${m.row.group}:${m.row.hit.chip.kind}:${JSON.stringify(m.row.hit.chip.ref)}` : m.kind === "thread" ? `thread:${m.session.id}` : `${m.kind}:${m.file.path}`,
+          m.kind === "work" ? `work:${m.row.group}:${m.row.hit.chip.kind}:${JSON.stringify(m.row.hit.chip.ref)}` : m.kind === "thread" ? `thread:${m.session.id}` : m.kind === "server" ? `server:${m.server.id}` : `${m.kind}:${m.file.path}`,
         );
   return `${head}\n${rows.join("\n")}`;
 }
@@ -325,6 +328,21 @@ export function CommandPopover({
                   </div>
                 );
               }
+              if (m.kind === "server")
+                return (
+                  <div key={m.server.id}>
+                    {label}
+                    <div {...rowProps(n)} data-mention="server">
+                      <Terminal className="size-3.5 shrink-0 text-muted-foreground" />
+                      <TruncateTip text={`${m.server.name}, ${m.server.login}`}>
+                        <span className={MENTION_PAIR}>
+                          <span className={MENTION_NAME}>{m.server.name}</span>
+                          <span className={MENTION_FACT}>{m.server.login}</span>
+                        </span>
+                      </TruncateTip>
+                    </div>
+                  </div>
+                );
               const t = m.session;
               const foreign = t.projectId !== projectId;
               const projectName = foreign

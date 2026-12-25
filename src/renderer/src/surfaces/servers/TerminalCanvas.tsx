@@ -1,7 +1,21 @@
+import { useEffect } from "react";
+import { Plus } from "../../chrome/icons";
+import { newTerminal } from "../../lib/serverBeside";
 import type { CanvasBodyProps } from "../../work/canvas/kind";
-import { EmptyState } from "../SurfaceSkeleton";
+import { ServerBody, ServerTools } from "./ThreadServer";
 
-/** The canvas body of a server's terminal, until it is built (docs/agents/servers.md "9. Terminals in threads"): no terminal can be opened yet, so nothing makes one of these. */
-export function Body(_props: CanvasBodyProps) {
-  return <EmptyState title="Servers is not set up on this computer." />;
+/** A server beside a job's thread, as an item of its canvas (docs/agents/servers.md "9. Terminals in threads"). */
+export function Body({ item, source, shell }: CanvasBodyProps) {
+  const rootId = item.sessionId;
+  const serverId = source.at === "server" ? source.serverId : null;
+  useEffect(() => {
+    if (!serverId) return;
+    shell.more?.([{ id: "new-terminal", label: "New terminal", icon: Plus, run: () => newTerminal(rootId, serverId) }]);
+    return () => shell.more?.(null);
+  }, [shell, rootId, serverId]);
+  return serverId ? <ServerBody key={serverId} rootId={rootId} serverId={serverId} /> : null;
+}
+
+export function TabEnd({ item, source }: CanvasBodyProps) {
+  return source.at === "server" ? <ServerTools rootId={item.sessionId} serverId={source.serverId} /> : null;
 }

@@ -3,6 +3,7 @@ import { addonCallOf, addonTitle } from "@shared/addonNames";
 import { minuteAge } from "../../lib/duration";
 import type { Block } from "../../lib/session";
 import { useTitlesOf } from "../../lib/threadMentions";
+import { serverStep } from "../../lib/serverSteps";
 import { kindOf, sentenceName, toolPhraseParts, type ToolKind } from "../../lib/toolPhrase";
 import { inputOf, todoItems } from "../../lib/toolDetails";
 import { appThreadIds, appView, type AppView } from "../appTool";
@@ -33,6 +34,8 @@ export interface Action {
   opens: ActionOpens;
   /** The thread an app call names, when the object links to it. */
   threadId?: string;
+  /** The servers a step was for: each a link to its place beside the thread. */
+  on?: string[];
   /** The connector the call went through, for its mark in place of the icon. */
   connector?: string;
   /** A subagent call: the provider mark leads. */
@@ -130,6 +133,9 @@ function rowAction(block: Block, cwd: string | undefined, app: AppView | null, l
       ...(app.tally ? { tally: app.tally } : {}),
     };
   }
+
+  const step = serverStep(block, live ?? running);
+  if (step) return { ...base, glyph: step.glyph, object: step.object, title: step.title, on: step.on, opens: kind === "run" ? "command" : "details" };
 
   // A connector's call reads as the connector doing it: "Cosmic Admin  Build get".
   // The spinner says it is live, so the verb keeps no tense.

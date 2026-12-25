@@ -308,7 +308,8 @@ export class ServerToolCalls {
     const waitMs = (a.wait ?? TERMINAL_WAIT_S) * 1000
     if (a.do === 'open') {
       const server = pick(s.servers, 'server', a.server)
-      const t = await this.ask(by, 'servers.terminal.open', { serverId: server.id, cols: 120, rows: 32, ...(a.title ? { title: a.title } : {}) })
+      // no wider than a pane beside the chat can draw in letters he can read: a window that watches never sets the size
+      const t = await this.ask(by, 'servers.terminal.open', { serverId: server.id, cols: 80, rows: 32, ...(a.title ? { title: a.title } : {}) })
       const said = await this.screen(by, t, server.name, waitMs, a.lines)
       if (!a.text && !a.keys?.length) return `${t.id} is open; the owner can watch it.\n${said}`
       return `${t.id} is open; the owner can watch it.\n${await this.typeIn(by, t, server.name, a, waitMs)}`

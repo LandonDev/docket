@@ -58,8 +58,8 @@ export type CanvasSource =
   | { at: 'mail'; threadId: string; messageId: string; partId: string; name: string; contentType?: string; size?: number; from?: 'chat' }
   /** A Microsoft form (work-msforms.md): the job's row on `host` by Forms' own id. No file: the page is Microsoft's, opened on a Forms ticket. */
   | { at: 'msform'; host: HostId; workspaceId: string; formId: string; tenant: string }
-  /** A terminal on one of his servers (contract-servers.ts), kept by the Servers service: opened by `servers.terminal.open`, never by naming one here. */
-  | { at: 'server'; serverId: string; terminalId: string }
+  /** One of his servers (contract-servers.ts), as a thread's pane shows it: its terminals, its commands and its files, all kept by the Servers service. One tab a server. */
+  | { at: 'server'; serverId: string }
 
 export const CanvasSourceSchema = z.discriminatedUnion('at', [
   z.object({ at: z.literal('lifeos'), table: z.enum(['docs', 'sheets', 'outbox', 'calendarOps', 'projectDocs']), id: z.string().describe('Its LifeOS id.') }),
@@ -93,7 +93,7 @@ export const CanvasSourceSchema = z.discriminatedUnion('at', [
     formId: z.string().regex(/^[A-Za-z0-9_.-]{20,200}$/, "a Microsoft form's id").describe("Microsoft's id for the form, from msform_list."),
     tenant: z.string().regex(/^[a-z0-9-]{1,63}$/, 'a tenant')
   }),
-  z.object({ at: z.literal('server'), serverId: z.string().min(1).max(64), terminalId: z.string().min(1).max(64) })
+  z.object({ at: z.literal('server'), serverId: z.string().min(1).max(64) })
 ])
 
 /**

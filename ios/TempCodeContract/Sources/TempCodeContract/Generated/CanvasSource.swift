@@ -215,11 +215,9 @@ public struct MsformSource: Codable, Hashable, Sendable {
 
 public struct ServerSource: Codable, Hashable, Sendable {
     public let serverId: String
-    public let terminalId: String
 
-    public init(serverId: String, terminalId: String) {
+    public init(serverId: String) {
         self.serverId = serverId
-        self.terminalId = terminalId
     }
 }
 

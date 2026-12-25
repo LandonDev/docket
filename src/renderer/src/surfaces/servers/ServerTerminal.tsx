@@ -16,6 +16,7 @@ import { cellSize, terminalScrollbarWidth } from "../../lib/terminalLayout";
 import { FindField } from "../FindField";
 import { consoleScheme, terminalScheme } from "../TerminalView";
 import { FONT_SIZE, serverXterm } from "./serverXterm";
+import { watchSelection, type TerminalSelection } from "./terminalQuote";
 import "@xterm/xterm/css/xterm.css";
 
 /** A terminal nobody has looked at for this long lets its xterm go; its stream stays, and gives the screen back when it shows. */
@@ -60,6 +61,7 @@ export function ServerTerminal({
   label = "Terminal",
   onFocus,
   onType,
+  onSelect,
   after,
 }: {
   /** home, whose host answers for every server, those another computer reaches too */
@@ -75,6 +77,8 @@ export function ServerTerminal({
   onFocus?: () => void;
   /** hears his keys too, once they are on their way */
   onType?: (data: string | Uint8Array) => void;
+  /** the text he selected and where it stands; null once it is let go (terminalQuote.ts) */
+  onSelect?: (selection: TerminalSelection | null) => void;
   /** what can be done about one that ended: open it again, close it */
   after?: ReactNode;
 }) {
@@ -91,6 +95,10 @@ export function ServerTerminal({
   const findField = useRef<HTMLInputElement>(null);
   const termNow = useCallback(() => xterm.current?.term ?? null, []);
   const [link, setLink] = useState<string | null>(null);
+  const selected = useRef(onSelect);
+  useEffect(() => {
+    selected.current = onSelect;
+  });
   const [finding, setFinding] = useState(false);
   const heard = useRef(onType);
   useEffect(() => {
@@ -123,6 +131,7 @@ export function ServerTerminal({
     });
     const { term } = made;
     xterm.current = { term, blank: true };
+    const quote = watchSelection(term, el, selected);
     const fit = (): void => {
       const cell = cellSize(term);
       const width = el.clientWidth - terminalScrollbarWidth(term.options.overviewRuler);
@@ -172,6 +181,7 @@ export function ServerTerminal({
       observer.disconnect();
       window.removeEventListener(SCHEME_CHANGE_EVENT, scheme);
       taken();
+      quote();
       stream.hide(true);
       xterm.current = null;
       setFinding(false);
@@ -262,7 +272,7 @@ export function ServerTerminal({
 }
 
 /** Find over the terminal's corner: the screen under it keeps its size, so nothing on the server is told to redraw. */
-function TerminalFind({ find, field, onClose }: { find: () => Terminal | null; field: React.Ref<HTMLInputElement>; onClose: () => void }) {
+export function TerminalFind({ find, field, onClose }: { find: () => Terminal | null; field: React.Ref<HTMLInputElement>; onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [hit, setHit] = useState({ at: -1, count: 0 });
   // the hit is a selection made while the field has the focus: it is drawn as a console's

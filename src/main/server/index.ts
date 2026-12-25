@@ -3569,6 +3569,17 @@ export async function startServer(
   const videoSockets = new VideoSockets(videoRelay, remoteAuth)
   // Servers (servers/): his external machines, kept by a service of their own.
   const serverStreams = new ServerStreams(remoteAuth)
+  /** A server's tab in the pane of a job's thread; any other thread's window seats it by the thread's row alone. */
+  const seatServer = async (sessionId: string, serverId: string, title: string, behind: boolean): Promise<void> => {
+    const row = registry.get(registry.rootSessionOf(sessionId))
+    if (!work || !row || !carriesJob(row)) return
+    try {
+      const { canvasStoreOf } = await import('./work/canvas/store')
+      canvasStoreOf(work.ctx.db).open(row.id, { kind: 'terminal', source: { at: 'server', serverId }, title, behind })
+    } catch (err) {
+      console.log(`[servers] a server's tab did not open: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
   const serversHost = new ServersHost({
     env: environmentId,
     build: build.version,
@@ -3597,7 +3608,11 @@ export async function startServer(
       },
       wake: (id, line) => void (registry.get(id) && registry.deliverAgentReport(id, { agentId: 'servers', title: 'Servers', status: 'notice', text: line })),
       raise: (id, line) => needsNotifier.current?.needsYou(registry.rootSessionOf(id), line),
-      mark: (ids) => registry.refreshMeta(ids)
+      mark: (ids) => registry.refreshMeta(ids),
+      // The first use of a server puts its tab behind whatever he looks at beside a job's thread; one he closed stays closed.
+      used: (id, uses, nameOf) => {
+        for (const server of registry.serversUsed(id, uses)) void nameOf(server).then((name) => seatServer(id, server, name, true))
+      }
     },
     streams: serverStreams,
     judgeFile: (real, by) =>
@@ -7551,6 +7566,11 @@ export async function startServer(
             break
           case 'session.markUnread':
             registry.markUnread(req.params.sessionIds, true)
+            sendFrame({ id: req.id, ok: true, result: null })
+            break
+          case 'session.server':
+            registry.serversUsed(req.params.sessionId, [{ id: req.params.serverId, made: [] }])
+            await seatServer(req.params.sessionId, req.params.serverId, req.params.title, false)
             sendFrame({ id: req.id, ok: true, result: null })
             break
           // A master's run plan (runPlan/): reads for any key that reads; Start, a release and a go only as his press.

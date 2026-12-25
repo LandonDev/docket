@@ -83,6 +83,7 @@ import { passOf, passThread } from '@shared/batchPass'
 import { type AgentTitleOf, BUSY_LINE_MAX, busyLine, cutAtWord, itemTimes, notStartedLine, waitingOnLine, watchSubject } from '@shared/watch'
 import { headItem, runPhrase } from '@shared/runWords'
 import type { ThreadOutcome } from '@shared/work/threadRecord'
+import { usedAfter, type ServerUse } from '@shared/servers/used'
 import type { WorkingOn } from '@shared/work/working'
 import { blockedDetail, blockedWords } from '@shared/batchWords'
 import { accountSetupFix, classifyFailure, type GatewayRefusal, NO_META_KEY_MESSAGE, stopLimitOf, UNKNOWN_CAUSE } from './failureKind'
@@ -1255,6 +1256,23 @@ export class SessionRegistry {
       const next = this.store.markSessionUnread(id, explicit)
       if (next) this.notifyMeta(next, 'read')
     }
+  }
+
+  /**
+   * A thread used these servers (servers/used.ts): its row says so, and its root's, which draws them. Answers the ones
+   * that are new beside the root.
+   */
+  serversUsed(sessionId: string, uses: readonly ServerUse[]): string[] {
+    const root = this.rootSessionOf(sessionId)
+    const had = new Set((this.store.getSession(root)?.servers ?? []).map((u) => u.id))
+    for (const id of new Set([sessionId, root])) {
+      const prev = this.store.getSession(id)?.servers ?? []
+      const next = usedAfter(prev, id === sessionId ? uses : uses.map((u) => ({ id: u.id, made: [] })))
+      if (next === prev) continue
+      this.store.setSessionServers(id, next)
+      this.refreshOwnMeta([id])
+    }
+    return [...new Set(uses.map((u) => u.id))].filter((id) => !had.has(id))
   }
 
   private closed = false
