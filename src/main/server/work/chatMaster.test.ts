@@ -15,6 +15,7 @@ import { chatPinsItself, masterToolsDeferred, setOrchestrationRegistry } from '.
 import { SessionRegistry } from '../sessions'
 import { addLink, allLinks, ensureLinksRows } from './links/store'
 import { earlierStarts, marked, setLinkSource, type ScopeFacts } from './scope'
+import { movedClock } from '../testClock'
 
 // The in-process servers build from the SDK a Claude start loads (claudeSdk.ts).
 beforeAll(() => loadClaudeSdk())
@@ -98,7 +99,8 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true })
 })
 
-const settle = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const moveClock = movedClock()
+const settle = (ms = 30): Promise<void> => moveClock(ms)
 const folder = (name: string): string => {
   const path = join(root, name)
   mkdirSync(path, { recursive: true })

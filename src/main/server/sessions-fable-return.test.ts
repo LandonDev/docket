@@ -10,6 +10,7 @@ import { RESUME_NIGHT_MS } from '@shared/limitResume'
 import { openDb, Store } from './db'
 import { FABLE_FALLS_SEEDED, seedFableFalls } from './fableReturn'
 import { LIMIT_CONTINUE_DELAY_MS, SessionRegistry, type AccountRouter } from './sessions'
+import { movedClock } from './testClock'
 
 /** Back to Fable (shared/fableReturn.ts): a thread the fallback moved to Opus 5.6 goes back at its next turn start once
  *  Fable has room, once per reset; never one he moved, never one started on Opus, never inside a turn. */
@@ -45,7 +46,7 @@ vi.mock('./drivers', () => ({
 const opusGate: { held: Promise<void> | null; entered: Set<string> } = { held: null, entered: new Set() }
 const OPUS = 'claude-opus-5-6'
 const FABLE = 'claude-fable-5-2'
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const sleep = movedClock()
 const settle = () => sleep(LIMIT_CONTINUE_DELAY_MS + 200)
 
 let root: string

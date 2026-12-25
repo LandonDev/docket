@@ -22,6 +22,7 @@ import { CHILDREN_PREFIX, CrossHostAgents } from './crossHostAgents'
 import type { ThreadWaitResult } from '../../shared/contract-crosshost'
 import type { DriverCtx, DriverHandle } from './drivers/types'
 import type { AgentEvent } from '../../shared/events'
+import { movedClock } from './testClock'
 
 const emits = new Map<string, (e: AgentEvent) => void>()
 const sends = new Map<string, string[]>()
@@ -72,7 +73,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-const settle = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const moveClock = movedClock()
+const settle = (ms = 30): Promise<void> => moveClock(ms)
 const status = (id: string): string | undefined => store.getSession(id)?.status
 const emit = (id: string, e: AgentEvent): void => emits.get(id)!(e)
 const to = (id: string, s: 'idle' | 'watching' | 'running'): void => emit(id, { type: 'status', status: s })

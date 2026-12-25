@@ -20,6 +20,7 @@ import { SendStoodDown, SteerUncertain, type DriverCtx, type DriverHandle, type 
 import { wrapAsk, wrapSteer } from './notesPrompts'
 import { ORDER_HELD_PAUSED, ORDER_HELD_UNSTARTED } from '../../shared/batchWords'
 import type { SessionMeta, AgentEvent } from '../../shared/events'
+import { movedClock } from './testClock'
 
 /**
  * The master thread on a real registry with a fake claude driver
@@ -217,7 +218,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-const settle = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const moveClock = movedClock()
+const settle = (ms = 30): Promise<void> => moveClock(ms)
 const status = (id: string): string | undefined => store.getSession(id)?.status
 const emit = (id: string, e: AgentEvent): void => emits.get(id)!(e)
 const idle = (id: string): void => emit(id, { type: 'status', status: 'idle' })

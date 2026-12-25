@@ -16,6 +16,7 @@ import { AWAY_MECHANICS, AWAY_OFF, AWAY_ON, AWAY_QUESTION_REPLY } from './awayPr
 import { implementerSpawnPrompt, masterMechanicsFor, setOrchestrationRegistry } from './orchestration'
 import { setAppBridge } from './apptools'
 import { cancelMirrors } from './mirror'
+import { movedClock } from './testClock'
 
 /**
  * Away from computer, the registry's side (CLAUDE.md "Away from computer"):
@@ -117,7 +118,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 20))
+const moveClock = movedClock()
+const flush = (): Promise<void> => moveClock(20)
 const sent = (id: string): string[] => sends.get(id) ?? []
 const ctx = (id: string): Captured => ctxs.get(id)!
 

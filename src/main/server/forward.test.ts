@@ -20,6 +20,7 @@ import { addLink, allLinks, dropLink } from './work/links/store'
 import { setReadGate } from './fleet/keptJobs'
 import { gateFor } from './fleet/readGate.fixture'
 import { setLinkSource } from './work/scope'
+import { movedClock } from './testClock'
 
 /**
  * session.forward on a real registry with a fake driver: the send (a turn of
@@ -113,7 +114,8 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true })
 })
 
-const settle = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const moveClock = movedClock()
+const settle = (ms = 30): Promise<void> => moveClock(ms)
 const folder = (name: string): string => {
   const path = join(root, name)
   mkdirSync(path, { recursive: true })

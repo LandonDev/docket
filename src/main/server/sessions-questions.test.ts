@@ -15,6 +15,7 @@ import { ORDER_WAITS_ON_QUESTION } from '@shared/batchWords'
 import { cancelMirrors } from './mirror'
 import { Looks } from './looks'
 import { storeWorkspaceKeys } from './workspaceKeys'
+import { movedClock } from './testClock'
 
 /**
  * Question cards, the registry's side (docs/agents/away-from-computer.md
@@ -121,7 +122,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 20))
+const moveClock = movedClock()
+const flush = (): Promise<void> => moveClock(20)
 const sent = (id: string): string[] => sends.get(id) ?? []
 const ctx = (id: string): Captured => ctxs.get(id)!
 const rows = (id: string): AgentEvent[] => store.eventsAfter(id, 0).map((r) => r.event)

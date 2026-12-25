@@ -7,6 +7,7 @@ import { phaseLine, PROVIDER_WAIT_MS, SessionRegistry } from './sessions'
 import { FIRST_OUTPUT_GAVE_UP, FIRST_OUTPUT_SILENCE } from './drivers/silence'
 import type { DriverCtx } from './drivers/types'
 import type { AgentEvent } from '../../shared/events'
+import { movedClock } from './testClock'
 
 /**
  * What a turn says while it waits (plan S3): a phase event is the row's
@@ -75,7 +76,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-const settle = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const moveClock = movedClock()
+const settle = (ms = 30): Promise<void> => moveClock(ms)
 const emit = (id: string, e: AgentEvent): void => emits.get(id)!(e)
 const types = (id: string): string[] => registry.eventsAfter(id, 0).map((r) => r.event.type)
 async function live(): Promise<string> {

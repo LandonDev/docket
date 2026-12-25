@@ -22,6 +22,7 @@ import { NOTES_STREAK_STOP } from '@shared/notes'
 import { WORK_SETTING_KEY } from '@shared/work'
 import { cancelMirrors, threadDigest, writeThreadDigest } from './mirror'
 import { readFile } from 'node:fs/promises'
+import { movedClock } from './testClock'
 
 /** One controlled driver: every send is recorded, and the test drives
  *  the harness's events through the captured ctx. */
@@ -103,7 +104,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 20))
+const moveClock = movedClock()
+const flush = (): Promise<void> => moveClock(20)
 
 async function startThread(): Promise<string> {
   const s = await registry.create({ projectId: 'p1', threadType: 'implementation', provider: 'claude' })

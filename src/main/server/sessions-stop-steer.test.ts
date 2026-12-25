@@ -9,6 +9,7 @@ import type { DriverCtx, DriverHandle } from './drivers/types'
 import type { AgentEvent, SessionMeta } from '../../shared/events'
 import { DatabaseSync } from 'node:sqlite'
 import { Etas } from './eta/host'
+import { movedClock } from './testClock'
 
 /**
  * Stop with a steer waiting (lane B2): the harness drops the steer with the
@@ -86,7 +87,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-const settle = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const moveClock = movedClock()
+const settle = (ms = 30): Promise<void> => moveClock(ms)
 const emit = (id: string, e: AgentEvent): void => emits.get(id)!(e)
 const HIM = { kind: 'key', keyId: 'K', owner: true } as const
 const PERSON = { person: true }
@@ -372,7 +374,7 @@ describe('Stop and the queue', () => {
     receipt = new Promise((r) => (land = r))
     const stopping = registry.interrupt(id, PERSON)
     stoppedSettle(id)
-    await stopping
+    await Promise.all([stopping, settle(6_000)])
     expect(sends.get(id)).toHaveLength(2)
     land()
     await settle()
@@ -595,7 +597,7 @@ describe('Sol round 6', () => {
     const before = interrupts.get(id) ?? 0
     await registry.interrupt(id, PERSON)
     expect(interrupts.get(id) ?? 0).toBe(before)
-    await new Promise((r) => setTimeout(r, 3_800))
+    await settle(3_800)
     expect(interrupts.get(id)).toBe(before + 1)
   }, 10_000)
 })
@@ -668,7 +670,7 @@ describe('Sol round 7', () => {
     await settle()
     await registry.interrupt(id, PERSON)
     expect(interrupts.get(id) ?? 0).toBe(0)
-    await new Promise((r) => setTimeout(r, 3_800))
+    await settle(3_800)
     expect(interrupts.get(id)).toBe(1)
   }, 10_000)
 
@@ -720,7 +722,7 @@ describe('Sol round 8', () => {
     await settle()
     await registry.interrupt(id, PERSON)
     registry.queueAdd(id, 'second', { steer: true, by: HIM })
-    await new Promise((r) => setTimeout(r, 3_800))
+    await settle(3_800)
     stoppedSettle(id)
     await settle()
     emit(id, { type: 'status', status: 'idle' })
@@ -773,7 +775,9 @@ describe('R1: Stop and a steer, the seams', () => {
     await settle()
     expect(asked).toBe(1)
     const pressed = registry.interrupt(id, PERSON)
-    const done = await Promise.race([pressed.then(() => 'done'), new Promise((r) => setTimeout(() => r('held'), 4_000))])
+    let done = 'held'
+    void pressed.then(() => (done = 'done'))
+    await settle(4_000)
     expect(done).toBe('done')
     expect(interrupts.get(id)).toBe(1)
     stoppedSettle(id)

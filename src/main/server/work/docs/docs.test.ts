@@ -942,6 +942,8 @@ describe('a relayed socket whose frames are pushed', () => {
   it("pushes the service's frames to its window at once and in order, with no recv, and its close last", async () => {
     const { wss, url } = await echoServer()
     let now = 0
+    // the relay's own look for quiet sockets, every 5 s, is moved rather than waited for
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     const relay = createRelay({ now: () => now, idleMs: 60_000 })
     const outs: RelayOut[] = []
     const window = new AbortController()
@@ -955,7 +957,8 @@ describe('a relayed socket whose frames are pushed', () => {
     ])
     // Quiet for longer than the idle line: a pushed socket lives as long as its window's.
     now = 120_000
-    await new Promise((r) => setTimeout(r, 5_500))
+    await vi.advanceTimersByTimeAsync(15_000)
+    vi.useRealTimers()
     expect(relay.docs().has('d1')).toBe(true)
     relay.send(id, [Buffer.from('bye').toString('base64')])
     await expect.poll(() => outs.at(-1)?.closed).toEqual({ code: 4403, reason: 'stop' })
