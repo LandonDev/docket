@@ -377,7 +377,8 @@ export const STEPS: Step[] = [
     lane: 'cargo',
     capMs: 10 * 60_000,
     why: 'the Windows computer-use service (native/tc-computer-win): cargo test of its wire, door, steps and video wire on the box; runs only when its paths changed since --since (commitPathSkips)',
-    paths: ['native/tc-computer-win/**', 'scripts/computer-win-test.sh']
+    // Its tests read the shared wire fixtures too (tests/fixtures.rs).
+    paths: ['native/tc-computer-win/**', 'src/main/server/computer/fixtures/wire/**', 'scripts/computer-win-test.sh']
   },
   {
     name: 'sheet-typing',

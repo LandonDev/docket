@@ -707,7 +707,11 @@ own checkout has none.
 - **The gate step runs all of it.** Where a release follows, batch.ts gives the
   gate `--since release-N` (`releaseTagAt`: the tag the commit's own
   release.json names), so changed paths pull the publish tier in there. A gate
-  no release follows runs the commit tier as before.
+  no release follows runs the commit tier as before. With `--since`, computer-win
+  runs in that gate only when a path its tests read changed since the last
+  release (the crate, its Cargo.lock, the shared wire fixtures, its script), as
+  it already did in the release step. Unchanged, those are the files it passed
+  on. One thing moves with no commit: the host's own Rust, which no file pins.
 - **The record** (scripts/lib/gateRecord.ts, `<git-dir>/temp-code-gate/record.json`
   of the checkout the gate ran in): the commit, its tree, the SHA-256 of
   bun.lock, the rows that passed, and a digest of every file of `out/`. Every
