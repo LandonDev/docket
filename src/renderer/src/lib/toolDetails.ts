@@ -112,9 +112,11 @@ export const scalar = (v: unknown): string =>
         ? JSON.stringify(v)
         : String(v);
 
+export const namesThread = (key: string): boolean => /threadid|sessionid/i.test(key);
+
 /** A key that names a thread shows the thread's title in its place. */
 export function kvDisplay(key: string, value: unknown, titleOf: TitleOf): string {
-  if (/threadid|sessionid/i.test(key) && typeof value === "string") {
+  if (namesThread(key) && typeof value === "string") {
     const title = titleOf(value);
     if (title) return title;
   }

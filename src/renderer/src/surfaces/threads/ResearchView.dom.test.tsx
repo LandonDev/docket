@@ -8,7 +8,9 @@ const docs: Record<string, string> = {};
 vi.mock("../../hooks/usePlanFile", () => ({ usePlanFile: (path: string | null) => (path ? (docs[path] ?? null) : null) }));
 const metas: Record<string, { status?: string; title?: string; planPath?: string }> = {};
 const blocksOf: Record<string, unknown[]> = {};
+const wanted = vi.hoisted(() => [] as unknown[]);
 vi.mock("../../lib/tcserver/store", () => ({
+  useWanted: (ids: unknown[]) => void wanted.push(...ids),
   sessionStore: {
     subscribe: () => () => {},
     onMetaChange: () => () => {},
@@ -186,8 +188,10 @@ describe("the research view", () => {
     metas.a2 = { status: "paused", title: "Cache angle" };
     docs[REPORT] = "---\ntitle: Build speed\nstatus: draft\n---\n";
     const view = render(<ResearchView {...props(session())} />);
-    expect(document.querySelector("[data-detail]")?.textContent).toMatch(/^0 of 2 angles/);
     expect(screen.getByRole("button", { name: /Bundler angle/ }).textContent).toContain("Queued");
+    expect(document.querySelector("[data-detail]")?.textContent).toMatch(/^0 of 2 angles/);
+    // An angle archived since is asked for, so it still counts.
+    expect(wanted).toEqual(expect.arrayContaining(["a1", "a2"]));
     expect(screen.getByRole("button", { name: /Cache angle/ }).textContent).toContain("Paused");
     view.unmount();
     // Done, idle after its turn and failed are finished; a finished row says nothing, a failed one says so.

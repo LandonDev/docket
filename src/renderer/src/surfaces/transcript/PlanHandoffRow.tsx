@@ -4,6 +4,7 @@ import type { SessionStatus } from "@server/shared/events";
 import { Button } from "../../components/ui/button";
 import { StatusMark, type ThreadState } from "../../components/ui/status";
 import type { Block } from "../../lib/session";
+import { useWanted } from "../../lib/tcserver/store";
 import { useMetaById } from "../../lib/threads/agents";
 import { SelectSessionContext } from "../AgentMarkdown";
 import { TypeGlyph } from "../threads/TypeGlyph";
@@ -31,6 +32,7 @@ export function buildState(status: SessionStatus): ThreadState {
  */
 export function PlanHandoffRow({ block }: { block: Block }) {
   const handoff = block.planHandoff;
+  useWanted([handoff?.id]);
   const meta = useMetaById(handoff?.id ?? null);
   const onSelectSession = useContext(SelectSessionContext);
   if (!handoff) return null;

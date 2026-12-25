@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { PlaybookPageSchema } from './playbook/page'
 import { accountSchema } from './work/sectors'
+import { LIST_IDS_MAX } from './wireBudgets'
 import { M3aRequestSchemas } from './contract-m3a'
 import { FsGitRequestSchemas } from './contract-fsgit'
 import { CheckpointRequestSchemas } from './contract-checkpoint'
@@ -1150,6 +1151,9 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   // `scope: 'work'` Work's threads alone (the Work column's archived list).
   // A remote connection gets one page (`SessionPage` in wire.ts) and walks
   // the rest with `cursor`; a local one gets the whole array, as before.
+  // `ids` (a host that says `list.ids`): these threads, each with its tree and
+  // the masters above, archived or not, and nothing for one no list names; the
+  // other narrowings are not read then.
   z.object({
     id: z.string(),
     method: z.literal('session.list'),
@@ -1158,6 +1162,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
         archived: z.boolean().optional(),
         projectId: z.string().optional(),
         scope: z.literal('work').optional(),
+        ids: z.array(z.string()).max(LIST_IDS_MAX).optional(),
         cursor: z.string().optional()
       })
       .optional()

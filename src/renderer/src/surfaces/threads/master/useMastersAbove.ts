@@ -17,7 +17,7 @@ export function useMastersAbove(master: SessionMeta | null): boolean {
     const answered = () => {
       if (live) setAsked(missing);
     };
-    void sessionStore.ensureMeta(missing, host).then(answered, answered);
+    void sessionStore.named(missing, host).then(answered, answered);
     return () => {
       live = false;
     };

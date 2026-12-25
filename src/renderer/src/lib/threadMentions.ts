@@ -1,5 +1,5 @@
-import { useSyncExternalStore } from "react";
-import { sessionStore } from "./tcserver/store";
+import { useMemo, useSyncExternalStore } from "react";
+import { sessionStore, useWanted } from "./tcserver/store";
 
 /**
  * `@thread:<id>` tokens: a thread mentioned from the composer rides to
@@ -106,15 +106,17 @@ const subscribeMetas = (l: () => void): (() => void) => sessionStore.onMetaChang
 
 /** Titles for the threads a text mentions, re-rendering only when one of them changes. */
 export function useThreadTitles(text: string): TitleOf {
-  const ids = hasThreadMention(text) ? threadMentionsInText(text) : [];
-  const snapshot = () => ids.map((id) => `${id}=${storeTitleOf(id) ?? ""}`).join("|");
-  useSyncExternalStore(subscribeMetas, snapshot, snapshot);
-  return storeTitleOf;
+  return useTitlesOf(hasThreadMention(text) ? threadMentionsInText(text) : []);
 }
 
-/** Titles for a known set of thread ids, re-rendering only when one changes. */
-export function useTitlesOf(ids: string[]): TitleOf {
+/** `storeTitleOf` under a name of its own for each set of titles: what a compiled component keeps by the function it
+ *  was read with is read again when a title lands. */
+const titlesAt = (_titles: string): TitleOf => (id) => storeTitleOf(id);
+
+/** Titles for a known set of thread ids, re-rendering only when one changes; an archived thread's is asked for. */
+export function useTitlesOf(ids: readonly string[]): TitleOf {
+  useWanted(ids);
   const snapshot = () => ids.map((id) => `${id}=${storeTitleOf(id) ?? ""}`).join("|");
-  useSyncExternalStore(subscribeMetas, snapshot, snapshot);
-  return storeTitleOf;
+  const titles = useSyncExternalStore(subscribeMetas, snapshot, snapshot);
+  return useMemo(() => titlesAt(titles), [titles]);
 }

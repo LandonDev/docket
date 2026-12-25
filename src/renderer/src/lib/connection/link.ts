@@ -61,6 +61,8 @@ export type Link = {
   readonly connected: boolean;
   /** The wire profile the live socket opened with. */
   readonly profile: WireProfile;
+  /** What the live socket's host can do beyond the contract (`HOST_FEATURES`). */
+  readonly features?: readonly string[];
   /** Characters received over every socket this link has had; a catch-up paces by it. */
   readonly bytesIn?: number;
   request<T>(method: string, params?: unknown, options?: LinkRequestOptions): Promise<T>;
@@ -104,6 +106,10 @@ export class EnvLink implements Link {
 
   get profile(): WireProfile {
     return this.session?.profile ?? this.defaultProfile;
+  }
+
+  get features(): readonly string[] | undefined {
+    return this.session?.hello?.features;
   }
 
   get bytesIn(): number {

@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MadeRow } from "@shared/contract-resources-made";
 import { TooltipProvider } from "../../../components/ui/tooltip";
+import { sessionStore } from "../../../lib/tcserver/store";
 import type { FramePorts } from "../../ports";
 import { keepView, type Made } from "./model";
 import { Resources } from "./Resources";
@@ -69,6 +70,22 @@ const linesOf = (title: string) => {
   const item = screen.getByText(title).closest("button")!;
   return [...item.querySelectorAll("span.text-xs")].map((s) => s.textContent);
 };
+
+it("asks once for the masters its rows are housed under, which may be archived, and for none on a master's own face", () => {
+  const want = vi.spyOn(sessionStore, "want").mockImplementation(() => {});
+  const housed = (id: string, masterId: string) => made(id, "file", id, { house: { masterId, projectId: null, workspaceId: null } });
+  Object.assign(answer, { rows: [housed("6", "m1"), housed("7", "m1"), housed("8", "m2")] });
+  draw();
+  expect(want).not.toHaveBeenCalled();
+  cleanup();
+  render(
+    <TooltipProvider>
+      <Resources ports={{ getRoute: () => ({}) } as unknown as FramePorts} asks={[]} viewKey="test" houseOf={() => null} />
+    </TooltipProvider>,
+  );
+  expect(want.mock.calls).toEqual([[["m1", "m2"]]]);
+  want.mockRestore();
+});
 
 describe("the kind on every row and tile", () => {
   it("leads each list row's second line, wide and narrow", () => {

@@ -13,7 +13,9 @@ vi.mock("../../lib/projectPlan", () => ({
   pinProjectPlan: (...a: unknown[]) => pinProjectPlan(...(a as [])),
 }));
 const metas: Record<string, unknown> = {};
+const wanted = vi.hoisted(() => [] as unknown[]);
 vi.mock("../../lib/tcserver/store", () => ({
+  useWanted: (ids: unknown[]) => void wanted.push(...ids),
   sessionStore: {
     onMetaChange: () => () => {},
     metaOf: (id: string) => metas[id] ?? null,

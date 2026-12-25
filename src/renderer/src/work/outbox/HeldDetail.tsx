@@ -21,7 +21,7 @@ import { keyHint, modKey } from "../../lib/keys";
 import { shortcutFor } from "../../lib/settings";
 import { useLinkMay } from "../../lib/linkMay";
 import { nameInLine } from "../../lib/hostWords";
-import { storeTitleOf } from "../../lib/threadMentions";
+import { useTitlesOf, type TitleOf } from "../../lib/threadMentions";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { Facts } from "../../surfaces/settings/hosts/Facts";
 import { ActView } from "../acts/ActView";
@@ -106,14 +106,14 @@ export function useKeyVerbs(commands: RefObject<DetailCommands | null> | undefin
 }
 
 /** The thread an item came from, as its facts line says it: "from Nationals roster", "from the routine Morning sweep". */
-export function fromWords(item: Pick<HostItem, "sessionId" | "routineRunId">): { lead: string; title: string } | null {
-  const title = item.sessionId ? storeTitleOf(item.sessionId) : null;
+export function fromWords(item: Pick<HostItem, "sessionId" | "routineRunId">, titleOf: TitleOf): { lead: string; title: string } | null {
+  const title = item.sessionId ? titleOf(item.sessionId) : null;
   return title ? { lead: item.routineRunId ? "from the routine" : "from", title } : null;
 }
 
 /** Where, from what and when, over the act's name: the job's dot and name lead at every width. */
 export function DetailFacts({ item, job, when, onOpenSession, extra }: { item: HostItem; job: string; when: string; onOpenSession?: OpenSession; extra?: ReactNode }) {
-  const from = fromWords(item);
+  const from = fromWords(item, useTitlesOf(item.sessionId ? [item.sessionId] : []));
   const link =
     from && item.sessionId && onOpenSession ? (
       <span>

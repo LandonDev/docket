@@ -11,7 +11,7 @@ import { Textarea } from "../../../components/ui/textarea";
 import { dayShort } from "../../../lib/duration";
 import { modOrCtrl } from "../../../lib/keys";
 import { refusalWords } from "../../../lib/settingsHome";
-import { useSessionMetaValue } from "../../../lib/tcserver/store";
+import { useSessionMetaValue, useWanted } from "../../../lib/tcserver/store";
 import { lineRefusal, type Level, type LineEdit, type Pages } from "./ways";
 
 /** A line open in its dialog, or (with no line) a new one for a part. */
@@ -56,6 +56,7 @@ function LineForm({ levels, pages, editing, save, onClose, onOpenMessage }: Para
   const [pending, setPending] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const from = was?.line.from;
+  useWanted([from?.sessionId]);
   const thread = useSessionMetaValue(from?.sessionId, (meta) => meta.title);
 
   const refusal = lineRefusal(pages[level], text, was && was.level === level ? was.line.id : undefined);

@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyPrepDoc, type PrepPage } from "@shared/contract-work-prep";
 import type { ContextChip } from "@shared/work";
+import { sessionStore } from "../../lib/tcserver/store";
 import { openWorkView, workViewNow } from "../../lib/workSwitch";
 import type { WorkViewProps } from "../views/registry";
 
@@ -817,6 +818,14 @@ describe("Brief me", () => {
     expect(document.querySelector('[data-writing="The brief is being written"]')).toBeNull();
     await act(async () => fireEvent.click(head().getByRole("button", { name: "Brief me" })));
     expect(host.asked.find((a) => a.method === "work.prep.brief")!.params).toEqual({ workspaceId: "ws", eventId: "ev1", restart: true });
+  });
+
+  it("asks for its threads, so one archived since it ended stops holding the header", async () => {
+    const want = vi.spyOn(sessionStore, "want").mockImplementation(() => undefined);
+    host.page = facts({ rev: 2, state: "after", briefSessionId: "t-brief", followSessionId: "t-follow" });
+    await mount();
+    expect(want).toHaveBeenCalledWith(["t-brief", "t-follow"]);
+    want.mockRestore();
   });
 
   it("counts a thread that is starting as at work, and asks for no restart of one it does not hold", async () => {

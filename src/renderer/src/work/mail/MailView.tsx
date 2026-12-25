@@ -11,7 +11,7 @@ import { clampList, LIST_WIDTH, MailBones, readListWidth } from "./bones";
 import { mailClientFor, RevealMailbox, startNudge } from "./client";
 import { hostFacesFor, useMailOpened } from "./boxFaces";
 import { HostFacesScope } from "./face";
-import { tempcodeMailKit } from "./kit";
+import { useTempcodeMailKit } from "./kit";
 import { mailPaneOf, type ContextChip } from "@shared/work";
 import { CanvasSeat } from "../canvas/CanvasSeat";
 import { Mail as MailGlyph } from "../icons";
@@ -71,6 +71,7 @@ export const Kept = MailAddKept;
 export function View(props: WorkViewProps) {
   const { lifeos, env, sector } = props;
   const convex = lifeos.client;
+  const kit = useTempcodeMailKit();
   // His entering Mail may start the box's browser once for faces it has none of (boxFaces.ts).
   const faces = hostFacesFor(env, props.workspace.id, sector ?? null);
   useMailOpened(faces);
@@ -79,7 +80,7 @@ export function View(props: WorkViewProps) {
   return (
     <ConvexProvider client={convex}>
       <MailClientProvider client={mailClientFor(env, convex.url, sector ?? "all")}>
-        <MailKitProvider kit={tempcodeMailKit}>
+        <MailKitProvider kit={kit}>
           {/* A sender LifeOS holds no picture of may have one through Outlook on the box (boxFaces.ts). */}
           <HostFacesScope value={faces}>
             <KitWaits>

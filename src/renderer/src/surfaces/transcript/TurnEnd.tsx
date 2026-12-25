@@ -23,7 +23,7 @@ import { duration, minuteAge, sinceWords } from "../../lib/duration";
 import { threadStatus, withoutHostClock } from "../../lib/threadStripModel";
 import { useTurnState, type TurnSession } from "../turnState";
 import { usePaneVisible } from "../../hooks/paneVisibility";
-import { storeTitleOf, threadMentionsToTitles, useTitlesOf } from "../../lib/threadMentions";
+import { threadMentionsToTitles, useThreadTitles, useTitlesOf } from "../../lib/threadMentions";
 import { openWaitOf, waitIds } from "../agentSteps";
 import { awaitsUser, needsApproval, turnCopyText } from "../transcriptActivity";
 import { turnEndsStopped } from "../../lib/turnOutcome";
@@ -100,7 +100,8 @@ export function TurnEnd({
   // right under the turn, and comes back with its words and its hover actions once the thread is at rest.
   const busyUnder = isLast && settled && !stopped && !!turnState && isWatching(turnState);
   const closes = !draining && (stopped || pending || (settled && durationMs != null));
-  const output = settled && !pending ? threadMentionsToTitles(turnCopyText(turn.blocks), storeTitleOf) : "";
+  const reply = settled && !pending ? turnCopyText(turn.blocks) : "";
+  const output = threadMentionsToTitles(reply, useThreadTitles(reply));
   const sessionId = useTranscriptSession();
   // The whole reply as Copy takes it, sent on to another thread: its last message's row is the reference.
   const sendSource = useCallback((): ForwardSource | null => {

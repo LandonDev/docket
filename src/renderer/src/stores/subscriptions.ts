@@ -560,7 +560,7 @@ export function installProjectDraftWriter(): Teardown {
   sync();
   // The thread a cut first send made may be archived since, and in no live list: found, its record is cleared.
   for (const { id, environmentId, sending } of Object.values(projectDraftsStore.getState().records))
-    if (sending) void sessionStore.settledEnvironments().then(() => sessionStore.ensureMeta(id, environmentId)).then(sync, () => undefined);
+    if (sending) void sessionStore.settledEnvironments().then(() => sessionStore.named(id, environmentId)).then(sync, () => undefined);
   return teardownAll([sessionStore.subscribe(afterWrites(sync))]);
 }
 

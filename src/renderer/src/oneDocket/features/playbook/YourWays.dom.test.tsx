@@ -10,7 +10,7 @@ vi.mock("../../../lib/sounds", () => ({ playCue: () => {} }));
 vi.mock("../../../lib/workSwitch", () => ({ choose: () => {} }));
 vi.mock("../../frame/Frame", () => ({ canEscape: (event: KeyboardEvent) => event.key === "Escape" }));
 vi.mock("../../../lib/connection", () => ({ useEnvironments: () => [{ id: "box", name: "Box" }] }));
-vi.mock("../../../lib/tcserver/store", () => ({ sessionStore: { environmentOf: () => undefined }, useSessionMetaValue: () => undefined }));
+vi.mock("../../../lib/tcserver/store", () => ({ sessionStore: { environmentOf: () => undefined }, useWanted: () => {}, useSessionMetaValue: () => undefined }));
 vi.mock("./useWays", () => ({
   useWays: (_identity: unknown, tab: unknown) => {
     h.tabs.push(tab);

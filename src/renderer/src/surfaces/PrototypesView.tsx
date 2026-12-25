@@ -17,7 +17,7 @@ import { useLinkMay } from "../lib/linkMay";
 import { buildLook, loadProjectLooks, looksHeld, sendLookNotes, useLooksVersion } from "../lib/looks";
 import { usePageEscape } from "../lib/pageEscape";
 import { IS_MAC } from "../lib/platform";
-import { useSessionMetas } from "../lib/tcserver/store";
+import { useSessionMetas, useWanted } from "../lib/tcserver/store";
 import type { SessionMeta } from "../lib/tcserver/types";
 import { useWorkspaceCatalog } from "../lib/tcserver/workspaces";
 import { actionFailed } from "../lib/threadActionToast";
@@ -137,6 +137,8 @@ export function PrototypesView({
 
   const version = useLooksVersion();
   const rows = rowsOf(metas, archived, projectIds, version);
+  // Each row names the thread it came from.
+  useWanted(rows.map((row) => row.thread.masterId ?? row.thread.startedBy));
 
   const open = useCallback(
     (sessionId: string, lookId?: string) => {

@@ -9,7 +9,7 @@ import { WorkingMark } from "../../../components/ui/working-mark";
 import { cn } from "../../../lib/cn";
 import { copyText } from "../../../lib/clipboard";
 import { clockTime } from "../../../lib/duration";
-import { storeTitleOf, threadMentionsToTitles } from "../../../lib/threadMentions";
+import { threadMentionsToTitles, useThreadTitles } from "../../../lib/threadMentions";
 import { workOpenPort } from "../../../lib/workSwitch";
 import { AgentMarkdown } from "../../../surfaces/AgentMarkdown";
 import { LinksOutContext, SelectSessionContext } from "../../../surfaces/markdownContext";
@@ -193,7 +193,8 @@ export function Answer({
   const lastWords = blocks.findLastIndex((b) => b.kind === "words");
   const notSent = e.state === "failed" && !!onRetry;
   // What Copy takes: her words as she wrote them, a thread named by its title, as a thread's message copies.
-  const copy = threadMentionsToTitles(answerCopy(blocks), storeTitleOf);
+  const words = answerCopy(blocks);
+  const copy = threadMentionsToTitles(words, useThreadTitles(words));
   const tellable = e.state === "done" && blocks.length > 0;
   const [armed, intent] = useArmOnIntent();
   return (

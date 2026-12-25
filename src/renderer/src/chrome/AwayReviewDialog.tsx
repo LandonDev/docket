@@ -1,6 +1,6 @@
 import { ItemButton, ItemContent, ItemMedia, ItemTitle } from "../components/ui/item";
 import { useEnvironments } from "../lib/connection";
-import { useSessionMeta } from "../lib/tcserver/store";
+import { useSessionMeta, useWanted } from "../lib/tcserver/store";
 import { TypeGlyph } from "../surfaces/threads/TypeGlyph";
 import { decisionsLabel, type AwayDecidedThread } from "./awayReturnModel";
 import { HostGlyph } from "./HostGlyph";
@@ -34,6 +34,7 @@ export function AwayReviewDialog({ threads, onOpen, onClose }: Props) {
 }
 
 function AwayReviewRow({ thread, host, onOpen, onClose }: { thread: AwayDecidedThread; host: boolean } & Omit<Props, "threads">) {
+  useWanted([thread.sessionId]);
   const meta = useSessionMeta(thread.sessionId);
   const close = useModalClose();
   return (

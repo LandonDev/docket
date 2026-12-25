@@ -108,6 +108,8 @@ describe('the sister is hidden', () => {
     expect(registry.sisterOf(id)).toBe(master.id)
     expect(registry.list().map((s) => s.id)).not.toContain(id)
     expect(registry.list({ archived: undefined }).map((s) => s.id)).not.toContain(id)
+    expect(registry.list({ ids: [id] })).toEqual([])
+    expect(registry.list({ ids: [master.id] }).map((s) => s.id)).toEqual([master.id])
     expect(registry.list({ sisters: true }).map((s) => s.id)).toContain(id)
     expect(store.sessionsOfWorkspace(master.workspaceId!).map((s) => s.id)).not.toContain(id)
     expect((await appListThreads(registry, master, true)).map((t) => t.threadId)).not.toContain(id)

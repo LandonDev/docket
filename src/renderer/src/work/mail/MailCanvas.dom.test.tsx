@@ -57,7 +57,7 @@ vi.mock("work-kit/mail", async (original) => ({
   MailKitProvider: ({ children }: { children: unknown }) => children,
   useMailClient: () => ({ useComposeDoc: () => lifeos.doc, useMailAccounts: () => [] }),
 }));
-vi.mock("./kit", () => ({ tempcodeMailKit: {} }));
+vi.mock("./kit", () => ({ useTempcodeMailKit: () => ({}) }));
 vi.mock("./client", async (original) => ({ ...(await original<typeof import("./client")>()), mailClientFor: () => ({}) }));
 // The real store under the one hook this test answers: a mail's attachment opens in its canvas kind, and the PDF kind's module reads sessionStore.
 vi.mock("../../lib/tcserver/store", async (original) => ({ ...(await original<typeof import("../../lib/tcserver/store")>()), useSessionMeta: () => ({ workspaceId: "w1" }) }));

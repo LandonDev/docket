@@ -104,3 +104,7 @@ export const PUSH_EVENTS_COALESCE_MS = 33
  *  bytes: the deflate header and a flush cost more than they save on a
  *  one-line frame, and most status and queue frames are that small. */
 export const DEFLATE_THRESHOLD = 1 * KIB
+
+/** The most ids one `session.list { ids }` names (store.ts `askIds`): a window splits a longer list over more asks, so
+ *  no page of names holds the host for longer than this many families take. */
+export const LIST_IDS_MAX = 200

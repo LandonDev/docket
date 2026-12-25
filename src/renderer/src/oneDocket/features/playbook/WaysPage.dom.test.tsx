@@ -9,10 +9,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlaybookLine, PlaybookPage } from "@shared/playbook/page";
 import type { HostRead } from "../../../lib/connection/hostRead";
 
-const h = vi.hoisted(() => ({ titles: {} as Record<string, string>, toasts: [] as { line: string; undo?: () => void }[] }));
+const h = vi.hoisted(() => ({ titles: {} as Record<string, string>, wanted: [] as unknown[], toasts: [] as { line: string; undo?: () => void }[] }));
 vi.mock("../../../components/choice-select", async () => await import("../../../components/choice-select-body"));
 vi.mock("../../../lib/sounds", () => ({ playCue: () => {} }));
-vi.mock("../../../lib/tcserver/store", () => ({ useSessionMetaValue: (id: string | undefined) => (id ? h.titles[id] : undefined) }));
+vi.mock("../../../lib/tcserver/store", () => ({ useWanted: (ids: unknown[]) => void h.wanted.push(...ids), useSessionMetaValue: (id: string | undefined) => (id ? h.titles[id] : undefined) }));
 vi.mock("../../../components/ui/toaster", () => ({
   loadToast: async () => Object.assign((line: string, options?: { action?: { onClick: () => void } }) => void h.toasts.push({ line, undo: options?.action?.onClick }), { error: () => {} }),
 }));
@@ -81,6 +81,8 @@ describe("the list", () => {
     expect(rowOf("Show me the run plan first.").querySelector("[data-slot=item-description]")).toBeNull();
     expect(rowOf("Ask me nothing while I am away.").textContent).toContain("Masters only");
     expect(rowOf("Maps are proven on real trail data.").textContent).toContain("From Redraw the maps");
+    // The thread a line was kept from is asked for, since most are archived by now.
+    expect(h.wanted.filter(Boolean)).toEqual(expect.arrayContaining(Object.keys(h.titles)));
   });
 
   it("says a part is empty in one line", () => {

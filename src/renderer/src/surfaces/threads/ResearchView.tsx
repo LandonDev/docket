@@ -10,7 +10,7 @@ import { threadStatus } from "../../lib/threadStripModel";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { usePlanFile } from "../../hooks/usePlanFile";
 import type { Block, Session } from "../../lib/session";
-import { sessionStore } from "../../lib/tcserver/store";
+import { sessionStore, useWanted } from "../../lib/tcserver/store";
 import { subagentPort } from "../../lib/subagentPort";
 import type { SessionStatus } from "../../lib/tcserver/types";
 import { parseReport, type Report } from "../../lib/threads/planDoc";
@@ -119,6 +119,7 @@ export function ResearchView(props: ThreadViewProps) {
   // Angles: every spawned child, boarded or not, plus the root's own research.
   const agents = session.thread?.agents ?? NO_AGENTS;
   const angles = useMemo(() => mergeAngles(board, agents), [board, agents]);
+  useWanted(agents);
   const done = useAngleCount(agents, settled);
   const liveAngles = useAngleCount(agents, working);
 
