@@ -522,7 +522,7 @@ SplitShell `chatToggle={false}`.
   git.ts `addProjectWorktree`.
 - The new shape in view (`docs/agents/one-docket.md`): oneDocket/features/project/oneKind.ts (`readOneKind`,
   `putOneKind`, `useOneKind`), door.ts (`oneDoor`, `startThread`, `projectOf`, `flippedJob`, `startable`),
-  ProjectSheet.tsx; Sidebar.tsx `shapeRows` (`one:new`, `one:settings`); projects/store.ts `setSteps`;
+  ProjectSheet.tsx; Sidebar.tsx `starter`, `StartHere` (a heading's +), `shapeRows` (`one:new`, `one:settings`); projects/store.ts `setSteps`;
   surfaces/threads/master/StepList.tsx; WorkspacePolicy `projectName`, `subscribePlace`; WorkCrumb `project`.
 - drivers/claude.ts `withRepoInstructions`; work/oneKind.ts `repoInstructions`, `REPO_INSTRUCTION_FILES`,
   `REPO_INSTRUCTION_MAX`; budget `oneKind.standing`.

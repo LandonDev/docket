@@ -6,7 +6,7 @@ import { visibleByDefault } from "../activity/membership";
 import { useRowAction } from "../useRowAction";
 import { useRowKeys } from "../useRowKeys";
 import { OVERFLOW_FADE_Y_EDGE, useOverflowEdges } from "../../../hooks/useOverflowEdges";
-import { registry } from "../../../lib/connection";
+import { registry, useEnvironmentStatuses } from "../../../lib/connection";
 import { linkMay } from "../../../lib/linkMayCore";
 import { cn } from "../../../lib/cn";
 import { Region } from "../../../components/bones";
@@ -20,14 +20,15 @@ import { useLastSeen, useSeenFloor } from "../../../lib/sessionSeen";
 import { provisional } from "../../navigation/host";
 import { threadKey } from "../../navigation/routes";
 import type { FramePorts, Store, ThreadRef } from "../../ports";
+import type { ProjectList } from "@shared/work/workspaceProjects";
 import type { ActivitySnapshot, NeedTarget } from "../activity/activity";
 import type { ResultsSnapshot } from "../results/entry";
 import { dormant, scope, section as stateOf, type Item } from "./scope";
 import { applied, filer, type Band } from "../projects/filing";
 import { projectSide } from "../projects/side";
-import { listed as savedList, listed as listedProjects, useProjects } from "../projects/store";
+import { listed as savedList, useProjects } from "../projects/store";
 import { beginInProject } from "../projects/begin";
-import { startable, startThread, useDoorLabel } from "../project/door";
+import { doorWords, startable, startThread, useDoorLabel } from "../project/door";
 import { useOneKind } from "../project/oneKind";
 import { ProjectSheet } from "../project/ProjectSheet";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
@@ -81,6 +82,18 @@ function NewThread({ ports }: { ports: FramePorts }) {
     </Tip>
   );
 }
+
+/** Start a thread in one heading's project: at the heading's right end, beside its button and never inside it. */
+function StartHere({ place, start }: { place: string; start(): void }) {
+  const label = doorWords(place);
+  return (
+    <Tip label={label}>
+      <Button variant="ghost" size="icon-xs" className="local-start text-muted-foreground hover:text-foreground focus-visible:text-foreground" aria-label={label} onClick={start}>
+        <Plus className="size-3.5" />
+      </Button>
+    </Tip>
+  );
+}
 const absent = () => undefined;
 const noop = () => absent;
 // A project heading's menu never adds a repo: that stays with the tab.
@@ -127,6 +140,7 @@ export function Sidebar({ ports }: { ports: FramePorts }) {
       groups={view.groups}
       projects={view.projects}
       filed={view.filed}
+      list={list}
       ports={ports}
       activity={activity}
       selected={route.kind === "thread" ? threadKey(route.thread) : undefined}
@@ -139,6 +153,7 @@ function List({
   groups,
   projects,
   filed,
+  list,
   activity,
   ports,
   selected,
@@ -148,6 +163,8 @@ function List({
   projects: ReturnType<typeof scope>["projects"];
   /** The tab reads by project: each section's name, home repo and standing. */
   filed: ReturnType<typeof scope>["filed"];
+  /** The job's saved project list, applied or not. */
+  list: ProjectList | null | undefined;
   activity: ActivitySnapshot;
   ports: FramePorts;
   selected?: string;
@@ -185,7 +202,7 @@ function List({
     return () => observer.disconnect();
   }, []);
   const edges = useOverflowEdges<HTMLDivElement>("y", { content: true });
-  const keys = useRowKeys(container, "button:not(.local-section)", "section");
+  const keys = useRowKeys(container, "button:not(.local-section, .local-start)", "section");
   const hosts = new Map(activity.hosts.map((host) => [host.host, host]));
   // Include folded batches and later pages before applying the title filter.
   const listHosts = new Set<string>();
@@ -411,18 +428,27 @@ function List({
       ...(own.length ? [{ kind: "sep" } as MenuRow, ...own] : []),
     ];
   };
-  // A flipped workspace's project: the one door into it, and its sheet. The workspace's own section starts at the
-  // workspace. With the flip off the menu is today's.
-  const projectNamed = (name: string) => listedProjects(tab?.job?.key ?? "job:").list?.projects.find(each => each.id === name);
-  function shapeRows(name: string): MenuRow[] {
+  // Where a heading starts a thread: the workspace's own section at the workspace, else in its project or repo. None
+  // where no computer in reach can start one there. The heading's + and its menu's New thread both stand on this.
+  const statuses = useEnvironmentStatuses();
+  const rows = useSyncExternalStore(workspaceStore.subscribe, () => workspaceStore.getSnapshot().projects);
+  const workspaces = useSyncExternalStore(workspaceStore.subscribe, () => workspaceStore.getSnapshot().workspaces);
+  const projectNamed = (name: string) => filed && list?.projects.find(each => each.id === name);
+  function starter(name: string): (() => void) | undefined {
     const job = tab?.job;
-    if (!oneKind || !filed || !job) return [];
-    if (name === workspace) return [{ kind: "item", id: "one:new", label: "New thread", icon: Plus }];
-    const project = projectNamed(name);
-    if (!project) return [];
+    if (!job) return;
+    const repo = filed ? undefined : ports.identity.groups.get(name as WorkspaceGroup["key"]);
+    const place = projectNamed(name) || (repo?.kind === "code" ? repo : undefined);
+    if (!place && name !== workspace) return;
+    const reaches = (env: string) => statuses.get(env)?.transport === "open";
+    if (!startable(ports.identity, job, place, { list, projects: rows, workspaces, reaches })) return;
+    return () => { if (!startThread(ports.identity, job, place)) ports.newThread?.(); };
+  }
+  // A heading's own two rows: New thread, and a flipped workspace's project its sheet.
+  function shapeRows(name: string): MenuRow[] {
     return [
-      ...(startable(ports.identity, job, project) ? [{ kind: "item", id: "one:new", label: "New thread", icon: Plus } as MenuRow] : []),
-      { kind: "item", id: "one:settings", label: "Project settings…", icon: Settings },
+      ...(starter(name) ? [{ kind: "item", id: "one:new", label: "New thread", icon: Plus } as MenuRow] : []),
+      ...(oneKind && projectNamed(name) ? [{ kind: "item", id: "one:settings", label: "Project settings…", icon: Settings } as MenuRow] : []),
     ];
   }
   function options(place: Heading, origin: HTMLElement) {
@@ -437,11 +463,7 @@ function List({
   function pick(id: string, place?: Heading) {
     if (id === "finished") reveal(!showFinished);
     else if (place && id === "one:settings") setSheet(place.name);
-    else if (place && id === "one:new") {
-      const job = tab?.job;
-      const project = place.name === workspace ? undefined : projectNamed(place.name);
-      if (!job || !startThread(ports.identity, job, project)) ports.newThread?.();
-    }
+    else if (place && id === "one:new") starter(place.name)?.();
     else if (id.startsWith("folds:")) saveFolds(Object.fromEntries(names.map(name => [name, id.slice(6) as Fold])));
     else if (place && id.startsWith("fold:")) saveFolds({ [place.name]: id.slice(5) as Fold });
     else if (place && id.startsWith("place:")) {
@@ -519,8 +541,8 @@ function List({
     const others = masters.length ? rest.filter(item => !leads(item)) : rest;
     const repo = filed ? undefined : projects && ports.identity.groups.get(name as WorkspaceGroup["key"]);
     const mark = filed ? filed.get(name)?.home : repo;
-    // A project's heading has a menu wherever it has a fold; a repo's, wherever this computer may change it.
-    const place: Heading | undefined = repo || (filed && placed) ? { name, label: title, group: repo } : undefined;
+    // Every project's and repo's heading has a menu, where it has a row to hold.
+    const place: Heading | undefined = repo || filed ? { name, label: title, group: repo } : undefined;
     const limit = limits[name] ?? PAGE_SIZE;
     const paged = fold === "open" ? [...workOthers, ...masters, ...others] : fold === "running" ? workOthers : [];
     const holds = (item: Item) => threadKey(item.row.ref) === selected || ancestors.has(threadKey(item.row.ref));
@@ -536,6 +558,7 @@ function List({
     const unread = fold === "open" ? 0
       : rest.filter(item => item !== kept && item.unread).length + (fold === "closed" ? working.filter(item => item.unread).length : 0);
     const showing = fold === "open" || (fold === "running" && working.length + (kept ? 1 : 0) > 0);
+    const start = home ? undefined : starter(name);
     const drop = placed && sortable.toIndex === index && sortable.fromIndex !== null ? sortable.fromIndex - index : 0;
     sections.push(
       <section
@@ -545,50 +568,53 @@ function List({
         className={cn(placed && "relative", sortable.draggingId === name && "z-10 bg-sidebar")}
       >
         {headed && (
-          <ItemButton
-            className="local-toggle local-section"
-            aria-expanded={home || empty ? undefined : showing}
-            aria-description={empty ? "No threads yet. Press to start one." : placed && fold === "running" ? "Running only" : undefined}
-            aria-label={home && !count ? "Open " + title : undefined}
-            // A mouse drags a heading. A finger scrolls the list: its way to move a place is the heading's menu.
-            onPointerDown={placed ? event => { if (event.pointerType === "mouse") sortable.onItemPointerDown(name, event); } : undefined}
-            onClick={event => {
-              if (home) ports.navigate({ version: 2, kind: "chats", workspaceKey: home });
-              else if (!placed) setSearchFolds(old => ({ ...old, [name]: !old[name] }));
-              // A project with no threads yet: its press starts its first there.
-              else if (empty) { if (!event.detail || !sortable.consumeClick()) startIn(name); }
-              else if (!event.detail || !sortable.consumeClick()) saveFolds({ [name]: nextFold(fold, working.length > 0) });
-            }}
-            onContextMenu={place && (event => {
-              event.preventDefault();
-              event.stopPropagation();
-              options(place, event.currentTarget);
-            })}
-            onKeyDown={place && (event => {
-              if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-              event.preventDefault();
-              options(place, event.currentTarget);
-            })}
-          >
-            {mark ? <ProjectMark group={mark} /> : marked && <span aria-hidden className="size-5 shrink-0" />}
-            {count || empty ? (
-              <>
-                <span className="truncate font-semibold">{title}</span>
-                {/* A project with no threads yet is its name alone: no count to read, nothing to open. */}
-                {!empty && <span className="shrink-0 text-muted-foreground">{term ? `${count} of ${total}` : count}</span>}
-              </>
-            ) : (
-              <span className="text-muted-foreground">{home === "workChats" ? `No ${ONE_WORDS.chatsInLine}` : "No chats"}</span>
-            )}
-            {(unread > 0 || work > 0) && (
-              <span className="local-marks">
-                {/* The number with its word: beside the place's count and the working number, a bare one says nothing. */}
-                {unread > 0 && <span><span className="local-unread">{unread}</span> unread</span>}
-                {work > 0 && <Work count={work} />}
-              </span>
-            )}
-            {!home && !empty && <ChevronRight className={cn(DISCLOSURE_CHEVRON, showing && "rotate-90")} />}
-          </ItemButton>
+          <div className={cn("relative", !home && "local-starts")}>
+            <ItemButton
+              className="local-toggle local-section"
+              aria-expanded={home || empty ? undefined : showing}
+              aria-description={empty ? "No threads yet. Press to start one." : placed && fold === "running" ? "Running only" : undefined}
+              aria-label={home && !count ? "Open " + title : undefined}
+              // A mouse drags a heading. A finger scrolls the list: its way to move a place is the heading's menu.
+              onPointerDown={placed ? event => { if (event.pointerType === "mouse") sortable.onItemPointerDown(name, event); } : undefined}
+              onClick={event => {
+                if (home) ports.navigate({ version: 2, kind: "chats", workspaceKey: home });
+                else if (!placed) setSearchFolds(old => ({ ...old, [name]: !old[name] }));
+                // A project with no threads yet: its press starts its first there.
+                else if (empty) { if (!event.detail || !sortable.consumeClick()) startIn(name); }
+                else if (!event.detail || !sortable.consumeClick()) saveFolds({ [name]: nextFold(fold, working.length > 0) });
+              }}
+              onContextMenu={place && (event => {
+                event.preventDefault();
+                event.stopPropagation();
+                options(place, event.currentTarget);
+              })}
+              onKeyDown={place && (event => {
+                if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+                event.preventDefault();
+                options(place, event.currentTarget);
+              })}
+            >
+              {mark ? <ProjectMark group={mark} /> : marked && <span aria-hidden className="size-5 shrink-0" />}
+              {count || empty ? (
+                <>
+                  <span className="truncate font-semibold">{title}</span>
+                  {/* A project with no threads yet is its name alone: no count to read, nothing to open. */}
+                  {!empty && <span className="shrink-0 text-muted-foreground">{term ? `${count} of ${total}` : count}</span>}
+                </>
+              ) : (
+                <span className="text-muted-foreground">{home === "workChats" ? `No ${ONE_WORDS.chatsInLine}` : "No chats"}</span>
+              )}
+              {(unread > 0 || work > 0) && (
+                <span className="local-marks">
+                  {/* The number with its word: beside the place's count and the working number, a bare one says nothing. */}
+                  {unread > 0 && <span><span className="local-unread">{unread}</span> unread</span>}
+                  {work > 0 && <Work count={work} />}
+                </span>
+              )}
+              {!home && !empty && <ChevronRight className={cn(DISCLOSURE_CHEVRON, showing && "rotate-90")} />}
+            </ItemButton>
+            {start && <StartHere place={name === workspace && tab ? tab.label : title} start={start} />}
+          </div>
         )}
         {fold !== "closed" && pageWork.length > 0 && <div className="local-working">{pageWork.map((item) => line(item, title))}</div>}
         {pageMasters.length > 0 && <div className="local-masters">{pageMasters.map((item) => line(item, title))}</div>}

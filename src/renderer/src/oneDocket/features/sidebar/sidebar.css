@@ -28,6 +28,7 @@
 .local-activity .local-section > svg:last-child {
   width: 14px;
   height: 14px;
+  flex: none;
   margin-left: auto;
 }
 /* A heading's marks stand at its right edge, before the chevron: what is unread under a fold, then the threads at
@@ -57,6 +58,27 @@
   line-height: 16px;
   font-weight: 400;
   color: var(--muted-foreground);
+}
+/* A project's heading keeps a slot at its right end for the + beside it, whether or not a thread can start there now:
+   the name, the marks and the chevron never move for it. Its glyph stands under the one of Thread actions. */
+.local-activity .local-starts > .local-section {
+  padding-right: 32px;
+}
+.local-activity .local-start {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 4px;
+  margin-block: auto;
+}
+@media (pointer: coarse) {
+  .local-activity .local-starts > .local-section {
+    padding-right: 48px;
+  }
+  .local-activity .local-start {
+    width: 44px;
+    right: 0;
+  }
 }
 /* The group of what needs him has a heading and no fold: nothing hides it. */
 .local-activity .local-head {

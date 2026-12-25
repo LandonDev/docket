@@ -17,6 +17,8 @@ export default [
   { name: "atlas-closed", props: { scene: "atlas", folds: "closed" } },
   { name: "harbour", props: { scene: "harbour" } },
   { name: "kitchen", props: { scene: "kitchen" } },
+  // The + beside each heading: a long name with work, a folded project, one with no threads yet.
+  { name: "quay", props: { scene: "quay", folds: { "radio-log": "closed" } } },
   // Nothing applied yet: by repo, as before.
   { name: "unapplied", props: { scene: "unapplied" } },
 ];
