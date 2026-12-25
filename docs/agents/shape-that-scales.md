@@ -39,7 +39,7 @@ proof and the sizing rules; the pieces, by name:
   when its row does not settle it, and the expected-time look (`eta/host.ts`
   `outlookOf`) lists its own batch each time.
 - Checkpoints are the host's (src/main/server/checkpointTurns.ts): every
-  send refreshes the baseline (`CheckpointStore.ensure`: one `git diff`
+  send refreshes the baseline (`CheckpointStore.ensure`: one `git status`
   listing per send, none per path; a path that became dirty between turns
   is the person's, snapshotted, never claimed by the settle's sync, never
   undone, and shown only once a write tool edits it, when Undo restores
@@ -50,7 +50,9 @@ proof and the sizing rules; the pieces, by name:
   one does; one sent outside a repository says `outside`, and a repository made
   in that turn gives a sync nothing to claim; a file HEAD has not is removed
   only if it is `made`: known not to have been there at the send, whose `there`
-  names what git's list leaves out (checkpointSend.ts), and holding no file of
+  holds a number for each name git's list leaves out (checkpointNames.ts;
+  past `MAX_NAMES`, or with no whole answer from git in `ignoredAsk.ms`, none is
+  known and every new file is left), and holding no file of
   the person's, moved, else left and counted; one git never lists needs
   `CheckpointTurns.look` as well, before the tool's write, which Claude's hook
   alone waits for, `LOOK_MS` at most; what the person changed since the last

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CheckpointStore } from './checkpoint'
-import { gitDiffIndex, wholeStatus } from './gitops'
+import { gitDiffIndex, gitWholeIndex, wholeStatus } from './gitops'
 
 /**
  * A send whose git gave no whole answer knows nothing of what the person had changed. That used to read as "nothing
@@ -143,7 +143,7 @@ for (const [what, script] of Object.entries(BAD)) {
     it('the panels still read an empty list, not a failure', async () => {
       const t = setup()
       await t.without(script, () => expect(gitDiffIndex(t.repo)).resolves.toMatchObject({ files: [] }))
-      await t.without(script, () => expect(gitDiffIndex(t.repo, { whole: true })).rejects.toThrow())
+      await t.without(script, () => expect(gitWholeIndex(t.repo)).rejects.toThrow())
     })
   })
 }

@@ -104,13 +104,13 @@ async function cached<T>(cache: Map<string, CacheEntry<T>>, cwd: string, run: ()
 /** No shell; stdin stays separate from arguments for index-only hunk staging.
  *  Paths after `--` are literal, except in a call that carries the app
  *  folder's exclusion (its only other pathspec is `.`). */
-function run(cwd: string, args: string[], input?: string, extraEnv: Record<string, string> = {}): Promise<Buffer> {
+function run(cwd: string, args: string[], input?: string, extraEnv: Record<string, string> = {}, limits: { maxBuffer?: number; timeout?: number } = {}): Promise<Buffer> {
   return new Promise((resolveOutput, reject) => {
     void execFileChildBudgeted('git', ['--no-pager', '-C', rootPath(cwd), ...args], {
-      encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: 120_000,
+      encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: 120_000, ...limits,
       env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', ...(args.includes('--') && !args.includes(APP_DIR_PATHSPEC) ? { GIT_LITERAL_PATHSPECS: '1' } : {}), ...extraEnv }
     }, (error, stdout, stderr) => {
-      if (error) reject(new Error(stderr.toString().trim() || stdout.toString().trim() || error.message))
+      if (error) reject(Object.assign(new Error(stderr.toString().trim() || stdout.toString().trim() || error.message), { killed: error.killed }))
       else resolveOutput(stdout as Buffer)
     }).then((child) => {
       child.stdin?.on('error', () => { /* execFile reports early process exit. */ })
@@ -212,7 +212,7 @@ async function untrackedLineCount(path: string): Promise<number> {
  *  with its staged/unstaged split and status letter, the untracked list,
  *  the branch, its upstream and the ahead/behind counts — what took
  *  ls-files, three diffs, rev-parse, rev-list and symbolic-ref before. */
-interface StatusInfo { head: string | null; upstream: string | null; ab: { ahead: number; behind: number } | null; commit?: string; ignored: string[] }
+interface StatusInfo { head: string | null; upstream: string | null; ab: { ahead: number; behind: number } | null; commit?: string; ignored?: Buffer }
 /** One field of a whole `status --porcelain=v2 -z` answer: a header, a path no commit has, a change with its eight facts, a conflict with its ten. */
 const STATUS_FIELD = /^(?:# |[?!] [^]|1 (?:[^ ]+ ){7}[^]|u (?:[^ ]+ ){9}[^])/
 /** Throws unless `out` is all of a `status --porcelain=v2 -z --branch` answer: it opens with the branch, so an empty one
@@ -223,14 +223,35 @@ export function wholeStatus(out: string): string {
   }
   return out
 }
+/** What git may spend on naming the ignored files, and how long a checkout where it took more is not asked again. */
+export const ignoredAsk = { ms: 5_000, bytes: 16 * 1024 * 1024, restMs: 10 * 60_000 }
+const resting = new Map<string, number>()
+/** There are too many to name in this checkout: the next asks go without them. */
+export const restIgnored = (cwd: string): void => void resting.set(rootPath(cwd), Date.now() + ignoredAsk.restMs)
+/** A whole status with the ignored files' names, as git's own bytes. Undefined when git failed, was cut off or took too
+ *  long, which is never the same as no ignored files. */
+async function withIgnored(cwd: string, args: string[]): Promise<{ out: string; ignored: Buffer } | undefined> {
+  if ((resting.get(rootPath(cwd)) ?? 0) > Date.now()) return undefined
+  resting.delete(rootPath(cwd))
+  try {
+    const all = await run(cwd, args, undefined, {}, { timeout: ignoredAsk.ms, maxBuffer: ignoredAsk.bytes })
+    // git writes them last.
+    const at = all.indexOf('\0! ') + 1 || all.length
+    if (all.at(-1) !== 0) return undefined
+    return { out: wholeStatus(all.toString('utf8', 0, at)), ignored: all.subarray(at) }
+  } catch (error) {
+    if ((error as { killed?: boolean }).killed) restIgnored(cwd)
+    return undefined
+  }
+}
 async function status(cwd: string, files: Map<string, FileAcc>, statuses: Map<string, string>, whole = false, ignored = false): Promise<StatusInfo> {
-  const args = ['status', '--porcelain=v2', '-z', '--branch', '--no-renames', '--untracked-files=all', ...(ignored ? ['--ignored=matching'] : []), '--', APP_DIR_PATHSPEC]
-  const out = whole ? wholeStatus(await text(cwd, args)) : (await optional(cwd, args)) ?? ''
-  const info: StatusInfo = { head: null, upstream: null, ab: null, ignored: [] }
+  const args = (...more: string[]): string[] => ['status', '--porcelain=v2', '-z', '--branch', '--no-renames', '--untracked-files=all', ...more, '--', APP_DIR_PATHSPEC]
+  const named = ignored ? await withIgnored(cwd, args('--ignored=matching')) : undefined
+  const out = named?.out ?? (whole ? wholeStatus(await text(cwd, args())) : (await optional(cwd, args())) ?? '')
+  const info: StatusInfo = { head: null, upstream: null, ab: null, ignored: named?.ignored }
   for (const field of out.split('\0')) {
     if (field.startsWith('# branch.head ')) info.head = field.slice(14)
     else if (field.startsWith('# branch.oid ')) info.commit = field.slice(13)
-    else if (field.startsWith('! ')) info.ignored.push(field.slice(2))
     else if (field.startsWith('# branch.upstream ')) info.upstream = field.slice(18)
     else if (field.startsWith('# branch.ab ')) {
       const m = /^\+(\d+) -(\d+)$/.exec(field.slice(12))
@@ -247,21 +268,21 @@ async function status(cwd: string, files: Map<string, FileAcc>, statuses: Map<st
       statuses.set(rel, y === 'D' || (x === 'D' && y === '.') ? 'deleted' : x === 'A' || y === 'A' ? 'added' : 'modified')
     }
   }
+  return info
+}
+async function changes(cwd: string): Promise<{ files: Map<string, FileAcc>; statuses: Map<string, string>; info: StatusInfo }> {
+  const files = new Map<string, FileAcc>()
+  const statuses = new Map<string, string>()
+  const head = await optional(cwd, ['diff', '--no-ext-diff', '--numstat', '-z', 'HEAD', ...CHANGES])
+  if (head !== null) addNumstat(head, files)
+  else for (const base of [[], ['--cached']]) addNumstat((await optional(cwd, ['diff', '--no-ext-diff', '--numstat', '-z', ...base, ...CHANGES])) ?? '', files)
+  const info = await status(cwd, files, statuses)
   for (const [rel, acc] of files) {
     if (!acc.untracked || acc.additions) continue
     try {
       acc.additions = await untrackedLineCount(join(rootPath(cwd), rel))
     } catch { /* Unreadable untracked files still appear, with zero line counts. */ }
   }
-  return info
-}
-async function changes(cwd: string, whole = false, ignored = false): Promise<{ files: Map<string, FileAcc>; statuses: Map<string, string>; info: StatusInfo }> {
-  const files = new Map<string, FileAcc>()
-  const statuses = new Map<string, string>()
-  const head = await optional(cwd, ['diff', '--no-ext-diff', '--numstat', '-z', 'HEAD', ...CHANGES])
-  if (head !== null) addNumstat(head, files)
-  else for (const base of [[], ['--cached']]) addNumstat((await optional(cwd, ['diff', '--no-ext-diff', '--numstat', '-z', ...base, ...CHANGES])) ?? '', files)
-  const info = await status(cwd, files, statuses, whole, ignored)
   return { files, statuses, info }
 }
 export async function gitDiffStats(cwd: string): Promise<GitDiffStats> {
@@ -348,15 +369,22 @@ export async function saveIndexRefresh(cwd: string, beforeSwap?: () => Promise<v
     await unlink(`${temp}.lock`).catch(() => {})
   }
 }
-/** With `whole`, from the same status: the commit it was read at (`(initial)` for none) and, asked for with `ignored`, the
- *  ignored paths, a folder named once with a closing `/` where a rule names it: past thousands they cost git its time. */
-export type WholeIndex = GitDiffIndex & { commit: string; ignored: string[] }
-/** A git that fails reads as an empty checkout here, as the panels want it. `whole`: it throws instead, for a caller to
- *  whom "nothing changed" and "no answer" are not the same (checkpoint.ts); the status alone names every changed path. */
-export async function gitDiffIndex(cwd: string, options: { whole: true; ignored?: boolean }): Promise<WholeIndex>
-export async function gitDiffIndex(cwd: string, options?: { whole?: boolean }): Promise<GitDiffIndex>
-export async function gitDiffIndex(cwd: string, { whole = false, ignored = false }: { whole?: boolean; ignored?: boolean } = {}): Promise<GitDiffIndex> {
-  const { files, statuses, info } = await changes(cwd, whole, ignored)
+/** Every changed file, from one `git status` alone: the commit it was read at (`(initial)` for none), no line counts, and,
+ *  asked for, the `ignored` files as git writes them (checkpointNames.ts); undefined where git did not name them all. */
+export interface WholeIndex { files: GitChangedFile[]; commit: string; ignored?: Buffer }
+/** For a caller to whom "nothing changed" and "no answer" are not the same (checkpoint.ts): it throws where git fails. */
+export async function gitWholeIndex(cwd: string, { ignored = false } = {}): Promise<WholeIndex> {
+  const files = new Map<string, FileAcc>()
+  const statuses = new Map<string, string>()
+  const info = await status(cwd, files, statuses, true, ignored)
+  const root = rootPath(cwd)
+  const out = [...files].map(([relative, { staged, unstaged, untracked }]): GitChangedFile =>
+    ({ path: join(root, relative), relative, status: untracked ? 'untracked' : statuses.get(relative)!, additions: 0, deletions: 0, staged, unstaged: untracked || unstaged }))
+  return { files: out.sort((a, b) => (a.relative < b.relative ? -1 : a.relative > b.relative ? 1 : 0)), commit: info.commit ?? '', ignored: info.ignored }
+}
+/** A git that fails reads as an empty checkout here, as the panels want it. */
+export async function gitDiffIndex(cwd: string): Promise<GitDiffIndex> {
+  const { files, statuses, info } = await changes(cwd)
   const partly = [...files].filter(([, acc]) => acc.staged && acc.unstaged && !acc.untracked).map(([rel]) => rel)
   const sides = await sideCounts(cwd, partly)
   const out: GitChangedFile[] = []
@@ -375,7 +403,7 @@ export async function gitDiffIndex(cwd: string, { whole = false, ignored = false
   const counts = upstream ? info.ab ?? { ahead: 0, behind: 0 } : defaultRef ? await aheadBehind(cwd, defaultRef) : { ahead: 0, behind: 0 }
   const aheadOfDefault = defaultRef && defaultRef !== upstream ? (await aheadBehind(cwd, defaultRef)).ahead : counts.ahead
   const head = info.head && info.head !== '(detached)' ? info.head : await branch(cwd)
-  return { branch: head, files: out, additions: out.reduce((n, f) => n + f.additions, 0), deletions: out.reduce((n, f) => n + f.deletions, 0), remote, upstream, defaultBranch: defaultName, ...counts, aheadOfDefault, ...(whole ? { commit: info.commit ?? '', ignored: info.ignored } : {}) }
+  return { branch: head, files: out, additions: out.reduce((n, f) => n + f.additions, 0), deletions: out.reduce((n, f) => n + f.deletions, 0), remote, upstream, defaultBranch: defaultName, ...counts, aheadOfDefault }
 }
 /** A ref a caller named, never a flag nor a path. */
 export function gitRef(ref: string): string {

@@ -545,7 +545,7 @@ it("a folder is never removed, whoever made it: the agent's file is a folder of 
 })
 
 describe('where it is not known what was there at the message, no new file goes', () => {
-  interface Json { complete?: boolean; send?: { at: number; there?: string[] }; marks?: unknown; settled?: boolean }
+  interface Json { complete?: boolean; send?: { at: number; there?: number }; marks?: unknown; settled?: boolean }
   const doubts: Record<string, (json: Json) => void> = {
     'the list was cut': (json) => delete json.send!.there,
     'git gave no whole answer': (json) => void (json.complete = false),

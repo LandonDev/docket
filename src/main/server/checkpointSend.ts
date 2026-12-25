@@ -1,25 +1,20 @@
 import { createHash } from 'node:crypto'
+import { lstat as lstatCallback } from 'node:fs'
 import { lstat, readdir, readFile, realpath } from 'node:fs/promises'
 import { dirname, join, relative as relativePath, sep } from 'node:path'
 import type { GitChangedFile } from '@shared/contract-fsgit'
-import { APP_DIR } from './appDir'
 
 /**
  * What stood in a checkout at a send, for Undo's one rule: a file is removed only when it is known that it was not
- * there then. git's list names what was changed or new; the rest it leaves out by name is noted here (`namesLeftOut`),
+ * there then. git's list names what was changed or new; the rest it leaves out by name is noted too (checkpointNames.ts),
  * so that a file it lists as new at a turn's end can be told from one it had left out. A path that was not there may
  * still hold the person's file, moved, even one a tool made in the turn: so the file must be younger than the send as
  * well (where the disk says), or the agent's own, or hold bytes the commit of the send has. One moved by a copy is
  * young: so it must not have the size of an ignored file that is gone since either (`sizesOf`). checkpoint.ts `owners` puts the questions; every doubt reads as "it was there".
  */
 
-/** Past this many names nothing is known of the rest, so nothing is removed. */
-const MAX_NAMES = 20_000
 /** A plain folder has no git to name its files: past this many it is not walked to the end. */
 const MAX_WALK = 5_000
-
-/** One spelling for a disk that has several for one file. */
-const fold = (path: string): string => path.normalize('NFC').toLowerCase()
 
 /** git names a path from its repository's top; the project may be a folder below it. `''` at the top. */
 async function prefixOf(root: string): Promise<string> {
@@ -31,20 +26,16 @@ async function prefixOf(root: string): Promise<string> {
 }
 
 /** git's listing as the project names its files: git names them from the repository's top, and what is changed beside a
- *  project below it is none of the project's. An ignored folder that holds the project itself is `/`: all of it. */
-export async function inProject<T extends { files: GitChangedFile[]; ignored?: string[] }>(root: string, index: T): Promise<T> {
+ *  project below it, at `prefix`, is none of the project's. */
+export async function inProject<T extends { files: GitChangedFile[] }>(root: string, index: T): Promise<T & { prefix: string }> {
   const prefix = await prefixOf(root)
-  if (!prefix) return index
+  if (!prefix) return { ...index, prefix }
   const files = index.files.flatMap((file) => {
     const relative = file.relative.startsWith(prefix) ? file.relative.slice(prefix.length) : ''
     return relative ? [{ ...file, relative, path: join(root, relative) }] : []
   })
-  const ignored = index.ignored?.flatMap((name) => (prefix.startsWith(name) ? ['/'] : name.startsWith(prefix) ? [name.slice(prefix.length)] : []))
-  return { ...index, files, ...(ignored ? { ignored } : {}) }
+  return { ...index, files, prefix }
 }
-
-/** `names` of files we hold no bytes of (the ignored, a repository inside, folders with a closing `/`), or nothing past MAX_NAMES. */
-export const namesLeftOut = (names: readonly string[]): string[] | undefined => (names.length > MAX_NAMES ? undefined : [...names])
 
 /** Every file under a folder of no repository; undefined past MAX_WALK or where a folder does not answer. */
 export async function namesIn(root: string): Promise<string[] | undefined> {
@@ -65,34 +56,6 @@ export async function namesIn(root: string): Promise<string[] | undefined> {
     return names
   } catch {
     return undefined
-  }
-}
-
-const folded = new WeakMap<readonly string[], ReadonlySet<string>>()
-function foldedSet(names: readonly string[]): ReadonlySet<string> {
-  const set = folded.get(names) ?? new Set(names.map(fold))
-  folded.set(names, set)
-  return set
-}
-
-/** Whether a path is one of `names`, or below one that is a folder, or where no list of ours looks: the app's own
- *  folder, and a repository or a submodule inside this one. */
-export function leftOutBy(root: string, names: readonly string[]): (relative: string) => Promise<boolean> {
-  const has = (path: string): boolean => foldedSet(names).has(path)
-  const inner = new Map<string, Promise<boolean>>()
-  return async (relative) => {
-    const path = fold(relative)
-    if (has('/') || has(path) || has(`${path}/`)) return true
-    const parts = relative.split('/')
-    if (parts.includes(APP_DIR)) return true
-    for (let i = 1; i < parts.length; i++) {
-      const folder = parts.slice(0, i).join('/')
-      if (has(`${fold(folder)}/`)) return true
-      const git = join(root, folder, '.git')
-      if (!inner.has(git)) inner.set(git, lstat(git).then(() => true, (error: NodeJS.ErrnoException) => error.code !== 'ENOENT' && error.code !== 'ENOTDIR'))
-      if (await inner.get(git)) return true
-    }
-    return false
   }
 }
 
@@ -133,14 +96,23 @@ export const bornSince = (file: Seen, at: number): boolean => file.born >= at &&
 /** Whether the disk under `root` says when a file came to be. One that does not answers 0, or the last change. */
 export const keepsBirths = (root: string): Promise<boolean> => lstat(root).then((top) => top.birthtimeMs > 0 && top.birthtimeMs !== top.ctimeMs, () => false)
 
-/** Ignored files whose size a send notes. */
-const MAX_SIZED = 500
+/** Files whose size a send notes, and which: single ones, none that a compiler made. */
+export const MAX_SIZED = 500
+export const isSized = (name: string): boolean => !/(?:\/|\.(?:pyc|pyo|class|o|obj))$/.test(name)
 
-/** The sizes of the single files among `names`, of the first MAX_SIZED that no compiler made. An empty one has nothing to lose. */
+/** The sizes of the first MAX_SIZED of these. An empty file has nothing to lose. */
 export async function sizesOf(root: string, names: readonly string[]): Promise<Record<string, number>> {
-  const single = names.filter((name) => !/(?:\/|\.(?:pyc|pyo|class|o|obj))$/.test(name)).slice(0, MAX_SIZED)
-  const sizes = await Promise.all(single.map((name) => lstat(join(root, name)).then((meta) => (meta.isFile() ? meta.size : 0), () => 0)))
-  return Object.fromEntries(single.map((name, i) => [name, sizes[i]!] as const).filter(([, size]) => size))
+  const sizes: Record<string, number> = {}
+  const single = names.filter(isSized).slice(0, MAX_SIZED)
+  let left = single.length
+  // One promise for them all: one each costs the host's loop three times this.
+  if (left) await new Promise<void>((done) => {
+    for (const name of single) lstatCallback(join(root, name), (error, meta) => {
+      if (!error && meta.isFile() && meta.size) sizes[name] = meta.size
+      if (!--left) done()
+    })
+  })
+  return sizes
 }
 
 /** Whether anything about the file changed since `at`. */

@@ -17,9 +17,8 @@ vi.mock('./spawnBudget', async (importOriginal) => {
     }
   }
 })
-vi.mock('./gitops', () => ({
-  gitHeadFiles: async () => new Set(),
-  gitDiffIndex: async (root: string) => {
+vi.mock('./gitops', () => {
+  const list = async (root: string) => {
     git.diffs += 1
     // As long as git takes: a disk's clock may be some ms behind, and a file of the turn is younger than its message.
     for (const from = Date.now(); Date.now() - from < 10; );
@@ -32,9 +31,10 @@ vi.mock('./gitops', () => ({
       staged: false,
       unstaged: true
     }))
-    return { files, commit: '(initial)', ignored: [] }
+    return { files, commit: '(initial)', ignored: Buffer.alloc(0) }
   }
-}))
+  return { gitHeadFiles: async () => new Set(), gitDiffIndex: list, gitWholeIndex: list }
+})
 
 import { CheckpointStore } from './checkpoint'
 import { CheckpointTurns, FLUSH_MS } from './checkpointTurns'

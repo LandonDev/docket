@@ -89,14 +89,14 @@ describe('checkpoint store spawns', () => {
     for (let i = 0; i < 12; i++) writeFileSync(join(repo, `hand${i}.txt`), 'hand\n')
     writeFileSync(join(repo, 'a.txt'), 'hand edit\n')
     await store.ensure('s1', repo)
-    expect(spawned.gitops.filter((args) => args.includes('--numstat'))).toHaveLength(1)
+    expect(spawned.gitops.map((args) => args[3])).toEqual(['status'])
     expect(headLookups()).toHaveLength(1)
     expect(headLookups()[0].filter((a) => a.startsWith('hand') || a === 'a.txt')).toHaveLength(13)
     expect(spawned.args).toHaveLength(1)
     spawned.args.length = 0
     spawned.gitops.length = 0
     await store.ensure('s1', repo)
-    expect(spawned.gitops.filter((args) => args.includes('--numstat'))).toHaveLength(1)
+    expect(spawned.gitops.map((args) => args[3])).toEqual(['status'])
     expect(spawned.args).toEqual([])
     expect((await store.status('s1', repo)).files).toEqual([])
   })
@@ -161,7 +161,7 @@ describe('checkpoint store spawns', () => {
     expect(spawned.args.map((args) => args.find((a) => a === 'ls-files' || a === 'ls-tree'))).toEqual(['ls-files', 'ls-tree'])
     expect(spawned.args[1].filter((a) => a.startsWith('src/f'))).toHaveLength(30)
     // The settle's one diff reads the index the way ensure's did: the same children.
-    expect(spawned.gitops.filter((args) => args.includes('--numstat'))).toHaveLength(1)
+    expect(spawned.gitops.map((args) => args[3])).toEqual(['status'])
     expect(spawned.gitops.length).toBe(ensured.gitops)
     expect(ensured.own).toBe(0)
     expect((await store.status('s1', repo)).files).toHaveLength(32)

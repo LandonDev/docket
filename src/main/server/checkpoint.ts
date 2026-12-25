@@ -4,8 +4,9 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative as relativePath, resolve, sep } from 'node:path'
 import type { CheckpointFile, CheckpointStatus } from '@shared/contract-checkpoint'
 import type { GitChangedFile } from '@shared/contract-fsgit'
-import { blobAt, bornSince, changedAfter, inProject, keepsBirths, leftOutBy, markOf, namesIn, namesLeftOut, sameFile, sameMark, seenAt, sizesOf, type Seen } from './checkpointSend'
-import { gitDiffIndex, gitHeadFiles, type WholeIndex } from './gitops'
+import { leftOutBy, leftOutOf, readLeftOut, writeLeftOut, type LeftOut } from './checkpointNames'
+import { blobAt, bornSince, changedAfter, inProject, keepsBirths, markOf, namesIn, sameFile, sameMark, seenAt, sizesOf, type Seen } from './checkpointSend'
+import { gitDiffIndex, gitHeadFiles, gitWholeIndex, restIgnored, type WholeIndex } from './gitops'
 import { keepBeforeUndo, sweepUndoCopies, type UndoChange, type UndoHeld } from './undoCopies'
 
 /**
@@ -15,7 +16,7 @@ import { keepBeforeUndo, sweepUndoCopies, type UndoChange, type UndoHeld } from 
  * every path already dirty against HEAD (its bytes, or its absence) so the
  * user's own edits survive an undo; each later time it refreshes that
  * baseline with the paths that became dirty since and that no turn touched,
- * which is what the person did by hand between turns (one `git diff`
+ * which is what the person did by hand between turns (one `git status`
  * listing per send, a snapshot per new path, one write of the manifest).
  * A baseline path is never shown and never undone unless a turn's write
  * tool edits it, and then Undo restores the person's bytes. `record` marks
@@ -47,7 +48,8 @@ import { keepBeforeUndo, sweepUndoCopies, type UndoChange, type UndoHeld } from 
  * throws and changes nothing;
  * `keep` advances the baseline (one path) or drops the checkpoint (all).
  *
- * Layout: `<root>/<sessionId>/manifest.json` plus `files/<relative>` blobs.
+ * Layout: `<root>/<sessionId>/manifest.json` plus `files/<relative>` blobs,
+ * and `there`, the names git left out at the send (checkpointNames.ts).
  */
 
 /** Files whose bytes a baseline keeps, and touched paths Undo offers. Never how many paths a manifest knows. */
@@ -70,6 +72,8 @@ interface Manifest {
   made: Set<string>
   /** What the last send found; undefined until a send of a version that notes it. */
   send?: Send
+  /** The names its look found beside git's list; undefined when they are not known: then nothing is new for sure. */
+  there?: LeftOut
   /** Each path Undo may act on, as the last settle left it, or as the send after it found it (`markOf`). */
   marks: Map<string, string>
   /** A settle has marked them since the last send. */
@@ -80,8 +84,8 @@ interface Send {
   at: number
   /** HEAD then; undefined outside a repository, `(initial)` with no commit. */
   commit?: string
-  /** The paths there that git's list left out; undefined when not known. */
-  there?: string[]
+  /** How many names it wrote beside the manifest (checkpointNames.ts); undefined when they are not known. */
+  there?: number
   /** The size, by name, of each file whose bytes nobody holds: the ignored ones, not those in an ignored folder. */
   sizes: Record<string, number>
 }
@@ -154,7 +158,7 @@ export class CheckpointStore {
     return this.serialized(sessionId, async () => {
       const root = await projectRoot(cwd)
       const dir = this.sessionDir(sessionId)
-      const existing = await readManifest(dir)
+      const existing = await loadManifest(dir)
       if (existing && (await sameCwd(existing.cwd, cwd))) return this.refresh(sessionId, dir, root, existing)
       if (existing) await this.drop(sessionId)
       await mkdir(join(dir, 'files'), { recursive: true })
@@ -167,7 +171,7 @@ export class CheckpointStore {
    *  snapshot nor as touched became dirty between turns, by the person's
    *  hand. It is snapshotted as their baseline, so the settle's sync never
    *  claims it and Undo never removes it. What was there and git leaves out
-   *  is noted by name (`there`). With no whole list from git what the person
+   *  is noted too (`there`). With no whole list from git what the person
    *  changed is not known, and the manifest says so (`complete`, `outside`),
    *  over a restart too. */
   private async refresh(sessionId: string, dir: string, root: string, manifest: Manifest): Promise<void> {
@@ -180,11 +184,11 @@ export class CheckpointStore {
     await snapshotBaseline(dir, root, manifest, fresh)
     // A message into a live turn: the turn began at the earlier one, and what was there at either is the person's.
     const live = manifest.settled === false ? manifest.send : undefined
-    let there = index === undefined ? undefined : index ? leftOut(manifest, index, !live) : await namesIn(root)
-    if (live) there = there && live.there && [...new Set([...live.there, ...there.filter((name) => !manifest.touched.has(name))])]
+    const { there, single } = await leftOut(root, manifest, index, !!live)
     const skipped = [...manifest.files].filter(([, kind]) => kind === 'skipped').map(([relative]) => relative)
-    const sizes = { ...live?.sizes, ...(await sizesOf(root, [...skipped, ...(there ?? [])])) }
-    manifest.send = { at, commit: index?.commit, ...live, there, sizes }
+    const sizes = { ...live?.sizes, ...(await sizesOf(root, [...skipped, ...single])) }
+    const send: Send = { at, commit: index?.commit, ...live, sizes }
+    manifest.send = { ...send, there: there && (await writeLeftOut(dir, send.at, there)) }
     manifest.complete = index !== undefined
     if (index !== undefined) manifest.outside = index === null
     manifest.settled = false
@@ -288,7 +292,7 @@ export class CheckpointStore {
       candidates.filter((relative) => !manifest.tracked.has(relative)).slice(0, MAX_SNAPSHOT_FILES)
     )
     const touch = toucher(manifest)
-    const theirs = leftOutBy(root, manifest.send?.there ?? [])
+    const theirs = leftOutBy(root, manifest.there)
     for (const relative of candidates) {
       if (!(await fileDiffers(dir, root, manifest, relative, gitDirty, head))) continue
       if (head.has(relative)) {
@@ -398,7 +402,7 @@ export class CheckpointStore {
   }
 
   private async loadMatching(sessionId: string, cwd: string): Promise<Manifest | null> {
-    const manifest = await readManifest(this.sessionDir(sessionId))
+    const manifest = await loadManifest(this.sessionDir(sessionId))
     if (!manifest || !(await sameCwd(manifest.cwd, cwd))) return null
     return manifest
   }
@@ -654,7 +658,7 @@ function toucher(manifest: Manifest): (relative: string) => void {
  *  write, nor at the send, is `made`; a settle looks at the rest. */
 async function markTouched(root: string, manifest: Manifest, touched: readonly TouchedPath[]): Promise<boolean> {
   const touch = toucher(manifest)
-  const theirs = leftOutBy(root, manifest.send?.there ?? [])
+  const theirs = leftOutBy(root, manifest.there)
   let dirty = false
   for (const { relative, inHead, there } of touched) {
     if (!manifest.touched.has(relative)) {
@@ -667,7 +671,7 @@ async function markTouched(root: string, manifest: Manifest, touched: readonly T
     }
     if (manifest.files.has(relative) || manifest.made.has(relative) || manifest.marks.has(relative)) continue
     const absent = there === false || (there === undefined && inHead === false && !(await exists(join(root, relative))))
-    if (!absent || !manifest.send?.there || (await theirs(relative))) continue
+    if (!absent || !manifest.there || (await theirs(relative))) continue
     manifest.made.add(relative)
     dirty = true
   }
@@ -678,11 +682,20 @@ async function markTouched(root: string, manifest: Manifest, touched: readonly T
 const noCommitHas = (file: GitChangedFile): boolean => file.status === 'added' || (file.status === 'untracked' && !file.staged)
 
 /** What is there at a send that the baseline does not hold: the ignored, a repository inside, and, unless the turn is
- *  still open, a file of an earlier turn that nobody could say was the agent's. */
-function leftOut(manifest: Manifest, index: WholeIndex, settled: boolean): string[] | undefined {
-  const unsure = (file: GitChangedFile): boolean => settled && noCommitHas(file) && !manifest.files.has(file.relative) && !manifest.made.has(file.relative)
-  const names = index.files.filter((file) => file.relative.endsWith('/') || unsure(file)).map((file) => file.relative)
-  return namesLeftOut([...index.ignored, ...names])
+ *  still open (`live`), a file of an earlier turn that nobody could say was the agent's. */
+async function leftOut(root: string, manifest: Manifest, index: Listing | null | undefined, live: boolean): Promise<ReturnType<typeof leftOutOf>> {
+  const since = live ? { there: manifest.there, touched: manifest.touched } : undefined
+  if (index === null) {
+    const more = await namesIn(root)
+    return more ? leftOutOf({ more, live: since }) : { single: [] }
+  }
+  if (!index?.ignored) return { single: [] }
+  const unsure = (file: GitChangedFile): boolean => !live && noCommitHas(file) && !manifest.files.has(file.relative) && !manifest.made.has(file.relative)
+  const more = index.files.filter((file) => file.relative.endsWith('/') || unsure(file)).map((file) => file.relative)
+  const found = leftOutOf({ ignored: index.ignored, prefix: index.prefix, more, live: since })
+  // Not where only the names of a live turn's first message are missing.
+  if (!found.there && (!since || since.there)) restIgnored(root)
+  return found
 }
 
 /** What decides whose a file is, for one look at the checkout (`owners`). */
@@ -698,11 +711,16 @@ interface Owners {
  *  ignored files that are gone: for a list on screen, never for what Undo does. */
 async function owners(root: string, manifest: Manifest, commit: string | undefined, quick: boolean): Promise<Owners> {
   if (!manifest.send) return { isNew: async () => false, isMoved: async () => false }
-  const { at, commit: before, there: names, sizes } = manifest.send
-  const theirs = leftOutBy(root, names ?? [])
+  const { at, commit: before, sizes } = manifest.send
+  const theirs = leftOutBy(root, manifest.there)
   const births = await keepsBirths(root)
-  const gone = new Set<number>()
-  if (!quick) for (const [name, size] of Object.entries(sizes)) if (!manifest.made.has(name) && !(await present(join(root, name)))) gone.add(size)
+  // Whether an ignored file of that size is gone since: only those of the size are looked at.
+  const lost = async (size: number): Promise<boolean> => {
+    for (const name in sizes) if (sizes[name] === size && !manifest.made.has(name) && !(await present(join(root, name)))) return true
+    return false
+  }
+  const looked = new Map<number, Promise<boolean>>()
+  const gone = (size: number): Promise<boolean> | false => !quick && (looked.get(size) ?? looked.set(size, lost(size)).get(size)!)
   // The agent's own files as its last turn left them: one it moves is still its own.
   const own = new Set([...manifest.made].map((relative) => sameFile(manifest.marks.get(relative))))
   // What the send's commit holds, by path and by bytes; null when git does not say: a repository made anew has it not.
@@ -716,12 +734,12 @@ async function owners(root: string, manifest: Manifest, commit: string | undefin
   }
   return {
     async isNew(relative, there) {
-      if (!manifest.complete || !names || there === true || (await theirs(relative))) return false
+      if (!manifest.complete || !manifest.there || there === true || (await theirs(relative))) return false
       if (before !== commit && (await committed())?.paths.has(relative) !== false) return false
       const file = await seenAt(join(root, relative)).catch(() => undefined)
       if (!file) return file === null && there === false
       const was = there || file
-      if (gone.has(file.size) || gone.has(was.size)) return false
+      if ((await gone(file.size)) || (was.size !== file.size && (await gone(was.size)))) return false
       return (births ? bornSince(was, at) : there === false) || kept(was, relative)
     },
     async isMoved(relative) {
@@ -832,10 +850,11 @@ async function outsideRepository(root: string): Promise<boolean> {
 }
 
 /** Every changed file of the project, by its own names. Throws when git gave no whole answer. */
-const listing = async (root: string, ignored = false): Promise<WholeIndex> => inProject(root, await gitDiffIndex(root, { whole: true, ignored }))
+type Listing = WholeIndex & { prefix: string }
+const listing = async (root: string, ignored = false): Promise<Listing> => inProject(root, await gitWholeIndex(root, { ignored }))
 
 /** Every changed file of the checkout, null outside a repository. Throws when git gave no whole answer in one. */
-async function wholeIndex(root: string, ignored = false): Promise<WholeIndex | null> {
+async function wholeIndex(root: string, ignored = false): Promise<Listing | null> {
   return listing(root, ignored).catch(async (error: unknown) => {
     if (await outsideRepository(root)) return null
     throw error
@@ -948,6 +967,13 @@ function blobPath(dir: string, relative: string): string {
 }
 
 // ── manifest ─────────────────────────────────────────────────────────
+
+/** The manifest with the names its send found, for whoever asks more of it than what it has touched. */
+async function loadManifest(dir: string): Promise<Manifest | null> {
+  const manifest = await readManifest(dir)
+  if (manifest?.send?.there !== undefined) manifest.there = await readLeftOut(dir, manifest.send.at, manifest.send.there)
+  return manifest
+}
 
 async function readManifest(dir: string): Promise<Manifest | null> {
   const path = join(dir, 'manifest.json')
