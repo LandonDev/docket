@@ -157,7 +157,8 @@ Read the file a task touches before changing that subject.
   own updaters off (src/shared/agentApps.ts, `updatePlan`), launches held during an install
   (installGate.ts), afar (heldUpdate.ts), each thread's starting version (`sessions.app_version`), GPT-6.3 Astra,
   persistent mode, 6.2 (defaults unchanged), the request trace, codex's
-  metadata wait. docs/agents/provider-traffic.md (`docs/agents/provider-traffic.md`)
+  metadata wait, a server's refused sign-in (refusedSignIns.ts `takeRefused`, `countRefusals`, `signInRefused`, `signInTaken`,
+  setting `threads.refusedSignIns`). docs/agents/provider-traffic.md (`docs/agents/provider-traffic.md`)
 - **The app bridge** — scripts/app-mcp-bridge.mjs, the app tools of Codex, Muse and Antigravity, served in
   process over loopback HTTP (appMcpHttp.ts, `httpRefusal`; the child is Codex's and Muse's fallback,
   `TEMP_CODE_APP_TOOLS_STDIO=1`) with `ask_user_question` (`TEMP_CODE_ASK`); every `app.*` call carries the thread's own `appToken`, checked by

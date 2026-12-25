@@ -4,6 +4,7 @@ import { ownServerStrings, USER_SERVER_APPS, type OwnServerConfig, type UserServ
 import { fencedSession } from '@shared/work/ids'
 import type { WorkspaceWorkSettings } from '@shared/work'
 import { fencesServers, ONE_KIND_WITHHELD } from '@shared/work/oneKind'
+import { signInRefused, signInTaken } from './refusedSignIns'
 import { userServersAbsent, userServersHeldBackIn, userServersWhole } from './userServers'
 
 /**
@@ -256,6 +257,7 @@ export function noteOwnServers(app: UserServerApp, listed: unknown, fenced = fal
     if (typeof entry?.name !== 'string' || !his.has(entry.name)) continue
     const state = entry.status === 'connected' ? 'ready' : entry.status === 'needs-auth' ? 'sign-in' : entry.status === 'failed' ? 'failed' : null
     if (state) seen.set(entry.name, { ...seen.get(entry.name), [seat]: state })
+    if (state === 'ready' && app === 'claude') signInTaken(entry.name)
   }
 }
 
@@ -381,7 +383,8 @@ export function ownServerRows(job: WorkspaceMeta): OwnServerRow[] {
   }
   return [...rows]
     .map(([name, row]) => {
-      const asks = row.apps.filter((app) => seen.get(name)?.[app] === 'sign-in')
+      // Since a restart no thread may have heard from it yet: what was counted before stands (refusedSignIns.ts).
+      const asks = row.apps.filter((app) => (seen.get(name)?.[app] ?? (app === 'claude' && signInRefused(name) ? 'sign-in' : null)) === 'sign-in')
       const here = row.apps.includes('codex') && seen.get(name)?.['codex-here'] === 'sign-in'
       const signIn = asks.length ? (asks.length === row.apps.length ? ('all' as const) : asks[0]) : here ? ('codex-here' as const) : null
       // Under his hold no Codex thread is handed it: how it fared there says nothing.
