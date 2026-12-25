@@ -89,6 +89,7 @@ const KEY: Record<string, Words> = {
   make: ["Made", "Making"],
   rename: ["Renamed", "Renaming"],
   install: ["Installed", "Installing"],
+  uninstall: ["Took off", "Taking off"],
   replace: ["Replaced", "Replacing"],
   remove: ["Asked to remove", "Asking to remove"],
   passphrase: ["Asked for the passphrase of", "Asking for the passphrase of"],
@@ -141,9 +142,9 @@ function stepOf(block: Block, live: boolean): ServerStep | null {
     case "server_setup":
       return step(say(SETUP[act], SETUP.change), str(i.name) || str(i.server) || str(i.group) || str(i.host), { glyph: "tool" });
     case "server_key":
-      return step(say(KEY[act], KEY.list), act === "list" ? "the keys" : str(i.key) || str(i.name) || "a key", { on: act === "install" ? names(i.server) : [], glyph: "tool" });
+      return step(say(KEY[act], KEY.list), act === "list" ? "the keys" : str(i.key) || str(i.name) || "a key", { on: act === "install" || act === "uninstall" ? names(i.server) : [], glyph: "tool" });
     case "server_link":
-      return step(act === "remove" ? (live ? "Unlinking" : "Unlinked") : live ? "Linking" : "Linked", `${str(i.from)} to ${str(i.to)}`, { glyph: "tool" });
+      return step(act === "remove" ? (live ? "Unlinking" : "Unlinked") : act === "test" ? (live ? "Testing the link from" : "Tested the link from") : live ? "Linking" : "Linked", `${str(i.from)} to ${str(i.to)}`, { glyph: "tool" });
     default:
       return step(live ? "Listing" : "Listed", "the servers", { glyph: "list" });
   }

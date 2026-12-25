@@ -1,6 +1,7 @@
 import { homedir } from 'node:os'
 import { isAbsolute, resolve } from 'node:path'
 import {
+  PairAliasSchema,
   SERVERS_EDIT_MAX_BYTES,
   type RunOutput,
   type Server,
@@ -180,6 +181,7 @@ export class ServerToolCalls {
       if (whole)
         says.push(
           key ? `key "${s.keys.find((k) => k.id === key)?.name ?? '?'}"` : x.auth.by === 'password' ? (x.hasPassword ? 'password kept' : 'no password or key yet') : 'signs in by OpenSSH',
+          ...s.pairs.filter((p) => p.fromId === x.id).map((p) => `\`ssh ${p.alias}\` there signs in to ${s.servers.find((y) => y.id === p.toId)?.name ?? 'a server you may not use'}${p.state === 'ready' ? '' : ', but does not work now'}`),
           ...(x.facts?.os ? [`says it is "${oneLine(x.facts.os, 80)}"`] : []),
           x.id
         )
@@ -210,7 +212,8 @@ export class ServerToolCalls {
     const rows = [...new Map(a.on.flatMap((said) => serversOf(s, said)).map((x) => [x.id, x])).values()]
     const more = { command: a.command, ...(a.folder ? { folder: a.folder } : {}), ...(a.limit ? { timeoutMs: a.limit * 1000 } : {}) }
     const until = Date.now() + (a.wait ?? RUN_WAIT_S) * 1000
-    if (rows.length === 1) return this.follow(by, [await this.ask(by, 'servers.run', { serverId: rows[0].id, ...more })], s, until)
+    if (rows.length === 1) return this.follow(by, [await this.ask(by, 'servers.run', { serverId: rows[0].id, ...more, ...lentTo(s, a.lend) })], s, until)
+    if (a.lend) return no('A key is lent to a command on one server: run it on one.')
     // one call for each computer that reaches some of them: each has a service of its own
     const from = Map.groupBy(rows, (x) => x.reachFrom)
     const started: ServerRun[] = []
@@ -309,7 +312,7 @@ export class ServerToolCalls {
     if (a.do === 'open') {
       const server = pick(s.servers, 'server', a.server)
       // no wider than a pane beside the chat can draw in letters he can read: a window that watches never sets the size
-      const t = await this.ask(by, 'servers.terminal.open', { serverId: server.id, cols: 80, rows: 32, ...(a.title ? { title: a.title } : {}) })
+      const t = await this.ask(by, 'servers.terminal.open', { serverId: server.id, cols: 80, rows: 32, ...(a.title ? { title: a.title } : {}), ...lentTo(s, a.lend) })
       const said = await this.screen(by, t, server.name, waitMs, a.lines)
       if (!a.text && !a.keys?.length) return `${t.id} is open; the owner can watch it.\n${said}`
       return `${t.id} is open; the owner can watch it.\n${await this.typeIn(by, t, server.name, a, waitMs)}`
@@ -597,6 +600,11 @@ export class ServerToolCalls {
         await this.ask(by, 'servers.keys.install', { id: k.id, serverId: x.id, use: a.use ?? true })
         return `${k.name} is on ${x.name}, proved by a sign-in with it alone${a.use === false ? '' : '; Docket signs in with it from now on'}.`
       }
+      case 'uninstall': {
+        const [k, x] = [key(), pick(s.servers, 'server', a.server)]
+        await this.ask(by, 'servers.keys.uninstall', { id: k.id, serverId: x.id })
+        return `${k.name} is off ${x.name}. Docket signs in there another way, which it tried first.`
+      }
       case 'replace': {
         const r = await this.ask(by, 'servers.keys.replace', { id: key().id })
         return `${r.key.name} is ${r.key.fingerprint} now.\n${r.places.map((p) => `- ${on(p.serverId)}: ${p.ok ? 'the new one works and the old one is off' : `keeps the old one: ${oneLine(p.error ?? '')}`}`).join('\n')}`
@@ -614,15 +622,23 @@ export class ServerToolCalls {
     const s = await this.state(by)
     const [from, to] = [pick(s.servers, 'server', a.from), pick(s.servers, 'server', a.to)]
     if (a.do === 'add') {
-      const p = await this.ask(by, 'servers.pairs.add', { fromId: from.id, toId: to.id, mode: a.keep ? 'lasting' : 'lend', ...(a.alias ? { alias: a.alias } : {}) })
-      return p.state === 'failed' ? no(`The link was not made: ${oneLine(p.error ?? 'no reason given')}`) : `On ${from.name}, \`ssh ${p.alias}\` signs in to ${to.name}${a.keep ? ', with a key of its own' : ', while a session of Docket’s is open'}.`
+      const { alias, host, port, onlyFrom, command } = a
+      if (alias !== undefined && !PairAliasSchema.safeParse(alias).success) return no('An `alias` is small letters, digits and dashes.')
+      const p = await this.ask(by, 'servers.pairs.add', { fromId: from.id, toId: to.id, ...Object.fromEntries(Object.entries({ alias, host, port, onlyFrom, command }).filter(([, v]) => v !== undefined)) })
+      return `On ${from.name}, \`ssh ${p.alias}\` signs in to ${to.name}, with a key of its own${p.onlyFrom ? `, from ${p.onlyFrom} alone` : ''}${p.command ? `, and runs one command: ${oneLine(p.command, 200)}` : ''}. It was tried and works.`
     }
-    const pairs = s.pairs.filter((p) => p.fromId === from.id && p.toId === to.id)
-    if (!pairs.length) return no(`${from.name} has no link to ${to.name}.`)
+    const pairs = s.pairs.filter((p) => p.fromId === from.id && p.toId === to.id && (!a.alias || p.alias === a.alias))
+    if (!pairs.length) return no(`${from.name} has no link to ${to.name}${a.alias ? ` called ${oneLine(a.alias, 63)}` : ''}.`)
+    if (a.do === 'test') {
+      const tried = await Promise.all(pairs.map((p) => this.ask(by, 'servers.pairs.test', { id: p.id })))
+      return tried.map((p) => `\`ssh ${p.alias}\` on ${from.name}: ${p.state === 'ready' ? 'it works' : oneLine(p.error ?? 'it does not work', 300)}`).join('\n')
+    }
     for (const p of pairs) await this.ask(by, 'servers.pairs.remove', { id: p.id })
-    return `${from.name} no longer signs in to ${to.name}.`
+    return `${from.name} no longer signs in to ${to.name}: the key is off both.`
   }
 }
+/** The servers whose keys a command or a terminal is lent. */
+const lentTo = (s: ServersState, said: readonly string[] | undefined): { lend?: string[] } => (said ? { lend: said.map((x) => pick(s.servers, 'server', x).id) } : {})
 
 /** One name of `on`: a server, or every server of a group that this thread may use. */
 function serversOf(s: ServersState, said: string): Server[] {
@@ -648,6 +664,7 @@ function copyWord(t: ServerTransfer): string {
   const done = `${size(t.bytes)}${t.totalBytes && t.totalBytes !== t.bytes ? ` of ${size(t.totalBytes)}` : ''}, ${t.files}${t.totalFiles && t.totalFiles !== t.files ? ` of ${t.totalFiles}` : ''} files`
   const speed = t.bytesPerSecond ? `, ${size(t.bytesPerSecond)}/s` : ''
   const why = t.error ? `: ${oneLine(t.error, 300)}` : ''
+  const through = t.route === 'through' && t.routeWhy ? ` Through Docket, for ${oneLine(t.routeWhy, 300)}` : ''
   if (t.state === 'clash') return `${t.id} stopped: taken there already: ${oneLine(t.clashes.join(', '), 500)}. Go on with do "answer" and clash replace, skip or both.`
-  return `${t.id} ${t.state === 'done' ? 'is done' : t.state}: ${done}${t.state === 'running' ? speed : ''}${why}.`
+  return `${t.id} ${t.state === 'done' ? 'is done' : t.state}: ${done}${t.state === 'running' ? speed : ''}${why}.${through}`
 }

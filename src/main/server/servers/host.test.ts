@@ -315,9 +315,18 @@ describe('a server another computer reaches', () => {
     expect(mac.woke).toEqual([expect.stringMatching(/^m1: The owner refused "uptime" on web-1/)])
   })
 
+  it('asks no older service for what came with the links: it would lend nothing, and not say so', async () => {
+    const had = box.fake.welcome()
+    box.fake.welcome = () => ({ ...had, features: had.features.filter((f) => f !== 'links') })
+    await me(box, 'servers.service.restart', {}).catch(() => {})
+    await expect(me(box, 'servers.terminal.open', { serverId: 'server_a', cols: 80, rows: 24, lend: ['server_c'] })).rejects.toThrow(/^servers\/service-old/)
+    await expect(me(box, 'servers.pairs.add', { fromId: 'server_a', toId: 'server_c' })).rejects.toThrow(/^servers\/service-old/)
+    expect(await me(box, 'servers.terminal.open', { serverId: 'server_a', cols: 80, rows: 24 })).toMatchObject({ state: 'open' })
+  })
+
   it('refuses in words what spans two computers', async () => {
     const id = await onMac('free')
-    await expect(me(box, 'servers.pairs.add', { fromId: id, toId: 'server_a', mode: 'lend' })).rejects.toThrow('reached from different computers')
+    await expect(me(box, 'servers.pairs.add', { fromId: id, toId: 'server_a' })).rejects.toThrow('reached from different computers')
     await expect(me(box, 'servers.save', { id, patch: { via: 'server_a' } })).rejects.toThrow('reached from the same computer')
     // a file of another computer is for his own desktop, or a thread that runs there
     const mine = { from: [{ at: 'computer' as const, env: MAC, file: '/x' }], to: { at: 'server' as const, serverId: 'server_c', file: '~' } }

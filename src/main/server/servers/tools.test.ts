@@ -174,6 +174,27 @@ describe('over the fake', () => {
     expect(await call('server_setup', { do: 'add', name: 'app-2', host: '192.0.2.5', user: 'deploy', group: 'Free' })).toMatch(/^Added app-2.*Its group: Waiting for the owner/)
   })
 
+  it('links two servers when it may use both, tries the link, and takes it off; lends a key to one command', async () => {
+    await him('servers.access.set', { of: { at: 'server', id: 'server_a' }, access: 'free' })
+    expect(await call('server_link', { do: 'add', from: 'staging', to: 'db-1' })).toMatch(/^ERROR There is no server db-1/)
+    expect(await call('server_link', { do: 'add', from: 'staging', to: 'web-1', alias: 'Web 1' })).toMatch(/^ERROR An `alias` is small letters/)
+    expect(await call('server_link', { do: 'add', from: 'staging', to: 'web-1', onlyFrom: true, command: 'uptime' })).toBe('On staging, `ssh web-1` signs in to web-1, with a key of its own, from 198.51.100.7 alone, and runs one command: uptime. It was tried and works.')
+    expect(await call('server_list', { query: 'staging' })).toContain('`ssh web-1` there signs in to web-1')
+    expect(await call('server_link', { do: 'test', from: 'staging', to: 'web-1' })).toBe('`ssh web-1` on staging: it works')
+    expect(await call('server_link', { do: 'remove', from: 'staging', to: 'web-1', alias: 'other' })).toBe('ERROR staging has no link to web-1 called other.')
+    expect(await call('server_link', { do: 'remove', from: 'staging', to: 'web-1' })).toBe('staging no longer signs in to web-1: the key is off both.')
+    expect(fake.state().pairs).toEqual([])
+
+    expect(await call('server_run', { on: ['staging'], command: 'echo hi', lend: ['web-1'] })).toMatch(/^staging: exit code 0/)
+    expect(fake.state().runs.at(-1)).toMatchObject({ lends: ['server_a'] })
+    expect(await call('server_run', { on: ['staging', 'web-1'], command: 'echo hi', lend: ['web-1'] })).toMatch(/^ERROR A key is lent to a command on one server/)
+    // the right on both: what is Free alone runs, and with one on Ask it waits
+    await him('servers.access.set', { of: { at: 'server', id: 'server_a' }, access: 'ask' })
+    expect(await call('server_terminal', { do: 'open', server: 'staging', lend: ['web-1'] })).toMatch(/^Waiting for the owner .*web-1 \(root@203\.0\.113\.10\) while it is open/)
+    expect(await call('server_link', { do: 'add', from: 'staging', to: 'web-1' })).toMatch(/^Waiting for the owner .*for good/)
+    expect(await call('server_key', { do: 'uninstall', key: 'Docket', server: 'staging' })).toBe('ERROR This key is the only way in to staging. Give it another key or a password first.')
+  })
+
   it('works on files: list, read by lines, make, edit once, and refuses one that someone else changed', async () => {
     const f = { server: 'staging' }
     const made = await call('server_files', { ...f, do: 'write', at: '/etc/app.conf', text: 'port = 80\nhost = a\nport2 = 80\n' })

@@ -117,6 +117,9 @@ interface Far extends FarView {
 
 type FileOf = Omit<FileAsk, 'push' | 'ask'>
 const askOf = ({ push: _push, ask: _ask, ...of }: FileAsk): FileOf => of
+/** What came with the links between servers (shared/servers/service.ts `links`). */
+const LINKS: ReadonlySet<ServersMethod> = new Set(['servers.pairs.add', 'servers.pairs.test', 'servers.pairs.remove', 'servers.keys.uninstall'])
+
 /** The service is told why; what a computer that is away cannot give is asked for again. */
 function refuseFile(stream: ServerStream, err: unknown): void {
   const e = asServersError(err)
@@ -297,6 +300,8 @@ export class ServersHost {
 
   private async ask<M extends ServersMethod>(method: M, params: ServersParams<M>, by: ServerActor, signal?: AbortSignal): Promise<ServiceAnswer<M>> {
     const c = await this.link.need()
+    // a service of before the links would open the session and lend it nothing, without a word
+    if ((LINKS.has(method) || (params as { lend?: unknown }).lend) && !c.welcome().features.includes('links')) throw new ServersError('service-old')
     this.inFlight++
     try {
       return await c.call({ method, params, by }, signal)

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { SERVER_ACCESS, SERVERS_AT_ONCE, SERVERS_EACH_MAX, TERMINAL_SCROLLBACK } from '@shared/contract-servers'
+import { LEND_MOST, SERVER_ACCESS, SERVERS_AT_ONCE, SERVERS_EACH_MAX, TERMINAL_SCROLLBACK } from '@shared/contract-servers'
 
 /**
  * The names, words and shapes of a thread's server tools (docs/agents/servers.md "The tools"): one table for Claude and
@@ -23,11 +23,12 @@ export const SERVER_DESCRIPTIONS: Record<ServerToolName, string> = {
     'Files on a server. `read` gives the text and a `version`; `write` takes that version, or none for a new file; `edit` swaps `old` for `new`. Safer than sed or echo: a file someone else changed is refused.',
   server_transfer: 'Copy files and folders between servers, or to and from this computer, checked and picked up after a cut. A long copy goes on and wakes you.',
   server_setup: 'The list itself: add, change, group and test servers, lower access. What only the owner may do (type a password, trust a changed identity, raise access, remove) is asked of them for you.',
-  server_key: 'SSH keys Docket keeps: you see the public half alone. `install` puts one on a server and proves it.',
-  server_link: 'Let one server sign in to another by `ssh <alias>`: while a session is open, or for good with `keep`.'
+  server_key: 'SSH keys Docket keeps: you see the public half alone. `install` puts one on a server and proves it; `uninstall` takes it off that one.',
+  server_link: 'A lasting link: `ssh <alias>` on one server signs in to another, with a key of its own. For one command or terminal use `lend` there: it leaves nothing behind.'
 }
 
 const server = z.string().max(80)
+const lend = z.array(server).min(1).max(LEND_MOST).optional().describe('servers it may ssh to meanwhile, as user@host')
 const wait = z.number().min(0).max(WAIT_MOST_S).optional().describe('seconds')
 
 export const SERVER_SHAPES = {
@@ -37,6 +38,7 @@ export const SERVER_SHAPES = {
     command: z.string().min(1).max(100_000),
     folder: z.string().max(4096).optional(),
     wait: wait.describe('seconds to wait for its end, 30 unless told'),
+    lend,
     limit: z.number().int().min(1).max(86_400).optional().describe('stop it after this many seconds'),
     atOnce: z.number().int().min(1).max(SERVERS_EACH_MAX).optional().describe(`servers at a time, ${SERVERS_AT_ONCE} unless told`)
   },
@@ -53,6 +55,7 @@ export const SERVER_SHAPES = {
     server: server.optional(),
     id: z.string().max(64).optional().describe('terminal_…'),
     title: z.string().max(200).optional(),
+    lend,
     text: z.string().max(100_000).optional(),
     keys: z.array(z.string().max(20)).max(50).optional().describe('after the text: enter, tab, esc, up, down, left, right, backspace, ctrl+c …'),
     lines: z.number().int().min(0).max(TERMINAL_SCROLLBACK).optional().describe('lines above the screen'),
@@ -97,14 +100,23 @@ export const SERVER_SHAPES = {
     access: z.enum(SERVER_ACCESS).optional().describe('off, ask, free')
   },
   server_key: {
-    do: z.enum(['list', 'make', 'rename', 'install', 'replace', 'remove', 'passphrase']),
+    do: z.enum(['list', 'make', 'rename', 'install', 'uninstall', 'replace', 'remove', 'passphrase']),
     key: server.optional(),
     name: server.optional(),
     kind: z.enum(['ed25519', 'rsa']).optional(),
     server: server.optional(),
     use: z.boolean().optional().describe('install: sign in with it from now on; true unless told')
   },
-  server_link: { do: z.enum(['add', 'remove']), from: server, to: server, keep: z.boolean().optional(), alias: z.string().max(63).optional() }
+  server_link: {
+    do: z.enum(['add', 'test', 'remove']),
+    from: server,
+    to: server,
+    alias: z.string().max(63).optional(),
+    host: z.string().max(253).optional().describe('`to` as `from` reaches it, if not the listed address'),
+    port: z.number().int().min(1).max(65535).optional(),
+    onlyFrom: z.boolean().optional().describe('good from the address of `from` alone'),
+    command: z.string().max(2000).optional().describe('all it may run')
+  }
 } as const satisfies Record<ServerToolName, z.ZodRawShape>
 export type ServerToolArgs<N extends ServerToolName> = z.infer<z.ZodObject<(typeof SERVER_SHAPES)[N]>>
 
