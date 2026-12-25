@@ -4388,6 +4388,23 @@ one block lasts it writes straight to stalls.log, at 5 s and at 30 s:
   2 s: its state from `/proc/<pid>/task/<pid>/stat`, its syscall with an fd
   argument named by its path, and its kernel wait, all readable without root.
 
+Beside the 5 s line and the 120 s one goes a `loop-threads` line: what the
+process's other threads do, since the main thread may be waiting for one of
+them. On 2026-12-25 it slept in a futex for two minutes, most likely in a
+Node report, which waits until every worker answers, and nothing said which
+worker it was:
+`loop-threads 120s, block from <time>, 1 at work or held: reader 812 R cpu
+117.0s; idle 1 checkpoint S epoll_pwait ep_poll; …`. A thread that runs, is
+held in a call (a disk, a file's lock) or has a child process stands by
+itself, with its id, state, call, kernel wait and the processor time it has
+used, the most first: the same thread with far more at 120 s than at 5 s is
+the one at work. Threads asleep where an idle thread sleeps are counted
+together (a worker that waits for a lock of the program's own is among
+those). A worker says who it is with `nameThread` (threadName.ts), a fixed
+word the kernel keeps, so give each new worker one. The line holds no path,
+argument or title, is cut at about 1,500 letters, and is read by the watch's
+own worker, at those two marks only.
+
 Every such line says when its block began (`block from <time>`), as the
 `loop-blocked <ms> from <time> …` line written when the loop is back does, so
 the two logs match on it: on 2026-12-07 a 5 s line written at 23:46:41Z belonged
