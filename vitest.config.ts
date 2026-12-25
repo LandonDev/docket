@@ -16,6 +16,7 @@ const stub = (name: string): string => resolve(renderer, 'test/stubs', name)
 const storageSetup = resolve(renderer, 'test/storageSetup.ts')
 // The guards row's runs: the runner is heard between two tests (scripts/lib/testTurns.ts).
 const turns = process.env.TEMP_CODE_TEST_TURNS === '1' ? [resolve(__dirname, 'scripts/lib/testTurns.ts')] : []
+const modelSetup = resolve(__dirname, 'src/main/server/drivers/modelSetup.ts')
 
 // A worktree links node_modules from the main checkout; vite refuses a file past that link ("Denied ID" on a font's
 // ?url) unless its real folder is allowed.
@@ -56,7 +57,7 @@ export default defineConfig({
           environment: 'node',
           include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/**/*.test.ts'],
           exclude: [...configDefaults.exclude, '**/*.dom.test.tsx'],
-          setupFiles: [...turns, storageSetup]
+          setupFiles: [...turns, storageSetup, modelSetup]
         }
       },
       {
@@ -74,7 +75,7 @@ export default defineConfig({
           name: 'dom',
           environment: 'jsdom',
           include: ['src/**/*.dom.test.tsx'],
-          setupFiles: [...turns, storageSetup, resolve(renderer, 'test/domSetup.ts')]
+          setupFiles: [...turns, storageSetup, modelSetup, resolve(renderer, 'test/domSetup.ts')]
         }
       }
     ]
