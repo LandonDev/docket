@@ -56,6 +56,8 @@ export class Store {
       CREATE INDEX IF NOT EXISTS record_server ON record (server_id, seq);
       CREATE TABLE IF NOT EXISTS facts (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
     `)
+    // a record begun before a failure's reason had its own place
+    if (!(this.db.prepare('PRAGMA table_info(record)').all() as { name: string }[]).some((c) => c.name === 'why')) this.db.exec('ALTER TABLE record ADD COLUMN why TEXT')
   }
 
   // ── the lists ───────────────────────────────────────────────────────────
@@ -129,16 +131,16 @@ export class Store {
 
   note(row: Omit<ServerRecord, 'seq'>): void {
     // eslint-disable-next-line no-control-regex
-    const what = row.what.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').slice(0, 2000)
-    const { lastInsertRowid } = this.db.prepare('INSERT INTO record (at, by, act, server_id, what, outcome) VALUES (?, ?, ?, ?, ?, ?)').run(row.at, JSON.stringify(row.by), row.act, row.serverId, what, row.outcome)
+    const plain = (text: string, most: number): string => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').slice(0, most)
+    const { lastInsertRowid } = this.db.prepare('INSERT INTO record (at, by, act, server_id, what, outcome, why) VALUES (?, ?, ?, ?, ?, ?, ?)').run(row.at, JSON.stringify(row.by), row.act, row.serverId, plain(row.what, 2000), row.outcome, row.why ? plain(row.why, 500) : null)
     if (Number(lastInsertRowid) % 1000 === 0) this.db.prepare('DELETE FROM record WHERE seq <= ?').run(Number(lastInsertRowid) - RECORD_KEPT)
   }
   /** Newest first. `sessionId`: that thread's own acts alone; `find`: words in what was done, in any case. */
   record(o: { serverId?: string; before?: number; limit: number; sessionId?: string; find?: string }): { rows: ServerRecord[]; more: boolean } {
     const rows = this.db
-      .prepare(`SELECT * FROM record WHERE seq < ? ${o.serverId ? 'AND server_id = ?' : ''} ${o.sessionId ? "AND json_extract(by, '$.sessionId') = ?" : ''} ${o.find ? "AND what LIKE ? ESCAPE '!'" : ''} ORDER BY seq DESC LIMIT ?`)
-      .all(...[o.before ?? Number.MAX_SAFE_INTEGER, ...(o.serverId ? [o.serverId] : []), ...(o.sessionId ? [o.sessionId] : []), ...(o.find ? [`%${o.find.replace(/[!%_]/g, '!$&')}%`] : []), o.limit + 1]) as { seq: number; at: number; by: string; act: string; server_id: string | null; what: string; outcome: ServerRecord['outcome'] }[]
-    return { rows: rows.slice(0, o.limit).map((r) => ({ seq: r.seq, at: r.at, by: JSON.parse(r.by), act: r.act, serverId: r.server_id, what: r.what, outcome: r.outcome })), more: rows.length > o.limit }
+      .prepare(`SELECT * FROM record WHERE seq < ? ${o.serverId ? 'AND server_id = ?' : ''} ${o.sessionId ? "AND json_extract(by, '$.sessionId') = ?" : ''} ${o.find ? "AND (what || ' ' || ifnull(why, '')) LIKE ? ESCAPE '!'" : ''} ORDER BY seq DESC LIMIT ?`)
+      .all(...[o.before ?? Number.MAX_SAFE_INTEGER, ...(o.serverId ? [o.serverId] : []), ...(o.sessionId ? [o.sessionId] : []), ...(o.find ? [`%${o.find.replace(/[!%_]/g, '!$&')}%`] : []), o.limit + 1]) as { seq: number; at: number; by: string; act: string; server_id: string | null; what: string; outcome: ServerRecord['outcome']; why: string | null }[]
+    return { rows: rows.slice(0, o.limit).map((r) => ({ seq: r.seq, at: r.at, by: JSON.parse(r.by), act: r.act, serverId: r.server_id, what: r.what, outcome: r.outcome, ...(r.why ? { why: r.why } : {}) })), more: rows.length > o.limit }
   }
 
   // ── small facts of the service itself ───────────────────────────────────

@@ -17,7 +17,7 @@ const listed = (names: readonly string[]): string => (names.length < 2 ? (names[
 export function Pieces({ all }: { all: readonly Piece[] }) {
   return all.map((p, i) =>
     p.odd ? (
-      <span key={i} data-odd="" className={cn("mx-0.5 rounded-sm border border-current px-1 text-[11px]", p.odd === "Enter" || p.odd === "Tab" ? "text-muted-foreground" : "text-warning")}>
+      <span key={i} data-odd="" className={cn("mx-0.5 rounded-sm border border-current px-1 text-[11px] whitespace-nowrap", p.odd === "Enter" || p.odd === "Tab" ? "text-muted-foreground" : "text-warning")}>
         {p.odd}
       </span>
     ) : (

@@ -326,7 +326,9 @@ export const ServerRecordSchema = z.object({
   serverId: id.nullable(),
   /** the command, the path, the key's name */
   what: z.string().max(2000),
-  outcome: z.enum(['ok', 'failed', 'refused', 'asked', 'allowed'])
+  outcome: z.enum(['ok', 'failed', 'refused', 'asked', 'allowed']),
+  /** why a command failed: its exit code, or the error */
+  why: z.string().max(500).optional()
 })
 export type ServerRecord = z.infer<typeof ServerRecordSchema>
 

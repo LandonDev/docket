@@ -167,6 +167,8 @@ describe.skipIf(!hasSshd)('commands on a real server', () => {
     const a = await r.add('web', s)
     const got = await run(r, a.id, 'echo out; echo err >&2; cat; exit 3')
     expect(got).toMatchObject({ out: 'out\n', err: 'err\n', row: { state: 'failed', exit: 3, bytes: 8, error: null } })
+    // the record keeps the command as it was, and why it failed beside it
+    expect((await r.call('servers.record', { find: 'exit 3' })).rows[0]).toMatchObject({ what: 'echo out; echo err >&2; cat; exit 3', outcome: 'failed', why: 'Exit 3' })
     expect((await run(r, a.id, 'pwd', { folder: s.dir })).out).toBe(`${s.dir}\n`)
     expect(await run(r, a.id, 'pwd; echo ran', { folder: "/no'such $(touch /tmp/x)\\" })).toMatchObject({ out: '', row: { state: 'failed', exit: 1 } })
     expect((await run(r, a.id, "printf 'é🚀'")).out).toBe('é🚀')

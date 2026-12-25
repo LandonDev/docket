@@ -209,6 +209,7 @@ function Line({ row, server, who }: { row: Row; server: string; who: string }) {
           </Button>
         ) : null}
         {outcome ? <StatusMark state={outcome.state} word={outcome.word} className="flex" /> : null}
+        {row.why ? <p className="ps-5.5 text-xs text-pretty text-muted-foreground [overflow-wrap:anywhere]">{row.why}</p> : null}
       </div>
       <span className="col-start-2 truncate text-muted-foreground @[44rem]/page:col-start-3">{server}</span>
       <span className="col-start-2 truncate text-muted-foreground @[44rem]/page:col-start-4">{who}</span>

@@ -795,7 +795,8 @@ in a browser over real SSH.
   from "Compare its new key…" in the server's menu.
 - **The record** (`parts/Record.tsx`, `src/shared/servers/recordWords.ts`): each computer writes down what ran from it, so
   the screen reads home's and each `reachFrom`'s and merges them by time. One out of reach is named. Found by server,
-  thread or word; the thread list holds the threads met so far.
+  thread or word; the thread list holds the threads met so far. An act that was only asked for, allowed or refused reads
+  "Run …", never "Ran …"; why a command failed is `why`, beside the command.
 - **Setup** (`ServiceSetup.tsx`): what stands in the page's place while there is no service, one line and one act. On the
   box the act is root's, so it is the command to copy. A service that starts, is away or is old is the page's own line.
 - **Links** (`parts/Pairs.tsx`): the screen alone, still `"stub"` in `parts.ts`, so no door shows. 11 takes the word out.

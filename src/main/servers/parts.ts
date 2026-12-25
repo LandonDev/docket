@@ -69,7 +69,7 @@ export interface ServiceCtx {
   change(patch: Partial<Omit<ServersState, 'rev' | 'service'>>): void
   push(push: Exclude<ServicePush, { push: 'servers' }>): void
   /** a line of the record beyond the one the engine writes for each call */
-  note(row: { by: ServerActor; act: string; serverId: string | null; what: string; outcome: 'ok' | 'failed' }): void
+  note(row: { by: ServerActor; act: string; serverId: string | null; what: string; outcome: 'ok' | 'failed'; why?: string }): void
   secrets: SecretStore
   /** the server's one connection, made when there is none; throws a `ServersError`. It stays the engine's: nobody closes it */
   connect(serverId: string, signal?: AbortSignal): Promise<ServerConnection>

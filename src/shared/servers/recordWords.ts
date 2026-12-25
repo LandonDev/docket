@@ -1,6 +1,6 @@
 import type { RecordPage, ServerRecord } from '../contract-servers'
 
-/** The record in words (docs/agents/servers.md "Access"): what was done, in the past, and what it was done to. */
+/** The record in words (docs/agents/servers.md "Access"): what was done, in the past, and what it was done to. What was only asked for, allowed or refused is not told as done. */
 
 /** Before `what`; an act with none here says itself whole ("Read /etc/hosts"). */
 const DID: Record<string, string> = {
@@ -34,6 +34,16 @@ const DID: Record<string, string> = {
   drop: 'Lost the connection to',
   transfer: 'Copied'
 }
+/** What a thread can ask for: an act that waited, or was refused, has not happened. */
+const DO: Record<string, string> = {
+  'servers.run': 'Run',
+  'servers.run.stop': 'Stop',
+  'servers.terminal.open': 'Open',
+  'servers.terminal.close': 'Close',
+  'servers.terminal.rename': 'Rename a terminal to',
+  'servers.terminal.type': 'Type',
+  'servers.terminal.drive': 'Take the keyboard of'
+}
 /** Acts whose `what` is only an id of ours, so the words before it say it all. */
 const ALONE = new Set(['servers.pass.end', 'servers.transfers.act', 'servers.web.close', 'servers.service.restart'])
 const CODE = new Set(['servers.run', 'servers.run.stop', 'servers.terminal.type'])
@@ -42,7 +52,8 @@ const ACCESS: Record<string, string> = { off: 'Off', ask: 'Ask', free: 'Run free
 export function recordWords(row: Pick<ServerRecord, 'act' | 'what' | 'outcome'>): { did: string; what: string; code: boolean } {
   // a connection that failed is written as its error, which is a sentence
   if (row.outcome === 'failed' && (row.act === 'connect' || row.act === 'host-key-changed')) return { did: '', what: row.what, code: false }
-  const did = DID[row.act] ?? ''
+  const asked = row.outcome === 'asked' || row.outcome === 'allowed' || row.outcome === 'refused'
+  const did = (asked && DO[row.act]) || DID[row.act] || ''
   const what = ALONE.has(row.act) ? '' : row.act === 'servers.access.set' ? row.what.replace(/: (off|ask|free)$/, (_, to: string) => `: ${ACCESS[to]}`) : row.what
   return { did: did || (what ? '' : row.act), what, code: CODE.has(row.act) }
 }

@@ -285,6 +285,6 @@ export class Runs {
     // the server, and its commands with it, may have been removed while this ran
     if (!svc.state().runs.some((r) => r.id === row.id)) return this.store.dropOutput([row.id])
     this.set(row.id, { ...patch, bytes: going.output.end, endedAt: svc.now() })
-    if (patch.state === 'failed') svc.note({ by: row.by, act: 'servers.run', serverId: row.serverId, what: `${patch.error ?? (patch.signal ? `ended by ${patch.signal}` : `exit ${patch.exit}`)}: ${row.command}`, outcome: 'failed' })
+    if (patch.state === 'failed') svc.note({ by: row.by, act: 'servers.run', serverId: row.serverId, what: row.command, outcome: 'failed', why: patch.error ?? (patch.signal ? `Ended by ${patch.signal}` : `Exit ${patch.exit}`) })
   }
 }
