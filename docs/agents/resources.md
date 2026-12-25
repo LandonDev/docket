@@ -48,7 +48,8 @@ title or a maker's name, and a cursor. `src/main/server/work/resources/host.ts` 
 - **master**: the master, every root thread that carries its id, a sub-master's threads, and every subagent
   under them.
 - **project**: the threads of a code `projects` row, and their subagents.
-- **workspace**: the threads whose workspace, or whose project's workspace, is that row.
+- **workspace**: the threads whose workspace, or whose project's workspace, is that row. The projects are read once a
+  list: every thread on the host is asked for its workspace, archived ones too.
 
 Pinned rows come first, then newest first by `changedAt`. A cursor is `<changedAt>|<id>`, prefixed with p for a pin. `counts` gives every kind's count under the same words, so the
 kind filter can say what each holds.

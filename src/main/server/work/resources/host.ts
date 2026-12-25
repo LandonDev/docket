@@ -171,8 +171,7 @@ export class ResourceHost extends FilingHost {
     const all = threadMap(this.deps)
     return viewOf(this.store, r, doc, (id) => all.get(id)?.title)
   }
-  houses(scope: MadeScope) {
-    const all = threadMap(this.deps)
+  houses(scope: MadeScope, all = threadMap(this.deps)) {
     const houses = new Map(
       this.store
         .houses()
@@ -180,9 +179,10 @@ export class ResourceHost extends FilingHost {
         .map((h) => [h.key, h])
     )
     const seen = new Set<string>()
-    const workspace = (id: string) =>
-      String(this.store.db.prepare('SELECT workspace_id FROM projects WHERE id=?').get(id)?.workspace_id ?? '')
-    for (const s of scopeThreads(scope, [...all.values()], workspace).values()) {
+    // Read once: a workspace's scope asks it of every thread on the host, archived ones too.
+    const places = this.store.db.prepare('SELECT id,workspace_id FROM projects').all()
+    const workspaceOf = new Map(places.map((p) => [String(p.id), String(p.workspace_id ?? '')]))
+    for (const s of scopeThreads(scope, [...all.values()], (id) => workspaceOf.get(id) ?? null).values()) {
       if (s.parentId) continue
       const identity = JSON.stringify([s.workspaceId, s.projectId, s.isMaster ? s.id : s.masterId])
       if (seen.has(identity)) continue
@@ -198,7 +198,7 @@ export class ResourceHost extends FilingHost {
   }
   async list(p: MadeListParams) {
     const all = threadMap(this.deps)
-    const houses = this.houses(p.scope)
+    const houses = this.houses(p.scope, all)
     for (const h of houses) await this.watch.scan(h)
     // Only what was made on purpose for him (`madeFor`): a turn's pages, looks, plans, reports, run records and Work
     // files stay where they live (the thread, Files, the plan reader) and are not listed here.
@@ -255,7 +255,7 @@ export class ResourceHost extends FilingHost {
   private destinations(r: RecordOf) {
     const { house: h } = r
     const all = threadMap(this.deps)
-    const choices = this.houses({ workspace: h.workspaceId })
+    const choices = this.houses({ workspace: h.workspaceId }, all)
     const current = all.get(r.row.by.sessionId)
     if (current && h.masterId) {
       choices.push(
