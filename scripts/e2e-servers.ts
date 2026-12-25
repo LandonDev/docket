@@ -81,12 +81,16 @@ interface Copy {
 const copyOf = async (name: string, windowed: boolean): Promise<Copy> => {
   const c: Copy = { name, home: join(root, name, 'home'), data: join(root, name, 'data'), remote: await freePort(), debug: await freePort(), tree: repo, windowed, log: join(root, `${name}.log`), proc: null, service: null }
   for (const d of [c.home, c.data, join(root, name, 'tmp'), join(c.home, 'work'), join(c.home, 'Desktop')]) mkdirSync(d, { recursive: true })
+  // his own browser: it writes down what it was told to open
+  mkdirSync(join(c.home, 'bin'), { recursive: true })
+  writeFileSync(join(c.home, 'bin/xdg-open'), `#!/bin/sh\nprintf '%s' "$1" > '${join(c.home, 'opened')}'\n`, { mode: 0o755 })
   return c
 }
 const CLEAN = /^(TEMP_CODE_|CLAUDE|ANTHROPIC_|DOCKET_)/
 const envOf = (c: Copy): Record<string, string> => ({
   ...Object.fromEntries(Object.entries(process.env as Record<string, string>).filter(([k]) => (!CLEAN.test(k) || k === 'TEMP_CODE_OWNER_KEY') && k !== 'ELECTRON_RUN_AS_NODE' && k !== 'SSH_AUTH_SOCK')),
   HOME: c.home,
+  PATH: `${join(c.home, 'bin')}:${process.env.PATH}`,
   TMPDIR: join(root, c.name, 'tmp'),
   WINVM_DIR: join(root, 'no-vm'),
   TEMP_CODE_USER_DATA: c.data,
@@ -733,11 +737,12 @@ async function main(): Promise<void> {
     await him.fill('Port', String(app.port))
     await him.w.key('Enter')
     await wait('it open', 30_000, async () => (await state()).web.some((w) => w.open))
-    const web = (await rpc<ServersState>(mac, 'servers.state').catch(() => null))?.web ?? (await state()).web
-    const at = JSON.stringify(web)
-    const url = /"(http:\/\/[^"]*localhost:\d+[^"]*)"/.exec(at)?.[1]
-    const page = url ? await fetch(url.replace(/\/\/[^:/]+/, '//127.0.0.1'), { headers: { host: new URL(url).host } }).then((r) => r.text(), String) : ''
-    check('its page opens on this computer', page.includes('Orders'), [url, page.slice(0, 200), at])
+    // what his own browser was told to open, by the stand-in for it
+    const opened = join(mac.home, 'opened')
+    await wait('the page in his browser', 15_000, () => existsSync(opened))
+    const url = readFileSync(opened, 'utf8').trim()
+    const page = await fetch(url.replace(/\/\/[^:/]+/, '//127.0.0.1'), { headers: { host: new URL(url).host } }).then((r) => r.text(), String)
+    check('its page opens on this computer', page.includes('Orders'), [url, page.slice(0, 200)])
     await sleep(1_200)
     await him.shot('28-web')
     await him.w.dismissPopups()
