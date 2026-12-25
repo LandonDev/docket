@@ -540,6 +540,8 @@ export const IDLE_DISPOSE_MS = (COMPACT_HOST ? 60 : 120) * 1000
 export const WATCH_PARK_MS = (COMPACT_HOST ? 60 : 90) * 1000
 /** How often the idle sweep looks. */
 export const IDLE_SWEEP_EVERY_MS = 20_000
+/** How many harnesses that are due one turn of the loop puts down (sweepIdle). */
+export const SWEEP_A_TURN = 5
 /** A process the agent left below an idle harness (threadPorts.ts `workUnder`) keeps it up this long after the thread's
  *  last activity and no longer: no task names it, so nothing else would end the hold. */
 export const WORK_HOLD_MS = 30 * 60_000
@@ -900,6 +902,8 @@ const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000
 type HeldQuestion = { requestId: string; key: string; waiter?: (answers: string[][] | null) => void; answers?: string[][] | null }
 /** How far back the flip to away looks for cards still waiting (Store.unresolvedRequests). */
 const AWAY_SWEEP_ROWS = 400
+/** The rows a thread's open cards are looked for in first: its last turn's end is nearly always among them. */
+const CARD_LOOK_ROWS = 16
 const QUIET_AWAY_PREFIX = 'quietAway:'
 type AwayDelivery = false | 'quiet' | 'normal'
 /** The cards a thread's wait holds open, by request id (SessionRegistry.keepOpenCards). */
@@ -2764,11 +2768,13 @@ export class SessionRegistry {
       // A harness booted ahead of a send (focusBoot) counts from its boot; a watch from its start.
       Math.max(this.lastActivity.get(id) ?? 0, this.focusBoots.get(id) ?? 0, this.watchingSince.get(id) ?? 0)
     for (const [id, handle] of this.handles) {
-      const how = sweepable(id, handle)
-      if (!how) continue
+      // Its status and its rest first: `free` reads the end of its log, and nearly no harness is due.
+      const status = this.store.getSession(id)?.status
+      if (status !== 'idle' && status !== 'watching') continue
       const last = lastOf(id)
-      const park = how === 'park'
-      if (now - last > (park ? WATCH_PARK_MS : this.idleDisposeMsOf(id, idleMs))) due.push({ id, handle, last, park })
+      if (now - last <= (status === 'watching' ? WATCH_PARK_MS : this.idleDisposeMsOf(id, idleMs))) continue
+      const how = sweepable(id, handle)
+      if (how) due.push({ id, handle, last, park: how === 'park' })
     }
     if (!due.length) return []
     // A scan that fails guards nothing for an idle harness (the sweep frees as it did before the guard); a watching
@@ -2776,8 +2782,13 @@ export class SessionRegistry {
     const scan = due.some(({ handle }) => handle.pid?.() != null) ? await this.idleScan().catch(() => null) : null
     if (this.closed) return []
     const freed: string[] = []
-    for (const { id, handle, last, park } of due) {
-      // The scan took a moment: the thread may have woken, run a turn, or gone, meanwhile.
+    for (const [n, { id, handle, last, park }] of due.entries()) {
+      // A few a turn of the loop, so nobody waits behind a whole fleet going down.
+      if (n && n % SWEEP_A_TURN === 0) {
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        if (this.closed) return freed
+      }
+      // The scan and each turn took a moment: the thread may have woken, run a turn, or gone, meanwhile.
       if (this.handles.get(id) !== handle || lastOf(id) !== last || sweepable(id, handle) !== (park ? 'park' : true)) continue
       const pid = handle.pid?.() ?? null
       if (scan && pid !== null && listensUnder(scan, pid)) continue
@@ -8909,11 +8920,14 @@ export class SessionRegistry {
         // Unreadable: the tail below.
       }
     }
+    // Nothing before its last turn's end counts: a few rows when they hold that end, else the whole tail.
+    const ends = ({ event }: EventRow): boolean => event.type === 'turn-complete' || (event.type === 'status' && TURN_OVER.has(event.status))
+    let tail = this.store.lastEvents(sessionId, Math.min(CARD_LOOK_ROWS, this.cardTailRows))
+    if (tail.length === CARD_LOOK_ROWS && !tail.some(ends)) tail = this.store.lastEvents(sessionId, this.cardTailRows)
     const open = new Map<string, Extract<AgentEvent, { type: 'question-request' | 'approval-request' }>>()
-    for (const { event } of this.store.lastEvents(sessionId, this.cardTailRows)) {
+    for (const { event } of tail.slice(tail.findLastIndex(ends) + 1)) {
       if (event.type === 'question-request' || event.type === 'approval-request') open.set(event.requestId, event)
       else if (event.type === 'question-resolved' || event.type === 'approval-resolved') open.delete(event.requestId)
-      else if (event.type === 'turn-complete' || (event.type === 'status' && TURN_OVER.has(event.status))) open.clear()
     }
     return [...open.values()]
   }
