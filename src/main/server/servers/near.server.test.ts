@@ -86,7 +86,6 @@ beforeAll(async () => {
   mac = await host('mac', there)
 }, 180_000)
 afterAll(async () => {
-  // a host that closes waits for every socket of its own, and the line between holds some open
   for (const ws of lines) ws.terminate()
   await line?.stop()
   await mac?.close()
@@ -143,7 +142,8 @@ describe('a server the Mac reaches, in a window on that Mac', () => {
     // the box knows which key the Mac's link holds: whoever asks with another comes through home, whatever they say
     for (const c of [phone, other]) {
       const home = await ask(c, mac.environmentId, false)
-      expect([home.near, !!home.ticket, home.on]).toEqual([undefined, true, mac.environmentId])
+      expect([home.near, home.on]).toEqual([undefined, mac.environmentId])
+      ;(await live(line.port, home)).ws.close()
     }
     const a = await ask(win, mac.environmentId)
     expect(a.near).toBeTruthy()
