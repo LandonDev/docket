@@ -58,6 +58,8 @@ interface PageState {
   asked: Asked | null;
   /** the tab whose panes all take what he types in one of them */
   cast: string | null;
+  /** goes up as he asks for a terminal, one already in front too: the caret goes there */
+  looks: number;
 }
 
 const KEPT = "docket.servers.layout";
@@ -69,7 +71,7 @@ const read = (): Layout => {
   }
 };
 
-export const pageStore = createStore<PageState>(() => ({ layout: read(), trouble: {}, asked: null, cast: null }));
+export const pageStore = createStore<PageState>(() => ({ layout: read(), trouble: {}, asked: null, cast: null, looks: 0 }));
 export const usePage = <T>(pick: (state: PageState) => T): T => useStore(pageStore, pick);
 
 const layoutNow = (): Layout => pageStore.getState().layout;
@@ -206,6 +208,7 @@ export const page = {
     if (!tab) return;
     change((l) => focusPane(tab.out ? l : activate(l, tab.id), paneId));
     if (tab.out) serverWindows.raise(tab.id);
+    else pageStore.setState((s) => ({ looks: s.looks + 1 }));
   },
   /** Many side by side in one tab, each on a shell he left running there or a new one. */
   grid(serverIds: readonly string[], name?: string): void {

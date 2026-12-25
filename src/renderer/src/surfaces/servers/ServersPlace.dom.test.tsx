@@ -1,3 +1,4 @@
+import { Terminal } from "@xterm/xterm";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmHost } from "../../chrome/ConfirmDialog";
@@ -128,6 +129,18 @@ describe("terminals", () => {
     press("Trust the new key");
     await settle();
     expect(screen.getByRole("group", { name: "staging" })).toBeTruthy();
+  });
+
+  it("gives the caret to the terminal at a press on its server, one in front already too", async () => {
+    const caret = vi.spyOn(Terminal.prototype, "focus");
+    await show();
+    press("web-1", list());
+    await settle();
+    expect(caret).toHaveBeenCalled();
+    caret.mockClear();
+    press("web-1", list());
+    await settle();
+    expect(caret).toHaveBeenCalledOnce();
   });
 
   it("types in all of a tab's terminals only while he has it on, and stops on his press", async () => {

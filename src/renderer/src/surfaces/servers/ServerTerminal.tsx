@@ -58,6 +58,7 @@ export function ServerTerminal({
   drive = true,
   shown = true,
   focus = false,
+  looks = 0,
   label = "Terminal",
   onFocus,
   onType,
@@ -73,6 +74,8 @@ export function ServerTerminal({
   shown?: boolean;
   /** has the caret as it shows */
   focus?: boolean;
+  /** and again as this changes */
+  looks?: number;
   label?: string;
   onFocus?: () => void;
   /** hears his keys too, once they are on their way */
@@ -215,7 +218,7 @@ export function ServerTerminal({
 
   useEffect(() => {
     if (focus && visible && !parked) xterm.current?.term.focus();
-  }, [focus, visible, parked, stream]);
+  }, [focus, visible, parked, stream, looks]);
 
   const { status } = view;
   const again = useHeld(status.at === "again", DROPPED_MS);

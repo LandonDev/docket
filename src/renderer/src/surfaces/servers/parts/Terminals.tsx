@@ -29,6 +29,7 @@ export const paneName = (state: Pick<ServersState, "terminals" | "servers">, pan
 
 const PaneBody = memo(function PaneBody({ env, state, pane, shown, focus, cast }: { env: string; state: ServersState; pane: Pane; shown: boolean; focus: boolean; cast: boolean }) {
   const trouble = usePage((s) => s.trouble[pane.id]);
+  const looks = usePage((s) => (focus ? s.looks : 0));
   const server = state.servers.find((s) => s.id === pane.serverId);
   const name = paneName(state, pane);
   const close = (): void => page.closePane(pane.id);
@@ -42,6 +43,7 @@ const PaneBody = memo(function PaneBody({ env, state, pane, shown, focus, cast }
       terminalId={pane.terminalId}
       shown={shown}
       focus={focus}
+      looks={looks}
       label={name}
       onFocus={() => page.focus(pane.id)}
       onType={cast ? (data) => castFrom(env, pane.id, data) : undefined}
