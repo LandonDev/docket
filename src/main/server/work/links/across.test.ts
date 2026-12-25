@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ThreadStartArgsSchema } from '@shared/contract-crosshost'
 import type { AgentEvent } from '@shared/events'
 import { WORK_SETTING_KEY } from '@shared/work'
-import { FENCED_TITLE } from '@shared/work/ids'
+import { FENCED_TITLE, protectedBatchThread } from '@shared/work/ids'
+import { CrossHostAgents } from '../../crossHostAgents'
 import { appLinkedWorkspaces, appListThreads, appStartThread, setAppCrossHost, setAppToolsRegistry } from '../../apptools'
 import { openDb, Store } from '../../db'
 import type { DriverCtx, DriverHandle } from '../../drivers/types'
@@ -15,7 +16,8 @@ import { orchSpawnAgent, setCrossHostAgents, setOrchestrationRegistry, setPeerCa
 import { LEGACY_SHARED_MARKED, SessionRegistry } from '../../sessions'
 import { setReadGate } from '../../fleet/keptJobs'
 import { gateFor } from '../../fleet/readGate.fixture'
-import { fenced, marked, setLinkSource } from '../scope'
+import { fenced, marked, scopePart, setLinkSource } from '../scope'
+import { WorkSettingsStore } from '../settings'
 import { JobRepos } from '../repoOpen'
 import { LOST_JOB, notLinkedWords } from './rule'
 import { addLink, allLinks, dropLink, ensureLinksRows } from './store'
@@ -1035,5 +1037,82 @@ describe('the name is a word too (A R9-S4)', () => {
     expect(JSON.stringify([listed, rows])).not.toContain('Acme')
     // His screens keep it.
     expect(registry.get(build)!.title).toBe(title)
+  })
+})
+
+// Last in the file: it mounts the process's own scope rule over this test's registry.
+describe("an automatic pick obeys the job's settings", () => {
+  it('a computer he turned off for the job, or one that is managed, is sent nothing and the start runs here; one he allows gets the brief only after the settings say yes', async () => {
+    const MINI = `env_${'m'.repeat(22)}`
+    const BOOK = `env_${'n'.repeat(22)}`
+    const MANAGED = `env_${'g'.repeat(22)}`
+    const { job, code, project, workThread } = await setup()
+    store.setProjectLink(project.id, 'pl_site')
+    const settings = new WorkSettingsStore(store, () => true, () => [MINI, BOOK, MANAGED])
+    const events: string[] = []
+    const read = settings.workspace.bind(settings)
+    settings.workspace = (id) => (events.push(`asked ${id === job.id ? 'the job' : id}`), read(id))
+    scopePart({ enabled: () => true, settings, lifeos: {}, log: () => {} } as never, { registry, db, store, environmentId: HERE } as never, { mountStandIns: () => {} } as never, () => undefined)
+    // The real engine over a link that records all it is given: this computer is tight, the three others are idle.
+    const row = (environmentId: string, kind: string | null, tight: string[] = []) => ({
+      environmentId, name: environmentId, platform: environmentId === HERE ? 'linux' : 'darwin', link: 'up', ...(kind ? { kind } : { own: true }),
+      facts: { load: { at: 1, cores: 10, cpu: 1, memUsed: 1, memTotal: 4, tight }, checkouts: { at: 1, rows: [{ project: 'pl_site' }] } }
+    })
+    const calls: { host: string; method: string; words: string }[] = []
+    const far = [MANAGED, MINI, BOOK]
+    const agents = new CrossHostAgents({
+      environmentId: HERE,
+      store,
+      sessions: registry,
+      links: {
+        reachable: () => far.map((id) => ({ id, via: 'registered' })),
+        via: () => 'registered',
+        refusal: () => null,
+        offers: () => true,
+        call: async (host: string, method: string, params: { args: { childId?: string } }) => {
+          calls.push({ host, method, words: JSON.stringify(params) })
+          events.push(`${method} ${host}`)
+          return { sessionId: params.args.childId, title: 'far', cwd: '/w', projectId: null }
+        }
+      },
+      macPeerOf: () => null,
+      hosts: () => ({ order: [MANAGED, MINI, BOOK, HERE], hosts: [row(HERE, null, ['memory']), row(MANAGED, 'managed'), row(MINI, 'own'), row(BOOK, 'own')] }),
+      workRoot: () => root,
+      log: () => {}
+    } as never)
+    setPeerCatalogs({ get: () => ({ claude: { id: 'claude', label: 'Claude', defaultModel: 'claude-fable-5-2', models: [{ id: 'claude-fable-5-2', label: 'F', reasoning: ['high'], defaultReasoning: 'high' }] } }), probedRows: () => [] } as never)
+    try {
+      const got = (await start(workThread.id, { workspaceId: code.id, master: true })) as { threadId: string }
+      const master = registry.get(got.threadId)!
+      expect(protectedBatchThread(master)).toBe(true)
+      setAppCrossHost(agents)
+      const build = { threadType: 'implementation', model: 'claude-fable-5-2', reasoning: 'high', firstMessage: 'the brief of the job' }
+      const limit = (mayUseDesktop: string[]) => store.setWorkspaceWorkSettings(job.id, JSON.stringify({ mayUseDesktop }))
+      const hereOf = (answer: unknown) => registry.get((answer as { threadId: string }).threadId)
+
+      // Every computer of his off for the job (the managed one is not even his to allow): here, and no word left.
+      limit([MANAGED])
+      for (const threadType of ['implementation', 'research']) {
+        expect(hereOf(await start(master.id, { ...build, threadType }))).toMatchObject({ threadType, masterId: master.id, linkFrom: { workspaceId: job.id, by: 'thread' } })
+        expect(calls).toEqual([])
+      }
+
+      // One off: the next that is on takes it. Nothing goes to the one that is off or to the managed one.
+      limit([BOOK])
+      events.length = 0
+      expect(await start(master.id, build)).toMatchObject({ host: BOOK })
+      expect(calls.map((c) => [c.host, c.method])).toEqual([[BOOK, 'thread.start']])
+      expect(calls[0].words).toContain('the brief of the job')
+      expect(events.indexOf('asked the job')).toBeGreaterThanOrEqual(0)
+      expect(events.indexOf('asked the job')).toBeLessThan(events.indexOf(`thread.start ${BOOK}`))
+
+      // Turned off again between two starts: the next one is asked anew.
+      limit([])
+      calls.length = 0
+      expect(hereOf(await start(master.id, build))).toMatchObject({ linkFrom: { by: 'thread' } })
+      expect(calls).toEqual([])
+    } finally {
+      setPeerCatalogs(null)
+    }
   })
 })

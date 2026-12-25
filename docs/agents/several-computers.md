@@ -1165,7 +1165,9 @@ build or research thread that names no computer and no need is placed by the app
   thread's, a model test's, or one a far master owns: those start as before. A job's thread is placed where its work is
   a repo of the job with a copy here (`jobRepoProject`): the repo a thread stands in, or the one its `workspaceId` or
   `projectId` names. It then starts there as one sent by name does, inside the fence and with the job's home asked
-  about the link (workspace-links.md). In the job's own folder it stays at the job's home (`placeJob`). A plan and a
+  about the link (workspace-links.md). A Mac or PC he turned off in the job's settings ("Computer use on <computer>",
+  `confirmFarDesktop`) is not in the pick, nor is one the job's home cannot answer for: it is asked before anything is
+  sent, and with no other computer the start runs here. In the job's own folder it stays at the job's home (`placeJob`). A plan and a
   look stay with their master, which reads their file here. A report stays on the computer its thread ran on: the
   settle its starter hears carries the report's path there and its TL;DR (`farSettleLines`), and a research thread that
   must read this computer's threads, logs or live data passes `here`. A

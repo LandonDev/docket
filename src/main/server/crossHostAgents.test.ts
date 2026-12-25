@@ -566,6 +566,25 @@ describe('CrossHostAgents: placement (E2)', () => {
       expect(agents.children(parent.id).filter((r) => r.placed)).toHaveLength(1)
     })
 
+    it("a job's switch is asked of his other Macs alone: off, or no answer, is passed for the next, and none left keeps the start here", async () => {
+      const { agents } = balanced([box(NIGHT), mini(), book()])
+      const asked: string[] = []
+      const only = (on: string | null) => async (host: string): Promise<boolean> => {
+        asked.push(host)
+        if (host !== on) throw new Error('its home could not be asked')
+        return true
+      }
+      expect((await agents.placeBalanced({ project: P, serves: all, allows: only(MAC) }))?.host).toBe(MAC)
+      expect(asked).toEqual([MINI, MAC])
+      expect(await agents.placeBalanced({ project: P, serves: all, allows: only(null) })).toMatchObject({ host: BOX, here: true, stays: true })
+      expect(await agents.placeBalanced({ project: P, serves: all, allows: async () => false })).toMatchObject({ host: BOX, here: true, stays: true })
+      // A managed computer is out before the switch is asked, whatever it would say.
+      asked.length = 0
+      const managed = balanced([box(NIGHT), loaded(MINI, { kind: 'managed', here: false })])
+      expect((await managed.agents.placeBalanced({ project: P, serves: all, allows: only(MINI) }))?.host).toBe(BOX)
+      expect(asked).toEqual([])
+    })
+
     it('never a given or managed computer, however free', async () => {
       const rows = [box(NIGHT), loaded(MINI, { kind: 'given', here: false }), loaded(MAC, { kind: 'managed', here: false })]
       const { agents } = balanced(rows)

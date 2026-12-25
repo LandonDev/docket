@@ -185,6 +185,7 @@ import type { CrossHostAgents } from './crossHostAgents'
 import type { ProjectPlans } from './projectPlan'
 import { successorPlan, successorRefusal, successorStarterRefusal } from './masterSuccessor'
 import {
+  confirmFarDesktop,
   latestTurnRows,
   turnTail,
   turnText,
@@ -1426,7 +1427,12 @@ export async function placeBatchStart(
     const there = startRefusal(filled, view)
     return typeof there !== 'string' && there.provider === asHere.provider && there.model === asHere.model && there.reasoning === asHere.reasoning && !!filled.context1m === !!filledHere.context1m
   }
-  const picked = await crossHost.placeBalanced({ project: linkId, serves: (host) => !except.includes(host) && serves(host) }).catch(() => null)
+  const picked = await crossHost.placeBalanced({
+    project: linkId,
+    serves: (host) => !except.includes(host) && serves(host),
+    // Nobody named the computer, so the job's settings are asked first: "Computer use on" turned off there keeps it off.
+    ...(fencedSession(callerNow) ? { allows: (host: string) => confirmFarDesktop(callerNow, host) } : {})
+  }).catch(() => null)
   if (!picked) return null
   // Every computer that fits is tight or full: it starts here, and the answer says why it was not spread.
   if (picked.here) return picked.stays ? { environmentId: undefined, placed: picked.why } : null
