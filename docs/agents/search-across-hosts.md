@@ -29,7 +29,8 @@ With One Docket on, the frame’s Search button, the menu and ⌘K (Ctrl+K on Wi
   one row (`foldFileHits`: the first line, `+N more` for the others; a name
   hit opens at its first line), folds a thread's message hits on one host
   into one row the same way (`foldMessageHits`: its best match, which opens
-  there, `+N more`), draws a message or note snippet as prose
+  there, `+N more`; a loaded thread gives one hit with its count, so a key
+  cuts one snippet a thread, `searchSessionMessages`), draws a message or note snippet as prose
   (`plainSnippet`: no markdown marks; `snippetAround` cuts on a word's
   edge), searches a loaded thread's person's and model's words alone as the
   host's index does (`turnText`; tool rows and plans are not messages), leads a thread hit with its tinted type

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { newSession } from "./session";
+import { describe, expect, it, vi } from "vitest";
+import { newSession, type Block } from "./session";
 import type { SessionSummary } from "./sessionStore";
 import {
   conversationRowsFrom,
@@ -143,6 +143,26 @@ describe("searchSessionMessages", () => {
     const hits = searchSessionMessages([{ id: "s", cwd: "/w", harness: "claude", title: "T", updatedAt: 1, blocks }], "gateway");
     expect(hits.map((hit) => hit.blockId)).toEqual(["a1"]);
     expect(hits[0]?.preview).toBe("Found The gateway test is flaky.");
+  });
+
+  it("cuts one snippet a thread, however many of its messages match, and counts the rest", () => {
+    const blocks = Array.from({ length: 500 }, (_, i) => ({ id: `b${i}`, seq: i, role: i % 5 ? "assistant" : "user", text: `${i ? "Then" : "First"} the **gate** ran ${i}` })) as Block[];
+    const sessions = ["a", "b"].map((id) => ({ id, cwd: "/w", harness: "claude" as const, title: id, updatedAt: 1, blocks }));
+    const replace = vi.spyOn(String.prototype, "replace");
+    searchSessionMessages([{ ...sessions[0], blocks: blocks.slice(0, 1) }], "th");
+    const one = replace.mock.calls.length;
+    replace.mockClear();
+    const hits = searchSessionMessages(sessions, "th");
+    const both = replace.mock.calls.length;
+    replace.mockRestore();
+    expect(both).toBe(one * 2);
+    expect(hits.map(({ sessionId, blockId, preview, more }) => ({ sessionId, blockId, preview, more }))).toEqual([
+      { sessionId: "a", blockId: "b0", preview: "First the gate ran 0", more: 499 },
+      { sessionId: "b", blockId: "b0", preview: "First the gate ran 0", more: 499 },
+    ]);
+    // The only match carries no count.
+    expect(searchSessionMessages(sessions, "ran 499")[0]).toMatchObject({ blockId: "b499", seq: 499 });
+    expect(searchSessionMessages(sessions, "ran 499")[0]).not.toHaveProperty("more");
   });
 });
 

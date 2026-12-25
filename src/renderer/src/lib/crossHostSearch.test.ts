@@ -573,6 +573,8 @@ describe("hit builders and labels", () => {
     expect(folded[2]).not.toHaveProperty("more");
     expect(folded[3]).toMatchObject({ host: "mac" });
     expect(folded[3]).not.toHaveProperty("more");
+    // A hit that already stands for its thread's others (searchSessionMessages) brings its count.
+    expect(foldMessageHits([{ ...msg(1), more: 4 }, msg(9)])).toEqual([{ ...msg(1), more: 5 }]);
   });
 
   it("builds note hits with the host in the id", () => {
