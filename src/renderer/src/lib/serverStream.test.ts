@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerActor } from "@shared/contract-servers";
 import { FakeServers, sampleServers } from "@shared/servers/fake";
 import { Turns } from "@shared/servers/turns";
+import { decodeFrame } from "@shared/servers/wire";
 import { FakeLink, FakeSocket, owner } from "../test/fakeServerStream.testkit";
 import { streamAddress, TerminalStream } from "./serverStream";
 
@@ -179,6 +180,36 @@ describe("a window's terminal on a server", () => {
     request.mockRestore();
     await settle(10_000);
     expect(w.s.read().status).toEqual({ at: "live" });
+  });
+
+  it("keeps what is typed between the first screen and the word that he drives, in its order", async () => {
+    const terminalId = await terminal();
+    const held: (() => void)[] = [];
+    // the service's word on who drives comes later than its screen
+    class Late extends FakeSocket {
+      private hear: FakeSocket["onmessage"] = null;
+      constructor(url: string) {
+        super(fake, url);
+        Object.defineProperty(this, "onmessage", {
+          get: () => this.hear && ((e: MessageEvent) => (decodeFrame(new Uint8Array(e.data as ArrayBuffer))?.type === "driver" ? held.push(() => this.hear?.(e)) : this.hear?.(e))),
+          set: (fn: FakeSocket["onmessage"]) => (this.hear = fn),
+        });
+      }
+    }
+    const s = new TerminalStream({ terminalId, drive: true }, { link: () => link, socket: (url) => new Late(url) });
+    streams.push(s);
+    // as it opens, and again after a drop, where he drove before
+    for (let i = 0; i < 2; i++) {
+      s.type("echo one");
+      await settle(20);
+      expect(s.read().status).toEqual({ at: "live" });
+      s.type("\r");
+      for (const hear of held.splice(0)) hear();
+      await settle();
+      for (const hear of held.splice(0)) hear();
+      expect(last().sent.flatMap((f) => (f.type === "input" ? [new TextDecoder().decode(f.bytes)] : [])).join("")).toBe("echo one\r");
+      last().drop();
+    }
   });
 
   it("does not send what was typed long before the link came back", async () => {

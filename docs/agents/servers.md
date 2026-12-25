@@ -1352,7 +1352,7 @@ linked to it, on seven throwaway sshds; everything by presses, keys and drags, a
 
 - Five servers from pasted lines, grouped and named; one key made, put on all five and replaced.
 - Tabs, a split, a window of its own, one line typed in two panes. **After both ends of Docket had quit and come back every
-  shell was the same one, with its variables.** A dropped line is said on the shell, and Enter opens a new one.
+  shell was the same one, with its variables.** A dropped line is said under the shell, and Open again opens a new one.
 - Folders dragged and copied each way and between two servers, the line cut in the middle; a server with no tar; a file
   dropped from the desktop; Find; a file edited and saved where it lies; a quit with unsaved words, which asks.
 - Two servers linked and the link used; one reached through another; a web page of one opened on his computer.

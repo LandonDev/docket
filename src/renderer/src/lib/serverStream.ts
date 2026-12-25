@@ -135,6 +135,8 @@ export class TerminalStream {
   private held: Uint8Array[] = [];
   private heldSize = 0;
   private typed: { bytes: Uint8Array[]; size: number; since: number } | null = null;
+  /** this socket's service has said who drives: until then his keys wait, in the order he pressed them */
+  private known = false;
   private readonly grabs = new Set<() => void>();
   private wanted: { cols: number; rows: number } | null = null;
 
@@ -273,12 +275,13 @@ export class TerminalStream {
   /** At once, on the terminal's own socket. A watcher's go nowhere: neither from here nor past the service. */
   type(data: string | Uint8Array): void {
     const bytes = typeof data === "string" ? text.encode(data) : data;
-    if (this.view.mine && this.socket?.readyState === OPEN) {
+    const { at } = this.view.status;
+    if (this.known && this.socket?.readyState === OPEN) {
+      if (!this.view.mine) return;
       this.turns.typed();
       return this.input(bytes);
     }
-    const { at } = this.view.status;
-    if (at !== "again" && at !== "opening") return;
+    if (at === "ended" || at === "refused") return;
     const now = this.now();
     if (!this.typed || now - this.typed.since > TYPED_MS) this.typed = { bytes: [], size: 0, since: now };
     if (this.typed.size + bytes.length > TYPED_MAX) return;
@@ -319,11 +322,16 @@ export class TerminalStream {
     const left = driver?.who === "owner" && driver.stream === this.before;
     if (!mine && (left || (!driver && this.o.drive))) {
       this.before = null;
+      this.known = false;
       this.set({ taking: true });
-      void this.drive(true).catch(() => this.set({ mine: false, driver, taking: false }));
+      void this.drive(true).catch(() => this.settled(false, driver));
       return;
     }
+    this.settled(mine, driver);
+  }
+  private settled(mine: boolean, driver: TerminalDriver | null): void {
     const was = this.view.mine;
+    this.known = true;
     this.set({ mine, driver, taking: false });
     if (mine) {
       this.before = null;
@@ -446,6 +454,7 @@ export class TerminalStream {
   private leave(): void {
     const s = this.socket;
     this.socket = null;
+    this.known = false;
     if (!s) return;
     s.onmessage = s.onclose = s.onopen = null;
     s.close();

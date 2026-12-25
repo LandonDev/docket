@@ -224,12 +224,13 @@ class Seat {
         const r = f?.getBoundingClientRect()
         return r ? { x: r.x + Math.min(40, r.width / 2), y: r.y + Math.min(14, r.height / 2) } : null })()`)
     const at = await this.w.steadyPoint(`the field ${label}`, field, 8_000)
+    await this.w.eval(`(() => { const l = window.__focus = []; if (!window.__focusTap) { window.__focusTap = true; for (const t of ['focusin', 'focusout', 'mousedown', 'keydown']) addEventListener(t, (e) => window.__focus.push(t + ' ' + e.target.tagName + '#' + e.target.id + ' ' + Math.round(performance.now())), true) } })()`)
     await this.w.click(at)
     await this.w.key('Control+a')
     await this.type(text)
     // a miss says what stood in the way
     const [on, there] = await this.w.eval<[string | null, string]>(`((s) => [document.activeElement?.value ?? null, s?.outerHTML.slice(0, 300) ?? ''])(document.elementFromPoint(${at.x}, ${at.y}))`)
-    if (on !== text) throw new Error(`the field ${label} did not take his words (${on}); at ${at.x}, ${at.y} stands ${there}`)
+    if (on !== text) throw new Error(`the field ${label} did not take his words (${on}); at ${at.x}, ${at.y} stands ${there}; ${await this.w.eval('JSON.stringify([window.__focus, document.activeElement?.outerHTML.slice(0, 200)])')}`)
   }
   async toPage(): Promise<void> {
     await wait('the Servers page', 30_000, async () => {
@@ -542,10 +543,9 @@ async function main(): Promise<void> {
       await him.says('dropped', 60_000)
       await him.shot('14-dropped')
       far.heal()
-      await him.w.clickOn(`${PLACE} .docket-terminal-host`)
-      await him.w.key('Enter')
+      await him.w.clickOn(`${PLACE} button`, 'Open again')
       await wait('a new shell there', 30_000, async () => (await open()).some((t) => t.serverId === id['db-1'] && t.id !== lost))
-      check('a dropped line is said on the shell, and Enter opens a new one there', true)
+      check('a dropped line is said on the shell, and Open again opens a new one there', true)
       await sleep(800)
       await him.shot('15-again')
     }
