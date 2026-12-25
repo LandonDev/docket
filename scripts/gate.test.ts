@@ -85,6 +85,9 @@ describe('the Mac-only steps', () => {
 describe('the screen steps', () => {
   const names = ['e2e-tc-computer', 'e2e-computer-bridge', 'e2e-computer-preview', 'computer-bench']
   const note = 'the Mac is locked or asleep; run it by hand when unlocked'
+  // a thread's own shell on a Mac carries Docket's keep-awake setting, which lets the read wake a dark display
+  beforeEach(() => vi.stubEnv('TEMP_CODE_KEEP_AWAKE', ''))
+  afterEach(() => vi.unstubAllEnvs())
 
   it('marks only the four publish screen proofs; the Swift tests still run', () => {
     expect(STEPS.filter((s) => s.screen).map((s) => s.name)).toEqual(names)

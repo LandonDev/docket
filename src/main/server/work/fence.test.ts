@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -663,7 +663,8 @@ describe('Codex: the Work home, argv and thread config', () => {
     symlinkSync(real, join(tmp, 'alias'))
     const config = codexWorkThreadConfig(join(tmp, 'alias'))
     expect(config.project_root_markers).toEqual([])
-    expect(Object.keys(config.projects).sort()).toEqual([join(tmp, 'alias'), real].sort())
+    // a Mac's temporary folder is itself behind a link
+    expect(Object.keys(config.projects).sort()).toEqual([join(tmp, 'alias'), realpathSync(real)].sort())
     for (const entry of Object.values(config.projects)) expect(entry).toEqual({ trust_level: 'untrusted' })
     expect(config.features).toEqual(Object.fromEntries(CODEX_WORK_OFF.map((f) => [f, false])))
     // a folder that does not exist yet has one name
