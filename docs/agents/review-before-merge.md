@@ -103,6 +103,9 @@ the call are two things (`Flight` in mergeReview.ts):
   queue (how many ahead and who), the gate step, the batch's word, and merging
   (`where`). A
   message queued for the turn's end does not free it: he chose to wait.
+- **agy's limit frees the call.** agy ends any tool call at 3 minutes, so on
+  an Antigravity thread the call lets go at 100 s (`heldLong`; callHold.ts,
+  app-bridge.md "agy's limit on a call"). On every other harness it waits on.
 - **The landing goes on, and reports.** With no call left on it, the
   outcome goes to the thread through `deliverAgentReport` as a
   `<merge-report>` that opens with LANDED or NOT LANDED and then carries

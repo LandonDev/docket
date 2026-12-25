@@ -1,3 +1,4 @@
+import { CALL_HOLD_MS } from './callHold'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -1460,6 +1461,37 @@ describe('a landing gives way to a message', () => {
     // Handed to the registry, which keeps a parked report on disk until its send is out: the promise goes with the hand-over.
     expect(reg.settings.has(`landing:promised:${impl.id}`)).toBe(false)
     expect(reg.whispers).toEqual([])
+  })
+
+  it("an Antigravity thread's call answers before agy ends it: the landing goes on, a second call joins it, and the outcome reports; a Claude thread's waits", async () => {
+    vi.useFakeTimers()
+    const { git, calls } = fakeGit()
+    reg.setReview(ON)
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green })
+    const claude = reg.add({ cwd: '/wt2', status: 'running', provider: 'claude' })
+    const impl = reg.add({ cwd: '/wt', status: 'running', provider: 'antigravity' })
+    const p = reviews.mergeBranch(impl, {})
+    await vi.advanceTimersByTimeAsync(CALL_HOLD_MS)
+    const text = await p
+    expect(text).toMatch(/^NOT LANDED YET\. The landing of feature into master is still running: in review by Haiku 5\.5, .* so far of at most 15 min\. The landing goes on without this call/)
+    expect(text).not.toMatch(/Merged |a message came/)
+    expect(reg.settings.has(`landing:promised:${impl.id}`)).toBe(true)
+    const again = reviews.mergeBranch(impl, {})
+    await vi.advanceTimersByTimeAsync(CALL_HOLD_MS)
+    expect(await again).toContain('no second one was started')
+    expect([...reg.sessions.values()].filter((x) => x.agentType === 'reviewer')).toHaveLength(1)
+    // Its turn is over: the landing no call waits on goes on.
+    reg.settle(impl.id, 'idle')
+    reviews.reportFindings(reg.reviewer()!, { findings: [] })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(calls).toEqual(['merge feature->master@/repo push'])
+    expect(reg.reports).toHaveLength(1)
+    expect(reg.reports[0].text).toContain('this is its whole outcome. LANDED.')
+
+    let out: string | null = null
+    void reviews.mergeBranch(claude, {}).then((r) => (out = r))
+    await vi.advanceTimersByTimeAsync(CALL_HOLD_MS * 3)
+    expect(out).toBeNull()
   })
 
   it('in the gate queue no call waits, steer or none: it says who the landing waits behind, then the landing lands and reports', async () => {

@@ -5,6 +5,7 @@ import { ReviewRequestSchema, ReviewReadSchema, reviewOpen, summaryOf, type Revi
 import { fencedSession, sessionScopeOf } from '@shared/work/ids'
 import { BUILT_IN_RECIPES, DEFAULT_RECIPE_ID, recipeNamed, recipeProblems, roundVerdict, seatLabel, type Recipe } from '@shared/reviewRecipe'
 import { openedReposOf } from '@shared/openedRepos'
+import { callHold, HELD_LONG } from '../callHold'
 import type { MergeBundle } from '../mergeBranch'
 import type { SessionRegistry } from '../sessions'
 import { givenOf, reviewBrief, REPORT_REVIEW_TOOL_NAME } from './brief'
@@ -80,6 +81,8 @@ interface Live {
   finish: () => void
   /** Calls of review_request waiting for this round now; at none, its end goes to the thread as a report. */
   waiters: number
+  /** Threads that asked for another's review and whose call was let go at its harness's limit: told of its end too. */
+  askers: Set<string>
   /** reviewer session id → the report's way in. */
   reports: Map<string, (raw: unknown) => string>
   stopped: boolean
@@ -231,8 +234,8 @@ export class Reviews {
     }
     if (typeof started === 'string') return started
     if ('said' in started) return started.said
-    if ('joined' in started) return this.attend(thread, started.joined, signal, true)
-    return this.attend(thread, started, signal, false)
+    if ('joined' in started) return this.attend(caller, thread, started.joined, signal, true)
+    return this.attend(caller, thread, started, signal, false)
   }
 
   /** Under the thread's turn: stop, join, wait, or start a review or its next round. */
@@ -445,7 +448,7 @@ export class Reviews {
       }
     }
     let done!: () => void
-    const live: Live = { reviewId, round: n, tree: null, done: new Promise<void>((r) => (done = r)), finish: () => done(), waiters: 0, reports: new Map(), stopped: false, owedToCall: fromCall }
+    const live: Live = { reviewId, round: n, tree: null, done: new Promise<void>((r) => (done = r)), finish: () => done(), waiters: 0, askers: new Set(), reports: new Map(), stopped: false, owedToCall: fromCall }
     this.live.set(reviewId, live)
     this.tellChanged(reviewId)
     if (able.length === 0) return this.closeRound(reviewId, n)
@@ -739,20 +742,25 @@ export class Reviews {
     const live = this.live.get(reviewId)
     const review = this.deps.store.get(reviewId)
     if (!review) return
+    if (!this.closed) for (const asker of live?.askers ?? []) this.reportTo(asker, review)
     if (live && (live.waiters > 0 || live.owedToCall)) return live.finish()
     live?.finish()
     if (this.closed) return
-    this.deps.registry.deliverAgentReport(review.sessionId, {
-      agentId: `review:${reviewId}`,
+    this.reportTo(review.sessionId, review)
+  }
+
+  private reportTo(sessionId: string, review: Review): void {
+    this.deps.registry.deliverAgentReport(sessionId, {
+      agentId: `review:${review.id}`,
       title: `Review ${review.recipe.name}`,
       status: review.state,
       settle: true,
-      text: `<review-report id="${reviewId}">\n${roundResult(review, this.now())}\n</review-report>`
+      text: `<review-report id="${review.id}">\n${roundResult(review, this.now())}\n</review-report>`
     })
   }
 
   /** The call waits for the round; a steer or the turn's end lets it go, and the end comes as a report. */
-  private async attend(thread: SessionMeta, started: string | { reviewId: string }, signal: AbortSignal | undefined, joined: boolean): Promise<string> {
+  private async attend(caller: SessionMeta, thread: SessionMeta, started: string | { reviewId: string }, signal: AbortSignal | undefined, joined: boolean): Promise<string> {
     const reviewId = typeof started === 'string' ? started : started.reviewId
     const live = this.live.get(reviewId)
     const review = this.deps.store.get(reviewId)
@@ -760,28 +768,33 @@ export class Reviews {
     if (!review) return 'refused: the review is gone.'
     if (!live || !reviewOpen(review.state) || review.state !== 'reading') return roundResult(review, this.now())
     live.waiters++
+    live.askers.delete(caller.id)
     const steer = this.deps.registry.nextSteer(thread.id)
+    // agy ends a call at its own limit: this one answers before that (callHold.ts).
+    const hold = callHold(caller.provider)
     const aborted = new Promise<'let-go'>((r) => {
       if (signal?.aborted) r('let-go')
       signal?.addEventListener('abort', () => r('let-go'), { once: true })
     })
     try {
-      const first = await Promise.race([live.done.then(() => 'done' as const), steer.promise.then(() => 'let-go' as const), aborted])
+      const first = await Promise.race([live.done.then(() => 'done' as const), steer.promise.then(() => 'let-go' as const), aborted, hold.promise])
       if (first === 'done') return roundResult(this.deps.store.get(reviewId)!, this.now())
-      return this.letGo(reviewId, joined)
+      if (first === HELD_LONG && caller.id !== thread.id) live.askers.add(caller.id)
+      return this.letGo(reviewId, joined, first === HELD_LONG)
     } finally {
       live.waiters--
       steer.cancel()
+      hold.cancel()
     }
   }
 
-  private letGo(reviewId: string, joined: boolean): string {
+  private letGo(reviewId: string, joined: boolean, held: boolean): string {
     const review = this.deps.store.get(reviewId)!
     const round = review.rounds[review.rounds.length - 1]
     const now = this.now()
     const minutes = (from: number | null): string => (from === null ? '' : ` ${Math.max(0, Math.round((now - from) / 60_000))} min`)
     const seats = (round?.seats ?? []).map((s) => `${s.label} ${s.state === 'scored' ? s.score : s.state === 'reading' ? `reading${minutes(s.beganAt)}` : s.state}`).join(', ')
-    return `NOT REVIEWED YET${joined ? ' (joined the review in flight)' : ''}: ${review.recipe.name} round ${round?.n ?? 1}, ${seats}. The review goes on; its result comes to you as a <review-report>.`
+    return `NOT REVIEWED YET${joined ? ' (joined the review in flight)' : ''}: ${review.recipe.name} round ${round?.n ?? 1}, ${seats}. The review goes on; its result comes to you as a <review-report>.${held ? ' End your turn now and it wakes you, or go on with other work; do not call again to wait.' : ''}`
   }
 
   private taskOf(sessionId: string): string {

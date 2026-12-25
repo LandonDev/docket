@@ -892,9 +892,10 @@ neither.
   permission request (Gemini C, fixture `1.5.26/turn-ask-question.jsonl`), so
   Docket's `hooks.json` refuses it as it does the subagent tools (`docket-ask`,
   `AGY_ASK_TOOLS`, `AGY_ASK_REFUSAL`, antigravityProfiles.ts), and the reason
-  points at `ask_user_question`. agy ends any MCP call at 3 minutes, and
+  points at `ask_user_question`. agy ends any MCP call at 3 minutes
+  (every app tool answers before that: app-bridge.md "agy's limit on a call"), and
   `timeoutSeconds` on the session's server entry does not lift it, so one call
-  waits 150 s at most and then tells the model to call again with the same
+  waits 100 s at most and then tells the model to call again with the same
   questions, which picks up the same card (`ASK_HOLD_MS`). Live on 2026-12-10,
   2 turns (`acp-capture.ts --ask`, `--question`): Gemini 4 Neon called
   `ask_user_question` once with a header and two described options and replied
