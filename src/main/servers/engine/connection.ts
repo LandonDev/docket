@@ -60,6 +60,8 @@ export interface ConnectionNeeds {
   keepaliveMs?: number
 }
 
+/** The server's own rule, not the far end's: SSH_OPEN_ADMINISTRATIVELY_PROHIBITED. */
+const refusedForward = (err: Error): boolean => (err as { reason?: unknown }).reason === 1 || /administratively prohibited/i.test(err.message)
 /** ssh2's word for a session the server would not open: too many, or none allowed. */
 const refusedSession = (err: unknown): boolean => /Channel open failure/i.test((err as Error)?.message ?? '')
 
@@ -200,7 +202,7 @@ export class Connection implements ServerConnection {
     this.carried++
     const channel = await new Promise<ClientChannel>((resolve, reject) =>
       wire.client.forwardOut('127.0.0.1', 0, host.replace(/^\[(.*)\]$/, '$1'), port, (err, ch) =>
-        err ? reject(this.over ? this.why() : new ServersError('unreachable', { on: `${host}:${port}`, detail: err.message.replace(/^\(SSH\) Channel open failure: /, '') })) : resolve(ch)
+        err ? reject(this.over ? this.why() : refusedForward(err) ? new ServersError('refused', {}, `${this.needs.on} lets no connection through this login (AllowTcpForwarding in its sshd_config).`) : new ServersError('unreachable', { on: `${host}:${port}`, detail: err.message.replace(/^\(SSH\) Channel open failure: /, '') })) : resolve(ch)
       )
     ).catch((err) => {
       this.carried--

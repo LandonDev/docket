@@ -1,5 +1,6 @@
 import type { Server, ServerGroup, ServerHostKey, ServerPatch, ServersState, ServerTest } from '@shared/contract-servers'
 import { accessOf, afterMove, behind, hopsOf, jobsOf, movesServer, neededBy, passesAfter } from '@shared/servers/rules'
+import { webClosed } from '@shared/servers/web'
 import { asServersError, ServersError } from '@shared/servers/words'
 import type { PartHandlers, ServiceCtx } from '../parts'
 import { insideOf } from './inside'
@@ -44,7 +45,7 @@ export function forgetMachine(svc: ServiceCtx, server: Server, why: ServersError
   // a server reached through it was reached over that machine: it connects again by the way there is now, and is known by the host key it had
   for (const id of behind(server.id, svc.state().servers)) inside.connections.close(id)
   svc.secrets.delete(`server:${server.id}`)
-  svc.change({ hostKeys: svc.state().hostKeys.filter((k) => k.serverId !== server.id), passes: svc.state().passes.filter((p) => p.serverId !== server.id), pairs: svc.state().pairs.filter((p) => p.fromId !== server.id && p.toId !== server.id) })
+  svc.change({ web: webClosed(svc.state().web, (w) => w.serverId === server.id), hostKeys: svc.state().hostKeys.filter((k) => k.serverId !== server.id), passes: svc.state().passes.filter((p) => p.serverId !== server.id), pairs: svc.state().pairs.filter((p) => p.fromId !== server.id && p.toId !== server.id) })
 }
 
 /** Every list without what was only this server's. Its connection has ended already, so its terminals and commands have too. */
@@ -186,6 +187,7 @@ export const listHandlers: PartHandlers = {
 
   'servers.disconnect': ({ id }, _call, svc) => {
     serverOf(svc, id)
+    svc.change({ web: webClosed(svc.state().web, (w) => w.serverId === id) })
     insideOf(svc).connections.close(id)
     return null
   },

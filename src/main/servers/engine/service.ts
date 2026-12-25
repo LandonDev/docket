@@ -32,6 +32,7 @@ const NOT_NOTED: ReadonlySet<ServersMethod> = new Set([
   'servers.files.find',
   'servers.files.space',
   'servers.pairs.test',
+  'servers.web.ports',
   // written with what he decided on (`decide`)
   'servers.waits.decide'
 ])
@@ -364,6 +365,7 @@ export class ServersEngine implements ServersService {
         if (!t.tell || t.by.who !== 'agent' || !COPY_STOPS.has(t.state) || transfers.find((x) => x.id === t.id)?.state === t.state) continue
         this.tell({ push: 'ended', sessionId: t.by.sessionId, runs: [], transfer: t })
       }
+    for (const part of this.parts) part.changed?.(this.svc, patch)
   }
   /** Threads that stopped waiting for a command hear that it ended; for one on several servers once, with the last of them. */
   private runsOver(before: readonly ServerRun[]): void {
@@ -457,6 +459,12 @@ export function whatOf(call: ServiceCall, state: ServersState): string {
       return `${p.title ?? 'a terminal'}${p.lend ? ` that may sign in to ${p.lend.map(nameOf).join(', ')}` : ''}`
     case 'servers.terminal.rename':
       return p.title ?? 'a terminal'
+    case 'servers.web.save':
+    case 'servers.web.close':
+    case 'servers.web.remove': {
+      const web = state.web.find((w) => w.id === p.id)
+      return web ? (web.name ?? `port ${web.port}`) : 'a web app'
+    }
     case 'servers.terminal.close':
       return state.terminals.find((t) => t.id === p.terminalId)?.title ?? 'a terminal'
     case 'servers.run.stop':

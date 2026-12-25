@@ -43,6 +43,8 @@ export interface ServicePart {
   leaving?(serverId: string, svc: ServiceCtx): Promise<void>
   /** A way for one server to hand bytes straight to another, for one copy; `why` there is none, and they go through the service. */
   straight?(fromId: string, toId: string, by: ServerActor, svc: ServiceCtx): Promise<StraightWay | { why: string } | null>
+  /** After each change of the state, whoever made it: what this part holds open may be shut by it. */
+  changed?(svc: ServiceCtx, patch: Partial<Omit<ServersState, 'rev' | 'service'>>): void
 }
 
 /** The first server signs in to the second by itself, with a key lent for this alone (pairs), until `done`. */
