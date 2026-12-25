@@ -2,6 +2,7 @@ import type { ClientRequest } from '@shared/contract'
 import {
   emptyServersState,
   SERVERS_ANSWERS,
+  SERVERS_ASKED,
   ServersRequestSchemas,
   type ServerActor,
   type ServersAnswer,
@@ -14,8 +15,8 @@ import {
   type ServerTerminal,
   type StreamOpenAnswer
 } from '@shared/contract-servers'
-import { FAR_CALL_MS, FAR_ROWS_MS, FarParamsSchema, farThread, threadPlace, type FarArgs, type UpStream } from '@shared/servers/peer'
-import { needsHisPress } from '@shared/servers/rules'
+import { FAR_CALL_MS, FAR_ROWS_MS, FarParamsSchema, farThread, threadPlace, type FarArgs, type ServerOffer, type UpStream } from '@shared/servers/peer'
+import { accessOf, needsHisPress } from '@shared/servers/rules'
 import type { ServerStream, ServiceAnswer, ServicePush, ServiceStreamAsk, StreamGrant } from '@shared/servers/service'
 import { applyServers } from '@shared/servers/state'
 import type { StreamKind } from '@shared/servers/wire'
@@ -23,7 +24,7 @@ import { asServersError, serversWords, ServersError, serversErrorOf } from '@sha
 import type { Press } from '../hisPress'
 import { answerLost, PeerOfflineError } from '../remote/peerCalls'
 import type { ServersClient } from './client'
-import { askLine, handedLine, outcomeLine, ServerAsks, type Ask } from './asks'
+import { askLine, endedLine, handedLine, outcomeLine, ServerAsks, type Ask } from './asks'
 import { copyOf, pipeFile, realFile, type FileAsk, type FileBy } from './files'
 import { agentView, joinList, joinLists, LISTS, placesHere, rowsFor, whereOf, type FarView, type Lists, type ListName } from './join'
 import { ServiceLink, type ServiceRuntime } from './link'
@@ -137,6 +138,10 @@ export class ServersHost {
   private lists: Lists
   private rev = 0
   private inFlight = 0
+  /** what home said this computer's threads are listed */
+  private homeOffers: ServerOffer = 'none'
+  private offered: ServerOffer = 'none'
+  private readonly offerFns = new Set<(offer: ServerOffer) => void>()
   private dirty = new Set<ListName | 'service'>()
   private flushing = false
   private shut = false
@@ -178,6 +183,32 @@ export class ServersHost {
     return { rev: this.rev, service: this.service(), ...this.lists }
   }
 
+  /** What a thread of this computer is listed now (tools.ts). */
+  offers(): ServerOffer {
+    if (this.deps.home()) return this.homeOffers
+    if (!this.link.possible()) return 'none'
+    const { servers, groups } = this.lists
+    if (servers.some((s) => accessOf(s, groups) !== 'off')) return 'all'
+    // an empty list may be begun by a thread; one that is all Off is shut to it
+    return servers.length || (!this.link.now() && this.link.known()) ? 'none' : 'first'
+  }
+  /** Whether that is still to be learnt: a service that was here is being found again. */
+  offersSoon(): boolean {
+    return !this.deps.home() && !this.link.now() && this.link.known()
+  }
+  /** Told at each change of it, so a thread that runs is listed the tools as the first server comes. */
+  onOffers(fn: (offer: ServerOffer) => void): () => void {
+    this.offerFns.add(fn)
+    return () => void this.offerFns.delete(fn)
+  }
+  private sayOffer(): boolean {
+    const now = this.offers()
+    if (now === this.offered) return false
+    this.offered = now
+    for (const fn of [...this.offerFns]) fn(now)
+    return true
+  }
+
   private touch(...names: (ListName | 'service')[]): void {
     for (const n of names) this.dirty.add(n)
     if (this.flushing || this.shut) return
@@ -209,7 +240,8 @@ export class ServersHost {
     if (!Object.keys(change).length) return
     this.rev++
     for (const w of this.watchers.values()) if (w.alive()) w.push({ push: 'servers', rev: this.rev, change })
-    if (change.waits) this.tellAsks()
+    const moved = this.sayOffer()
+    if (change.waits || moved) this.tellAsks()
     if (change.servers) this.syncFar()
     this.link.look()
   }
@@ -231,11 +263,13 @@ export class ServersHost {
   private heard(push: ServicePush, c: ServersClient): void {
     if (push.push === 'file') return void this.serveFile(push, c)
     if (this.deps.home()) {
-      if (push.push === 'settled') this.unsaid = [...this.unsaid, push].slice(-OWED_MAX)
+      const kept = push.push === 'settled' || push.push === 'ended'
+      if (kept) this.unsaid = [...this.unsaid, push].slice(-OWED_MAX)
       this.link.look()
-      return void (push.push === 'settled' ? this.sayUnsaid() : this.sayHome(push))
+      return void (kept ? this.sayUnsaid() : this.sayHome(push))
     }
     if (push.push === 'settled') return this.settled(push)
+    if (push.push === 'ended') return this.tellThread(push.sessionId, endedLine(push, this.lists))
     const names = LISTS.filter((n) => push.change[n] !== undefined)
     if (names.includes('servers')) names.push('live')
     this.touch(...names)
@@ -438,8 +472,8 @@ export class ServersHost {
       await this.link.need()
       return { done: agentView(this.state(), by) as ServersAnswer<M> }
     }
-    // his own presses never leave this host as a thread's; the service refuses them again
-    if (method === 'servers.terminal.attach' || needsHisPress(method, params, this.state())) throw new ServersError('his-press')
+    // his own presses never leave this host as a thread's, but for those it may ask him for; the service judges them again
+    if (method === 'servers.terminal.attach' || (needsHisPress(method, params, this.state()) && !SERVERS_ASKED.has(method))) throw new ServersError('his-press')
     // whose thread it is comes from who asked, never from what it says
     const rest = { ...params } as { sessionId?: string }
     delete rest.sessionId
@@ -477,10 +511,11 @@ export class ServersHost {
     for (const env of this.up) this.tellFarAsks(env, by.get(env) ?? [])
   }
   private tellFarAsks(env: string, asks: Ask[]): void {
-    const body = JSON.stringify(asks)
+    const offers = this.offers()
+    const body = JSON.stringify([offers, asks])
     if (this.asked.get(env) === body || !this.deps.far.online(env)) return
     this.asked.set(env, body)
-    void this.askFar(env, { op: 'asks', asks }, FAR_ROWS_MS).catch(() => void this.asked.delete(env))
+    void this.askFar(env, { op: 'asks', offers, asks }, FAR_ROWS_MS).catch(() => void this.asked.delete(env))
   }
   /** Whether a root thread here has an act that waits for him (`SessionMeta.agentAsks`). */
   waitsFor(rootId: string): boolean {
@@ -608,6 +643,7 @@ export class ServersHost {
     }
     const push = params.push as ServicePush | { push: 'again' }
     if (push.push === 'settled') this.settled(push)
+    else if (push.push === 'ended') this.tellThread(push.sessionId, endedLine(push, this.lists))
     else if (push.push === 'again' && view) void this.sendRows(from, true)
     else if (push.push === 'servers' && view?.state) {
       const next = applyServers(view.state, push)
@@ -645,6 +681,8 @@ export class ServersHost {
     switch (args.op) {
       case 'asks':
         this.asks.set(args.asks as Ask[])
+        this.homeOffers = args.offers ?? 'none'
+        this.sayOffer()
         return null
       case 'tell':
         this.deps.threads.wake(args.sessionId, args.line)

@@ -1,5 +1,6 @@
 import type { Server, ServerAccess, ServerAct, ServerActor, ServerGroup, ServerPass, ServerPatch, ServersMethod, ServersParams, ServersState, TransferPlace } from '../contract-servers'
-import { SERVERS_HIS_PRESS } from '../contract-servers'
+import { SERVERS_ASKED, SERVERS_AT_ONCE, SERVERS_HIS_PRESS } from '../contract-servers'
+import { textOf } from './text'
 import { ServersError } from './words'
 
 /**
@@ -66,6 +67,7 @@ export const METHOD_ACT: Record<ServersMethod, ServerAct | 'setup' | 'own'> = {
   'servers.jobs.set': 'own',
   'servers.hostKey.accept': 'own',
   'servers.secret.set': 'own',
+  'servers.secret.ask': 'secret',
   'servers.keys.make': 'setup',
   'servers.keys.import': 'own',
   'servers.keys.rename': 'setup',
@@ -83,6 +85,7 @@ export const METHOD_ACT: Record<ServersMethod, ServerAct | 'setup' | 'own'> = {
   'servers.terminal.type': 'type',
   'servers.terminal.close': 'look',
   'servers.run': 'run',
+  'servers.run.each': 'run',
   'servers.run.output': 'look',
   'servers.run.stop': 'look',
   'servers.waits.decide': 'own',
@@ -159,13 +162,19 @@ export function touched(method: ServersMethod, params: unknown, state: ServersSt
   }
   const places = (list: readonly TransferPlace[]): string[] => list.flatMap((x) => (x.at === 'server' ? [x.serverId] : []))
   let ids: string[]
-  if (method === 'servers.keys.replace') ids = placesOfKey(p.id as string, state)
+  const at = p.of as { at: string; id: string } | undefined
+  if (method === 'servers.keys.replace' || method === 'servers.keys.remove') ids = placesOfKey(p.id as string, state)
+  else if (method === 'servers.group.remove') ids = state.servers.filter((s) => s.groupId === p.id).map((s) => s.id)
+  // a server with a word of its own does not move with its group
+  else if (method === 'servers.access.set') ids = at!.at === 'server' ? [at!.id] : state.servers.filter((s) => s.groupId === at!.id && s.access === null).map((s) => s.id)
+  else if (method === 'servers.secret.ask') ids = at!.at === 'server' ? [at!.id] : []
+  else if (method === 'servers.run.each') ids = p.serverIds as string[]
   else if (method === 'servers.pairs.add') ids = [p.fromId as string, p.toId as string]
   else if (method === 'servers.pairs.remove') ids = of(state.pairs, p.id, (r) => [r.fromId, r.toId])
   else if (method === 'servers.transfers.start') ids = places([...(p.from as TransferPlace[]), p.to as TransferPlace])
   else if (method === 'servers.transfers.act') ids = of(state.transfers, p.id, (t) => places([...t.from, t.to]))
   else if (method === 'servers.web.close') ids = of(state.web, p.id, (w) => [w.serverId])
-  else if (method === 'servers.test' || method === 'servers.disconnect' || method === 'servers.save') ids = typeof p.id === 'string' ? [p.id] : []
+  else if (method === 'servers.test' || method === 'servers.disconnect' || method === 'servers.save' || method === 'servers.remove') ids = typeof p.id === 'string' ? [p.id] : []
   else if (typeof p.terminalId === 'string') ids = of(state.terminals, p.terminalId, (t) => [t.serverId])
   else if (typeof p.runId === 'string') ids = of(state.runs, p.runId, (r) => [r.serverId])
   else ids = typeof p.serverId === 'string' ? [p.serverId] : []
@@ -179,20 +188,69 @@ export function hopsOf(server: Pick<Server, 'id' | 'via'>, servers: readonly Pic
   return out
 }
 
+const ACCESS_WORDS: Record<ServerAccess, string> = { off: 'Off', ask: 'Ask', free: 'Run freely' }
+/** A written file's own words, for the card he decides on; null for what is no text, and past what a card holds. */
+const WORDS_MOST = 90_000
+function wordsOf(data: string): string | null {
+  if (data.length > (WORDS_MOST * 4) / 3) return null
+  try {
+    return textOf(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)))?.text ?? null
+  } catch {
+    return null
+  }
+}
+
 /** What would run, whole, for the card he reads: never shortened, so nothing hides past its end. */
 export function exactly(method: ServersMethod, params: unknown, state: ServersState): string {
   const p = params as Record<string, never>
   const place = (x: TransferPlace): string => (x.at === 'server' ? `${state.servers.find((s) => s.id === x.serverId)?.name ?? x.serverId}:${x.file}` : x.file)
   const nameOf = (rows: readonly { id: string; name: string }[], id: string): string => rows.find((r) => r.id === id)?.name ?? id
+  const server = (id: string): string => {
+    const s = state.servers.find((r) => r.id === id)
+    return s ? `${s.name} (${s.user}@${s.host}${s.port === 22 ? '' : `:${s.port}`})` : id
+  }
   switch (method) {
+    case 'servers.remove':
+      return `Remove ${server(p.id)} from Docket, with its saved password, terminals and links`
+    case 'servers.group.remove':
+      return `Remove the group ${nameOf(state.groups, p.id)}; its servers stay`
+    case 'servers.keys.remove': {
+      const places = placesOfKey(p.id, state).map((id) => nameOf(state.servers, id))
+      return `Delete the key ${nameOf(state.keys, p.id)}${places.length ? ` and take it off ${places.join(', ')}` : ''}`
+    }
+    case 'servers.hostKey.accept': {
+      const kept = state.hostKeys.find((k) => k.serverId === p.serverId)
+      return `Accept the new identity of ${server(p.serverId)}\nnow ${p.fingerprint}${kept ? `\nbefore ${kept.trusted.fingerprint}` : ''}`
+    }
+    case 'servers.access.set': {
+      const { of, access } = params as ServersParams<'servers.access.set'>
+      const to = access === null ? (of.at === 'server' ? 'what its group has' : ACCESS_WORDS.ask) : ACCESS_WORDS[access]
+      return `Set ${of.at === 'server' ? server(of.id) : `the group ${nameOf(state.groups, of.id)}`} to ${to}`
+    }
+    case 'servers.save': {
+      const { id, patch } = params as ServersParams<'servers.save'>
+      const said = (k: string, v: unknown): string => (k === 'groupId' && typeof v === 'string' ? `group ${nameOf(state.groups, v)}` : `${k} ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+      return `${id ? `Change ${server(id)}` : 'Add a server'}: ${Object.entries(patch).map(([k, v]) => said(k, v)).join(', ')}`
+    }
+    case 'servers.secret.ask': {
+      const { of } = params as ServersParams<'servers.secret.ask'>
+      return of.at === 'server' ? `The password for ${server(of.id)}` : `The passphrase of the key ${nameOf(state.keys, of.id)}`
+    }
+    case 'servers.run.each': {
+      const { serverIds, atOnce, command, folder } = params as ServersParams<'servers.run.each'>
+      return `On ${serverIds.map((id) => nameOf(state.servers, id)).join(', ')}, ${Math.min(atOnce ?? SERVERS_AT_ONCE, serverIds.length)} at a time:\n${folder ? `cd ${folder}\n` : ''}${command}`
+    }
     case 'servers.run':
       return p.folder ? `cd ${p.folder}\n${p.command}` : p.command
     case 'servers.terminal.type':
       return p.text
     case 'servers.files.read':
       return `Read ${p.file}`
-    case 'servers.files.write':
-      return `${p.base === null ? 'Make' : 'Change'} ${p.file} (${Math.floor((String(p.data).replace(/=+$/, '').length * 3) / 4)} bytes)`
+    case 'servers.files.write': {
+      const what = `${p.base === null ? 'Make' : 'Change'} ${p.file} (${Math.floor((String(p.data).replace(/=+$/, '').length * 3) / 4)} bytes)`
+      const words = wordsOf(String(p.data))
+      return words === null ? what : `${what}\n${words}`
+    }
     case 'servers.files.change': {
       const c = p.change as ServersParams<'servers.files.change'>['change']
       if (c.op === 'folder') return `Make the folder ${c.at}`
@@ -231,7 +289,8 @@ export type Judged = { verdict: 'run' } | { verdict: 'refuse'; error: ServersErr
 export function judge(call: { method: ServersMethod; params: unknown; by: ServerActor }, state: ServersState): Judged {
   const { method, params, by } = call
   const refuse = (code: 'his-press' | 'agents-off' | 'not-found', facts: { on?: string; what?: string } = {}): Judged => ({ verdict: 'refuse', error: new ServersError(code, facts) })
-  if (!(by.who === 'owner' && by.via !== null) && needsHisPress(method, params, state)) return refuse('his-press')
+  const his = needsHisPress(method, params, state)
+  if (his && !(by.who === 'owner' && by.via !== null) && !(by.who === 'agent' && SERVERS_ASKED.has(method))) return refuse('his-press')
   if (by.who !== 'agent') return { verdict: 'run' }
   // A terminal or a command is its thread's: an agent neither reads nor types in another's, his own page's among them.
   const p = params as { id?: string; terminalId?: string; runId?: string; patch?: ServerPatch }
@@ -239,15 +298,14 @@ export function judge(call: { method: ServersMethod; params: unknown; by: Server
   if ((p.terminalId || p.runId) && row?.sessionId !== by.sessionId) return refuse('not-found', { what: p.terminalId ? 'such terminal' : 'such command' })
   const serverIds = touched(method, params, state)
   const rows = serverIds.map((id) => state.servers.find((s) => s.id === id)!)
-  if (method === 'servers.save') {
-    const why = setupRefusal(by, rows[0] ?? null, p.patch ?? {}, state.groups)
-    if (why) return refuse('his-press', { what: why })
-  }
+  // one of his own acts, or a server moved into a freer group: a thread asks for it, and he decides
+  const asks = his || (method === 'servers.save' && setupRefusal(by, rows[0] ?? null, p.patch ?? {}, state.groups) !== null)
   const hops = rows.flatMap((s) => hopsOf(s, state.servers)).map((id) => state.servers.find((s) => s.id === id)).filter((s) => !!s)
   const shut = [...rows, ...hops].find((s) => accessFor(by, s, state.groups) === 'off')
   if (shut) return refuse('agents-off', { on: shut.name })
-  const act = METHOD_ACT[method]
+  const act = asks ? 'owner' : METHOD_ACT[method]
   if (act === 'own' || act === 'setup') return { verdict: 'run' }
+  if (act === 'owner' || act === 'secret') return { verdict: 'wait', act, serverIds, exactly: exactly(method, params, state) }
   if (verdictOver(by, act, rows.map((s) => (accessOf(s, state.groups) === 'ask' && passFor(by, s.id, state.passes) ? 'free' : accessOf(s, state.groups)))) === 'wait') return { verdict: 'wait', act, serverIds, exactly: exactly(method, params, state) }
   return { verdict: 'run' }
 }

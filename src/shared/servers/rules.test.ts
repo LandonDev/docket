@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyServersState, type Server, type ServerActor, type ServerGroup, type ServersState } from '../contract-servers'
+import { emptyServersState, type ServersMethod, type Server, type ServerActor, type ServerGroup, type ServersState } from '../contract-servers'
 import { accessChanges, accessFor, accessOf, afterMove, exactly, hopsOf, judge, movesServer, needsHisPress, passesAfter, setupRefusal, verdictOf, verdictOver } from './rules'
 
 const owner: ServerActor = { who: 'owner', via: 'window' }
@@ -140,16 +140,37 @@ describe('the one decision on a call', () => {
     expect(copy('s2', 's3').verdict).toBe('refuse')
   })
 
+  it('has a thread ask for his own acts, whatever the access, and refuses the ones it may not', () => {
+    const asked = (method: ServersMethod, params: unknown) => judge({ method, params, by: agent }, state)
+    expect(asked('servers.access.set', { of: { at: 'server', id: 's1' }, access: 'free' })).toEqual({ verdict: 'wait', act: 'owner', serverIds: ['s1'], exactly: 'Set web (root@10.0.0.1) to Run freely' })
+    expect(asked('servers.remove', { id: 's2' })).toMatchObject({ verdict: 'wait', act: 'owner', serverIds: ['s2'] })
+    expect(asked('servers.save', { id: 's1', patch: { groupId: 'open' } })).toMatchObject({ verdict: 'wait', act: 'owner', exactly: 'Change web (root@10.0.0.1): group Open' })
+    expect(asked('servers.hostKey.accept', { serverId: 's1', fingerprint: 'SHA256:new' })).toMatchObject({ act: 'owner', exactly: expect.stringContaining('now SHA256:new') })
+    expect(asked('servers.secret.ask', { of: { at: 'server', id: 's2' } })).toMatchObject({ verdict: 'wait', act: 'secret', exactly: 'The password for db (root@10.0.0.1)' })
+    expect(asked('servers.keys.remove', { id: 'k' })).toMatchObject({ verdict: 'wait', act: 'owner', serverIds: [] })
+    // a server that is Off to it stays out of reach of an ask too
+    expect(asked('servers.access.set', { of: { at: 'server', id: 's3' }, access: 'free' })).toMatchObject({ verdict: 'refuse', error: { code: 'agents-off' } })
+    for (const m of ['servers.secret.set', 'servers.keys.import', 'servers.waits.decide', 'servers.import.take', 'servers.service.restart'] as const) expect(asked(m, {})).toMatchObject({ verdict: 'refuse', error: { code: 'his-press' } })
+  })
+
+  it('asks once for a command on several servers, and takes the strictest', () => {
+    const each = (serverIds: string[]) => judge({ method: 'servers.run.each', params: { serverIds, command: 'uptime' }, by: agent }, state)
+    expect(each(['s2']).verdict).toBe('run')
+    expect(each(['s1', 's2'])).toMatchObject({ verdict: 'wait', act: 'run', serverIds: ['s1', 's2'], exactly: 'On web, db, 2 at a time:\nuptime' })
+    expect(each(['s2', 's3'])).toMatchObject({ verdict: 'refuse', error: { facts: { on: 'old' } } })
+  })
+
   it("takes his press only when the host says how it was proved, and never an agent's", () => {
     const remove = (by: ServerActor) => judge({ method: 'servers.remove', params: { id: 's1' }, by }, state).verdict
-    expect([remove(owner), remove({ who: 'owner', via: null }), remove({ who: 'service' }), remove(agent)]).toEqual(['run', 'refuse', 'refuse', 'refuse'])
-    expect(judge({ method: 'servers.access.set', params: { of: { at: 'server', id: 's1' }, access: 'free' }, by: agent }, state).verdict).toBe('refuse')
+    expect([remove(owner), remove({ who: 'owner', via: null }), remove({ who: 'service' }), remove(agent)]).toEqual(['run', 'refuse', 'refuse', 'wait'])
     expect(judge({ method: 'servers.access.set', params: { of: { at: 'server', id: 's1' }, access: 'off' }, by: agent }, state).verdict).toBe('run')
   })
 
   it('shows what would run whole, however long', () => {
     const command = `echo ${'x'.repeat(5000)}; rm -rf /`
     expect(exactly('servers.run', { serverId: 's1', command }, state)).toBe(command)
-    expect(exactly('servers.files.write', { serverId: 's1', file: '/a', data: 'aGVsbG8=', base: null }, state)).toBe('Make /a (5 bytes)')
+    expect(exactly('servers.files.write', { serverId: 's1', file: '/a', data: 'aGVsbG8=', base: null }, state)).toBe('Make /a (5 bytes)\nhello')
+    // what is no text shows its size alone
+    expect(exactly('servers.files.write', { serverId: 's1', file: '/a', data: '/w==', base: 'v1' }, state)).toBe('Change /a (1 bytes)')
   })
 })

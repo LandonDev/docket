@@ -1,4 +1,4 @@
-import { RUN_KEEP_BYTES, RUNS_KEPT, SERVERS_PIECE_BYTES, type RunOutput, type ServerRun, type ServersParams } from '@shared/contract-servers'
+import { RUN_KEEP_BYTES, RUNS_KEPT, SERVERS_AT_ONCE, SERVERS_PIECE_BYTES, type RunOutput, type RunsStarted, type ServerRun, type ServersParams } from '@shared/contract-servers'
 import { asServersError, ServersError } from '@shared/servers/words'
 import type { PartCall, ServiceCtx } from '../parts'
 import type { Connections } from './connections'
@@ -87,8 +87,16 @@ interface Going {
 
 const seconds = (ms: number): string => (ms % 60_000 === 0 ? `${ms / 60_000} minute${ms === 60_000 ? '' : 's'}` : `${Math.round(ms / 1000)} second${Math.round(ms / 1000) === 1 ? '' : 's'}`)
 
+/** One command of a set that waits for its turn. */
+interface Queued {
+  row: ServerRun
+  timeoutMs?: number
+}
+
 export class Runs {
   private readonly going = new Map<string, Going>()
+  /** the commands of each set that have not begun, in order */
+  private readonly queues = new Map<string, Queued[]>()
 
   constructor(
     private readonly svc: ServiceCtx,
@@ -106,18 +114,24 @@ export class Runs {
   /** What was running when the last service ended is no longer watched by anyone. */
   recover(): void {
     const runs = this.svc.state().runs
-    if (runs.some((r) => r.state === 'running'))
-      this.svc.change({ runs: runs.map((r) => (r.state === 'running' ? { ...r, state: 'failed' as const, error: 'Servers was restarted while this ran, so how it ended is not known.', endedAt: this.svc.now() } : r)) })
+    const queued = (r: ServerRun): boolean => r.state === 'waiting' && r.waitId === null
+    if (runs.some((r) => r.state === 'running' || queued(r)))
+      this.svc.change({
+        runs: runs.map((r) =>
+          r.state === 'running' || queued(r) ? { ...r, state: 'failed' as const, error: queued(r) ? 'Servers was restarted before this ran.' : 'Servers was restarted while this ran, so how it ended is not known.', endedAt: this.svc.now() } : r
+        )
+      })
   }
 
-  row(p: ServersParams<'servers.run'>, by: PartCall['by'], waitId: string | null): ServerRun {
+  row(p: ServersParams<'servers.run'>, by: PartCall['by'], waitId: string | null, set?: string): ServerRun {
     const row: ServerRun = {
       id: this.svc.id('run'),
+      ...(set ? { set } : {}),
       serverId: p.serverId,
       command: p.command,
       folder: p.folder ?? null,
       sessionId: by.who === 'agent' ? by.sessionId : (p.sessionId ?? null),
-      state: waitId ? 'waiting' : 'running',
+      state: waitId || set ? 'waiting' : 'running',
       waitId,
       exit: null,
       signal: null,
@@ -139,10 +153,43 @@ export class Runs {
   /** Begins it and answers at once: the row says the rest. */
   start(p: ServersParams<'servers.run'>, call: PartCall): ServerRun {
     const waited = call.waitId ? this.svc.state().runs.find((r) => r.waitId === call.waitId) : undefined
-    const row = waited ? this.set(waited.id, { state: 'running', startedAt: this.svc.now() }) : this.row(p, call.by, null)
+    return this.begin(waited ? this.set(waited.id, { state: 'running', startedAt: this.svc.now() }) : this.row(p, call.by, null), p.timeoutMs)
+  }
+
+  /** One command on several servers, a few at a time: each has its row, and the rest wait for a place. */
+  each(p: ServersParams<'servers.run.each'>, call: PartCall): RunsStarted {
+    const ids = [...new Set(p.serverIds)]
+    for (const id of ids) if (!this.svc.state().servers.some((s) => s.id === id)) throw new ServersError('not-found', { what: 'such server' })
+    const set = this.svc.id('set')
+    const rows = ids.map((serverId) => this.row({ serverId, command: p.command, ...(p.folder ? { folder: p.folder } : {}) }, call.by, null, set))
+    this.queues.set(set, rows.map((row) => ({ row, timeoutMs: p.timeoutMs })))
+    for (let i = 0; i < Math.min(p.atOnce ?? SERVERS_AT_ONCE, rows.length); i++) this.next(set)
+    return { set, runs: rows.map((r) => this.get(r.id)) }
+  }
+  private next(set: string): void {
+    const queue = this.queues.get(set)
+    const first = queue?.shift()
+    if (!queue?.length) this.queues.delete(set)
+    if (!first || this.ended) return
+    // its server may have been removed since, and its row with it
+    if (!this.svc.state().runs.some((r) => r.id === first.row.id)) return this.next(set)
+    this.begin(this.set(first.row.id, { state: 'running', startedAt: this.svc.now() }), first.timeoutMs)
+  }
+
+  /** Its thread stops waiting, and is woken when it ends (`tell`), with the rest of its set. */
+  tell(runId: string): ServerRun {
+    const run = this.get(runId)
+    const runs = this.svc.state().runs
+    const mine = (r: ServerRun): boolean => (run.set ? r.set === run.set : r.id === run.id)
+    if (run.sessionId && runs.some((r) => mine(r) && r.endedAt === null)) this.svc.change({ runs: runs.map((r) => (mine(r) ? { ...r, tell: true } : r)) })
+    return this.get(runId)
+  }
+
+  private begin(row: ServerRun, timeoutMs?: number): ServerRun {
     const going: Going = { output: new Output(), stop: new AbortController(), cut: null, heard: new Set(), over: Promise.resolve(), toldAt: 0, tell: null }
     this.going.set(row.id, going)
-    going.over = this.carry(row, going, p.timeoutMs)
+    going.over = this.carry(row, going, timeoutMs)
+    if (row.set) void going.over.finally(() => this.next(row.set!))
     return row
   }
 
@@ -167,7 +214,9 @@ export class Runs {
   stop(runId: string): ServerRun {
     const run = this.get(runId)
     if (run.state === 'waiting') {
-      this.withdraw(run.waitId!, new ServersError('failed', { what: 'That command', detail: 'it was stopped before it ran' }))
+      if (run.waitId) this.withdraw(run.waitId, new ServersError('failed', { what: 'That command', detail: 'it was stopped before it ran' }))
+      const queue = run.set ? this.queues.get(run.set) : undefined
+      queue?.splice(queue.findIndex((q) => q.row.id === runId) >>> 0, 1)
       return this.set(runId, { state: 'stopped', error: null, endedAt: this.svc.now() })
     }
     this.cut(runId, 'stopped')

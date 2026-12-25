@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { FileAskSchema, SERVERS_METHODS, ServerActorSchema, ServerWaitSchema, ServersStateSchema, type ServerActor, type ServersAnswer, type ServersMethod, type ServersParams, type ServersPush, type ServersState, type ServerWait } from '../contract-servers'
+import { FileAskSchema, SERVERS_METHODS, ServerActorSchema, ServerWaitSchema, ServerRunSchema, ServersStateSchema, ServerTransferSchema, type ServerActor, type ServersAnswer, type ServersMethod, type ServersParams, type ServerRun, type ServersPush, type ServersState, type ServerTransfer, type ServerWait } from '../contract-servers'
 import { STREAM_KINDS, type StreamFrame, type StreamKind } from './wire'
 
 /**
@@ -17,7 +17,7 @@ export const SERVICE_PROTOCOL = 1
 /** The oldest this build still speaks. */
 export const SERVICE_PROTOCOL_MIN = 1
 /** What this build's service does beyond protocol 1; the host reads the service's own list before it asks for one. */
-export const SERVICE_FEATURES: readonly string[] = []
+export const SERVICE_FEATURES: readonly string[] = ['each', 'ended', 'asks']
 
 /** The argument that makes Docket's own program the service (boot.ts), and the two variables that tell it, and the box's unit, where it lives. */
 export const SERVICE_FLAG = '--docket-servers'
@@ -108,6 +108,8 @@ export type ServicePush =
   | ServersPush
   /** a wait was decided and its act ran, or did not: the host tells the thread in one line */
   | { push: 'settled'; wait: ServerWait; allowed: boolean; error: string | null; result: unknown }
+  /** what its thread stopped waiting for is over (`tell`): the commands of one call, or a copy. Kept as `settled` is */
+  | { push: 'ended'; sessionId: string; runs: ServerRun[]; transfer: ServerTransfer | null }
   /**
    * The service needs a file of a computer that runs Docket, which it may not open itself: the host judges the path by
    * its fence, opens it as its own user, and pipes it on a `file` stream for `ask`. `write`: the host takes the bytes.
@@ -145,6 +147,7 @@ export const partOf = (file: string, part: string): string => `${file.slice(0, M
 export const ServicePushSchema = z.union([
   z.object({ push: z.literal('servers'), rev: z.number().int(), change: ServersStateSchema.omit({ rev: true }).partial() }),
   z.object({ push: z.literal('settled'), wait: ServerWaitSchema, allowed: z.boolean(), error: z.string().nullable(), result: z.unknown() }),
+  z.object({ push: z.literal('ended'), sessionId: z.string(), runs: z.array(ServerRunSchema), transfer: ServerTransferSchema.nullable() }),
   FileAskSchema.extend({ push: z.literal('file'), ask: z.string() })
 ])
 

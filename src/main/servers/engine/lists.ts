@@ -187,10 +187,18 @@ export const listHandlers: PartHandlers = {
     return next
   },
 
+  // it runs for him alone, who has no need to ask; a thread's is answered when he types it (service.ts `typed`)
+  'servers.secret.ask': () => null,
+
   'servers.record': ({ serverId, sessionId, find, before, limit }, { by }, svc) => insideOf(svc).store.record({ serverId, find, before, limit: limit ?? 100, sessionId: by.who === 'agent' ? by.sessionId : sessionId }),
 
   'servers.run': (params, call, svc) => insideOf(svc).runs.start(params, call),
-  'servers.run.output': (params, call, svc) => insideOf(svc).runs.output(params, call.signal),
+  'servers.run.each': (params, call, svc) => insideOf(svc).runs.each(params, call),
+  'servers.run.output': async (params, { by, signal }, svc) => {
+    const { runs } = insideOf(svc)
+    const read = await runs.output(params, signal)
+    return params.tell && by.who === 'agent' ? { ...read, run: runs.tell(params.runId) } : read
+  },
   'servers.run.stop': ({ runId }, _call, svc) => insideOf(svc).runs.stop(runId),
   'servers.waits.decide': ({ waitId, allow, thread }, { by }, svc) => {
     insideOf(svc).decide(waitId, allow, by, thread)

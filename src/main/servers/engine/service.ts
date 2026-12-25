@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import { emptyServersState, ServersRequestSchemas, type ServerActor, type Server, type ServerRun, type ServersAnswer, type ServersMethod, type ServersState, type ServerWait } from '@shared/contract-servers'
+import { emptyServersState, ServersRequestSchemas, type ServerActor, type Server, type ServersParams, type ServerRun, type ServersAnswer, type ServersMethod, type ServersState, type ServerWait } from '@shared/contract-servers'
 import { exactly, judge, movesServer, touched } from '@shared/servers/rules'
 import { SERVICE_FEATURES, SERVICE_PROTOCOL, SERVICE_PROTOCOL_MIN, type MirrorRows, type ServerStream, type ServersService, type ServiceAnswer, type ServiceCall, type ServicePush, type ServiceStreamAsk, type ServiceWelcome, type StreamGrant } from '@shared/servers/service'
 import { STREAM_TICKET_MS, type StreamKind } from '@shared/servers/wire'
@@ -36,6 +36,8 @@ const NOT_NOTED: ReadonlySet<ServersMethod> = new Set([
 ])
 /** An act allowed is told once it is over; a command that runs on is told as running after this long. */
 const SETTLE_MS = 10_000
+/** The read he allowed runs again for its thread this long: how a thread gets the words, and the rest of a long file. */
+export const READ_AGAIN_MS = 10 * 60_000
 /** Asks one thread may leave standing. */
 export const WAITS_MOST = 50
 
@@ -73,6 +75,10 @@ export class ServersEngine implements ServersService {
   private readonly ending = new AbortController()
   private readonly stops: (() => void | Promise<void>)[] = []
   private isMirror: boolean
+  /** reads he allowed, by thread, server and file, until when */
+  private readonly allowedReads = new Map<string, number>()
+  /** what was said before anyone listened: the commands an older service left running, told as the first listener comes */
+  private early: ServicePush[] | null = []
 
   constructor(private readonly o: EngineOptions) {
     this.now = o.now ?? Date.now
@@ -105,6 +111,7 @@ export class ServersEngine implements ServersService {
       runs: this.runs,
       decide: (waitId, allow, by, thread) => this.decide(waitId, allow, by, thread),
       dropWaits: (serverIds, why) => {
+        for (const key of this.allowedReads.keys()) if (serverIds.some((id) => key.includes(`\0${id}\0`))) this.allowedReads.delete(key)
         for (const w of this.rows.waits) if (w.serverIds.some((id) => serverIds.includes(id))) this.settle(w.id, false, why)
       },
       mirrored: () => this.isMirror
@@ -129,6 +136,8 @@ export class ServersEngine implements ServersService {
   }
   onPush(fn: (push: ServicePush) => void): () => void {
     this.listeners.add(fn)
+    for (const push of this.early?.splice(0) ?? []) fn(push)
+    this.early = null
     return () => void this.listeners.delete(fn)
   }
 
@@ -142,7 +151,7 @@ export class ServersEngine implements ServersService {
       this.note(asked, 'refused')
       throw judged.error
     }
-    if (judged.verdict === 'run') return { done: (await this.run(asked, signal)) as ServersAnswer<M> }
+    if (judged.verdict === 'run' || this.mayReadAgain(asked)) return { done: (await this.run(asked, signal)) as ServersAnswer<M> }
     return { waits: this.ask(asked, judged) }
   }
 
@@ -231,12 +240,15 @@ export class ServersEngine implements ServersService {
 
   private async run(call: ServiceCall, signal?: AbortSignal, waitId?: string): Promise<unknown> {
     const ended = this.ending.signal
+    // a thread that ends its own command or copy is not woken to hear of it
+    if (call.by.who === 'agent') this.untell(call)
     try {
       const handler = handlerFor(call.method) as (params: unknown, call: unknown, svc: ServiceCtx) => unknown
       const done = await handler(call.params, { by: call.by, signal: signal ? AbortSignal.any([signal, ended]) : ended, ...(waitId ? { waitId } : {}) }, this.svc)
       this.note(call, 'ok')
       // what failed for want of this key or password may be asked again now
       if (call.method === 'servers.secret.set' || call.method.startsWith('servers.keys.')) this.connections.forgive()
+      if (call.method === 'servers.secret.set') this.typed(call.params as ServersParams<'servers.secret.set'>)
       return done
     } catch (err) {
       this.note(call, 'failed')
@@ -265,18 +277,28 @@ export class ServersEngine implements ServersService {
     const wait = this.rows.waits.find((w) => w.id === waitId)
     const call = wait && this.store.callOf(waitId)
     if (!call) throw new ServersError('not-found', { what: 'such request' })
-    this.store.note({ at: this.now(), by, act: call.method, serverId: wait.serverIds[0] ?? null, what: wait.exactly, outcome: allow ? 'allowed' : 'refused' })
+    // a yes is no password: he types it, and that answers the ask (`typed`)
+    if (allow && wait.act === 'secret') throw new ServersError('bad-request', { detail: 'this one is answered by typing it' })
+    this.store.note({ at: this.now(), by, act: call.method, serverId: wait.serverIds[0] ?? null, what: whatOf(call, this.rows), outcome: allow ? 'allowed' : 'refused' })
     const on = this.rows.servers.find((s) => s.id === wait.serverIds[0])?.name
     if (!allow) return this.settle(waitId, true, new ServersError('refused', { on }))
     // judged again: the server may be Off since, or the terminal another's
     const judged = judge(call, this.rows)
     if (judged.verdict === 'refuse') return this.settle(waitId, true, judged.error, true)
     this.take(waitId)
-    if (thread) this.pass(wait, by)
+    // a yes to one of his own acts is for that act alone
+    if (thread && wait.act !== 'owner') this.pass(wait, by)
     void this.run(call, undefined, waitId)
       .then(async (done) => (call.method === 'servers.run' ? this.runs.settled((done as ServerRun).id, SETTLE_MS) : done))
       .then(
-        (result) => this.tell({ push: 'settled', wait, allowed: true, error: null, result: result ?? null }),
+        (result) => {
+          if (call.method === 'servers.files.read') this.allowedReads.set(readKey(call), this.now() + READ_AGAIN_MS)
+          // a command that runs on is told again when it ends
+          const run = call.method === 'servers.run' ? (result as ServerRun) : call.method === 'servers.run.each' ? (result as ServersAnswer<'servers.run.each'>).runs[0] : null
+          if (run) this.runs.tell(run.id)
+          // the thread asks again for a file's words: they go to nobody who did not
+          this.tell({ push: 'settled', wait, allowed: true, error: null, result: call.method === 'servers.files.read' ? null : (result ?? null) })
+        },
         (err) => {
           const error = asServersError(err)
           this.failWaiting(waitId, 'failed', error)
@@ -293,6 +315,20 @@ export class ServersEngine implements ServersService {
     for (const other of this.rows.waits) {
       const call = other.sessionId === wait.sessionId ? this.store.callOf(other.id) : null
       if (call && judge(call, this.rows).verdict === 'run') this.decide(other.id, true, by)
+    }
+  }
+
+  private mayReadAgain(call: ServiceCall): boolean {
+    return call.method === 'servers.files.read' && (this.allowedReads.get(readKey(call)) ?? 0) > this.now()
+  }
+  /** He typed a password or a passphrase: the threads that asked for it hear so. */
+  private typed({ of, secret }: ServersParams<'servers.secret.set'>): void {
+    if (secret === null) return
+    for (const wait of this.rows.waits.filter((w) => w.act === 'secret')) {
+      const asked = this.store.callOf(wait.id)?.params as ServersParams<'servers.secret.ask'> | undefined
+      if (asked?.of.at !== of.at || asked.of.id !== of.id) continue
+      this.take(wait.id)
+      this.tell({ push: 'settled', wait, allowed: true, error: null, result: null })
     }
   }
 
@@ -316,13 +352,44 @@ export class ServersEngine implements ServersService {
   private change(patch: Partial<Omit<ServersState, 'rev' | 'service'>>): void {
     // kept first: what a window is told is what a restart finds
     this.store.save(this.rows, patch)
+    const { runs, transfers } = this.rows
     this.put(patch)
+    if (patch.runs) this.runsOver(runs)
+    if (patch.transfers)
+      for (const t of patch.transfers) {
+        if (!t.tell || t.by.who !== 'agent' || !COPY_STOPS.has(t.state) || transfers.find((x) => x.id === t.id)?.state === t.state) continue
+        this.tell({ push: 'ended', sessionId: t.by.sessionId, runs: [], transfer: t })
+      }
+  }
+  /** Threads that stopped waiting for a command hear that it ended; for one on several servers once, with the last of them. */
+  private runsOver(before: readonly ServerRun[]): void {
+    const now = new Set(this.rows.runs.map((r) => r.id))
+    const over = new Map(this.rows.runs.map((r) => [r.id, r.endedAt !== null]))
+    // one whose server was removed went with it
+    const gone = before.filter((r) => r.endedAt === null && !now.has(r.id)).map((r): ServerRun => ({ ...r, state: 'failed', error: 'Its server was removed.', endedAt: this.now() }))
+    const told = new Set<string>()
+    for (const was of before) {
+      if (!was.tell || !was.sessionId || was.endedAt !== null || (over.get(was.id) ?? true) === false || (was.set && told.has(was.set))) continue
+      const r = this.rows.runs.find((x) => x.id === was.id) ?? gone.find((x) => x.id === was.id)!
+      if (!r.tell) continue
+      const all = r.set ? [...this.rows.runs, ...gone].filter((x) => x.set === r.set) : [r]
+      if (all.some((x) => x.endedAt === null)) continue
+      if (r.set) told.add(r.set)
+      this.tell({ push: 'ended', sessionId: was.sessionId, runs: all.map((x) => ({ ...x, command: x.command.slice(0, 500) })), transfer: null })
+    }
+  }
+  private untell(call: ServiceCall): void {
+    const p = call.params as { runId?: string; id?: string; act?: string }
+    if (call.method === 'servers.run.stop' && this.rows.runs.some((r) => r.id === p.runId && r.tell)) this.change({ runs: this.rows.runs.map((r) => (r.id === p.runId ? { ...r, tell: false } : r)) })
+    const ends = call.method === 'servers.transfers.act' && ['pause', 'stop', 'clear'].includes(p.act!)
+    if (ends && this.rows.transfers.some((t) => t.id === p.id && t.tell)) this.change({ transfers: this.rows.transfers.map((t) => (t.id === p.id ? { ...t, tell: false } : t)) })
   }
   private put(change: Partial<Omit<ServersState, 'rev'>>): void {
     this.rows = { ...this.rows, ...change, rev: this.rows.rev + 1 }
     this.tell({ push: 'servers', rev: this.rows.rev, change })
   }
   private tell(push: ServicePush): void {
+    if (push.push === 'ended') this.early?.push(push)
     for (const fn of [...this.listeners]) fn(push)
   }
 
@@ -342,12 +409,21 @@ export class ServersEngine implements ServersService {
   }
 }
 
+/** Where a copy stops until someone acts: ended, or at a name that is taken. */
+const COPY_STOPS: ReadonlySet<string> = new Set(['done', 'failed', 'stopped', 'clash'])
+/** One thread's read of one file. */
+const readKey = ({ by, params }: ServiceCall): string => {
+  const { serverId, file } = params as ServersParams<'servers.files.read'>
+  return `${by.who === 'agent' ? by.sessionId : ''}\0${serverId}\0${file}`
+}
+
 /** What a line of the record says of a call: the act itself, or the name of the row it was about. Never a secret. */
 export function whatOf(call: ServiceCall, state: ServersState): string {
   const p = call.params as { id?: string; serverId?: string; patch?: Record<string, unknown>; name?: string; text?: string; of?: { at: string; id: string }; access?: string | null; jobs?: string[] | null; title?: string; runId?: string; terminalId?: string }
   const nameOf = (id: string | undefined): string => [...state.servers, ...state.groups, ...state.keys].find((r) => r.id === id)?.name ?? id ?? ''
   switch (call.method) {
     case 'servers.secret.set':
+    case 'servers.secret.ask':
       return `${p.of?.at === 'key' ? 'passphrase' : 'password'} of ${nameOf(p.of?.id)}`
     case 'servers.keys.import':
     case 'servers.keys.make':
@@ -358,6 +434,14 @@ export function whatOf(call: ServiceCall, state: ServersState): string {
       return `${nameOf(p.of?.id)}: ${p.jobs ? `${p.jobs.length} jobs` : 'every thread'}`
     case 'servers.save':
       return `${p.id ? nameOf(p.id) : ''} ${Object.entries(p.patch ?? {}).map(([k, v]) => `${k} ${typeof v === 'string' || typeof v === 'number' ? v : JSON.stringify(v)}`).join(', ')}`.trim()
+    case 'servers.remove':
+    case 'servers.group.remove':
+    case 'servers.keys.remove':
+    case 'servers.hostKey.accept':
+      return nameOf(p.id ?? p.serverId)
+    // the file's name, never its words
+    case 'servers.files.write':
+      return exactly(call.method, call.params, state).split('\n')[0]
     case 'servers.terminal.type':
       // his own typing may be a password at a prompt; a thread's is what it did
       return call.by.who === 'agent' ? (p.text ?? '') : `${p.text?.length ?? 0} characters`

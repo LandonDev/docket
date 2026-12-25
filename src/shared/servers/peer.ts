@@ -12,6 +12,10 @@ import { MirrorRowsSchema } from './service'
 export const UpStreamSchema = z.object({ stream: z.string().min(8).max(64), ticket: z.string().min(1).max(200) })
 export type UpStream = z.infer<typeof UpStreamSchema>
 
+/** The server tools a thread is listed: all where a server lets agents in, `first` where the list is empty and one may be added, else none. */
+export const ServerOfferSchema = z.enum(['none', 'first', 'all'])
+export type ServerOffer = z.infer<typeof ServerOfferSchema>
+
 const envId = z.string().min(1).max(200)
 export const FarArgsSchema = z.discriminatedUnion('op', [
   /** → ServersState of that computer's own service, which now holds `rows` and says each change by `peer.servers` until the link ends */
@@ -22,8 +26,8 @@ export const FarArgsSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('call'), call: z.object({ method: z.enum(SERVERS_METHODS as [ServersMethod, ...ServersMethod[]]), params: z.unknown(), by: ServerActorSchema }), up: UpStreamSchema.optional() }),
   /** → null: a copy between a server and a file of that computer. It dials home (`up`) and pipes the file there. `by` is who began the copy */
   z.object({ op: z.literal('file'), ask: FileAskSchema, by: ServerActorSchema, up: UpStreamSchema }),
-  /** → null: every act of that computer's own threads that waits for him, whole */
-  z.object({ op: z.literal('asks'), asks: z.array(z.object({ wait: ServerWaitSchema, line: z.string().max(300) })).max(1000) }),
+  /** → null: every act of that computer's own threads that waits for him, whole, and what its threads are listed (`offers`) */
+  z.object({ op: z.literal('asks'), offers: ServerOfferSchema.optional(), asks: z.array(z.object({ wait: ServerWaitSchema, line: z.string().max(300) })).max(1000) }),
   /** → null: how such an act ended, one line for the thread */
   z.object({ op: z.literal('tell'), sessionId: envId, line: z.string().max(1000) })
 ])

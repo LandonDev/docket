@@ -185,7 +185,9 @@ messages (`plainDetail`), and handed to a model as material.
 |---|---|---|---|
 | see names, sizes, state; open a terminal; read the screen of its own | no | yes | yes |
 | run a command, type into a terminal, read a file's words, write, copy, install a key, link, open a web app | no | waits | yes |
-| his own acts (`SERVERS_HIS_PRESS`) | no | no | no |
+| one of his own acts it may ask for (`SERVERS_ASKED`), or a move into a freer group | no | waits | waits |
+| ask him to type a password or a passphrase (`servers.secret.ask`) | no | waits | waits |
+| the rest of his own acts (`SERVERS_HIS_PRESS`) | no | no | no |
 
 - **Ask holds under Away.** Away's allow never reaches `servers.waits.decide`; the act waits until he decides.
 - A wait shows what would run whole (`exactly`), never shortened. It is judged again when he allows it, so a server he
@@ -198,13 +200,19 @@ messages (`plainDetail`), and handed to a model as material.
   of them (`accessFor`): not listed, and refused. The host says a thread's jobs in `ServerActor.jobs` (`workspaceIdsOf`,
   work/scope.ts): its own job, those of a plain repo thread, and its project's workspace. Another computer names its
   threads' jobs by its own ids, so one it does not share with home fails closed. Only he sets it (`servers.jobs.set`).
-- An act on several servers takes the strictest answer. A server reached through another (`via`) is refused when that
+- **His own acts, asked for.** A thread may ask to remove a server, a group or a key, to accept a changed host key and
+  to raise access: the ask is a wait of the act `owner`, on a free server too, and a yes is for that act alone and
+  leaves no pass. `servers.secret.ask` is a wait of the act `secret`: no Allow answers it, only his
+  `servers.secret.set`, and the thread hears that it is there, never what it is.
+- **A read he allowed runs again** for that thread and file for 10 minutes (`READ_AGAIN_MS`): the file's words go to the
+  call that asks, never into the wait's outcome. A restart of the service ends it.
+- An act on several servers takes the strictest answer, and is one ask. A server reached through another (`via`) is refused when that
   other is Off.
 - An agent reads and types only in terminals and commands of its own root thread. The host sends the root's id, so a
   subagent shares its root's.
 - **Setup is open to agents**: add, name, group and test servers; make, rename, install and replace keys; link servers;
-  lower access. Not open: a change that raises access, which includes moving a server into a freer group
-  (`setupRefusal`).
+  lower access. A change that raises access waits for him, which includes moving a server into a freer group or one
+  open to more jobs (`setupRefusal`).
 - **Pointing a server elsewhere** (host, port, login, `reachFrom`, `via`) drops its saved password, its host key and Run
   freely, whoever does it (`afterMove`). Otherwise an agent could send his password to a machine of its choosing.
 - A thread that may use no server at all is listed no server tool: one a pillar narrowed (a mail chat), and one of a
@@ -227,7 +235,8 @@ it, so a thread's shell reaches none of them on Docket's own port.
 | `servers.keys.make`, `.import`, `.rename`, `.install`, `.replace`, `.remove`, `servers.secret.set` | keys and typed secrets |
 | `servers.pairs.add`, `.remove` | one server signing in to another |
 | `servers.terminal.open`, `.attach`, `.drive`, `.rename`, `.text`, `.type`, `.close` | terminals |
-| `servers.run`, `.run.output`, `.run.stop`, `servers.waits.decide`, `servers.pass.end` | commands, his answer to one that waits, and the end of a pass |
+| `servers.run`, `.run.each`, `.run.output`, `.run.stop` | commands; `each` runs one on up to 100 servers, 5 at once unless told, a run for each under one `set` |
+| `servers.waits.decide`, `servers.pass.end`, `servers.secret.ask` | his answer to an act that waits, the end of a pass, and a thread's ask for a typed secret |
 | `servers.files.list`, `.stat`, `.find`, `.space`, `.read`, `.write`, `.change`, `servers.transfers.start`, `.act` | files |
 | `servers.web.open`, `.close` | a web app on a server |
 | `servers.import.read`, `.take`, `servers.record` | hosts of an ssh config; who did what, by server, thread or word. Each service keeps its own: `env` asks another computer's |
@@ -256,8 +265,11 @@ it, so a thread's shell reaches none of them on Docket's own port.
 - **Pushes**: `servers` (state), `settled`, and `file`: the service needs a file of the computer Docket runs on, which
   it may not open itself. The host judges the path, opens it as its own user, and pipes it on a `file` stream. `env`
   names another computer that has the file; `replace` lets a file already there be written over (else `exists`).
-- **`settled` is never lost to a restart**: the door keeps the newest 200 said while no Docket was connected, and sends
-  them after the next welcome.
+- **`ended`**: a command or a copy that a thread left running has stopped, and the host wakes the thread with one line.
+  Only for one it asked to be told of (`tell` on `servers.run.output` and `servers.transfers.act`), and for a command he
+  allowed; a set tells once, at its last. A thread that stops its own is not woken to hear of it.
+- **`settled` and `ended` are never lost to a restart**: the door keeps the newest 200 said while no Docket was
+  connected, and sends them after the next welcome.
 - `mirror` replaces the rows, but `hasPassword`, `facts`, the host key and a saved password are that service's own:
   they stay with a server that points where it did and go with one that does not (`movesServer`).
 - **Ids are random, never a count**: home joins the lists of several services.

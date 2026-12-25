@@ -210,6 +210,7 @@ export const ServerRunSchema = z.object({
   /** where it started; null is the server's `startIn` */
   folder: ServerPathSchema.nullable(),
   sessionId: z.string().min(1).max(200).nullable(),
+  /** `waiting` with no `waitId`: for its turn in its set, not for him */
   state: z.enum(['waiting', 'running', 'done', 'failed', 'refused', 'stopped']),
   /** the ask it waits on (`ServerWait`) */
   waitId: id.nullable(),
@@ -218,14 +219,22 @@ export const ServerRunSchema = z.object({
   error: line.nullable(),
   /** bytes of output so far; past RUN_KEEP_BYTES the start is dropped */
   bytes: count,
+  /** the commands it was started with, one on each of several servers (`servers.run.each`) */
+  set: id.optional(),
+  /** its thread is woken when it ends: with a `set`, when the last of them does */
+  tell: z.boolean().optional(),
   by: ServerActorSchema,
   startedAt: at,
   endedAt: at.nullable()
 })
 export type ServerRun = z.infer<typeof ServerRunSchema>
 
-/** What an agent's act does on a server, as access judges it (servers/rules.ts). */
-export const SERVER_ACTS = ['look', 'run', 'type', 'read', 'write', 'transfer', 'key', 'link', 'web'] as const
+/**
+ * What an agent's act does on a server, as access judges it (servers/rules.ts). Two always wait for him, whatever the
+ * access: `owner`, one of his own acts that a thread asks for (`SERVERS_ASKED`), and `secret`, a password or a
+ * passphrase only he types: `servers.secret.set` answers that one, and an allow with nothing typed does not.
+ */
+export const SERVER_ACTS = ['look', 'run', 'type', 'read', 'write', 'transfer', 'key', 'link', 'web', 'owner', 'secret'] as const
 export const ServerActSchema = z.enum(SERVER_ACTS)
 export type ServerAct = z.infer<typeof ServerActSchema>
 
@@ -233,9 +242,9 @@ export type ServerAct = z.infer<typeof ServerActSchema>
 export const ServerWaitSchema = z.object({
   id,
   act: ServerActSchema,
-  /** every server it touches */
-  serverIds: z.array(id).min(1).max(100),
-  /** what would run, whole and exact: the command, the typed text, the paths */
+  /** every server it touches; none for a key that is on no server */
+  serverIds: z.array(id).max(100),
+  /** what would run, whole and exact: the command, the typed text, the paths, a file's new words */
   exactly: z.string().max(100_000),
   sessionId: z.string().min(1).max(200),
   askedAt: at
@@ -296,6 +305,8 @@ export const ServerTransferSchema = z.object({
   bytesPerSecond: count.nullable(),
   /** why it failed; while it runs, what it waits for (a line that dropped, a Docket that is away); on a copy that is done, what was left out */
   error: line.nullable(),
+  /** its thread is woken when it ends or stops at a name that is taken */
+  tell: z.boolean().optional(),
   by: ServerActorSchema,
   startedAt: at,
   endedAt: at.nullable()
@@ -403,6 +414,9 @@ export const SERVERS_PIECE_BYTES = 1024 * 1024
 export const SERVERS_EDIT_MAX_BYTES = 8 * 1024 * 1024
 /** Entries one listing answers; past it `more` is true. */
 export const SERVERS_LIST_MAX = 10_000
+/** Servers one command goes to at once, and how many of them it runs on together unless told. */
+export const SERVERS_EACH_MAX = 100
+export const SERVERS_AT_ONCE = 5
 /** Names one search answers. */
 export const SERVERS_FIND_MAX = 1000
 
@@ -464,6 +478,8 @@ export const ServersRequestSchemas = [
    * dropped. null clears it. His press. Nothing logs, records or answers these params (`SERVERS_SECRET_METHODS`).
    */
   request('servers.secret.set', z.object({ of: z.discriminatedUnion('at', [z.object({ at: z.literal('server'), id }), z.object({ at: z.literal('key'), id })]), secret: z.string().max(4096).nullable(), keep: z.boolean() })),
+  /** → null: a thread asks him to type one, as an ask of its own (`secret`). It answers once it is there */
+  request('servers.secret.ask', z.object({ of: z.discriminatedUnion('at', [z.object({ at: z.literal('server'), id }), z.object({ at: z.literal('key'), id })]) })),
 
   // keys
   /** → ServerKey: made in the service at `heldAt` */
@@ -504,8 +520,16 @@ export const ServersRequestSchemas = [
   // commands
   /** → ServerRun, at once: running, or waiting on his press */
   request('servers.run', z.object({ serverId: id, command: z.string().min(1).max(100_000), folder: ServerPathSchema.optional(), sessionId: sessionId.optional(), timeoutMs: z.number().int().min(1000).max(86_400_000).optional() })),
-  /** → RunOutput: from `after`; `waitMs` holds the answer until there is more or it ended. `only`: one of its two outputs, on the same count of bytes */
-  request('servers.run.output', z.object({ runId: id, after: count.optional(), waitMs: z.number().int().min(0).max(30_000).optional(), only: z.enum(['out', 'err']).optional() })),
+  /** → RunsStarted: one command on several servers, `atOnce` of them at a time, each with a row of its own. One ask for all of them */
+  request(
+    'servers.run.each',
+    z.object({ serverIds: z.array(id).min(1).max(SERVERS_EACH_MAX), command: z.string().min(1).max(100_000), folder: ServerPathSchema.optional(), timeoutMs: z.number().int().min(1000).max(86_400_000).optional(), atOnce: z.number().int().min(1).max(SERVERS_EACH_MAX).optional() })
+  ),
+  /**
+   * → RunOutput: from `after`; `waitMs` holds the answer until there is more or it ended. `only`: one of its two outputs,
+   * on the same count of bytes. `tell`: a thread that stops waiting is woken when it ends, if it has not
+   */
+  request('servers.run.output', z.object({ runId: id, after: count.optional(), waitMs: z.number().int().min(0).max(30_000).optional(), only: z.enum(['out', 'err']).optional(), tell: z.boolean().optional() })),
   /** → ServerRun */
   request('servers.run.stop', z.object({ runId: id })),
   /** → null: his answer to an agent's act that waits. `thread`: with an allow, a pass for that thread on every server it touches. His press; Away answers none */
@@ -551,8 +575,8 @@ export const ServersRequestSchemas = [
   ),
   /** → ServerTransfer: copies files and folders into a folder. Both ends on one server: that server copies */
   request('servers.transfers.start', z.object({ from: z.array(TransferPlaceSchema).min(1).max(1000), to: TransferPlaceSchema, clash: z.enum(TRANSFER_CLASHES).optional(), sessionId: sessionId.optional() })),
-  /** → ServerTransfer, or null once cleared; `answer` settles a `clash` */
-  request('servers.transfers.act', z.object({ id, act: z.enum(['pause', 'resume', 'stop', 'clear', 'answer']), clash: z.enum(['replace', 'skip', 'both']).optional() })),
+  /** → ServerTransfer, or null once cleared; `answer` settles a `clash`; `tell`: a thread that stops waiting is woken when it ends */
+  request('servers.transfers.act', z.object({ id, act: z.enum(['pause', 'resume', 'stop', 'clear', 'answer', 'tell']), clash: z.enum(['replace', 'skip', 'both']).optional() })),
 
   // web apps, import, the record
   /** → ServerWeb */
@@ -608,6 +632,7 @@ export const SERVERS_CAPS = {
   'servers.jobs.set': 'approve',
   'servers.hostKey.accept': 'approve',
   'servers.secret.set': 'approve',
+  'servers.secret.ask': 'approve',
   'servers.keys.make': 'approve',
   'servers.keys.import': 'approve',
   'servers.keys.rename': 'approve',
@@ -624,6 +649,7 @@ export const SERVERS_CAPS = {
   'servers.terminal.type': 'approve',
   'servers.terminal.close': 'approve',
   'servers.run': 'approve',
+  'servers.run.each': 'approve',
   'servers.run.output': 'approve',
   'servers.run.stop': 'approve',
   'servers.waits.decide': 'approve',
@@ -663,6 +689,9 @@ export const SERVERS_HIS_PRESS: ReadonlySet<ServersMethod> = new Set([
   'servers.import.read',
   'servers.import.take'
 ] satisfies ServersMethod[])
+
+/** His own acts a thread may ask him for: each waits as an `owner` act, whatever the server's access, and runs on his allow. */
+export const SERVERS_ASKED: ReadonlySet<ServersMethod> = new Set(['servers.remove', 'servers.group.remove', 'servers.hostKey.accept', 'servers.keys.remove', 'servers.access.set'] satisfies ServersMethod[])
 
 /** Their params hold a password or a private key: no log line, record, error or held copy of a request keeps them. */
 export const SERVERS_SECRET_METHODS: ReadonlySet<ServersMethod> = new Set(['servers.secret.set', 'servers.keys.import'] satisfies ServersMethod[])
@@ -704,6 +733,8 @@ export type TerminalText = z.infer<typeof TerminalTextSchema>
 /** `next` is where the next ask starts; `dropped` bytes before `after` are gone. */
 export const RunOutputSchema = z.object({ text: z.string(), next: count, dropped: count, run: ServerRunSchema })
 export type RunOutput = z.infer<typeof RunOutputSchema>
+export const RunsStartedSchema = z.object({ set: id, runs: z.array(ServerRunSchema).max(SERVERS_EACH_MAX) })
+export type RunsStarted = z.infer<typeof RunsStartedSchema>
 /** `next`: there is more, or may be: ask again with it. It lasts a minute after it was last asked. */
 export const FileListSchema = z.object({ folder: ServerPathSchema, files: z.array(ServerFileSchema).max(SERVERS_LIST_MAX), more: z.boolean(), next: id.nullable().optional() })
 export type FileList = z.infer<typeof FileListSchema>
@@ -743,6 +774,7 @@ export const SERVERS_ANSWERS = {
   'servers.jobs.set': nothing,
   'servers.hostKey.accept': ServerHostKeySchema,
   'servers.secret.set': nothing,
+  'servers.secret.ask': nothing,
   'servers.keys.make': ServerKeySchema,
   'servers.keys.import': ServerKeySchema,
   'servers.keys.rename': ServerKeySchema,
@@ -759,6 +791,7 @@ export const SERVERS_ANSWERS = {
   'servers.terminal.type': nothing,
   'servers.terminal.close': nothing,
   'servers.run': ServerRunSchema,
+  'servers.run.each': RunsStartedSchema,
   'servers.run.output': RunOutputSchema,
   'servers.run.stop': ServerRunSchema,
   'servers.waits.decide': nothing,

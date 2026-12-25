@@ -17,7 +17,7 @@ import { asServersError, ServersError } from '@shared/servers/words'
 /** A line of the control connection is at most a saved file in base64, and some. */
 const LINE_MAX = 12 * 1024 * 1024
 const FIRST_LINE_MS = 5_000
-/** `settled` pushes kept while no Docket is connected: an act that ends while Docket restarts is still told. */
+/** `settled` and `ended` pushes kept while no Docket is connected: an act that ends while Docket restarts is still told. */
 const KEPT_SETTLED = 200
 export const BUSY = 'service-busy: another Docket holds the Servers service'
 
@@ -68,7 +68,7 @@ export async function openDoor(service: ServersService, path: string, o: { mode?
   let control: Socket | null = null
   const kept: ServicePush[] = []
   const offKept = service.onPush((push) => {
-    if (control || push.push !== 'settled') return
+    if (control || (push.push !== 'settled' && push.push !== 'ended')) return
     kept.push(push)
     if (kept.length > KEPT_SETTLED) kept.shift()
   })

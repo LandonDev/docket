@@ -458,7 +458,7 @@ describe.skipIf(!hasSshd)('on a real sshd', () => {
     await expect(svc.call('servers.keys.remove', { id: key.id })).rejects.toThrow(/has no other way in/)
     expect(s.list()).toContain(key.publicKey)
     expect(svc.key(key.id).installs).toHaveLength(1)
-    await expect(svc.call('servers.keys.remove', { id: key.id }, AGENT)).rejects.toThrow(/^servers\/his-press/)
+    await expect(svc.call('servers.keys.remove', { id: key.id }, AGENT)).rejects.toThrow(/^waits: Delete the key/)
 
     svc.ctx.change({ servers: svc.rows.servers.map((x) => ({ ...x, auth: { by: 'key', keyId: his.id } })) })
     svc.hangUp()
@@ -490,7 +490,7 @@ describe.skipIf(!hasSshd)('on a real sshd', () => {
     await expect(svc.call('servers.keys.install', { id: key.id, serverId: server.id })).rejects.toThrow(/^servers\/host-key-changed/)
     expect(s.list()).not.toContain(key.publicKey)
     expect(svc.rows.hostKeys[0].trusted.fingerprint).not.toBe(s.hostFingerprint)
-    expect(judge({ method: 'servers.hostKey.accept', params: { serverId: server.id, fingerprint: s.hostFingerprint }, by: AGENT }, svc.rows)).toMatchObject({ verdict: 'refuse', error: { code: 'his-press' } })
+    expect(judge({ method: 'servers.hostKey.accept', params: { serverId: server.id, fingerprint: s.hostFingerprint }, by: AGENT }, svc.rows)).toMatchObject({ verdict: 'wait', act: 'owner' })
   }, 30_000)
 })
 

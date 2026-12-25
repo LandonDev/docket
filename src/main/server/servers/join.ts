@@ -84,8 +84,9 @@ export function whereOf(method: ServersMethod, params: unknown, state: ServersSt
     case 'servers.record':
       if (p.env !== undefined) return p.env
       break
+    case 'servers.secret.ask':
     case 'servers.secret.set': {
-      const { of } = params as ServersParams<'servers.secret.set'>
+      const { of } = params as ServersParams<'servers.secret.ask'>
       return of.at === 'server' ? server(of.id) : key(of.id)
     }
     case 'servers.keys.make':
