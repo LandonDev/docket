@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
-import type { ServersState } from "@shared/contract-servers";
 import { confirmAction } from "../../chrome/confirmQueue";
 import { Columns2, FolderOpen, MoreHorizontal, PictureInPicture, Server as ServerGlyph } from "../../chrome/icons";
 import { RowsMenu } from "../../chrome/menuRows";
@@ -24,7 +23,6 @@ import { Asked } from "./Asked";
 import { activeTab, focusedPane, panesOf, serverOf, shownTabs } from "./layout";
 import { isBuilt, type ServersPartProps } from "./parts";
 import { SAMPLE } from "./sample";
-import { failed } from "./say";
 import { Seat } from "./Seat";
 import { ServiceSetup } from "./ServiceSetup";
 import { Strip, pickTerminal, terminalRows } from "./Strip";
