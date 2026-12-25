@@ -338,6 +338,7 @@ Read the file a task touches before changing that subject.
   `pipeFile`, threads.ts `serversBarred`, `judgeFile`; servers/peer.ts `FarArgsSchema`, `peer.servers`, `servers.far`; src/main/serversBoot.ts),
   (client.ts `connectService`, streams.ts `ServerStreams`, tools.ts `followServerTools`, `serversCameTo`, `callServerTool`, toolShapes.ts `SERVER_TOOL_NAMES`, `SERVERS_GUIDE`, toolCalls.ts `ServerToolCalls`; the bridge's `TEMP_CODE_SERVERS`; scripts/servers-agents/).
   Files: src/main/servers/files/ (`Far`, `Sftp`, `Listings`, `Queue`, `Copy`, `ServerSide`, `ComputerSide`, `HostAsks`, `guard`, `readTar`, `writeTar`, `Pace`, `widen`), src/main/server/servers/folders.ts, pipes.ts, `partOf`, `FileAskSchema`, src/shared/servers/text.ts (`textOf`, `bytesOf`), scripts/measure-servers-files.ts.
+  OpenSSH: src/main/servers/openssh/ (`opensshSignIn`, `muxClient`, `eachClient`, `askpass`, `keySocket`, `OpensshNeeds`, `sshHome`, `madeHome`, `DOCKET_SSH_HOME`, `DOCKET_SK_DUMMY`), `servers.signIn.answer`, `SignInCard.tsx`; import: sshConfig.ts `readSshConfig`, importing.ts `importHosts`.
   Terminals: src/main/servers/terminals/ (`Terminals`, `KeptScreen`, `Cut`, `Viewer`), src/main/server/servers/streams.ts (`ServerStreams`,
   `joinStreams`), src/shared/servers/turns.ts (`Turns`, `OutputLine`), src/renderer/src/lib/serverStream.ts (`TerminalStream`), serverTerminals.ts,
   surfaces/servers/ServerTerminal.tsx (`ServerTerminal`, `TerminalVerb`), serverXterm.ts, surfaces/FindField.tsx; `bun scripts/e2e-servers-terminal.ts`.

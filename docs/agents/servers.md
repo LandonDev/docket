@@ -11,10 +11,9 @@ its process, and the box's stage, which root has not run yet), Docket's host sid
 terminals, from the shell to the window (section 4), files and copies (section 5), the Servers page (section 6), the
 screens of keys, access, the record and setup with the card of an act that waits (section 7), the files screen
 (section 8), a server beside the thread that works on it (section 9), the threads' tools (section 10), links between
-servers (section 11) and web apps through a server (section 12).
-**Not built:** the screen of import (it has its seat on the page). Where the service does not run, `servers.state`
-answers `absent`, every other call is refused with "Servers is not set up on this computer.", the page says so, and
-threads are listed no tool.
+servers (section 11), web apps through a server (section 12), and the way in through the system's own OpenSSH with the
+import from an ssh config (section 13). Where the service does not run, `servers.state` answers `absent`, every other
+call is refused with "Servers is not set up on this computer.", the page says so, and threads are listed no tool.
 
 A thread that builds a part reads this file, then its own section under "Who owns what", and edits only the files named
 there. When a part is built, its section says so in the past tense, with what was measured.
@@ -244,7 +243,9 @@ it, so a thread's shell reaches none of them on Docket's own port.
 | `servers.waits.decide`, `servers.pass.end`, `servers.secret.ask` | his answer to an act that waits, the end of a pass, and a thread's ask for a typed secret |
 | `servers.files.list`, `.stat`, `.find`, `.space`, `.read`, `.write`, `.change`, `servers.transfers.start`, `.act` | files |
 | `servers.web.open`, `.save`, `.close`, `.remove`, `.ports` | a web app or any port of a server, opened on one of his computers; `.save` names it, his press alone; `.ports` reads what listens, when asked |
-| `servers.import.read`, `.take`, `servers.record` | hosts of an ssh config; who did what, by server, thread or word. Each service keeps its own: `env` asks another computer's |
+| `servers.signIn.answer` | his touch, PIN, passphrase or code for a sign-in that waits (`ServerLive.asks`); null is no |
+| `servers.import.read`, `.take` | hosts of a computer's own ssh config: the host's own, never sent to the service |
+| `servers.record` | who did what, by server, thread or word. Each service keeps its own: `env` asks another computer's |
 | `app.serverTools`, `app.server` | the bridge's |
 | `peer.servers` | a computer's own Docket to home: its service's pushes, and its threads' calls |
 
@@ -307,7 +308,7 @@ it, so a thread's shell reaches none of them on Docket's own port.
 - **The TCP socket is ours**, made with `setNoDelay(true)` and handed to ssh2 as `sock`. ssh2's own leaves Nagle on:
   measured on loopback, that adds 42 ms to each keystroke (0.2 ms after) and takes a command from 8 ms to 86 ms.
   `scripts/lib/testSshd.test.ts` signs in this way.
-- **No local process a command.** The one exception is a server on the OpenSSH fallback.
+- **No local process a command.** A server on OpenSSH has one `ssh` for its whole connection; on Windows, one a channel (section 13).
 - Keepalive every 15 s, dead after three; 5 s after a sleep. A drop ends the server's terminals and commands with
   `dropped`; the next use connects again. A connection nothing has used for 10 minutes closes. At most 100 stand at
   once: past that the one unused longest closes, and when all are in use the next is refused.
@@ -332,8 +333,9 @@ it, so a thread's shell reaches none of them on Docket's own port.
 - **An ask is for one machine.** When a server is pointed elsewhere or removed, every ask that touches it is answered no,
   so what he was shown for one machine never runs on another. The same act asked twice is one ask; a thread may leave
   50 standing.
-- **System OpenSSH** (`auth: {by: 'openssh'}`) is for what ssh2 lacks: hardware keys and certificates. One shared
-  master connection a server. It answers the same `ServerConnection`, so no other part knows.
+- **System OpenSSH** (`auth: {by: 'openssh'}`, or by itself where ssh2 cannot) is for what ssh2 lacks: hardware keys,
+  certificates, newer algorithms. It answers ssh2's own `Client`, so the connection and every part over it is the same
+  (section 13).
 
 **Files.** Section 5 has them: how a copy goes, what it leaves when it is cut, and why it is fast.
 
@@ -494,7 +496,6 @@ one server's, ssh.ts the sign-in, runs.ts commands, lists.ts the handlers, run.t
   thread reads its own lines alone, and of the state only its own terminals, commands and asks.
 - **A Mac that had a list before it had a home**: the first `mirror` puts that list aside in the database (`facts`,
   `own-list`), with its passwords. Nothing brings it back by itself yet.
-- Until 13 lands, a server with `by: 'openssh'` says `needs-openssh`.
 
 ### 2. Keys
 
@@ -1104,9 +1105,67 @@ Tests: `src/main/servers/web/web.test.ts` (real sshds), `src/main/server/servers
 
 ### 13. OpenSSH fallback and import
 
-Files: `src/main/servers/openssh/`, `parts/Import.tsx`, and `src/main/server/servers/sshConfig.ts` (the host reads the
-config of the computer it runs on: the service cannot).
-`ssh -G` answers what a host resolves to. Values from a config are arguments, never a shell line.
+**Built 2026-12-25.** Files: `src/main/servers/openssh/`; on the host `sshConfig.ts` and `importing.ts` in
+`src/main/server/servers/`; on screen `parts/Import.tsx` and `SignInCard.tsx`.
+
+**The second way in** (`signIn.ts`). `ssh -f -N -M` signs in and holds the connection; `mux.ts` speaks to its socket in
+OpenSSH's proxy mode, which passes bare SSH packets, and puts ssh2's own `Client` on them. So the engine's
+`Connection`, terminals, commands, SFTP, forwards, further connections past `MaxSessions` and the keepalive run
+unchanged, and start no process: 40 status checks were counted with one `ssh` there. The master goes two seconds after
+nobody holds its socket, so a killed service leaves none.
+
+- **Chosen by itself** (`needs.ts`): ssh2 is tried first. OpenSSH follows when no algorithm matches, or when a row by
+  password with none saved meets keys of his own on this computer. What worked is kept in `openssh_servers`; the row is
+  not changed, and nothing is said on screen. Pointing the server elsewhere forgets it.
+- **His setup is read, not taken over.** The config, agent, certificates and `ProxyCommand` are ssh's own to read.
+  Docket sets the address, port, login, host key and what a held connection must not do (forwards, `RemoteCommand`,
+  a lent agent). `via` is Docket's: the connection comes through a port of this computer for one use.
+- **Host keys** are the engine's: known hosts are off, ssh asks by our own name for the server, and the answer is the
+  fingerprint only where `check()` says yes. A machine on the way that the list does not hold is refused by name.
+- **A key the service holds** signs in through an agent of ours on a socket in the sign-in's own folder
+  (`agentSocket.ts`); it is never written out. ssh2's own agent server loses its place at OpenSSH's first message.
+- **On a Mac** Apple's `ssh` is used, which knows the Keychain. It has no library for a USB security key, so for one
+  Homebrew's is taken where there is one, and the error says to install it where there is none.
+- **On the box** the service is a user of its own with no ssh setup of his, so there it serves only stored keys and
+  passwords. A hardware key works from the computer it is plugged into: set Connect from.
+
+**What it asks of him** (`askpass.ts`): a touch, a PIN, a passphrase, a password, or a server's own question. It stands
+in `ServerLive.asks` with its end (60 s; the sign-in's own limit rests meanwhile) and is answered by
+`servers.signIn.answer`. No answer is `not-answered`, and the server is not tried again by itself. An asked connection
+does not close for idleness, and none is opened beside it, since each would ask again. The card stands over the Servers
+page, in a thread's server pane while he opens something there, and above the composer of a thread whose act brought it
+on; that thread is marked and he gets its notice (`signInAsk`, `threadsOn`). What he types is written nowhere.
+
+**Windows** (`each.ts`): its `ssh` cannot share a connection. Each terminal, command, SFTP session and forward is a
+process that signs in for itself, and one more says the line is up. So a new terminal costs a whole sign-in, a terminal's size is
+set by `stty` over a second one, and nobody is asked for a passphrase. `limits.apart` runs this way on a Mac or Linux.
+
+**Import.** The host of the computer he picks reads the config (its service may not), on his press alone; home asks
+another computer by `servers.far` `sshConfig` and `sshKeys`, and an older Docket there says to update.
+
+- `ssh -G` answers what each `Host` comes to, eight at a time, so Include, Match and patterns mean what they mean to ssh.
+  A config with a fault is refused whole, in ssh's words. Values are arguments, never a shell line.
+- The list says address, login, way through, and what is here already: by its name in that config, or the same login at
+  the same address and port. Taking it again adds only what is new. A jump that is no `Host` joins the list as one.
+- Known hosts, hashed ones too, become the server's trusted key (`servers.hostKey.accept` with `type`). A
+  `@cert-authority` line does not: the first sign-in is trusted and shown, as for any server.
+- **Keys stay where they are** unless he ticks the copy: the server then signs in by OpenSSH with `configHost`. Ticked,
+  each plain key file the config names goes into the service of that computer, once. One with a passphrase, on a
+  security key, or with a certificate stays; the dialog says what did not come.
+- Lines Docket does not do are named with file, line and reason (`UNDONE`): remote command, forwards, X11, agent
+  forwarding, tunnels, sent variables, host-key checks turned off, a missing Include, names it cannot take.
+
+**Tests** never read his `~/.ssh`. OpenSSH takes the home from the system, whatever `$HOME` says, so `madeHome()`
+(`openssh.testkit.ts`) names one in `DOCKET_SSH_HOME`, the config is written out whole for `-F`, and `sshHome()` throws in
+a test without it or for the real home. `DOCKET_SSH_AGENT` and `DOCKET_SSH_PROGRAM` name a proof's own.
+`openssh.test.ts`, `importing.test.ts` and `host.test.ts` run on throwaway sshds with a test certificate authority.
+The three on a security key need `DOCKET_SK_DUMMY`, a built OpenSSH source folder (`./configure --without-openssl`, then
+`make ssh ssh-keygen ssh-sk-helper regress/misc/sk-dummy/sk-dummy.so`); its `sk_sign` answers `SSH_SK_ERR_PIN_REQUIRED`
+without the PIN 1234, a line added for the PIN's test.
+
+**Not proved:** a real USB key, Homebrew's `ssh`, a smart card, a key in a Mac's Secure Enclave, Windows' own `ssh`, the Keychain's saved passphrases, and an import
+between two real computers (two services in one process stand for them). **Not built:** the phone shows no sign-in card.
+Installing a key proves it by ssh2 alone (`keys/prove.ts`), so on a server ssh2 cannot speak to it fails and is undone.
 
 ### 14. The phone
 

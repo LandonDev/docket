@@ -7631,23 +7631,70 @@ public struct ServerLive: Codable, Hashable, Sendable {
             self.words = words
         }
     }
+    public struct Asks: Codable, Hashable, Sendable {
+        public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+            case touch
+            case pin
+            case passphrase
+            case password
+            case code
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "touch": self = .touch
+                case "pin": self = .pin
+                case "passphrase": self = .passphrase
+                case "password": self = .password
+                case "code": self = .code
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .touch: "touch"
+                case .pin: "pin"
+                case .passphrase: "passphrase"
+                case .password: "password"
+                case .code: "code"
+                case .unknown(let value): value
+                }
+            }
+        }
+
+        public let id: String
+        public let kind: Kind
+        public let what: String
+        public let until: Int
+
+        public init(id: String, kind: Kind, what: String, until: Int) {
+            self.id = id
+            self.kind = kind
+            self.what = what
+            self.until = until
+        }
+    }
 
     public let serverId: String
     public let state: State
     public let error: Error?
     public let latencyMs: Int?
     public let since: Int
+    public let asks: Asks?
 
-    public init(serverId: String, state: State, error: Error?, latencyMs: Int?, since: Int) {
+    public init(serverId: String, state: State, error: Error?, latencyMs: Int?, since: Int, asks: Asks? = nil) {
         self.serverId = serverId
         self.state = state
         self.error = error
         self.latencyMs = latencyMs
         self.since = since
+        self.asks = asks
     }
 
     private enum CodingKeys: String, CodingKey {
-        case serverId, state, error, latencyMs, since
+        case serverId, state, error, latencyMs, since, asks
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -7657,6 +7704,7 @@ public struct ServerLive: Codable, Hashable, Sendable {
         try container.encode(error, forKey: .error)
         try container.encode(latencyMs, forKey: .latencyMs)
         try container.encode(since, forKey: .since)
+        try container.encodeIfPresent(asks, forKey: .asks)
     }
 }
 

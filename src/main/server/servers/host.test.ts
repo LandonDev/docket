@@ -528,4 +528,12 @@ describe('a sign-in that waits for him', () => {
     await me(box, 'servers.signIn.answer', { serverId: 'server_c', ask: 'ask_1', answer: '' })
     await until(() => !box.host.waitsFor('t1') && !mac.host.waitsFor('m1'))
   })
+
+  it('of a server another computer reaches is seen at home, and his answer goes there', async () => {
+    const id = await onMac('free')
+    mac.fake['put']({ live: [{ serverId: id, state: 'connecting', error: null, latencyMs: null, since: 1, asks: { id: 'ask_9', kind: 'touch', what: '', until: 9e12 } }] })
+    await until(() => box.host.state().live.find((l) => l.serverId === id)?.asks)
+    await me(box, 'servers.signIn.answer', { serverId: id, ask: 'ask_9', answer: null })
+    await until(() => box.host.state().live.find((l) => l.serverId === id)?.error?.code === 'not-answered')
+  })
 })

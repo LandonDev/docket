@@ -131,10 +131,12 @@ public enum Methods {
         public struct Params: Codable, Hashable, Sendable {
             public let serverId: String
             public let fingerprint: String
+            public let type: String?
 
-            public init(serverId: String, fingerprint: String) {
+            public init(serverId: String, fingerprint: String, type: String? = nil) {
                 self.serverId = serverId
                 self.fingerprint = fingerprint
+                self.type = type
             }
         }
 
