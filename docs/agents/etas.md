@@ -1571,7 +1571,10 @@ fresh batches before drawing conclusions about a model or effort.
   a host deployed while he is away, or a desktop whose build is from
   before it sent one, has heard nothing on `session.focus` yet); else the
   host's
-  own. Only text for an agent or a notice uses it.
+  own. Only text for an agent or a notice uses it. A thread that talks to
+  him reads the zone in its prompt (`zoneLine`, with this computer's beside
+  it where the two differ), and nothing where only the host's own is known
+  (`saidZone` is null).
 
 - **The words** (`src/shared/etaWords.ts`). One function says a time
   something is due, `dueClock`, so the head, the column, a thread's strip,

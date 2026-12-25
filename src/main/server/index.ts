@@ -527,7 +527,7 @@ import { hostBoardDigests } from './boardDigest'
 import { jobsFor, recordJob } from './eta/jobs'
 import { isHisCall, startLedger } from './playbook/ledger'
 import { Etas, etas as etasNow, setEtas, TRACK_PAYLOAD_SQL, TRACK_ROWS_MAX, TRACK_ROWS_SQL, type FarState } from './eta/host'
-import { hisZone, sayZone, workDeskZone } from './zone'
+import { hisZone, saidZone, sayZone, workDeskZone } from './zone'
 import { StatusSummaries } from './statusSummary'
 import { mastersBrief } from './mastersBrief'
 import { MastersWatch } from './mastersWatch'
@@ -5332,6 +5332,7 @@ export async function startServer(
   registry.away = away
   // A thread's workspace by this host's own rows and links, read at each ask (workspaceKeys.ts): the window's rule.
   registry.awayKeyOf = storeWorkspaceKeys(store, environmentId, () => allLinks(db))
+  registry.saidZone = () => saidZone(store, () => workDeskZone(db))
   const playbookSuggestions = new PlaybookSuggestions(db, registry, (workspaceId) => registry.awayKeyOf?.({ workspaceId }))
   // What Away says of each workspace here (`away.get` with `places`), and the record of one that lived here alone.
   const awayPlaces = { environmentId, workspaces: () => store.listWorkspaces(), links: () => allLinks(db) }

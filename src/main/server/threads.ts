@@ -10,7 +10,7 @@ import { mirrorRelPath } from './mirror'
 import { inPlainFolder } from './plainFolder'
 import { computerMechanicsFor, reachesAppTools } from './apptools'
 import { serversLineFor } from './servers/tools'
-import { quietAway, awayNow, isMasterSession, masterMechanicsFor, noReviewFor, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels } from './orchestration'
+import { quietAway, awayNow, isMasterSession, masterMechanicsFor, noReviewFor, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels, zoneLineFor } from './orchestration'
 import { awayMechanics } from './awayPrompts'
 import { PARENT_LINE } from './eta/brief'
 import { jobBrief } from './eta/like'
@@ -140,9 +140,9 @@ const FOLDER_DISCIPLINE = `Git discipline: the directory this thread starts in i
  */
 export const mechanicsInSystemPrompt = (provider: SessionMeta['provider']): boolean => provider === 'claude' || provider === 'antigravity'
 
-/** The notes, steer and away mechanics a harness with the app tools reads: in its first message, or agy's system prompt. */
+/** The notes, steer (with his clock) and away mechanics a harness with the app tools reads: in its first message, or agy's system prompt. */
 const bridgeMechanics = (session: SessionMeta): string =>
-  `${notesMechanicsFor(session)}\n\n${STEER_MECHANICS}\n\n${awayMechanics(awayNow(session), isMasterSession(session), quietAway(session.id))}${((line) => line && `\n\n${line}`)(serversLineFor(session, false))}`
+  `${notesMechanicsFor(session)}\n\n${STEER_MECHANICS}${zoneLineFor(session)}\n\n${awayMechanics(awayNow(session), isMasterSession(session), quietAway(session.id))}${((line) => line && `\n\n${line}`)(serversLineFor(session, false))}`
 
 /**
  * What agy appends to its own system prompt for this thread (`_meta.antigravity.systemPrompt.append`): what a
@@ -157,13 +157,13 @@ export function systemPromptMechanics(session: SessionMeta): string | null {
   // same way — the bridge's update_plan would ask for approval at every change.
   const tasks =
     typed && session.provider === 'antigravity'
-      ? `Task lists: where these instructions name a task-list tool (TaskCreate, TodoWrite, update_plan), use your own checklist tool instead — its steps reach the board as the task list. Keep ONE list there, current, for the whole job, and where these instructions ask for minutes in a task's name, end each step's name with them, as in "Fix the parser (6m)".`
+      ? `Where these instructions name a task tool (TaskCreate, TodoWrite, update_plan), use your own checklist: its steps reach the board. Keep ONE current list for the whole job. Where they ask for minutes in a task's name, end each step with them: "Fix the parser (6m)".`
       : ''
   // Google cut Gemini replies that wrote several long tool calls at once (2026-12-10, docs/agents/antigravity.md "A refused
   // request"), and a big read fills the window it all shares: both said once, where every agy thread reads it.
   const habits =
     typed && session.provider === 'antigravity'
-      ? `Never read a large file whole (docs, transcripts, logs, digests): grep -n for what you need, then read 200 lines at most at a time (sed -n 'A,Bp' or a line range). Keep command output small. A tool call with long arguments (a thread's first message, a long note) goes alone in its reply.`
+      ? `Never read a large file whole (docs, logs): grep -n first, then sed -n 'A,Bp', 200 lines at a time. Keep command output small. A tool call with long arguments (a first message, a long note) goes alone in its reply.`
       : ''
   const parts = [typed ? bridgeMechanics(session) : '', tasks, habits, computerMechanicsFor(session), isMasterSession(session) ? masterMechanicsFor(session) : '']
   return parts.filter(Boolean).join('\n\n') || null

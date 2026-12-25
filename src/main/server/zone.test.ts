@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { hisZone, knownZone, sayZone, workDeskZone, ZONE_KEY } from './zone'
+import { hisZone, knownZone, saidZone, sayZone, workDeskZone, zoneLine, ZONE_KEY } from './zone'
 
 function store(): { getSetting(key: string): string | null; setSetting(key: string, value: string | null): void; map: Map<string, string> } {
   const map = new Map<string, string>()
@@ -46,4 +46,25 @@ describe('his timezone', () => {
     expect(hisZone(store(), () => 'Mars/Olympus')).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
   })
 
+  it('is null, not this host own, to who asks what was said: nothing kept or heard, then heard, then kept', () => {
+    const s = store()
+    expect(saidZone(s)).toBeNull()
+    expect(saidZone(s, () => null)).toBeNull()
+    expect(saidZone(s, () => 'Mars/Olympus')).toBeNull()
+    expect(saidZone(s, () => 'Asia/Tokyo')).toBe('Asia/Tokyo')
+    sayZone(s, 'Europe/Lisbon')
+    expect(saidZone(s, () => 'Asia/Tokyo')).toBe('Europe/Lisbon')
+  })
+
+  it('is told to a thread with this computer own beside it where the two differ, and not at all where none was said', () => {
+    const now = Date.parse('2026-12-25T12:00:00Z')
+    expect(zoneLine('Europe/Lisbon', 'Asia/Tokyo', now)).toBe(
+      "The person's clock is Western European (Europe/Lisbon); this computer's is Japan Standard Time (Asia/Tokyo), not theirs. Tell them every time on their own clock, as 8:30 PM."
+    )
+    const same = "The person's clock is Japan Standard Time (Asia/Tokyo). Tell them every time on their own clock, as 8:30 PM."
+    expect(zoneLine('Asia/Tokyo', 'Asia/Tokyo', now)).toBe(same)
+    // Two places on one clock are one clock.
+    expect(zoneLine('Europe/Paris', 'Europe/Berlin', now)).not.toContain('this computer')
+    expect(zoneLine(null, 'Asia/Tokyo', now)).toBe('')
+  })
 })

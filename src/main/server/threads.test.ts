@@ -474,7 +474,7 @@ it("an agy thread's own checklist carries the minutes its type's words ask for",
   setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
   try {
     expect(threadPreamble(agy) ?? '').toContain('as in "Fix the parser (6m)"')
-    expect(systemPromptMechanics(agy) ?? '').toContain('end each step\'s name with them, as in "Fix the parser (6m)"')
+    expect(systemPromptMechanics(agy) ?? '').toContain('end each step with them: "Fix the parser (6m)"')
     expect(systemPromptMechanics({ ...agy, provider: 'codex' } as SessionMeta) ?? '').not.toContain('own checklist')
   } finally {
     setAppBridge(null)

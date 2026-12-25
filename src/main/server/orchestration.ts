@@ -9,6 +9,7 @@ import { deliverAsPerson, queuedNote } from './deliver'
 import { CHECK_WORDS_MAX, cutWords, REPORT_WORDS_MAX, WAIT_WORDS_MAX } from './replyCut'
 import { execFileBudgeted as execFileP } from './spawnBudget'
 import { notesMechanicsFor, STEER_MECHANICS } from './notesPrompts'
+import { zoneLine } from './zone'
 import { awayMechanics, BATCH_REPORT, QUIET_BATCH, QUIET_REPORT } from './awayPrompts'
 import { playbookCore } from '@shared/playbook/core'
 import { playbookAnswer } from '@shared/playbook/tool'
@@ -2258,6 +2259,13 @@ export function noReviewFor(session: SessionMeta): string {
   return heard ? '' : NO_REVIEW
 }
 
+/** His clock (zone.ts `zoneLine`), as the last line of STEER_MECHANICS' section: the line break ahead of it, or ''. A
+ *  subagent answers a thread, not him, and reads none. */
+export function zoneLineFor(session: Pick<SessionMeta, 'parentId'>): string {
+  const line = session.parentId ? '' : zoneLine(registry?.saidZone?.() ?? null)
+  return line && `\n${line}`
+}
+
 /** The mechanics a session is prompted with: the spawn toolset, and for its
  *  project's master the master block first, so "real threads for real work"
  *  is read before the subagent tools. */
@@ -2272,7 +2280,7 @@ export function mechanicsFor(session: SessionMeta): string {
   // His Routing table reaches every spawner, but only once he saved one: the built-in rows name older models.
   const routing = saved ? `\n\n${routingText(rules, role)}` : ''
   const review = noReviewFor(session)
-  const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session), session.provider)}\n\n${awayMechanics(awayNow(session), isMasterSession(session), quietAway(session.id))}${review ? `\n\n${review}` : ''}${computer ? `\n\n${computer}` : ''}${servers ? `\n\n${servers}` : ''}${routing}`
+  const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session), session.provider)}${zoneLineFor(session)}\n\n${awayMechanics(awayNow(session), isMasterSession(session), quietAway(session.id))}${review ? `\n\n${review}` : ''}${computer ? `\n\n${computer}` : ''}${servers ? `\n\n${servers}` : ''}${routing}`
   return isMasterSession(session) ? `${masterMechanicsFor(session)}\n\n${base}` : base
 }
 

@@ -295,6 +295,11 @@ the words `threadPreamble` builds. `script:measure-first-request` was not run be
 tree and a live request per model, and this change adds bytes to the first user message alone, which the test
 counts exactly.
 
+**His clock** (2026-12-25, docs/agents/etas.md "His timezone"). A thread that talks to him reads one line on whose
+hour to say, 108 bytes where this computer keeps his zone and about 170 where it does not; a subagent reads none, nor
+does any thread where his desktop has not said a zone. The budgets are held with the line on. Two sentences on
+supervising subagents went from every Claude prompt in the same week, 167 bytes.
+
 **The batch block** (2026-12-19, docs/agents/master-threads.md). A root thread with a master opens with
 `<batch-context>` after the project block: 258 bytes for a batch's first thread, 595 with the master and three
 batch-mates named, 1,554 at its fullest (a far master, eight rows, titles cut at 60 code points), under

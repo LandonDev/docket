@@ -1410,6 +1410,8 @@ export class SessionRegistry {
   /** The key of a thread's workspace as this host reads it now (workspaceKeys.ts, the window's rule). Set by the
    *  server; null names no workspace, and a thread with no workspace is never away. */
   awayKeyOf: (((thread: KeyThread) => string | undefined) & { sweep?: () => (thread: KeyThread) => string | undefined }) | null = null
+  /** The zone his desktop said, or null (zone.ts `saidZone`). Set by the server; a thread's prompt names it. */
+  saidZone: (() => string | null) | null = null
   /** Asked before a workspace is removed; what it answers runs once the workspace is gone (the server: Away's own
    *  record of a workspace that lived here alone is written off, away.ts `forget`). */
   workspaceGoing: ((workspaceId: string) => (() => void) | undefined) | null = null
