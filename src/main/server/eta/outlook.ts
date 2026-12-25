@@ -222,7 +222,7 @@ export function outlook(input: OutlookInput): Outlook {
   const reserve = mergeQueue(input.mergeMs ?? 0)
   const mergeWait = new Map<string, number>()
   const land = <T extends { median: number }>(id: string, start: number, length: T): T => {
-    const wait = reserve(start + length.median)
+    const wait = Math.round(reserve(start + length.median))
     if (!wait) return length
     mergeWait.set(id, wait)
     return { ...length, median: length.median + wait }
