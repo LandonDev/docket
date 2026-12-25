@@ -45,7 +45,14 @@
   a generation per server run), or `reset`, on which the store lists whole
   as before. A changed row is updated in place, a gone one dropped, an
   untouched one is the same object (nothing re-enters: the rail has no
-  enter animation, and reconcile is a high-frequency event). The boot prune
+  enter animation, and reconcile is a high-frequency event). Threads go on
+  moving while the pages of a whole list are read: one that starts working
+  jumps ahead of the page cursor, onto no page. So a push outranks the list
+  it overtook (store.ts `readList`, `hear`): a thread named since the read
+  began is not dropped, overwritten or brought back by it. When a second
+  resync starts before the first ends, only the newer one drops threads, and
+  the head becomes the cursor only once its list is whole
+  (store.listWalk.test.ts). The boot prune
   of the seen map (`stores/subscriptions.ts`) waits `BOOT_SETTLE_MS` (2 s)
   for the lists and then takes the mirror's rows for a host that has not
   answered; its rows show under that host's existing offline tint. A saved

@@ -152,6 +152,10 @@ type Attached = {
   listed: Promise<void> | null;
   /** Sockets this link has opened: a replay names the one it ran on (`Entry.replaying`). */
   opens: number;
+  /** One set for each list read under way: the threads named since it began (`hear`). */
+  reads: Set<Set<string>>;
+  /** Resyncs started: only the newest drops what its list lacks. */
+  resyncs: number;
 };
 
 /** What `replayShown` started on a socket: whether it replayed there, and which socket that was. */
@@ -705,7 +709,7 @@ class SessionStore {
     }
     const subs = new Subscriptions(link);
     const catchUp = new CatchUpLane({ shown: (id) => this.onScreen(id), bytesIn: () => link.bytesIn ?? 0 });
-    const entry: Attached = { link, subs, catchUp, detach: [], listed: null, opens: 0 };
+    const entry: Attached = { link, subs, catchUp, detach: [], listed: null, opens: 0, reads: new Set(), resyncs: 0 };
     const list = (): void => {
       entry.opens += 1;
       // Transcripts asked for while the host was away load now, beside the list.
@@ -1143,6 +1147,7 @@ class SessionStore {
   private async fetchList(
     link: Link,
     params: Record<string, unknown> | undefined,
+    heard: ReadonlySet<string>,
     options?: LinkRequestOptions,
   ): Promise<{ metas: SessionMeta[]; paged: boolean }> {
     const environmentId = link.environmentId;
@@ -1159,13 +1164,31 @@ class SessionStore {
       for (const wire of result.sessions ?? []) {
         const meta: SessionMeta = { ...wire, environmentId };
         all.push(meta);
-        this.mergeMeta(meta);
+        if (!heard.has(meta.id)) this.mergeMeta(meta);
       }
       if (archived) this.bumpMetaSoon();
       else this.bumpMeta();
       cursor = result.cursor;
       if (!cursor) return { metas: all, paged: true };
     }
+  }
+
+  /** Runs one read of a host's list. The host's threads go on moving under it (one that starts working jumps ahead of
+   *  the page cursor, onto no page), so `heard` gathers each thread named while it runs: that word is the newer one,
+   *  and the list neither overwrites it, brings back what it removed nor drops what it showed. */
+  private async readList<T>(attached: Attached, read: (heard: ReadonlySet<string>) => Promise<T>): Promise<T> {
+    const heard = new Set<string>();
+    attached.reads.add(heard);
+    try {
+      return await read(heard);
+    } finally {
+      attached.reads.delete(heard);
+    }
+  }
+
+  /** A push, or a thread made here, named these: the list reads under way on that host leave them be. */
+  private hear(environmentId: string, ids: readonly string[]): void {
+    for (const heard of this.attached.get(environmentId)?.reads ?? []) for (const id of ids) heard.add(id);
   }
 
   /** Fetch the archived metas of one project (or all) on one environment,
@@ -1187,19 +1210,19 @@ class SessionStore {
   }
 
   private ensureArchivedScope(environmentId: string, what: string, options?: { retry?: boolean }): Promise<void> {
-    const link = this.attached.get(environmentId)?.link;
+    const attached = this.attached.get(environmentId);
     const scope = `${environmentId}|${what}`;
-    if (!link || this.archivedScopes.has(scope) || this.archivedScopes.has(`${environmentId}|*`))
+    if (!attached || this.archivedScopes.has(scope) || this.archivedScopes.has(`${environmentId}|*`))
       return Promise.resolve();
     const inFlight = this.archivedLoads.get(scope);
     if (inFlight) return inFlight;
-    const load = this.fetchList(link, this.archivedParams(scope), options?.retry === undefined ? undefined : { retry: options.retry })
-      .then(({ metas, paged }) => {
-        if (!paged) for (const meta of metas ?? []) this.mergeMeta(meta);
-        this.archivedScopes.add(scope);
-        this.bumpMeta();
-      })
-      .catch(() => undefined)
+    const ask = options?.retry === undefined ? undefined : { retry: options.retry };
+    const load = this.readList(attached, async (heard) => {
+      const { metas, paged } = await this.fetchList(attached.link, this.archivedParams(scope), heard, ask);
+      if (!paged) for (const meta of metas ?? []) if (!heard.has(meta.id)) this.mergeMeta(meta);
+      this.archivedScopes.add(scope);
+      this.bumpMeta();
+    }).catch(() => undefined)
       .finally(() => this.archivedLoads.delete(scope));
     this.archivedLoads.set(scope, load);
     return load;
@@ -1434,12 +1457,12 @@ class SessionStore {
   /**
    * Resume one host's list from its cursor: `session.changes` answers the
    * metas that changed and the ids that left since, and the whole list is
-   * never fetched. False when the host says `reset` (another run of its
-   * server, a cursor older than its log keeps), refuses the method (an
-   * older build) or has no cursor here: the caller lists whole. Either way
-   * the head that came back is the new cursor.
+   * never fetched. Not `resumed` when the host says `reset` (another run of
+   * its server, a cursor older than its log keeps), refuses the method (an
+   * older build) or has no cursor here: the caller lists whole, and the
+   * `head` that came back is the new cursor once that list is whole.
    */
-  private async resumeList(link: Link): Promise<boolean> {
+  private async resumeList(link: Link): Promise<{ resumed: boolean; head: MirrorCursor | null }> {
     const environmentId = link.environmentId;
     const cursor = this.cursors.get(environmentId);
     let changes: SessionChanges | null;
@@ -1451,9 +1474,10 @@ class SessionStore {
     } catch {
       changes = null;
     }
-    if (!changes) return false;
-    this.cursors.set(environmentId, { seq: changes.seq, generation: changes.generation });
-    if (changes.reset || !cursor) return false;
+    if (!changes) return { resumed: false, head: null };
+    const head: MirrorCursor = { seq: changes.seq, generation: changes.generation };
+    if (changes.reset || !cursor) return { resumed: false, head };
+    this.cursors.set(environmentId, head);
     for (const wire of changes.sessions) this.mergeMeta({ ...wire, environmentId });
     for (const id of changes.removed) {
       const entry = this.entries.get(id);
@@ -1461,7 +1485,7 @@ class SessionStore {
     }
     this.mirrored.delete(environmentId);
     this.bumpMeta();
-    return true;
+    return { resumed: true, head };
   }
 
   /** `session.list` on one environment (plus the archived scopes already
@@ -1470,31 +1494,40 @@ class SessionStore {
    *  host with a cursor here resumes from it instead (`resumeList`). */
   async resync(link: Link, early?: ReadonlyMap<string, EarlyReplay>): Promise<void> {
     const environmentId = link.environmentId;
-    if (!this.attached.has(environmentId)) return;
-    if (await this.resumeList(link)) {
+    const attached = this.attached.get(environmentId);
+    if (!attached) return;
+    const turn = (attached.resyncs += 1);
+    const { resumed, head } = await this.resumeList(link);
+    if (resumed) {
       this.settleDrafts(environmentId);
       await this.replayMounted(environmentId, early);
       return;
     }
-    const lists = await Promise.all([
-      this.fetchList(link, undefined),
-      ...[...this.archivedScopes]
-        .filter((scope) => scopeEnvironment(scope) === environmentId)
-        .map((scope) => this.fetchList(link, this.archivedParams(scope)).catch(() => ({ metas: [] as SessionMeta[], paged: false }))),
-    ]);
-    const seen = new Set<string>();
-    for (const { metas, paged } of lists) {
-      for (const meta of metas) {
-        if (!meta) continue;
-        seen.add(meta.id);
-        if (!paged) this.mergeMeta(meta);
+    await this.readList(attached, async (heard) => {
+      const lists = await Promise.all([
+        this.fetchList(link, undefined, heard),
+        ...[...this.archivedScopes]
+          .filter((scope) => scopeEnvironment(scope) === environmentId)
+          .map((scope) => this.fetchList(link, this.archivedParams(scope), heard).catch(() => ({ metas: [] as SessionMeta[], paged: false }))),
+      ]);
+      const seen = new Set<string>(heard);
+      for (const { metas, paged } of lists) {
+        for (const meta of metas) {
+          if (!meta) continue;
+          seen.add(meta.id);
+          if (!paged && !heard.has(meta.id)) this.mergeMeta(meta);
+        }
       }
-    }
-    for (const [id, entry] of this.entries) {
-      if (!entry.meta || entry.meta.environmentId !== environmentId) continue;
-      // An archived meta that came by push stays until its scope is listed.
-      if (!seen.has(id) && !(entry.meta.archived && !this.archivedScopeLoaded(entry.meta))) this.drop(id);
-    }
+      // A newer resync reads the list too, and its socket may have missed what moved between the two: the drop is its to
+      // make. No cursor is kept until then, so that one lists whole.
+      if (this.attached.get(environmentId) !== attached || attached.resyncs !== turn) return;
+      for (const [id, entry] of this.entries) {
+        if (!entry.meta || entry.meta.environmentId !== environmentId) continue;
+        // An archived meta that came by push stays until its scope is listed.
+        if (!seen.has(id) && !(entry.meta.archived && !this.archivedScopeLoaded(entry.meta))) this.drop(id);
+      }
+      if (head) this.cursors.set(environmentId, head);
+    });
     this.mirrored.delete(environmentId);
     this.bumpMeta();
     this.settleDrafts(environmentId);
@@ -3041,6 +3074,7 @@ class SessionStore {
       }
       case "session": {
         this.pushed.session += 1;
+        this.hear(environmentId, [push.session.id]);
         const fresh = !this.entries.has(push.session.id);
         const meta: SessionMeta = { ...push.session, environmentId };
         // The same facts again tell nobody anything: no flush is scheduled.
@@ -3058,6 +3092,7 @@ class SessionStore {
         // schedules once: one snapshot, one notify, whatever the batch's size.
         const fresh: SessionMeta[] = [];
         let changed = false;
+        this.hear(environmentId, push.sessions.map((session) => session.id));
         for (const session of push.sessions) {
           this.pushed.session += 1;
           const meta: SessionMeta = { ...session, environmentId };
@@ -3112,6 +3147,7 @@ class SessionStore {
       case "session-removed":
         // A removal speaks for the environment that sent it: the copy another
         // host holds under the same id (a thread that moved there) stays.
+        this.hear(environmentId, push.sessionIds);
         for (const id of push.sessionIds) {
           const entry = this.entries.get(id);
           if (entry && (entry.meta?.environmentId ?? entry.session.environmentId) !== environmentId) continue;
@@ -3367,6 +3403,8 @@ class SessionStore {
   private onMoved(sessionIds: string[], from: string, hostId: string): void {
     const to = this.attachedEnvironmentFor(hostId);
     if (!to || to === from) return;
+    this.hear(from, sessionIds);
+    this.hear(to, sessionIds);
     const moved: string[] = [];
     for (const id of sessionIds) {
       const entry = this.entries.get(id);
@@ -3507,6 +3545,7 @@ class SessionStore {
     const before = this.entries.get(meta.id);
     const fresh = !before;
     const draft = !!before && (!before.meta || !!options.folded) && !before.provisional;
+    this.hear(meta.environmentId, [meta.id]);
     this.mergeMeta(meta);
     const entry = this.entries.get(meta.id);
     if (entry && options.created) {
