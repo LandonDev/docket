@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { SERVICE_DIR_ENV, SERVICE_FLAG, SERVICE_SOCKET_ENV } from '@shared/servers/service'
+import { plainNode } from '../../../../scripts/lib/plainNode'
 import type { ServiceRuntime } from './link'
 import { servicePlace } from './place'
 
@@ -53,7 +54,7 @@ export function serviceProcesses(): {
           launches++
           // the folder is the launcher's to make, as launch.ts does
           mkdirSync(place.dir, { recursive: true, mode: 0o700 })
-          const child = spawn(process.execPath, [file, SERVICE_FLAG], { detached: true, stdio: 'ignore', env })
+          const child = spawn(plainNode(), [file, SERVICE_FLAG], { detached: true, stdio: 'ignore', env })
           child.unref()
           writeFileSync(pidFile, String(child.pid))
         },

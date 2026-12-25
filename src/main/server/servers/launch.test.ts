@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { SERVICE_AGAIN_ENV, SERVICE_AGAIN_EXIT } from '@shared/servers/service'
+import { plainNode } from '../../../../scripts/lib/plainNode'
 import { bundleServersService } from '../../../../scripts/lib/serversServiceBuild'
 import { serviceRuntime } from './launch'
 import { ServiceLink } from './link'
@@ -29,7 +30,7 @@ it.skipIf(process.platform === 'win32')('starts the real service, finds it again
   const place = servicePlace({ platform: process.platform, headless: false, hisData: false, userData: root })
   const link = (): ServiceLink => {
     // read anew at each start of Docket, as a new release's file is
-    const runtime = serviceRuntime({ place, program: process.execPath, args: [file], file })!
+    const runtime = serviceRuntime({ place, program: plainNode(), args: [file], file })!
     const l = new ServiceLink(runtime, { build: '1.0.2', env: 'env_a' }, { client: () => {}, lost: () => {}, change: () => {}, busy: () => false, log: () => {} })
     ends.unshift(() => l.close())
     return l
@@ -72,7 +73,7 @@ it.skipIf(process.platform === 'win32')('starts a service again that ended for i
   const said = join(root, 'said')
   writeFileSync(file, `require('fs').appendFileSync(${JSON.stringify(said)}, (process.env.${SERVICE_AGAIN_ENV} ?? '0') + process.pid + '\\n'); process.exit(${SERVICE_AGAIN_EXIT})`)
   const place = servicePlace({ platform: process.platform, headless: false, hisData: false, userData: root })
-  serviceRuntime({ place, program: process.execPath, args: [file], file })!.launch!()
+  serviceRuntime({ place, program: plainNode(), args: [file], file })!.launch!()
   const starts = (): string[] => (existsSync(said) ? readFileSync(said, 'utf8').trim().split('\n') : [])
   await expect.poll(starts, { timeout: 10_000 }).toHaveLength(2)
   await new Promise((r) => setTimeout(r, 500))
@@ -90,7 +91,7 @@ it.skipIf(process.platform === 'win32')('on a Mac runs the service from a copy o
   const contents = join(root, 'Docket.app/Contents')
   for (const dir of ['MacOS', '_CodeSignature', 'Frameworks', 'Resources']) mkdirSync(join(contents, dir), { recursive: true })
   const program = join(contents, 'MacOS/Docket')
-  writeFileSync(program, `#!/bin/bash\nexec -a "$0" ${JSON.stringify(process.execPath)} ${JSON.stringify(file)} "$@"\n`, { mode: 0o755 })
+  writeFileSync(program, `#!/bin/bash\nexec -a "$0" ${JSON.stringify(plainNode())} ${JSON.stringify(file)} "$@"\n`, { mode: 0o755 })
   writeFileSync(join(contents, 'Info.plist'), 'as signed')
   writeFileSync(join(contents, '_CodeSignature/CodeResources'), 'the seal')
   const place = servicePlace({ platform: 'darwin', headless: false, hisData: false, userData: root })

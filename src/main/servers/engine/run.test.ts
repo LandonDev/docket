@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type { ServerActor } from '@shared/contract-servers'
 import { codeFeature, SERVICE_DIR_ENV, SERVICE_SOCKET_ENV } from '@shared/servers/service'
+import { plainNode } from '../../../../scripts/lib/plainNode'
 import { until } from '../../../../scripts/lib/serversEngineRig'
 import { bundleServersService, SERVICE_EXTERNAL } from '../../../../scripts/lib/serversServiceBuild'
 import { hasSshd, startTestSshd } from '../../../../scripts/lib/testSshd'
@@ -39,7 +40,7 @@ interface Up {
 async function up(o: { dir?: string; env?: Record<string, string>; waits?: boolean } = {}): Promise<Up> {
   const dir = o.dir ?? mkdtempSync(join(place, 'd-'))
   const socket = join(dir, 's.sock')
-  const child = spawn(process.execPath, [file], { cwd: '/', env: { PATH: process.env.PATH, [SERVICE_DIR_ENV]: dir, [SERVICE_SOCKET_ENV]: socket, ...o.env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(plainNode(), [file], { cwd: '/', env: { PATH: process.env.PATH, [SERVICE_DIR_ENV]: dir, [SERVICE_SOCKET_ENV]: socket, ...o.env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let said = ''
   for (const s of [child.stdout, child.stderr]) s.on('data', (d) => (said += d))
   const gone = new Promise<number | null>((resolve) => child.once('exit', (c) => resolve(c)))
