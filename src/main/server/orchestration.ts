@@ -4,6 +4,7 @@ import { isReviewSeat } from './reviews/seats'
 import { raiseStart, withFloor } from '@shared/playbook/floor'
 import { gaveUpReport } from '@shared/limitResume'
 import { isFenced, isTrial, ownModelHelpers, trialSpawn } from './modelTests/fence'
+import { callHold, HELD_LONG } from './callHold'
 import { deliverAsPerson, queuedNote } from './deliver'
 import { execFileBudgeted as execFileP } from './spawnBudget'
 import { notesMechanicsFor, STEER_MECHANICS } from './notesPrompts'
@@ -1575,7 +1576,12 @@ async function waitForAgent(
   if (signal?.aborted) return abortedReport()
   // 0 / omitted = sleep until settled — the default; a timeout is opt-in.
   const timeoutMs = (args.timeoutSeconds ?? 0) * 1000
-  const release = holdAwaited(ids, parent.id)
+  const letGo = holdAwaited(ids, parent.id)
+  let holding = true
+  const release = (): void => {
+    if (holding) letGo()
+    holding = false
+  }
   // The parent holds no running slot while it waits (sessions.ts holdWait), so its queued helpers can start; it takes
   // one back, first in line, before it reads what came (`raced`).
   const slot = registry.holdWait?.(parent.id) ?? null
@@ -1590,6 +1596,21 @@ async function waitForAgent(
   // turn ending) ends it with 'aborted', and the children report through
   // the queue from then on.
   const steer = registry.nextSteer(parent.id)
+  // agy ends a call at its own limit: this one answers before that (callHold.ts). The children are let go first, so one
+  // that settles from here reports; one that settled under the wait never will, so the answer carries it.
+  const hold = callHold(parent.provider)
+  const heldAnswer = async (): Promise<string> => {
+    release()
+    const done = ids.flatMap((id) => {
+      const meta = registry!.get(id)
+      return meta && !unsettled(meta.status) ? [meta] : []
+    })
+    for (const { id } of done) collected(parent, id)
+    const out: unknown[] = await Promise.all(done.map((meta) => settledReport(parent, meta.id, meta)))
+    const running = all.filter((id) => !done.some((m) => m.id === id))
+    if (running.length) out.push({ status: 'timeout', running, note: 'still running, and one call waits no longer than this here. End your turn: each that settles wakes you with a <subagent-report>. Or go on with other work; check_agent shows progress. Do not call again only to wait.' })
+    return JSON.stringify(out.length === 1 ? out[0] : out)
+  }
   const STEERED = Symbol('steered')
   const ABORTED = Symbol('aborted')
   let onAbort: (() => void) | null = null
@@ -1600,13 +1621,13 @@ async function waitForAgent(
   })
   const steered = (v: unknown): v is { [STEERED]: SteerHeard } => !!v && typeof v === 'object' && STEERED in v
   const wasAborted = (v: unknown): v is { [ABORTED]: true } => !!v && typeof v === 'object' && ABORTED in v
-  const ended = <T>(p: Promise<T>): Promise<T | { [STEERED]: SteerHeard } | { [ABORTED]: true }> =>
-    Promise.race([p, steer.promise.then((heard) => ({ [STEERED]: heard })), aborted])
+  type Cut = { [STEERED]: SteerHeard } | { [ABORTED]: true } | typeof HELD_LONG
+  const ended = <T>(p: Promise<T>): Promise<T | Cut> => Promise.race([p, steer.promise.then((heard) => ({ [STEERED]: heard })), aborted, hold.promise])
   // What the wait came to, read once the thread has its slot back. A message or the turn's end waits for no slot:
   // it is answered at once, and what had settled stays uncollected for the next wait.
-  const raced = async <T>(p: Promise<T>): Promise<T | { [STEERED]: SteerHeard } | { [ABORTED]: true }> => {
+  const raced = async <T>(p: Promise<T>): Promise<T | Cut> => {
     const got = await ended(p)
-    if (!slot || wasAborted(got)) return got
+    if (!slot || wasAborted(got) || got === HELD_LONG) return got
     if (steered(got)) {
       // Another thread's word (a master's, the starter's) takes the slot back as an answer does: the turn goes on to
       // act on it. The person's own message, and a board order (his press), wait for nothing.
@@ -1615,7 +1636,7 @@ async function waitForAgent(
       return got
     }
     const back = await ended(slot.back())
-    return steered(back) || wasAborted(back) ? back : got
+    return steered(back) || wasAborted(back) || back === HELD_LONG ? back : got
   }
   // A question (the composer's Ask) is answered, never acted on: the note says what its wrap says (notesPrompts.ts).
   // Whose message it is leads the answer: a master's order read as "the person sent" was once taken for a tool's text.
@@ -1638,6 +1659,7 @@ async function waitForAgent(
       )
       if (steered(both)) return steerReport(both[STEERED])
       if (wasAborted(both)) return abortedReport()
+      if (both === HELD_LONG) return await heldAnswer()
       const [metas, held] = both
       // A far reply the group held while it waited on another thread is asked again now, by the reach rule as it stands
       // on its host (A R7-S4): access that ended meanwhile, or no answer, gives the held state alone.
@@ -1669,6 +1691,7 @@ async function waitForAgent(
       stop.stopped = true
       if (steered(first)) return steerReport(first[STEERED])
       if (wasAborted(first)) return abortedReport()
+      if (first === HELD_LONG) return await heldAnswer()
       if (!first) return JSON.stringify({ status: 'timeout', note: 'still running — check_agent shows progress' })
       const got = (first as { agentId?: unknown; status?: unknown; settled?: unknown; at?: unknown; settleSeq?: unknown }) ?? {}
       const far = typeof got.agentId === 'string' && remoteIds.includes(got.agentId)
@@ -1681,6 +1704,7 @@ async function waitForAgent(
     const settled = await raced(waitForAnySettled(registry, ids, timeoutMs))
     if (steered(settled)) return steerReport(settled[STEERED])
     if (wasAborted(settled)) return abortedReport()
+    if (settled === HELD_LONG) return await heldAnswer()
     if (!settled) {
       return JSON.stringify({
         status: 'timeout',
@@ -1691,6 +1715,7 @@ async function waitForAgent(
     return JSON.stringify(await settledReport(parent, settled.id, settled.meta))
   } finally {
     steer.cancel()
+    hold.cancel()
     if (onAbort) signal?.removeEventListener('abort', onAbort)
     stop.stopped = true
     slot?.release()

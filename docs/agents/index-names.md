@@ -157,6 +157,8 @@ Read the file a task touches before changing that subject.
   process over loopback HTTP (appMcpHttp.ts, `httpRefusal`; the child is Codex's and Muse's fallback,
   `TEMP_CODE_APP_TOOLS_STDIO=1`) with `ask_user_question` (`TEMP_CODE_ASK`); every `app.*` call carries the thread's own `appToken`, checked by
   `bridgeCallRefusal` (apptools.ts); undeclared arguments refused.
+  On an Antigravity thread a long call answers before agy's limit and its outcome reports (callHold.ts: `callHoldMs`,
+  `heldBridge`, `lateToolAnswer`; scripts/agy-live/slow-call.mjs).
   docs/agents/app-bridge.md (`docs/agents/app-bridge.md`)
 - **Pages** — `html_render` and `html_preview` take `parts`, `html` or `path` (`pageSource`,
   src/main/server/htmlRender.ts); `page_guide` (`app.pageGuide`). The kit is src/shared/pageKit/: `schema.ts`

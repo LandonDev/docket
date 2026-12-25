@@ -45,6 +45,7 @@ import {
   type MergeBundle,
   type MergeResult
 } from './mergeBranch'
+import { callHold, HELD_LONG } from './callHold'
 import { LeftQueue, STACK_MAX, gateQueue, lineOf, type GateQueue, type GateWait, type Rider } from './gateQueue'
 import { declaresGuards, declaresGuardsAt, runGateStep, type GateRunResult, type RunStep } from './gateRun'
 import { landsNothing } from './landsNothing'
@@ -998,6 +999,8 @@ export class MergeReviews {
       flight.waiters--
     }
     const steer = this.deps.registry.nextSteer(session.id)
+    // agy ends a call at its own limit: this one answers before that (callHold.ts).
+    const hold = callHold(session.provider)
     let stopped!: (v: typeof STOPPED) => void
     const stop = new Promise<typeof STOPPED>((r) => (stopped = r))
     // Stop, Pause or a lost harness ended the turn that waits here: no one
@@ -1030,7 +1033,7 @@ export class MergeReviews {
       offLine = () => void flight.onLine.delete(tell)
     })
     try {
-      const ends = [flight.done.then(() => null), steer.promise.then((heard) => ({ message: heard.text, ask: heard.ask })), stop, lined]
+      const ends = [flight.done.then(() => null), steer.promise.then((heard) => ({ message: heard.text, ask: heard.ask })), stop, lined, hold.promise]
       // A call that names a branch joins only a landing of that branch. One
       // begun with no branch named reads its own first; the call waits for
       // that under the same watch (a steer, the turn's end) as for the rest.
@@ -1059,9 +1062,11 @@ export class MergeReviews {
         return this.inLine(flight, joined)
       }
       this.promise(flight)
+      if (first === HELD_LONG) return this.heldLong(flight, joined)
       return this.letGo(flight, first?.message ?? '', first?.ask)
     } finally {
       leave()
+      hold.cancel()
       offLine()
       steer.cancel()
       offTurn()
@@ -1182,6 +1187,11 @@ export class MergeReviews {
     // A question (the composer's Ask) is answered, never acted on: the same words as its wrap (notesPrompts.ts).
     const now = ask ? 'Answer that question now; change nothing and start nothing because of it.' : 'Act on that message now (a plain question: answer it and change nothing).'
     return `NOT LANDED YET. The landing of ${this.what(flight)} is still running: ${this.where(flight)}. This call let go of it because a message came into your turn${message ? `:\n\n${message}\n\n` : '. '}${now} The landing goes on without you, and nothing is merged until a <merge-report> in this thread says LANDED; it may say HELD or refused instead, with what to fix. After the message, end your turn and the report wakes you, or call ${MERGE_BRANCH_TOOL_NAME} again to wait here for this same landing (that starts no second one), or with cancel: true to stop it before its merge. What is checked is the commit, in a checkout of the landing's own: an edit to a file in your worktree changes nothing about it. A commit you add to the branch meanwhile is not part of this landing: it refuses a branch that moved, and you land again after the report. Do not merge or push by hand, and do not report this branch as landed.`
+  }
+
+  /** What a call answers when its harness would soon end it (agy: callHold.ts). Nothing here may read as "landed". */
+  private heldLong(flight: Flight, joined: boolean): string {
+    return `NOT LANDED YET. The landing of ${this.what(flight)} is still running: ${this.where(flight)}.${joined ? ` ${this.joinedLine(flight)}` : ''} The landing goes on without this call, and nothing is merged until a <merge-report> in this thread says LANDED; it may say HELD or refused instead, with what to fix. End your turn now and the report wakes you, or go on with other work. ${MERGE_BRANCH_TOOL_NAME} again only waits on this same landing; with cancel: true it stops it before its merge. A commit you add to the branch meanwhile is not part of this landing: it refuses a branch that moved, and you land again after the report. Do not merge or push by hand, and do not report this branch as landed.`
   }
 
   /** What a call answers when its landing must wait its turn in its repo's line: where it stands, and that the
