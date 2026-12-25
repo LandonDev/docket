@@ -680,6 +680,8 @@ export const META_CONTEXT_WINDOW = 1_048_576
 export const MODEL_LIST_WAIT = { everyMs: 250, capMs: 10_000 }
 /** The most the first turn waits for the MCP servers to settle, from the handle's start. */
 export const MCP_GATE_MS = 20_000
+/** The most it waits for the rest once the app's own server is up: Codex offers a later server's tools from its next request on, so one that never answers holds no first word. */
+export const MCP_REST_MS = 1_000
 /** A server's runtime state in `mcpServerStatus/list` that will not change before the first turn: one not started
  *  (a lazy server) included. Any other state, or none, is not known to be settled. */
 const MCP_SETTLED = new Set(['connected', 'failed', 'cancelled', 'disabled', 'authenticationRequired', 'notStarted'])
@@ -1294,6 +1296,12 @@ export const codexDriver: HarnessDriver = {
             mcpStarting.delete(name)
             const at = firstTurnGate ? mcpStartedAt.get(name) : undefined
             if (at !== undefined && !mcpServers.has(name)) mcpServers.set(name, performance.now() - at)
+          }
+          if (name === 'app' && params.status !== 'starting' && mcpSettled) {
+            setTimeout(() => {
+              mcpSettled?.()
+              mcpSettled = null
+            }, MCP_REST_MS).unref()
           }
           // Every server reached a terminal state — release the gate.
           if (mcpStarting.size === 0 && mcpSettled && !mcpGrace) {

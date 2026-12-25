@@ -69,7 +69,7 @@ import { gateway } from '../gateway'
 import { spawnOrAdoptClaude } from './claudeWarm'
 import { ROUTED_OAUTH, claudeSkillRootFor, claudeSkillsGeneration } from '../skills/claudeRoots'
 import { userServersHeldBack } from '../userServers'
-import { noteOwnServers, openServersFor, ownHoldAtStart, ownRulesAtStart, ownSendHeld, ownServerGone, ownServerRefusal, startedWithRepoHooks } from '../openServers'
+import { noteOwnServers, openServersFor, ownHoldAtStart, ownRulesAtStart, ownSendHeld, ownServerDown, ownServerGone, ownServerRefusal, startedWithRepoHooks } from '../openServers'
 import { claudeFastFor, noteClaudeInit } from './claudeTiers'
 import { guardInstanceEnv, unwrapBashCommand, wrapBashCommand } from '../processGuard'
 
@@ -2564,6 +2564,8 @@ export const claudeDriver: HarnessDriver = {
         return allowed ? null : `${toolName} is not available: this workspace may not use that Mac (its Work settings).`
       } catch (err) { return err instanceof Error ? err.message : 'Could not check this job’s Work settings.' }
     }, narrowed, (server) => (mayOpen ? ownServerRefusal('claude', session, server, narrowed) : null), jobThread ? { repoTier } : null)
+    // One of them was down at its last word: this start gives servers 1.5 s, not 3. In that time 96% of starts have every good server up; the rest come as they connect.
+    if (ownServerDown('claude', mine)) options.env = { ...options.env, CLAUDE_CODE_MCP_STARTUP_WAIT_MS: '1500' }
     // His hold on sends through his own servers, after the fence: such a call waits for his press (openServers.ts).
     if (mine.length) options.hooks = { ...(options.hooks ?? {}), PreToolUse: [...(options.hooks?.PreToolUse ?? []), { hooks: [holdOwnSends(mine, (tool) => ownSendHeld(session, tool), (req) => ctx.requestApproval(req), repoTier)] }] }
     // A master's sister (docs/agents/sister.md): her options replace all of the above, last, so nothing added survives.
@@ -2702,6 +2704,8 @@ export const claudeDriver: HarnessDriver = {
           if (disposed) continue
           handleMessage(watchedCtx, state, msg)
           if (msg.type === 'system' && msg.subtype === 'init') noteClaudeInit(q)
+          // A server the first init left connecting (a dead sign-in takes the CLI 10 s) has said how it fared by the turn's end.
+          if (msg.type === 'result' && mine.length) void q.mcpServerStatus().then((listed) => noteOwnServers('claude', listed), () => {})
           if (
             msg.type === 'result' &&
             msg.subtype === 'error_during_execution' &&

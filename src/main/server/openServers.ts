@@ -259,6 +259,9 @@ export function noteOwnServers(app: UserServerApp, listed: unknown, fenced = fal
   }
 }
 
+/** Whether one of these was down at its last word to a thread of this app: signed out, or it failed to start. */
+export const ownServerDown = (app: UserServerApp, names: readonly string[]): boolean => names.some((name) => ['sign-in', 'failed'].includes(seen.get(name)?.[app] ?? ''))
+
 /** How long a job's settings, asked for a call, answer the calls after it: one ask of a far home serves a burst of calls. */
 export const SETTINGS_FRESH_MS = 15_000
 type ServerSettings = Pick<WorkspaceWorkSettings, 'fenceServers' | 'serversOff' | 'holdOwnSends'>
