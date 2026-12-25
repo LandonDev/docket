@@ -50,7 +50,8 @@
   and the commit reminder. Proof: postStatus.test.ts.
 - The app reminds the thread twice: a `<notes-reminder reason="context">`
   whispered into the live turn when the context meter passes 0.7 of the
-  window, asking for an update only if the notes are behind; once per
+  window (329k for a Claude thread that compacts at 400k: 0.7 of the window
+  400k is 85% of), asking for an update only if the notes are behind; once per
   cause: a fresh window (below 0.5, or a compaction) clears its flag, and
   it re-arms only 15 minutes after the last reminder and never within 15
   minutes of an `update_notes` (`NOTES_REARM_MS`, notesPrompts.ts); and a

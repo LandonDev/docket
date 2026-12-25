@@ -421,8 +421,15 @@ routed to (aliax-core's `forward`). Two listeners:
   `bun run gen:swift`.
 - When a thread compacts (src/shared/compaction.ts, since 2026-12-06): at
   `compactionPoint(window)`, 85% of the window or the window less 43k
-  (Claude Code's 32k max_tokens and an 11k margin), whichever is lower: a 1M
-  thread at 850k, a Standard (200k) one at 157k. `claudeWindow` is the
+  (Claude Code's 32k max_tokens and an 11k margin), whichever is lower: 850k
+  of a 1M window, 157k of a Standard (200k) one. Since 2026-12-24 a Claude
+  thread compacts at 400k at the latest (`CLAUDE_COMPACT_CEILING`): masters
+  and their sisters, builds, plans, research, reviews and subagents, since
+  every call reads the whole context again. A chat he opened himself
+  (`hisOwnChat`: a chat that is no master, in no batch, and that no thread
+  or routine started) has no ceiling. The 1M window stays, as room for one
+  large turn; no other provider has the ceiling. The context meter's amber
+  (`contextTone`) and the notes reminder follow it. `claudeWindow` is the
   thread's window (the catalog's `context` with 1M on, else 200k); the driver
   turns auto-compaction on for every Claude thread, Work and masters too,
   with `autoCompactWindow` = the point + 33k, since Claude Code (2.1.280 to

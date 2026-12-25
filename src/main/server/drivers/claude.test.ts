@@ -17,7 +17,7 @@ vi.mock('./binaries', async (importOriginal) => ({
 }))
 vi.mock('../endpoint', () => ({ routedEndpointFor: async () => ({ url: null }) }))
 
-const { claudeCompactWindow, claudeWindow } = await import('@shared/compaction')
+const { claudeCompactCeiling, claudeCompactWindow, claudeWindow } = await import('@shared/compaction')
 const { claudeDriver, cacheNote, claudeExtraArgs, handleMessage, metaClaudeEnv, newStreamState, noteSend, phaseAfterInit, THINKING_DISPLAY } = await import('./claude')
 
 /**
@@ -68,15 +68,20 @@ it('every catalog model is spawned with summarized thinking, beside its settings
       const settings = JSON.parse(args.settings)
       // Every thread compacts by itself, a 1M thread too: off, it ran to the API's refusal.
       expect(settings.autoCompactEnabled).toBe(true)
-      expect(settings.autoCompactWindow).toBe(claudeCompactWindow(claudeWindow({ model: model.id, context1m })))
+      expect(settings.autoCompactWindow).toBe(claudeCompactWindow(claudeWindow({ model: model.id, context1m }), claudeCompactCeiling({})))
     }
   }
 })
 
-it('a 1M thread compacts at 850k and a Standard one at 157k: the CLI fires 33k under the window it is given', () => {
-  const window = (context1m: boolean): number => JSON.parse(claudeExtraArgs({ model: 'claude-fable-5-1', context1m }).settings).autoCompactWindow
-  expect(window(true)).toBe(883_000)
-  expect(window(false)).toBe(190_000)
+it('a 1M thread compacts at 400k, his own 1M chat at 850k and a Standard one at 157k: the CLI fires 33k under the window it is given', () => {
+  const window = (context1m: boolean, origin: Partial<Parameters<typeof claudeExtraArgs>[0]> = {}): number =>
+    JSON.parse(claudeExtraArgs({ model: 'claude-fable-5-1', context1m, ...origin }).settings).autoCompactWindow
+  expect(window(true, { threadType: 'implementation' })).toBe(433_000)
+  expect(window(true, { threadType: 'chat', isMaster: true })).toBe(433_000)
+  expect(window(true, { threadType: 'chat', sister: true })).toBe(433_000)
+  expect(window(true, { threadType: 'chat' })).toBe(883_000)
+  expect(window(false, { threadType: 'implementation' })).toBe(190_000)
+  expect(window(false, { threadType: 'chat' })).toBe(190_000)
 })
 
 it('a Meta row runs the CLI in token mode with every alias pinned to Meta; an Anthropic row adds nothing', () => {

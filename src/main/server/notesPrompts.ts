@@ -142,7 +142,9 @@ ${text.trim()}
 
 /** How far into the window the reminder fires (a thread compacts at 0.785
  *  of a 200k window and 0.85 of 1M, shared/compaction.ts; 0.7 leaves one
- *  turn to write). */
+ *  turn to write). A Claude thread that compacts at 400k is measured by the
+ *  window 400k is 0.85 of, so it hears it at 329k (sessions.ts
+ *  `checkNotesReminder`). */
 export const NOTES_REMINDER_FRACTION = 0.7
 /** Below this the window counts as fresh again (a manual compaction, a resume). */
 export const NOTES_REMINDER_RESET_FRACTION = 0.5
