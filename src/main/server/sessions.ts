@@ -3580,7 +3580,7 @@ export class SessionRegistry {
       if (this.accountKnown?.(picked, pick) !== true) throw new Error(`no Google account ${pick} on this computer`)
       if (this.pinOf(meta)) throw new Error('a pin applies to this thread: change the pin instead')
       this.setAccount(sessionId, pick)
-    } else this.expectAccount(sessionId, { fresh: true })
+    } else this.expectAccount(sessionId, { fresh: true, rescore: true })
     const after = this.store.getSession(sessionId)?.account ?? null
     const moved = after !== before
     if (moved && meta.status === 'watching') this.pendingReboot.add(sessionId)
@@ -3814,8 +3814,10 @@ export class SessionRegistry {
   }
 
   /** Keep a thread's shown account the one its next send will use. With
-   *  no live process nothing is warm on its account, so it re-picks fresh:
-   *  the best account for its model now. With a process the sticky pick
+   *  no live process it re-picks fresh: the best account for its model now,
+   *  unless a large context is still cached on its own (accountScore.ts
+   *  `holdsCache`: the cache is the provider's and outlives the process).
+   *  With a process the sticky pick
    *  stands while it has room and is not outclassed (an Opus thread on an
    *  account whose Fable window came back leaves it for one whose Fable
    *  window is spent — chooseAccount); when it moved the process is
@@ -10619,10 +10621,11 @@ export class SessionRegistry {
     const driver = BUILT_IN_DRIVERS[meta.provider]
     // The account this process spends from: the pin that applies (its
     // project's, its workspace's), else the best account for its model by
-    // the live load right now. Nothing is warm at spawn (no process), so
-    // the sticky account is ignored, the same rule refreshAccount applies
-    // to idle threads; a burst of resumes then spreads instead of stacking
-    // on the last snapshot's favourite. The row shows the pick at once; the
+    // the live load right now. A spawn drops the plain preference for the
+    // sticky account, the same rule refreshAccount applies to idle threads,
+    // so a burst of resumes spreads instead of stacking on the last
+    // snapshot's favourite; a thread whose large context is still cached
+    // there stays (accountScore.ts `holdsCache`). The row shows the pick at once; the
     // gateway corrects it.
     const pin = this.pinOf(meta)
     // A host resume's boot leaves out the accounts an earlier try of the stop could not start on (`resumeAvoid`).
@@ -10911,8 +10914,8 @@ export class SessionRegistry {
       const context = { tokens: event.tokens, window }
       if (!this.firstContexts.has(sessionId)) this.firstContexts.set(sessionId, context)
       this.liveContexts.set(sessionId, context)
-      this.store.setSessionContext(sessionId, context)
       const meta = this.row(sessionId)
+      this.store.setSessionContext(sessionId, context, { at: Date.now(), model: this.spawnedWith.get(sessionId)?.model ?? meta?.model ?? null, account: meta?.account ?? null })
       if (meta) this.notifyMeta(meta)
       this.checkNotesReminder(sessionId, event.tokens, window)
       return

@@ -250,6 +250,33 @@ describe('AccountsService', () => {
     expect(svc.routeFor({ provider: 'cursor', model: 'x', account: null } as never, null)).toEqual({ route: null, current: null })
   })
 
+  it('routeFor holds a large thread where its last answer is cached, and lets it go for a small, old, re-modelled or rescored one', async () => {
+    ;({ cleanup } = fixture())
+    const now = 1_800_000_000_000
+    const headroom = new HeadroomStore({ environmentId: 'test', now: () => now })
+    let answer = { at: now - 60_000, model: 'claude-fable-5-1', account: 'a@x.com' }
+    const { svc } = service({
+      headroom: () => headroom,
+      now: () => now,
+      lastAnswer: () => answer,
+      load: () => ({ 'a@x.com': 5 }),
+      usage: async (id) => (id !== 'claude-code' ? [] : [{ profileName: 'a@x.com', windows: [{ label: '5h', usedPercent: 90 }] }, { profileName: 'b@x.com', windows: [{ label: '5h', usedPercent: 0 }] }])
+    })
+    await svc.list()
+    const pick = (over: object = {}, opts: object = {}): string | null =>
+      svc.routeFor({ id: 't', provider: 'claude', model: 'claude-fable-5-1', account: 'a@x.com', updatedAt: now, context: { tokens: 400_000, window: null }, ...over } as never, null, { fresh: true, ...opts }).current
+    expect(pick()).toBe('a@x.com')
+    expect(pick({}, { fresh: false })).toBe('a@x.com')
+    expect(pick({ context: { tokens: 90_000, window: null } })).toBe('b@x.com')
+    expect(pick({ context: null })).toBe('b@x.com')
+    expect(pick({ model: 'claude-opus-5-5' })).toBe('b@x.com')
+    expect(pick({}, { rescore: true })).toBe('b@x.com')
+    expect(pick({}, { avoid: ['a@x.com'] })).toBe('b@x.com')
+    // The row's own time says now (its send moved it); the answer is what counts.
+    answer = { ...answer, at: now - 3_600_000 }
+    expect(pick()).toBe('b@x.com')
+  })
+
   it('routeFor and pickNext read the live load: the emptiest account with room wins', async () => {
     ;({ cleanup } = fixture())
     const asked: string[] = []

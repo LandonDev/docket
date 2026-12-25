@@ -564,7 +564,14 @@ routed to (aliax-core's `forward`). Two listeners:
   only when the best leads its own account by more than 0.10 plus 0.25 ×
   cache warmth (1 right after its last answer, 0 after the prompt cache's
   TTL, an hour: the CLI writes the 1-hour cache, `STICKY.cacheTtlMs`; a
-  `fresh` pick keeps only the cache term). A pinned account is
+  `fresh` pick keeps only the cache term). Past 100k tokens of context
+  (`STICKY.holdTokens`) no lead moves a thread whose last answer is under an
+  hour old, on the same account and model (`holdsCache`): a move writes the
+  whole context again. A full, throttled or signed-out account is still left
+  at once, and Route automatically weighs the accounts as before (`rescore`).
+  The last answer is `sessions.last_answer` (time, model, account), written
+  with each context reading, so the hold outlives a restart; the row's
+  `updated_at` moves with every send and cannot say. A pinned account is
   the route regardless. Picks read the store live; the rows' snapshot
   (`headroom` per provider, the bars on the account chip's menu and the
   Accounts page's Rate bars, reset in their popover) follows at most

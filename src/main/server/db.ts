@@ -11,6 +11,7 @@ import { mkdirSync } from 'node:fs'
 import { recordFlush, recordSlowFlush, timed } from './stalls'
 import { ftsAnyQuery, ftsQuery, THREADS_SQL, TURN_ROW_SQL, TurnIndex, turnText, WORK_ROWS_SQL, type BackfillOptions } from './turnIndex'
 import type { EventReader } from './dbWorkers'
+import type { LastAnswer } from './accountScore'
 import { dirname } from 'node:path'
 import type { LinkFrom, OpenedRepo, SessionRepo } from '@shared/events'
 import { PageRows, eventsPageAsync, projectRow, seedRowJson, type EventRead, type EventWindow, type RemoteEventRead } from './wire'
@@ -604,7 +605,9 @@ export function openDb(path: string): DatabaseSync {
     // row, so a host move carries it.
     `ALTER TABLE sessions ADD COLUMN owes_first INTEGER NOT NULL DEFAULT 0`,
     // The agent app's version the thread's harness last started on (drivers/binaries.ts `launchVersion`); host-only.
-    `ALTER TABLE sessions ADD COLUMN app_version TEXT`
+    `ALTER TABLE sessions ADD COLUMN app_version TEXT`,
+    // JSON LastAnswer (accountScore.ts): when the thread last got an answer, and the model and account it is cached under; host-only.
+    `ALTER TABLE sessions ADD COLUMN last_answer TEXT`
   ]) {
     try {
       db.exec(stmt)
@@ -1633,14 +1636,21 @@ export class Store {
   /** The last context reading off the harness stream, kept so a relaunch
    *  shows the real level instead of whatever the log's last compaction
    *  left. Its own statement: a reading is not an edit, so updated_at
-   *  stays put and the list keeps its order. */
-  setSessionContext(id: string, context: { tokens: number; window: number | null } | null): void {
-    this.stmt(`UPDATE sessions SET context_tokens = ?, context_window = ? WHERE id = ?`).run(
+   *  stays put and the list keeps its order. `answer` is the answer that
+   *  gave the reading, for the account pick (accountScore.ts `holdsCache`). */
+  setSessionContext(id: string, context: { tokens: number; window: number | null } | null, answer: LastAnswer | null = null): void {
+    this.stmt(`UPDATE sessions SET context_tokens = ?, context_window = ?, last_answer = ? WHERE id = ?`).run(
       context?.tokens ?? null,
       context?.window ?? null,
+      answer && JSON.stringify(answer),
       id
     )
     this.rowChanged({ id, context })
+  }
+
+  lastAnswer(id: string): LastAnswer | null {
+    const row = this.stmt(`SELECT last_answer AS answer FROM sessions WHERE id = ?`).get(id) as { answer: string | null } | undefined
+    return row?.answer ? (JSON.parse(row.answer) as LastAnswer) : null
   }
 
   // ── thread notes (threadNotes.ts): the mirror of notes.md ──────────
