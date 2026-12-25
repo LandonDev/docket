@@ -126,12 +126,15 @@ describe('claude reads it once, in its system prompt', () => {
 
   it('a box thread whose bridge names a Mac with computer use on loads them too; one without it reads the search sentence', async () => {
     computerHooks.current = null
-    computerBridgeHooks.current = { offered: () => true, platform: () => 'mac' } as unknown as NonNullable<typeof computerBridgeHooks.current>
+    computerBridgeHooks.current = { offered: () => true, loaded: () => true, platform: () => 'mac' } as unknown as NonNullable<typeof computerBridgeHooks.current>
     try {
       const prompt = await systemPromptOf({ threadType: 'chat' })
       expect(count(prompt)).toBe(1)
       expect(prompt).not.toContain('tool search')
-      computerBridgeHooks.current = { offered: () => false, platform: () => 'mac' } as unknown as NonNullable<typeof computerBridgeHooks.current>
+      // one that only inherited its Mac has them by name, and is told how to load them
+      computerBridgeHooks.current = { offered: () => true, loaded: () => false, platform: () => 'mac' } as unknown as NonNullable<typeof computerBridgeHooks.current>
+      expect(await systemPromptOf({ threadType: 'chat' })).toContain('tool search (query "computer")')
+      computerBridgeHooks.current = { offered: () => false, loaded: () => false, platform: () => 'mac' } as unknown as NonNullable<typeof computerBridgeHooks.current>
       expect(count(await systemPromptOf({ threadType: 'chat' }))).toBe(0)
     } finally {
       computerBridgeHooks.current = null

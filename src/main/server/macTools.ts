@@ -45,6 +45,7 @@ import { callMacWrite, macWriteStages, type MacWriteStages } from './macWriteSta
 import type { BridgeHost, MacCalls } from './remote/bridgeForward'
 import { confirmFarDesktop } from './work/scope'
 import { fencedSession } from '@shared/work/ids'
+import { deferredTool } from './addons/exposure'
 
 /**
  * The box side of the Mac bridge (docs/box.md "The Mac bridge"). A thread
@@ -63,6 +64,10 @@ import { fencedSession } from '@shared/work/ids'
 export const MAC_THREAD_PREFIX = 'macBridge.thread.'
 /** A thread's own switch, off, where a parent or a starter has it on. */
 export const BRIDGE_OFF = 'off'
+/** Written at a thread's first Mac or bridged computer call, where its tools rode by name until then. */
+export const MAC_USED_PREFIX = 'macBridge.used.'
+/** When this host first ran a build that lists them by name: a thread older than that keeps them loaded, used or not. */
+export const MAC_BY_NAME_SINCE = 'macBridge.byNameSince'
 /** The home each Mac last named in peer.register, kept so a thread started while it is offline still knows it. */
 export const MAC_HOME_PREFIX = 'macBridge.home.'
 /** The reply's travel time on top of what the Mac may spend. */
@@ -166,6 +171,7 @@ export class MacTools {
   readonly pause: MacPause
   constructor(private readonly deps: MacToolsDeps) {
     this.log = deps.log ?? ((line) => console.log(`[mac-tools] ${line}`))
+    if (deps.store.getSetting(MAC_BY_NAME_SINCE) === null) deps.store.setSetting(MAC_BY_NAME_SINCE, String(Date.now()))
     this.pause = new MacPause({
       sessions: deps.sessions,
       calls: deps.calls,
@@ -193,6 +199,23 @@ export class MacTools {
   enabled(sessionId: string): boolean {
     if (this.macPeerOf(sessionId).macPeer !== null) return true
     return !!this.deps.sessions.get(sessionId) && this.carried().length > 0
+  }
+
+  /**
+   * Whether a Claude thread's requests carry the Mac's tools, and the computer tools its bridge brings, whole: its
+   * switch is its own, or it used one. A thread that only inherited its Mac is listed them by name and loads them on
+   * a tool search (docs/agents/prompt-overhead.md).
+   */
+  loadsTools(sessionId: string): boolean {
+    const { macPeer, inherited } = this.macPeerOf(sessionId)
+    if (macPeer !== null && !inherited) return true
+    if ((this.deps.sessions.get(sessionId)?.createdAt ?? Infinity) < Number(this.deps.store.getSetting(MAC_BY_NAME_SINCE))) return true
+    return this.deps.store.getSetting(`${MAC_USED_PREFIX}${sessionId}`) !== null
+  }
+
+  /** The thread called a Mac tool, or a computer tool over its bridge: its next harness loads them at spawn. */
+  markUsed(sessionId: string): void {
+    if (!this.loadsTools(sessionId)) this.deps.store.setSetting(`${MAC_USED_PREFIX}${sessionId}`, String(Date.now()))
   }
 
   private carried(): BridgeHost[] {
@@ -328,6 +351,7 @@ export class MacTools {
       throw new Error(`refused: ${method} needs this thread's own token`)
     const session = this.deps.sessions.get(sessionId)
     if (!session) throw new Error(`unknown session: ${sessionId}`)
+    this.markUsed(sessionId)
     const { host, ...rest } = args
     args = rest
     const macPeer = this.targetOf(session, host)
@@ -482,6 +506,7 @@ export class MacTools {
       throw new Error(`refused: ${method} needs this thread's own token`)
     const session = this.deps.sessions.get(sessionId)
     if (!session) throw new Error(`unknown session: ${sessionId}`)
+    this.markUsed(sessionId)
     const { host, ...rest } = args
     args = rest
     // A job's calls go where it started; a start goes to the host it names, else the thread's own.
@@ -641,17 +666,18 @@ export const MAC_TOOL_NAMES = [
 ] as const
 export const MAC_TOOLS = MAC_TOOL_NAMES.map((n) => `mcp__mac__${n}`)
 
-/** The Mac's four tools for one Claude thread (in-process; the token never leaves this process). */
+/** The Mac's tools for one Claude thread (in-process; the token never leaves this process), by name alone unless `loaded`. */
 export function macToolsMcp(
   session: SessionMeta,
-  home: string | null = macToolsHooks.current?.macHomeOf(session.id) ?? null
+  home: string | null = macToolsHooks.current?.macHomeOf(session.id) ?? null,
+  loaded = macToolsHooks.current?.loadsTools(session.id) ?? true
 ): McpSdkServerConfigWithInstance {
   const p = MAC_TOOL_PARAMS
   const d = macToolDescriptions(home)
   return createSdkMcpServer({
     name: 'mac',
     version: '0.1.0',
-    // Always loaded, though tool search is on for every claude thread (drivers/claude.ts).
+    // Tool search is on for every claude thread (drivers/claude.ts): these stay in every prompt but where `loaded` is false.
     alwaysLoad: true,
     tools: [
       ...macJobTools(session),
@@ -709,7 +735,7 @@ export function macToolsMcp(
         },
         callTool(session, 'mac.writeFile')
       )
-    ]
+    ].map((def) => (loaded ? def : deferredTool(def)))
   })
 }
 

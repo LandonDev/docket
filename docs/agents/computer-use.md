@@ -229,9 +229,10 @@ The service uses physical pixels for window geometry and input at every Windows 
   or signed out its sentence (`hostWords`) stands in place of Retry, and the
   pictures are read again when it is back.
 - **The app tools.** The four `computer_*` tools on every Mac thread,
-  subagents too: deferred on Claude (computer/mcp.ts) unless the thread is
-  bridged to a Mac with computer use on or has acted before
-  (`computer.used.<threadId>`, §27.11), then loaded at spawn, through the bridge
+  subagents too: deferred on Claude (computer/mcp.ts) unless the thread's own
+  switch names a Mac with computer use on (one inherited from its starter does
+  not count) or it has acted before (`computer.used.<threadId>`, over a bridge
+  `macBridge.used.<threadId>`, §27.11), then loaded at spawn, through the bridge
   on codex and Muse behind a per-thread token. The bridge also lists
   `computer_result`: a Codex or Muse call held 20 s answers with an id and
   waits, running nothing unread, until `computer_result` reads or cancels it
