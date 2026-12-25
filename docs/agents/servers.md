@@ -1345,7 +1345,8 @@ The phone asks the box: `serversHome` is the box among its hosts, else the
 first one paired, over that host's own socket, never a relay.
 
 **Built (2026-12-25)**, for the iPhone and the iPad. `scripts/ios-servers-proof.sh` walks it by XCUITest in a simulator,
-on throwaway servers and a host of its own (`scripts/ios-servers-host.ts`; an agent's part is played by its control panel).
+on throwaway servers and a host of its own (`scripts/ios-servers-host.ts`; an agent's part is played by its control panel). `TC_SERVERS_PART` picks
+parts; the iPad's own part is `pad`.
 
 | File (`ios/TempCodeClient/…/Servers`, `ios/TempCode/Sources/Servers`) | Does |
 |---|---|

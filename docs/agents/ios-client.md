@@ -2845,8 +2845,8 @@ reader still parses on main when it paints from memory.
 - **The thread strip follows its own scope.** `ThreadStrip.inputs(of:)` narrows each host to the scope's
   threads, the thread on screen and the one being sent; `KeptScope` skips the recompute while they are
   equal and runs at most every `KeptScope.settle`. Each chip row scrolls on its own width.
-- **Back from a page lands on the page under it.** iOS 27 writes the collapsed split's `.sidebar` as the last page over
-  the detail's root pops, the same word it writes for Back from the root. `ShellNavigator.listShows` closes the detail at
+- **Back from a page lands on the page under it.** iOS 27.0 writes the collapsed split's `.sidebar` as any page of the
+  detail pops, before the stack is written (seen in a log, 2026-12-25), the same word it writes for Back from the root. `ShellNavigator.listShows` closes the detail at
   once only when no page lay over the root (`ShellPose.isRootBack`); else it waits out the pop and asks which pages are on
   screen (`detailPages`, counted by `SidebarButtonItem`, so every page of the detail must wear it).
 - **Lists tell the router after the slide.** `ListOnScreen` waits `ShellNavigator.listSettle` before it marks
