@@ -220,6 +220,40 @@ it('batch_timeline: read back page by page, a fact is read once, not once a page
   }
 })
 
+it('batch_timeline: a page is the newest facts of the master and its own Away flips, whatever shares a time', () => {
+  // Made-up timelines, many facts to a time, from a fixed seed: each page against the rule worked out in plain code.
+  let seed = 7
+  const pick = (n: number): number => ((seed = (seed * 48_271) % 2_147_483_647), seed % n)
+  for (let round = 0; round < 40; round++) {
+    const own = openDb(':memory:')
+    try {
+      const add = own.prepare(`INSERT INTO batch_timeline (master_id, at, kind, payload) VALUES (?, ?, ?, ?)`)
+      const rows: { id: number; master: string; at: number; text: string; payload: string }[] = []
+      const times = 1 + pick(12)
+      for (let i = pick(80); i > 0; i--) {
+        const master = ['m', 'm', 'm', 'other', '', ''][pick(6)]!
+        const text = ['code:l_a', 'code', 'code:l_b', 'work'][pick(4)]!
+        const [at, payload] = [pick(times), JSON.stringify({ text, n: i })]
+        rows.push({ id: Number(add.run(master, at, 'step', payload).lastInsertRowid), master, at, text, payload })
+      }
+      const store = new Store(own)
+      for (const names of [['code:l_a', 'code'], ['code'], ['code', 'code'], []])
+        for (let before = 0; before <= times + 1; before++)
+          for (const since of [0, pick(times)])
+            for (const limit of [1, 3, 7, 200]) {
+              const expected = rows
+                .filter((r) => r.at < before && r.at >= since && (r.master === 'm' || (r.master === '' && names.includes(r.text))))
+                .sort((a, b) => b.at - a.at || b.id - a.id)
+                .slice(0, limit)
+                .map(({ at, payload }) => ({ at, payload }))
+              expect(store.batchFacts('m', before, since, limit, names)).toEqual(expected)
+            }
+    } finally {
+      own.close()
+    }
+  }
+})
+
 // ── the turn index ──────────────────────────────────────────────────────
 
 it('the turn index: a search matches in FTS and reaches each hit\'s row by key', async () => {

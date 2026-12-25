@@ -10,6 +10,7 @@ import { KIT, readParts } from '@shared/pageKit/schema'
 import { makeRig, type Rig, WS, window } from '../files/testkit'
 import { closeFilesState } from '../files/handle'
 import { files } from '../files/index'
+import { withFileLocks } from '../files/write'
 import { readOnlyOf } from '../files/readOnly'
 import { file } from './file'
 import { ResourceHost } from './host'
@@ -18,7 +19,7 @@ import { madeUpBatches, madeUpSources, RUN_NOW, RUN_ZONE } from './run.fixtures'
 import { packRun, RUN_TIMELINE_MAX, runFacts, runFence, safe, unpackRun } from './runFacts'
 import { archiveJob } from './archiveJobs'
 import { zipRun } from './runFile'
-import { refuseRunWrites, RUN_NAME, RunRecords, writeRun, type RunInputs } from './runRecord'
+import { refuseRunWrites, RUN_NAME, RunRecords, writeRun, ZIP_WAIT_MS, type RunInputs } from './runRecord'
 import { Store } from './store'
 
 // Both as they are, counted: which side of the worker zips a record.
@@ -255,6 +256,29 @@ describe('the record on disk', () => {
     expect(zipRun).toHaveBeenCalledTimes(1)
     expect(unzipSync(readFileSync(r.path))).toEqual(entries)
     expect(Object.keys(entries)).toEqual(['run.json', 'page.json', 'preview.md'])
+  })
+
+  it('waits for no page being packed, and no longer than its limit for the worker', async () => {
+    vi.mocked(zipRun).mockClear()
+    // The pages' lane is held: the record's zip has its own.
+    let free!: () => void
+    const held = withFileLocks(['resources:archive-worker'], () => new Promise<void>((done) => (free = done)))
+    await writeRun(store, inputs, 'm-guide', RUN_NOW)
+    expect(zipRun).toHaveBeenCalledTimes(0)
+    free()
+    await held
+    // A worker that never answers: the loop zips at the limit, not before it.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.mocked(archiveJob).mockReturnValueOnce(new Promise(() => {}))
+    const asked = vi.mocked(archiveJob).mock.calls.length
+    const written = writeRun(store, inputs, 'm-guide', RUN_NOW + 60_000)
+    await vi.waitFor(() => expect(archiveJob).toHaveBeenCalledTimes(asked + 1), { interval: 1 })
+    await vi.advanceTimersByTimeAsync(ZIP_WAIT_MS - 1_500)
+    expect(zipRun).toHaveBeenCalledTimes(0)
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(zipRun).toHaveBeenCalledTimes(1)
+    vi.useRealTimers()
+    expect(unpackRun(readFileSync((await written)!.path)).title).toBe('Publish the guide')
   })
 
   it('opens as a stored kit page, one file a version, and Docket alone names and files it', async () => {

@@ -30,9 +30,9 @@ type Answer<T extends ArchiveJob> = T extends { kind: 'readBoard' }
 
 // Use the built entry on the desktop and box. In Vitest, Node loads the same worker from source.
 export function archiveJob<T extends ArchiveJob>(job: T): Promise<Answer<T>> {
-  // A board's read has its own lane, so an open never waits behind a big page being packed.
+  // A board's read and a run record's zip have lanes of their own, so neither waits behind a big page being packed.
   return withFileLocks(
-    [job.kind === 'readBoard' ? 'resources:board-worker' : 'resources:archive-worker'],
+    [job.kind === 'readBoard' ? 'resources:board-worker' : job.kind === 'run' ? 'resources:run-worker' : 'resources:archive-worker'],
     () =>
       new Promise<Answer<T>>((resolve, reject) => {
         const path = process.env.VITEST ? fileURLToPath(new URL('./resourceWorker.ts', import.meta.url)) : outFile('main', 'resourceWorker.js')
