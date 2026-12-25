@@ -373,24 +373,35 @@ export function SearchView({
         onUpdate: (next) => setSnapshot({ ...next, stamp }),
         sources: (host, signal) => {
           const id = host.environmentId;
-          const metasById = new Map<string, ThreadMeta>(
-            sessionStore
-              .metas()
-              .filter((meta) => meta.environmentId === id && !meta.parentId && canSee(meta))
-              .map((meta) => [meta.id, { id: meta.id, cwd: placeCwd(meta), harness: meta.provider as HarnessId, title: meta.title, updatedAt: meta.updatedAt }]),
-          );
-          const sources: Promise<AppSearchHit[]>[] = wants("thread") ? [
-            invokeOn<{ hits: Parameters<typeof transcriptHits>[1] }>(id, "search_sessions", { query: text, limit: TRANSCRIPT_LIMIT }, { signal }).then(
-              (result) =>
-                transcriptHits(
-                  id,
-                  result.hits,
-                  metasById,
-                  (sessionId) => (sessionStore.get(sessionId)?.blocks.length ?? 0) > 0,
-                  sessionDisplayTitle,
-                ),
-            ),
-          ] : [];
+          const hitsOf = (rows: Parameters<typeof transcriptHits>[1]) =>
+            transcriptHits(
+              id,
+              rows,
+              new Map<string, ThreadMeta>(
+                rows.flatMap(({ sessionId }) => {
+                  const meta = sessionStore.metaOf(sessionId);
+                  return meta && meta.environmentId === id && !meta.parentId && canSee(meta)
+                    ? [[meta.id, { id: meta.id, cwd: placeCwd(meta), harness: meta.provider as HarnessId, title: meta.title, updatedAt: meta.updatedAt }]]
+                    : [];
+                }),
+              ),
+              (sessionId) => (sessionStore.get(sessionId)?.blocks.length ?? 0) > 0,
+              sessionDisplayTitle,
+            );
+          const sources: Promise<AppSearchHit[]>[] = [];
+          if (wants("thread")) {
+            // The hits of threads this window holds land at once; those of archived ones once the host named their threads.
+            const found = invokeOn<{ hits: Parameters<typeof transcriptHits>[1] }>(id, "search_sessions", { query: text, limit: TRANSCRIPT_LIMIT }, { signal }).then(
+              ({ hits }) => {
+                const held = new Set(hits.map((row) => row.sessionId).filter((sessionId) => sessionStore.metaOf(sessionId)));
+                return { now: hitsOf(hits.filter((row) => held.has(row.sessionId))), later: hits.filter((row) => !held.has(row.sessionId)) };
+              },
+            );
+            sources.push(
+              found.then(({ now }) => now),
+              found.then(({ later }) => sessionStore.namedBy(id, [...new Set(later.map((row) => row.sessionId))]).then(() => hitsOf(later))),
+            );
+          }
           const fileCwd = fileCwdOf(id);
           if (fileCwd) {
             sources.push(
