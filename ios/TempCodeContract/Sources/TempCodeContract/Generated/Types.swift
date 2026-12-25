@@ -8584,28 +8584,85 @@ public struct ServerTransfer: Codable, Hashable, Sendable {
 }
 
 public struct ServerWeb: Codable, Hashable, Sendable {
+    public enum Scheme: RawRepresentable, Codable, Hashable, Sendable {
+        case http
+        case https
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "http": self = .http
+            case "https": self = .https
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .http: "http"
+            case .https: "https"
+            case .unknown(let value): value
+            }
+        }
+    }
+    public struct At: Codable, Hashable, Sendable {
+        public let env: String
+        public let port: Int?
+        public let error: String?
+
+        public init(env: String, port: Int?, error: String?) {
+            self.env = env
+            self.port = port
+            self.error = error
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case env, port, error
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(env, forKey: .env)
+            try container.encode(port, forKey: .port)
+            try container.encode(error, forKey: .error)
+        }
+    }
+
     public let id: String
     public let serverId: String
     public let host: String
     public let port: Int
-    public let localPort: Int?
+    public let name: String?
+    public let kept: Bool
+    public let scheme: Scheme?
+    public let open: Bool
+    public let on: [String]
+    public let at: [At]
+    public let error: String?
     public let sessionId: String?
     public let openedBy: ServerActor
     public let openedAt: Int
 
-    public init(id: String, serverId: String, host: String, port: Int, localPort: Int?, sessionId: String?, openedBy: ServerActor, openedAt: Int) {
+    public init(id: String, serverId: String, host: String, port: Int, name: String?, kept: Bool, scheme: Scheme?, open: Bool, on: [String], at: [At], error: String?, sessionId: String?, openedBy: ServerActor, openedAt: Int) {
         self.id = id
         self.serverId = serverId
         self.host = host
         self.port = port
-        self.localPort = localPort
+        self.name = name
+        self.kept = kept
+        self.scheme = scheme
+        self.open = open
+        self.on = on
+        self.at = at
+        self.error = error
         self.sessionId = sessionId
         self.openedBy = openedBy
         self.openedAt = openedAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, serverId, host, port, localPort, sessionId, openedBy, openedAt
+        case id, serverId, host, port, name, kept, scheme, open, on, at, error, sessionId, openedBy, openedAt
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -8614,7 +8671,13 @@ public struct ServerWeb: Codable, Hashable, Sendable {
         try container.encode(serverId, forKey: .serverId)
         try container.encode(host, forKey: .host)
         try container.encode(port, forKey: .port)
-        try container.encode(localPort, forKey: .localPort)
+        try container.encode(name, forKey: .name)
+        try container.encode(kept, forKey: .kept)
+        try container.encode(scheme, forKey: .scheme)
+        try container.encode(open, forKey: .open)
+        try container.encode(on, forKey: .on)
+        try container.encode(at, forKey: .at)
+        try container.encode(error, forKey: .error)
         try container.encode(sessionId, forKey: .sessionId)
         try container.encode(openedBy, forKey: .openedBy)
         try container.encode(openedAt, forKey: .openedAt)
