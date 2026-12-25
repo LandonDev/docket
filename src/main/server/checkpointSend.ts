@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { lstat, readdir, readFile, realpath } from 'node:fs/promises'
 import { dirname, join, relative as relativePath, sep } from 'node:path'
+import type { GitChangedFile } from '@shared/contract-fsgit'
 import { APP_DIR } from './appDir'
 
 /**
@@ -29,16 +30,21 @@ async function prefixOf(root: string): Promise<string> {
   }
 }
 
-/** What a listing names of files we hold no bytes of (`leftOut`: the ignored, a repository inside, folders with a closing
- *  `/`), as the project names them; undefined past MAX_NAMES. A folder that holds the project itself is `/`: all of it.
- *  Of a project below its repository's top every `listed` name is one: the baseline goes by git's names, not its. */
-export async function namesLeftOut(root: string, leftOut: readonly string[], listed: readonly string[]): Promise<string[] | undefined> {
+/** git's listing as the project names its files: git names them from the repository's top, and what is changed beside a
+ *  project below it is none of the project's. An ignored folder that holds the project itself is `/`: all of it. */
+export async function inProject<T extends { files: GitChangedFile[]; ignored?: string[] }>(root: string, index: T): Promise<T> {
   const prefix = await prefixOf(root)
-  const names = prefix
-    ? [...leftOut, ...listed].flatMap((name) => (prefix.startsWith(name) ? ['/'] : name.startsWith(prefix) ? [name.slice(prefix.length)] : []))
-    : [...leftOut]
-  return names.length > MAX_NAMES ? undefined : names
+  if (!prefix) return index
+  const files = index.files.flatMap((file) => {
+    const relative = file.relative.startsWith(prefix) ? file.relative.slice(prefix.length) : ''
+    return relative ? [{ ...file, relative, path: join(root, relative) }] : []
+  })
+  const ignored = index.ignored?.flatMap((name) => (prefix.startsWith(name) ? ['/'] : name.startsWith(prefix) ? [name.slice(prefix.length)] : []))
+  return { ...index, files, ...(ignored ? { ignored } : {}) }
 }
+
+/** `names` of files we hold no bytes of (the ignored, a repository inside, folders with a closing `/`), or nothing past MAX_NAMES. */
+export const namesLeftOut = (names: readonly string[]): string[] | undefined => (names.length > MAX_NAMES ? undefined : [...names])
 
 /** Every file under a folder of no repository; undefined past MAX_WALK or where a folder does not answer. */
 export async function namesIn(root: string): Promise<string[] | undefined> {

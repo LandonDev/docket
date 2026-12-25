@@ -442,7 +442,7 @@ it("a file of the person's in a repository or a submodule inside this one stays,
   }
 })
 
-it("in a project below its repository's top the person's untracked file stays, whatever wrote to it, and the agent's new one goes", async () => {
+it("in a project below its repository's top the person's untracked file comes back, whatever wrote to it, and the agent's new one goes", async () => {
   const t = setup({ below: 'app' })
   t.write('his.txt', 'his\n')
   t.write('gone.txt', 'his\n')
@@ -452,7 +452,7 @@ it("in a project below its repository's top the person's untracked file stays, w
     await t.tool('gone.txt')
   })
   await t.undo()
-  expect([t.read('his.txt'), t.read('gone.txt')]).toEqual(['his, edited\n', 'agent\n'])
+  expect([t.read('his.txt'), t.read('gone.txt')]).toEqual(['his\n', 'his\n'])
   const clean = setup({ below: 'app' })
   await clean.turn(() => clean.tool('new.txt'))
   await clean.undo()
@@ -735,5 +735,45 @@ describe('what came after the turn ended, or by a way round it', () => {
     })
     expect(await undo(t)).toEqual({ 'a.txt': 'his\n', 'notes.txt': 'his\n' })
     expect([t.read('a.txt'), t.read('notes.txt')]).toEqual(['committed\n', null])
+  })
+})
+
+describe("a project below its repository's top", () => {
+  const below = () => setup({ below: 'app', files: { '../a.txt': 'top\n', '../b.txt': 'top\n', 'b.txt': 'committed\n' } })
+
+  it("the person's change comes back though a file of the same name at the top changed too, and git's names never pick another file", async () => {
+    const t = below()
+    t.write('a.txt', 'his\n')
+    t.write('../b.txt', 'his, at the top\n')
+    await t.turn(async () => {
+      for (const name of ['a.txt', 'b.txt', 'new.txt']) await t.tool(name)
+      t.write('shell.txt', 'agent\n')
+      for (const name of ['../a.txt', '../new.txt']) t.write(name, 'beside the project\n')
+    })
+    expect(await t.shown()).toEqual({ files: ['a.txt', 'b.txt', 'new.txt', 'shell.txt'], left: 0 })
+    await t.undo()
+    expect(['a.txt', 'b.txt', 'new.txt', 'shell.txt'].map(t.read)).toEqual(['his\n', 'committed\n', null, null])
+    expect(['../a.txt', '../b.txt', '../new.txt'].map(t.read)).toEqual(['beside the project\n', 'his, at the top\n', 'beside the project\n'])
+  })
+
+  it('a file only the top changed is not taken for the one of that name here', async () => {
+    const t = below()
+    t.write('a.txt', 'his\n')
+    await t.turn(() => t.write('../a.txt', 'agent\n'))
+    expect(await t.shown()).toEqual({ files: [], left: 0 })
+    await t.undo()
+    expect([t.read('a.txt'), t.read('../a.txt')]).toEqual(['his\n', 'agent\n'])
+  })
+
+  it('what git ignores there, or a folder that holds the project, is known by its name here', async () => {
+    const t = below()
+    t.write('dist/his.js', 'his\n')
+    t.write('.env', 'his\n')
+    await t.turn(async () => {
+      t.write('../.gitignore', '')
+      for (const name of ['dist/his.js', '.env']) await t.tool(name)
+    })
+    await t.undo()
+    expect([t.read('dist/his.js'), t.read('.env')]).toEqual(['agent\n', 'agent\n'])
   })
 })

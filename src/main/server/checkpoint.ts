@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative as relativePath, resolve, sep } from 'node:path'
 import type { CheckpointFile, CheckpointStatus } from '@shared/contract-checkpoint'
 import type { GitChangedFile } from '@shared/contract-fsgit'
-import { blobAt, bornSince, changedAfter, keepsBirths, leftOutBy, markOf, namesIn, namesLeftOut, sameFile, sameMark, seenAt, sizesOf, type Seen } from './checkpointSend'
+import { blobAt, bornSince, changedAfter, inProject, keepsBirths, leftOutBy, markOf, namesIn, namesLeftOut, sameFile, sameMark, seenAt, sizesOf, type Seen } from './checkpointSend'
 import { gitDiffIndex, gitHeadFiles, type WholeIndex } from './gitops'
 import { keepBeforeUndo, sweepUndoCopies, type UndoChange, type UndoHeld } from './undoCopies'
 
@@ -180,7 +180,7 @@ export class CheckpointStore {
     await snapshotBaseline(dir, root, manifest, fresh)
     // A message into a live turn: the turn began at the earlier one, and what was there at either is the person's.
     const live = manifest.settled === false ? manifest.send : undefined
-    let there = index === undefined ? undefined : index ? await leftOut(root, manifest, index, !live).catch(() => undefined) : await namesIn(root)
+    let there = index === undefined ? undefined : index ? leftOut(manifest, index, !live) : await namesIn(root)
     if (live) there = there && live.there && [...new Set([...live.there, ...there.filter((name) => !manifest.touched.has(name))])]
     const skipped = [...manifest.files].filter(([, kind]) => kind === 'skipped').map(([relative]) => relative)
     const sizes = { ...live?.sizes, ...(await sizesOf(root, [...skipped, ...(there ?? [])])) }
@@ -263,7 +263,7 @@ export class CheckpointStore {
    * was made outside the repository there is now.
    */
   private async claimDirty(sessionId: string, cwd: string, root: string, manifest: Manifest, touched: readonly TouchedPath[]): Promise<void> {
-    const index = manifest.complete && manifest.outside === false ? await gitDiffIndex(root, { whole: true }).catch(() => null) : null
+    const index = manifest.complete && manifest.outside === false ? await listing(root).catch(() => null) : null
     const listed = new Map(index?.files.map((file) => [file.relative, file]))
     const dir = this.sessionDir(sessionId)
     const foreign = await this.foreignTouchedPaths(cwd, sessionId)
@@ -457,7 +457,7 @@ function sharedDiffIndex(root: string): Promise<GitChangedFile[]> {
   const inFlight = indexInFlight.get(root)
   if (inFlight) return inFlight
   const run = gitDiffIndex(root)
-    .then((index) => index.files)
+    .then(async (index) => (await inProject(root, index)).files)
     .finally(() => {
       if (indexInFlight.get(root) === run) indexInFlight.delete(root)
     })
@@ -679,10 +679,10 @@ const noCommitHas = (file: GitChangedFile): boolean => file.status === 'added' |
 
 /** What is there at a send that the baseline does not hold: the ignored, a repository inside, and, unless the turn is
  *  still open, a file of an earlier turn that nobody could say was the agent's. */
-function leftOut(root: string, manifest: Manifest, index: WholeIndex, settled: boolean): Promise<string[] | undefined> {
+function leftOut(manifest: Manifest, index: WholeIndex, settled: boolean): string[] | undefined {
   const unsure = (file: GitChangedFile): boolean => settled && noCommitHas(file) && !manifest.files.has(file.relative) && !manifest.made.has(file.relative)
   const names = index.files.filter((file) => file.relative.endsWith('/') || unsure(file)).map((file) => file.relative)
-  return namesLeftOut(root, [...index.ignored, ...names], index.files.filter((file) => file.status !== 'deleted').map((file) => file.relative))
+  return namesLeftOut([...index.ignored, ...names])
 }
 
 /** What decides whose a file is, for one look at the checkout (`owners`). */
@@ -831,9 +831,12 @@ async function outsideRepository(root: string): Promise<boolean> {
   }
 }
 
+/** Every changed file of the project, by its own names. Throws when git gave no whole answer. */
+const listing = async (root: string, ignored = false): Promise<WholeIndex> => inProject(root, await gitDiffIndex(root, { whole: true, ignored }))
+
 /** Every changed file of the checkout, null outside a repository. Throws when git gave no whole answer in one. */
 async function wholeIndex(root: string, ignored = false): Promise<WholeIndex | null> {
-  return gitDiffIndex(root, { whole: true, ignored }).catch(async (error: unknown) => {
+  return listing(root, ignored).catch(async (error: unknown) => {
     if (await outsideRepository(root)) return null
     throw error
   })
