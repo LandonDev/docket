@@ -454,7 +454,70 @@ describe('the batches of one flush', () => {
       if (!blank(was)) expect(shared[i]).toEqual(was)
       if (!blank(shared[i])) expect(shared[i]).toEqual(whole[i])
     }
-    expect([alone, shared].map((a) => a.filter(blank).length)).toEqual({ 20: [0, 0], 45: [6, 0], 90: [6, 1] }[cost])
+    expect([alone, shared].map((a) => a.filter(blank).length)).toEqual({ 20: [0, 0], 45: [6, 0], 90: [6, 0] }[cost])
+  })
+
+  // A look that ran out of time says nothing of a batch that is looked at again: what it showed stands till then.
+  it.each([90, 110, 130])('go out with no blank for one that is looked at once more: %i ms a thread', (cost) => {
+    const f = { ...bare(), cap: 12, deploy: null }
+    const host = engine(f, false)
+    const ids = ['m0', 'm1', 'm2']
+    for (const [i, m] of ids.entries()) {
+      put(f, m, { isMaster: true, status: 'watching', threadType: 'chat' })
+      // Each waits for a slot, so each batch asks for every thread that holds one.
+      put(f, `q${i}`, { masterId: m, status: 'queued' })
+      says(host, `q${i}`, 1, { type: 'user-text', text: 'x' })
+    }
+    for (let i = 0; i < 12; i++) {
+      put(f, `t${i}`, { masterId: `m${i % 3}` })
+      f.live.add(`t${i}`)
+      works(host, `t${i}`, 30 + i)
+    }
+    for (const m of ids) expect(host.etas.batchEta(m).finish).toBeTruthy()
+    clock.now += MIN
+    for (let i = 0; i < 12; i++) says(host, `t${i}`, 6, { type: 'tool-call', callId: 'n', name: 'TaskUpdate', input: { taskId: '1', subject: `Build it (${90 + i}m)` } })
+    // Every board has a row waiting, which leaves as the first batch is told (boardDigest.ts `flush`).
+    const sent: string[] = []
+    const say = (m: string, what: string): void => void sent.push(`${m} ${what}${host.etas.batchEta(m).finish ? '' : ' BLANK'}`)
+    let first = true
+    host.etas.onThreads((_, together) => {
+      if (!together || !first) return
+      first = false
+      for (const m of ids.slice(1)) host.etas.withForecast(m, () => say(m, 'rows'))
+    })
+    host.etas.onBatch((m) => say(m, 'head'))
+    f.cost = cost
+    const inner = host.etas as unknown as { dirty: Set<string>; flushLooks(): void }
+    inner.dirty = new Set(ids)
+    inner.flushLooks()
+    host.close()
+    expect(sent.filter((x) => x.endsWith('BLANK'))).toEqual([])
+    expect([...sent].sort()).toEqual(['m0 head', 'm1 head', 'm1 rows', 'm2 head', 'm2 rows'])
+  })
+
+  it('leave a batch under one that ran out of time the finish it showed', () => {
+    const f = { ...bare(), deploy: null }
+    const host = engine(f, false)
+    put(f, 'm0', { isMaster: true, status: 'watching', threadType: 'chat' })
+    put(f, 'm1', { isMaster: true, status: 'watching', threadType: 'chat', masterId: 'm0' })
+    for (let i = 0; i < 8; i++) {
+      put(f, `t${i}`, { masterId: 'm1' })
+      f.live.add(`t${i}`)
+      works(host, `t${i}`, 30 + i)
+    }
+    for (const m of ['m1', 'm0']) host.etas.batchEta(m)
+    const shown = structuredClone(host.etas.finishShown('m1'))
+    expect(shown).toBeTruthy()
+    clock.now += MIN
+    // A second times one of them: the time of the batch above is out before this one's finish is found.
+    f.cost = 1_200
+    const inner = host.etas as unknown as { dirty: Set<string>; flushLooks(): void }
+    inner.dirty = new Set(['m0'])
+    inner.flushLooks()
+    const [above, under] = ['m0', 'm1'].map((m) => structuredClone(host.etas.finishShown(m)))
+    host.close()
+    expect(under).toEqual(shown)
+    expect(above?.at).toBe(shown!.at)
   })
 
   it('work each thread out once, however many batches are looked at', () => {
