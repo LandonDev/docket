@@ -106,6 +106,15 @@ describe('the one decision on a call', () => {
     expect(hopsOf({ id: 'a', via: 'b' }, [{ id: 'a', via: 'b' }, { id: 'b', via: 'c' }, { id: 'c', via: 'b' }])).toEqual(['b', 'c'])
   })
 
+  it('counts every server a key is on when it is replaced: where it was installed, and where a server only signs in with it', () => {
+    const key = { id: 'k', installs: [{ serverId: 's2', user: 'root', at: 1 }] } as ServersState['keys'][number]
+    const replace = (used: ServersState['servers']) => judge({ method: 'servers.keys.replace', params: { id: 'k' }, by: agent }, { ...state, keys: [key], servers: used })
+    expect(replace(state.servers).verdict).toBe('run')
+    const uses = (id: string) => state.servers.map((s) => (s.id === id ? { ...s, auth: { by: 'key' as const, keyId: 'k' } } : s))
+    expect(replace(uses('s1'))).toMatchObject({ verdict: 'wait', serverIds: ['s1', 's2'] })
+    expect(replace(uses('s3'))).toMatchObject({ verdict: 'refuse', error: { code: 'agents-off' } })
+  })
+
   it('takes the strictest of the ends of a copy', () => {
     const copy = (from: string, to: string) => judge({ method: 'servers.transfers.start', params: { from: [{ at: 'server', serverId: from, file: '/a' }], to: { at: 'server', serverId: to, file: '/b' } }, by: agent }, state)
     expect(copy('s2', 's2').verdict).toBe('run')

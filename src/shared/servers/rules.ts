@@ -120,6 +120,10 @@ export function afterMove(server: Server, groups: readonly ServerGroup[]): Pick<
   return { access: accessOf(server, groups) === 'free' ? 'ask' : server.access, hasPassword: false, facts: null }
 }
 
+/** Where a key is on a server: where Docket installed it, and where a server signs in with it (one imported, say, was there before). */
+export const placesOfKey = (keyId: string, state: Pick<ServersState, 'servers' | 'keys'>): string[] =>
+  state.servers.filter((s) => (s.auth.by === 'key' && s.auth.keyId === keyId) || state.keys.some((k) => k.id === keyId && k.installs.some((i) => i.serverId === s.id))).map((s) => s.id)
+
 /** The servers a call touches, by the rows it names. Empty when the row is gone: the handler then says so. */
 export function touched(method: ServersMethod, params: unknown, state: ServersState): string[] {
   const p = params as Record<string, unknown>
@@ -129,7 +133,7 @@ export function touched(method: ServersMethod, params: unknown, state: ServersSt
   }
   const places = (list: readonly TransferPlace[]): string[] => list.flatMap((x) => (x.at === 'server' ? [x.serverId] : []))
   let ids: string[]
-  if (method === 'servers.keys.replace') ids = of(state.keys, p.id, (k) => k.installs.map((i) => i.serverId))
+  if (method === 'servers.keys.replace') ids = placesOfKey(p.id as string, state)
   else if (method === 'servers.pairs.add') ids = [p.fromId as string, p.toId as string]
   else if (method === 'servers.pairs.remove') ids = of(state.pairs, p.id, (r) => [r.fromId, r.toId])
   else if (method === 'servers.transfers.start') ids = places([...(p.from as TransferPlace[]), p.to as TransferPlace])
