@@ -333,7 +333,7 @@ Read the file a task touches before changing that subject.
   (scripts/lib/serversEngineRig.ts), the doctor's line `serversDoctor`, the box's stage scripts/box/86-docket-servers.sh and
   `docket-servers-update`; src/main/servers/ (door.ts `openDoor`,
   parts.ts `PARTS`, `ServiceCtx`, `ServerConnection`; keys/: `openSecretStore`, `boxProtection`,
-  `safeStorageProtection`, `loginSteps`, `trySignIn`, `addKey`, `dropKey`). The host: src/main/server/servers/ (host.ts `ServersHost`, `handleServers`,
+  `safeStorageProtection`, `loginSteps`, `trySignIn`, `addKey`, `dropKey`, `swap`, `inTurn`; pairs/: `lendTo`, `LentAgent`, `Links`, `Straight`). The host: src/main/server/servers/ (host.ts `ServersHost`, `handleServers`,
   link.ts `ServiceLink`, launch.ts `serviceRuntime`, place.ts `servicePlace`, join.ts `whereOf`, `agentView`, asks.ts `outcomeLine`, files.ts
   `pipeFile`, threads.ts `serversBarred`, `judgeFile`; servers/peer.ts `FarArgsSchema`, `peer.servers`, `servers.far`; src/main/serversBoot.ts),
   (client.ts `connectService`, streams.ts `ServerStreams`, tools.ts `followServerTools`, `serversCameTo`, `callServerTool`, toolShapes.ts `SERVER_TOOL_NAMES`, `SERVERS_GUIDE`, toolCalls.ts `ServerToolCalls`; the bridge's `TEMP_CODE_SERVERS`; scripts/servers-agents/).
@@ -345,7 +345,7 @@ Read the file a task touches before changing that subject.
   serverNames.ts, serverSteps.ts `serverStep`, serverStepAt.ts, serverRuns.ts `RunReader`, `onlyForward`), surfaces/servers/ (`ThreadSeat`, `ServerBody`, `ServerTools`, `RunsConsole`, `quoteOf`), surfaces/ServerLinks.tsx, serverLinksChunk.ts; `bun scripts/e2e-servers-threads.ts`.
   Screens: lib/servers.ts (`servers`, `useServers`, `homeOf`), lib/serversPort.ts (`serversPort`), lib/serverWindows.ts, shell.ts `openServers`;
   src/renderer/src/surfaces/servers/ (`ServersPlace`, tabs.ts `page`, layout.ts, rows.ts, entries.ts `readEntries`, adding.ts, menus.ts, Seat.tsx, parts.ts `SERVERS_PARTS` `isBuilt`, canvas.ts, canvas kind `terminal`). Tests:
-  scripts/lib/testSshd.ts (`startTestSshd`, `delayProxy`); ssh2's native parts stay off by package.json `trustedDependencies`.
+  scripts/lib/testSshd.ts (`startTestSshd`, `delayProxy`), agentTap.ts (`agentTap`); ssh2's native parts stay off by package.json `trustedDependencies`.
   (`docs/agents/servers.md`)
 - **Live video** — the computer an agent drives as H.264 video on screen-relay's NSL1 wire
   (src/shared/video/nsl1.ts): `video.open`, `.close`, `.paste`, `.copy`, `.size` (shared/video/guestSize.ts), a ticket per stream, the

@@ -10,9 +10,9 @@ The keys (section 2) are built too: kept, made, installed, replaced. So are the 
 its process, and the box's stage, which root has not run yet), Docket's host side (section 3),
 terminals, from the shell to the window (section 4), files and copies (section 5), the Servers page (section 6), the
 screens of keys, access, the record and setup with the card of an act that waits (section 7), the files screen
-(section 8), a server beside the thread that works on it (section 9) and the threads' tools (section 10).
-**Not built:** the screens of web apps and import (each has its seat on the page), and links between servers (their
-screen is there, their engine is not). Where the service does not run, `servers.state` answers `absent`, every other
+(section 8), a server beside the thread that works on it (section 9), the threads' tools (section 10) and links between
+servers (section 11).
+**Not built:** the screens of web apps and import (each has its seat on the page). Where the service does not run, `servers.state` answers `absent`, every other
 call is refused with "Servers is not set up on this computer.", the page says so, and threads are listed no tool.
 
 A thread that builds a part reads this file, then its own section under "Who owns what", and edits only the files named
@@ -236,8 +236,8 @@ it, so a thread's shell reaches none of them on Docket's own port.
 | `servers.state` | the whole state; `watch: true` then sends this socket `servers` pushes, each with the lists that changed, whole. `applyServers` (state.ts) joins a push, or says one was missed |
 | `servers.service.restart` | start or replace the service: the host's own, never sent to it |
 | `servers.save`, `.remove`, `.group.save`, `.group.remove`, `.access.set`, `.jobs.set`, `.test`, `.disconnect`, `.hostKey.accept` | the list |
-| `servers.keys.make`, `.import`, `.rename`, `.install`, `.replace`, `.remove`, `servers.secret.set` | keys and typed secrets |
-| `servers.pairs.add`, `.remove` | one server signing in to another |
+| `servers.keys.make`, `.import`, `.rename`, `.install`, `.uninstall` (off one server), `.replace`, `.remove`, `servers.secret.set` | keys and typed secrets |
+| `servers.pairs.add`, `.test`, `.remove` | a lasting link: one server signing in to another. For one session, `lend` on `servers.run` or `servers.terminal.open` |
 | `servers.terminal.open`, `.attach`, `.drive`, `.rename`, `.text`, `.type`, `.close` | terminals |
 | `servers.run`, `.run.each`, `.run.output`, `.run.stop` | commands; `each` runs one on up to 100 servers, 5 at once unless told, a run for each under one `set` |
 | `servers.waits.decide`, `servers.pass.end`, `servers.secret.ask` | his answer to an act that waits, the end of a pass, and a thread's ask for a typed secret |
@@ -352,6 +352,7 @@ again after a restart with no table of their own: a part needs one only for what
 | `record` | who, what, where, how it ended; added to, never edited; 100,000 rows | engine |
 | `keys`, `key_installs`, `secrets` | public halves; where each is installed, and whether Docket wrote the line; sealed bytes by ref | keys |
 | `terminals` | what was open, for tmux and for the list after a restart | terminals |
+| `pair_ends` | what of each link still stands on either server, until it is taken off | pairs |
 | `transfer_files` | of each thing copied: its name there, how far its part is, and which machines the copy was for | files |
 
 The box's nightly backup takes them: `restic-backup.sh` copies the database and the `seal-*.key` files, as the service's
@@ -371,8 +372,8 @@ by its name or id. No tool takes or answers a secret.
 | `server_files` | list, find, read, write, edit, make, move, delete, set modes and owners |
 | `server_transfer` | copy between servers or to and from this computer (`web-1:/path`, `here:/path`); how far it is |
 | `server_setup` | add, change, group, test a server; lower access; ask him for a password, more access, a changed identity, a removal |
-| `server_key` | make, install, replace, rename, list keys; ask him for a passphrase or a removal |
-| `server_link` | let one server sign in to another: refused until section 11 is built |
+| `server_key` | make, install, take off one server, replace, rename, list keys; ask him for a passphrase or a removal |
+| `server_link` | make, test and remove a lasting link. `lend` on `server_run` and `server_terminal` is the way for one session |
 | `server_web` | with section 12: open a web app on a server in the thread's browser |
 
 - **Every step is a call of the contract**, made as the thread by `ServersHost.agent` and judged by the service. The
@@ -454,6 +455,8 @@ say; `cut()` drops it.
 - Its login has a throwaway home, `home`, with the list of keys sshd reads; a command, a shell and SFTP start there. The
   login is the user who runs the test, and a proof once wrote its keys into the real `~/.ssh/authorized_keys`
   (2026-12-25): a server whose `$HOME` is the real one does not start. `~name` still goes to the real home.
+- It puts the sockets of forwarded agents in a folder of its own under `/tmp`: a newer sshd keeps them in the login's
+  real `~/.ssh/agent`. `agentTap.ts` stands in such a session as a hostile server would.
 - In an agent's shell on the box sshd needs `-r -D`, or each connection is reset. The helper passes them.
 - Skip where there is none: `describe.skipIf(!hasSshd)`. Always stop it: `afterEach`.
 - Run by a user who is not root it cannot check a password, nor sign in another user. Prove a password login with
@@ -480,8 +483,12 @@ one server's, ssh.ts the sign-in, runs.ts commands, lists.ts the handlers, run.t
 `scripts/box/docket-servers-update.sh`, `scripts/box/restic-backup.sh`.
 
 - A part's test over the real engine starts from `engineRig()` (`scripts/lib/serversEngineRig.ts`).
-- Three hooks of a part (`parts.ts`) wait for theirs: `stream` opens the service's end of a `file` or `tcp` stream,
-  `lend` gives ssh2 the agent for a pair's key, `reconnect` is for what comes back by itself.
+- Hooks of a part (`parts.ts`): `stream` opens the service's end of a `file` or `tcp` stream, `reconnect` is for what
+  comes back by itself, `leaving` runs before a server is removed or becomes another machine, `straight` answers with a
+  way for one server to copy to another, or `why` there is none. `exec({ lend })` takes the agent of a lent key.
+- **Jumps.** A server that others go through is not removed: "db is reached through X. Change that first." One that moves
+  closes the connections through it. A ring is refused as it is saved, and again at sign-in (`ringed`, rules.ts) for
+  rows that came from another computer.
 - **The record** leaves out looks. It keeps a thread's typed text, and of his only how many characters there were. A
   thread reads its own lines alone, and of the state only its own terminals, commands and asks.
 - **A Mac that had a list before it had a home**: the first `mirror` puts that list aside in the database (`facts`,
@@ -518,7 +525,8 @@ key that needs a passphrase is opened once and held in memory, as an SSH agent d
 **The list of keys on a server** (`authorizedKeys.ts`). One script for `sh -s`, sent on stdin, so the login's own shell
 reads two plain words. It adds one line at the end, never twice, makes `~/.ssh` (0700) and the file (0600) where they are
 missing, and changes no mode that stands. Taking a key out writes the rest beside the file, with its mode, and moves it
-into place; a link is followed. Windows gets the same from PowerShell: an administrator's keys go in
+into place; a link is followed. The file is read again just before the move, and what someone else added meanwhile is
+kept (`swap.ts`, which the links use too). Docket's own changes to one login take turns (`turns.ts`). Windows gets the same from PowerShell: an administrator's keys go in
 `%ProgramData%\ssh\administrators_authorized_keys` when sshd's config says so, closed to all but SYSTEM and
 Administrators, anyone else's in their own `.ssh`. Proved on a Windows 11 machine: both users, a file that was not
 there, and PowerShell as sshd's shell. The first change took 3 to 6 s there, for PowerShell to start.
@@ -527,6 +535,8 @@ there, and PowerShell as sshd's shell. The first change took 3 to 6 s there, for
 kept. The server's shared connection proves nothing: it was opened before.
 
 - **Install** adds the line, proves it, and only then records it. A line that does not work is taken off again.
+- **Uninstall** takes one key off one server, whoever put it there, once another way in has signed in: another key of
+  Docket's on it, else the password. With neither it is refused.
 - **Replace** goes server by server: add the new one, prove it, switch the server to it, take the old one off, prove
   the new one again. If that last proof fails, the open connection puts the old line back. A server that fails keeps
   the old key and says why; the old key goes only when no server is left on it. If no server took the new key, it is
@@ -737,9 +747,8 @@ renamed. So nothing half done ever has the real name.
   `both` counts up. Nothing is written through a link that stands in the target. A name taken while the copy ran is
   settled the same way, with nothing sent again.
 - **On one server** its own `cp` runs, and no byte comes here. A server without our shell (Windows) goes through here.
-- **Between two servers** the bytes stream through the service, never kept. `ServicePart.straight` is the seam for one
-  server to hand them to the other itself (11): the copy then runs there and is checked like any other. It is used in a
-  test with a stand-in, and no part offers it yet. What goes straight does not pass `guard`: the first server holds a
+- **Between two servers** the bytes stream through the service, never kept. Where the first reaches the second, it
+  hands them over itself on a lent key (11), and the copy is checked like any other. What goes straight does not pass `guard`: the first server holds a
   way into the second just then in any case.
 - What cannot be carried (a socket, a device, a name that is no UTF-8, one Windows forbids, a key of his computer's) is
   left out, and a copy that is `done` says so in `error`.
@@ -840,8 +849,8 @@ in the built app, both layouts, with 200 servers and the windows.
   holds a key are offered. The private text is a field's alone and goes with the dialog.
 - **Replace** says for each server whether it has the new key. Where one failed, both keys stay: the old one is renamed
   "<name> (old)", and Retry passes `with`, the id of the new key, so a second try makes no third.
-- **Delete** of a last way in is refused by the service, and its words stand in the question he pressed Delete in. No call
-  takes one key off one server.
+- **Delete** of a last way in is refused by the service, and its words stand in the question he pressed Delete in. Take off (`takeOff.ts`) is the same for one server, from the
+  key's row in the server's settings and from the server's row in the key's dialog.
 - **Access** (`parts/Access.tsx`, `AccessChoice.tsx`), in a server's settings: Off, Ask, Run freely or as the group has
   it, the jobs that see it, and the threads that need not ask, each with End. A group's is a dialog (`GroupAccess`), from
   "What agents may do…" in its menu; it names the servers in it that are set on their own. What Run freely means is said beside that choice and nowhere else.
@@ -866,7 +875,12 @@ in the built app, both layouts, with 200 servers and the windows.
   "Run …", never "Ran …"; why a command failed is `why`, beside the command.
 - **Setup** (`ServiceSetup.tsx`): what stands in the page's place while there is no service, one line and one act. On the
   box the act is root's, so it is the command to copy. A service that starts, is away or is old is the page's own line.
-- **Links** (`parts/Pairs.tsx`): the screen alone, still `"stub"` in `parts.ts`, so no door shows. 11 takes the word out.
+- **Links** (`parts/Pairs.tsx`), in a server's settings: "Can sign in to", and "Lets in" where another signs in to it, so
+  a link stands on both. Its ⋯ copies the command, tests and removes; Remove anyway comes once an end did not answer.
+- **A terminal with a key lent to it**: "New terminal with access to…" in a server's menu (`Lend.tsx`). While it is open a
+  line over it names the servers (`LentTo.tsx`), beside a thread too, and a press on one copies its `ssh` command. What
+  was lent is never in the kept layout, so a tab that comes back lends nothing.
+- **A copy** between two servers that could not meet reads "web-1 to db-1, through Docket", with the reason on hover.
 
 `scripts/e2e-servers-screens.ts` runs these screens in a browser on a real service and four real sshds, and checks each
 act on the server itself: `--shots <dir>` for pictures.
@@ -991,10 +1005,48 @@ toolText.ts (a server's words made plain, marked and cut), tools.ts (`followServ
 
 ### 11. Links between servers
 
-Files: `src/main/servers/pairs/`.
-`lend`: ssh2's agent forwarding with an agent of our own that signs for that pair's key alone, for sessions the service
-opened, and stops with them. `lasting`: a key made on the first server and installed on the second, with a `Host` entry
-in a file of Docket's own under `~/.ssh/config.d/` or a marked block. Remove takes off all of it, at both ends.
+Files: `src/main/servers/pairs/`. **Built (2026-12-25)**, and tested on real sshds, one of them hostile.
+Every way here is the act `link`, judged on all the servers it names: a thread needs the right on each, and one that is
+Off refuses the whole.
+
+**A key lent for one session** (`lend.ts`, `agent.ts`, `wire.ts`). `lend` names up to 20 servers. The command or terminal
+gets an SSH connection of its own, for sshd asks for the agent without saying for which session, and an agent of ours at
+its end. That agent holds no key on the first server and signs only when all of this holds:
+
+- ssh there first said which host it talks to (`session-bind@openssh.com`), and that host's own signature on it is good;
+- that host key is the kept one, or one proved since on our own connection, of a server he chose;
+- what is to be signed is a sign-in to that very session, as that server's login, with that server's key.
+
+So a hostile first server cannot use it for a third, nor carry a signature elsewhere: the refusal is in the signature, not
+in trust. It can use the chosen servers while the session is open, as he can. At most 30 signatures a minute. Each use is
+in the record (`lend`), and refused ones at most once a minute with a count (`lend-refused`).
+
+What it cannot hold it refuses, in words: a first server whose ssh is older than 8.9 (it names no host) or whose sshd
+passes no agent on, a server that signs in by password or OpenSSH, and one whose host key another server in the list also has, unless
+both are lent. A session with a lent key never stands in tmux, which would outlive it. Lending from a Windows server has not been tried.
+
+**A lasting link** (`links.ts`, `farEnd.ts`, `script.ts`). On the first server: `~/.ssh/docket-<alias>`, made there and
+never read by Docket, its `.pub`, its `.known`, and a marked block at the top of `~/.ssh/config`, closed by `Host *` so
+his own options below hold as before. On the second: one line in `authorized_keys`, with `from="…"` and
+`command="…"` where he asked. The line first goes in with a command that only prints where it was reached from, which is
+how the first server's address is learnt; then the real line takes its place and is proved.
+
+- **Watch.** Each link is tried every 6 hours, and at once when he accepts a new identity of the second. Two misses in a
+  row make it `failed`, with why, and a line in the record; it mends itself when it works again. A first server that is
+  away says nothing of the link.
+- **Remove**, from either end, takes the line off the second, then the files off the first. An end that did not answer
+  keeps the row, with why. `anyway` drops the row, and `pair_ends` keeps what is owed until that server next connects.
+- A server that is removed, or becomes another machine, is cleaned first (`leaving`), for as long as it answers. What
+  stays on one that is gone for good is named in the record (`link-left`).
+- The first server cannot be Windows. A second one that is cannot be held to an address, only to a command.
+
+**Straight copies** (`straight.ts`). For a copy between two servers the queue asks for a way: the first signs in to the
+second once on a lent key, and the answer is kept 10 minutes. The first knows the second by the kept host key, never by
+whoever answers. With no way, or when the two stop speaking midway, the copy goes on through the service and says why
+(`routeWhy`). A file of 1 MB or less always goes through, with nothing said.
+
+A service from before this has no `links` in its features: Docket then refuses these calls as `service-old`, for it
+would open the session and lend nothing without a word.
 
 ### 12. Web apps through a server
 
