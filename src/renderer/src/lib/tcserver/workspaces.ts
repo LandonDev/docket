@@ -217,6 +217,8 @@ class WorkspaceStore {
     const detach = [
       link.onPush((push) => this.onPush(push, link.environmentId)),
       link.onOpen(() => void this.refresh(link)),
+      // An ask the fall cut off is made again when the link is back: its mark has to see it go.
+      link.onClose(() => this.tellIcons()),
     ];
     this.links.set(link.environmentId, { link, detach });
     if (link.connected) void this.refresh(link);
@@ -250,7 +252,7 @@ class WorkspaceStore {
     return workspace ? this.linkOf(workspace.environmentId) : undefined;
   }
 
-  /** Its computer's link is open: an ask of it now is sent, not refused. Told by `subscribeIcons` as the link's lists come in. */
+  /** Its computer's link is open: an ask of it now is sent, not refused. Told by `subscribeIcons` as the link's lists come in, and as it closes. */
   inReach(workspaceId: string | null | undefined): boolean {
     return this.linkOfWorkspace(workspaceId)?.connected === true;
   }
@@ -621,11 +623,11 @@ export function useWorkspaceIcon(workspaceId: string | null | undefined): Worksp
   const read = (): WorkspaceIcon | undefined => (workspaceId ? workspaceStore.getSnapshot().icons.get(workspaceId) : undefined);
   const icon = useSyncExternalStore(workspaceStore.subscribeIcons, read, read);
   // A row painted from the launch mirror is there before its computer's link: asked then, it would never have one.
-  const up = (): boolean => workspaceStore.inReach(workspaceId);
-  const reached = useSyncExternalStore(workspaceStore.subscribeIcons, up, up);
+  const lacks = (): boolean => !read() && workspaceStore.inReach(workspaceId);
+  const ask = useSyncExternalStore(workspaceStore.subscribeIcons, lacks, lacks);
   useEffect(() => {
-    if (workspaceId && reached) workspaceStore.icon(workspaceId);
-  }, [workspaceId, reached]);
+    if (workspaceId && ask) workspaceStore.icon(workspaceId);
+  }, [workspaceId, ask]);
   return icon;
 }
 
