@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { ProjectPlanState } from "@server/shared/contract-projectplan";
 import { Bones } from "../../../components/bones";
 import { Button } from "../../../components/ui/button";
@@ -8,6 +8,7 @@ import { sessionStore } from "../../../lib/tcserver/store";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import { dialogsChunk } from "../../../surfaces/chunks";
 import { folderName, folderPath } from "../project/folders";
+import { FolderRepos, LoadingRepos, useReposInside } from "./FolderRepos";
 import type { Checkout } from "./RepoChanges";
 
 const ProjectPlanOptions = dialogsChunk.surface("ProjectPlanOptions");
@@ -38,17 +39,26 @@ export function planOf(states: readonly (ProjectPlanState | null)[], startedAt: 
 
 export function RepoPlan({ target, close }: { target: Checkout; close(): void }) {
   const catalog = useWorkspaceCatalog();
+  const place = catalog.workspaces.find(w => w.environmentId === target.environmentId && w.id === target.workspaceId);
   const folders = planFolders(
-    catalog.projects.filter(p => !p.archived && p.environmentId === target.environmentId && p.workspaceId === target.workspaceId),
-    catalog.workspaces.find(w => w.environmentId === target.environmentId && w.id === target.workspaceId));
+    catalog.projects.filter(p => !p.archived && p.environmentId === target.environmentId && p.workspaceId === target.workspaceId), place);
   // The repo's own plan, or the one of the folder the thread on screen works in: he is never asked which.
   const at = folderPath(target.cwd);
   const folder = folders.find(f => f.key === at) ?? folders[0];
-  if (!folder) return <p className="text-[13px] text-muted-foreground">No project plan</p>;
-  return <Plan key={folder.key} projectIds={folder.ids} env={target.environmentId} close={close} />;
+  const none = <NoPlan target={target} label={place?.name ?? folderName(at)} />;
+  if (!folder) return none;
+  return <Plan key={folder.key} projectIds={folder.ids} env={target.environmentId} none={none} close={close} />;
 }
 
-function Plan({ projectIds, env, close }: { projectIds: readonly string[]; env: string; close(): void }) {
+/** No plan here. A folder of repos says what it is and what it holds. */
+function NoPlan({ target, label }: { target: Checkout; label: string }) {
+  const inside = useReposInside(target);
+  if (inside === undefined) return <LoadingRepos />;
+  if (inside) return <div role="status" className="-mx-3"><FolderRepos label={label} repos={inside} environmentId={target.environmentId} /></div>;
+  return <p role="status" className="text-[13px] text-muted-foreground">No project plan</p>;
+}
+
+function Plan({ projectIds, env, none, close }: { projectIds: readonly string[]; env: string; none: ReactNode; close(): void }) {
   const [state, set] = useState<ProjectPlanState | null | "offline">();
   const ids = projectIds.join("\n");
   useEffect(() => {
@@ -67,11 +77,8 @@ function Plan({ projectIds, env, close }: { projectIds: readonly string[]; env: 
   const plan = state === "offline" ? null : state;
   const doc = usePlanFile(plan?.exists ? plan.path : null, false);
   if (state === undefined) return <Bones label="Loading plan"><div>Open the plan</div></Bones>;
-  if (!plan?.sessionId) return (
-    <p role="status" className="text-[13px] text-muted-foreground">
-      {state === "offline" ? "Could not load the plan." : "No project plan"}
-    </p>
-  );
+  if (!plan?.sessionId) return state === "offline"
+    ? <p role="status" className="text-[13px] text-muted-foreground">Could not load the plan.</p> : none;
   const id = plan.sessionId;
   const session = sessionStore.get(id);
   function open(sessionId: string) {

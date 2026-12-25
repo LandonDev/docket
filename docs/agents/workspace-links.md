@@ -403,9 +403,8 @@ thread inside the fence asks it:
   workspace checkout's default branch (R1-O5). It never works in
   his shared checkout, so its CLAUDE.md, reports and plans stay out of it. A folder that is no git checkout (one
   that holds several repos, say) has nothing to cut a worktree from: the thread runs in the folder itself, as a plain
-  thread there does (`plainFolder`, orchestration.ts; `thread-plain-folder:<id>`, sessions.ts). No landing stands
-  between such a thread and an instruction file it writes in that folder, so a job that keeps its own rules (Purdue)
-  is still refused there. A refusal names the repo or folder, never the row under it. A marked root an older version made there
+  thread there does ("A folder of repos" below). A job that keeps its own rules (Purdue) is still refused there. A
+  refusal names the repo or folder, never the row under it. A marked root an older version made there
   (before d3b4da747) is never moved while it lives: it and its subagents (judged on the tree's root) take no further
   turn, whatever opens it (his send or steer, the host's resume at boot or after a limit, a Resume, a report drain).
   His own send or steer is refused in the words "This thread ran in a folder code threads share. Start a new one from
@@ -416,6 +415,38 @@ thread inside the fence asks it:
   The source checks every frozen row, including threads that took the press rule from a message.
 - its first message opens with `linkPreambleHead` (work/preamble.ts), which tells it to land with `merge_branch`
   and never to push by hand.
+
+## A folder of repos
+
+A linked place that is no git checkout, one folder that holds five repos say, is a place like any other
+(src/main/server/plainFolder.ts). `plainFolder` asks git, and any answer but "not a git repository" refuses the start,
+so a real checkout is never taken for one. The thread is marked `thread-plain-folder:<id>` (sessions.ts) and works in
+the folder beside his other threads. A helper works there under its root's mark (`plainFolderOf`). A start from
+another computer runs the same code there; a computer with no copy of the folder refuses and says so.
+
+- **His instruction and settings files are refused at the edit tool**, since no branch stands between: the files of
+  `harnessConfigFiles`, in the folder and in every repo inside it, however the path is spelled (`sharedConfig`). The
+  refusal names the file he changes himself (`configEditRefusal`). Claude's edit tools are refused by a hook in every
+  permission mode. Codex asks before nothing at full access, so there it runs with approvals on: the driver answers
+  every ask itself, declines a patch that touches such a file and steers the reason into the turn (`askedHere`,
+  drivers/codex.ts). No card opens for him. Free: reads, a private worktree (`.claude/worktrees/…`), a repo opened with
+  `repo_open`, and `.temp-code`, where the thread's own reports and plans go.
+- **What no tool can refuse is said**: a shell, Muse Code, Antigravity, and Codex below full access can still write
+  one. The files are looked at as a turn begins and ends (`configState`), and one that changed is a line on the thread
+  he reads (`watchConfig`). It is never put back: it may have been him.
+- **What needs a branch says where the branches are** (`noBranchWords`): `merge_branch`, `review_request` and
+  `repo_open` on the folder name each repo inside, with the id `repo_open` takes where that repo is linked to the same
+  job, and its path where it is not. The thread's first words say the same (`folderHead`) in the place of the line
+  about landing its branch.
+  A build's git rules there say it too (`FOLDER_DISCIPLINE`, threads.ts).
+- **A batch waits for no landing from it** until it opens a repo to change (`landsNoBranchHere`): at rest it is done,
+  the land step does not count it, and its board row says Finished. A thread on another computer says so itself
+  (`noBranch` in its state).
+- **It does not move.** There is no branch for a move to carry, so `move_thread` and his own Move leave it where it is
+  and say whether the other computer has the folder, by the `checkouts` fact that computer sent (`folderStays`,
+  remote/sessionMover.ts).
+- **It goes by the folder's name.** What a model reads names the row at a repo's own folder by the repo, never by the
+  row ("Alpha"; `namedRows`, projectLinks.ts).
 
 ## What a marked thread keeps
 

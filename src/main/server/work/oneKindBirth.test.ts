@@ -12,6 +12,8 @@ import { localRefusal, type LocalAt } from '../localCaller'
 import { openDb, Store } from '../db'
 import type { DriverCtx, DriverHandle } from '../drivers/types'
 import { SessionRegistry } from '../sessions'
+import { configEditRefusal, landsNoBranchHere } from '../plainFolder'
+import { threadPreamble } from '../threads'
 import { startWork, type Work } from './ctx'
 import { mountLateJobs } from './home/lateJob'
 import { withSettings } from './home/settings'
@@ -132,6 +134,44 @@ describe('a place that is no git checkout', () => {
       }
     // A worktree he asked for by name is not quietly dropped.
     await expect(registry.create({ ...pick, worktree: { name: 'side' } })).rejects.toThrow('Client is not a git checkout')
+  })
+
+  it('says where the repos are at the start and to a tool that needs a branch, and a write to his files there on the thread, a helper\'s on its root', async () => {
+    const cosmic = await job('cosmic')
+    const { path, pick, project } = await linkedFolder(cosmic, 'cosmic')
+    git(root, 'init', '-q', '-b', 'main', join(path, 'site'))
+    const made = await registry.create({ ...pick, threadType: 'implementation' })
+    const head = (registry as unknown as { workPreambleOf(meta: unknown): string }).workPreambleOf(made)
+    expect(head).toContain('Client is a folder, not a repo')
+    expect(head).toContain(`- site: at ${join(path, 'site')}`)
+    expect(head).not.toContain('through merge_branch')
+    expect(await registry.repoFolderAt(path)).toMatchObject({ name: 'Client', repos: [{ name: 'site', open: null }] })
+    expect(landsNoBranchHere(made)).toBe(true)
+    // What the build is told of git is true there, and the project goes by the name he gave the folder.
+    const told = threadPreamble(made)
+    expect(told).toContain('the directory this thread starts in is a folder, not a checkout')
+    expect(told).toContain('open it with repo_open')
+    expect(told).not.toContain("the project's own checkout")
+    const context = (registry as unknown as { contextOf(meta: unknown, project: unknown, siblings: unknown[]): string }).contextOf(made, project, [])
+    expect(context).toContain('project "Client"')
+    expect(context).not.toContain('Alpha')
+    expect(configEditRefusal(made.id, [join(path, 'site/CLAUDE.md')])).toMatch(/^refused: /)
+
+    const said = (id: string) => registry.eventsRange(id, 0, 500).flatMap((r) => (r.event.type === 'notice' ? [r.event.message] : []))
+    const turn = (id: string, write: () => void): void => {
+      registry.append(id, { type: 'status', status: 'running' })
+      write()
+      registry.append(id, { type: 'status', status: 'idle' })
+    }
+    turn(made.id, () => writeFileSync(join(path, 'notes.md'), 'x'))
+    expect(said(made.id)).toEqual([])
+    turn(made.id, () => writeFileSync(join(path, 'CLAUDE.md'), 'x'))
+    expect(said(made.id)).toEqual([`CLAUDE.md changed in ${path} while this thread worked. Every thread there reads it.`])
+    const helper = await registry.create({ threadType: 'implementation', parentId: made.id, projectId: pick.projectId, provider: 'claude', model: made.model })
+    expect(configEditRefusal(helper.id, [join(path, '.mcp.json')])).toMatch(/^refused: /)
+    turn(helper.id, () => writeFileSync(join(path, 'site', '.mcp.json'), '{}'))
+    expect(said(helper.id)).toEqual([])
+    expect(said(made.id).at(-1)).toContain('site/.mcp.json changed in')
   })
 
   it('is refused in a job that keeps its own rules, and in a checkout with no branch, by the name he picked', async () => {

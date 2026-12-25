@@ -38,6 +38,7 @@ import {
   moveStatus,
   setMovingTo,
   hasUserText,
+  MoveRefused,
   subtreeIds,
   tombstone,
   type MoveHost
@@ -259,6 +260,20 @@ export class SessionMover {
     }
   }
 
+  /** A thread that works in a folder of repos has no branch a move could carry (plainFolder.ts): it stays, whole, and
+   *  the words say whether the other computer has that folder, so what comes next is a start there or a copy of it. */
+  private async folderStays(rootId: string, to: string): Promise<void> {
+    const { host } = this.deps
+    const folder = host.plainFolder?.(rootId)
+    if (!folder) return
+    const ws = host.db.prepare('SELECT id, name FROM workspaces WHERE path = ?').get(folder) as { id: string; name: string } | undefined
+    const links = ws ? (host.db.prepare('SELECT link_id FROM projects WHERE workspace_id = ? AND link_id IS NOT NULL').all(ws.id) as { link_id: string }[]).map((p) => p.link_id) : []
+    const has = links.length ? await (host.holdsProject?.(to, links) ?? Promise.resolve(null)).catch(() => null) : false
+    const there = this.reach(to)?.env.name ?? host.peerName?.(to) ?? to
+    const said = has === null ? `whether ${there} has that folder is not known now` : has ? `${there} has that folder too: start a thread there to go on` : `${there} has no copy of that folder`
+    throw new MoveRefused(`it works in the folder ${ws?.name ?? folder} itself, with no branch of its own for a move to carry; ${said}`)
+  }
+
   /** The source's branch step: inspect the root's cwd, push to origin, write the patch. Null when the cwd is not a checkout or the thread is empty. */
   private async prepare(rootId: string, moveId: string, to: string, byTool?: ByTool, cwd?: string): Promise<PreparedBranch | null> {
     // Refuse before prepareBranch can push to origin, then recheck on export.
@@ -269,6 +284,7 @@ export class SessionMover {
     if (byTool) checkToolMove(rows, byTool, (row) => rowSector(host.db, row))
     if (!privateProject(rows[0]) && rows.some(privateProject))
       throw new Error('A child with a private checkout cannot move under an ordinary thread.')
+    await this.folderStays(rootId, to)
     checkProjectMove(host, to, rows)
     const staging = join(host.dataDir, 'session-move', `${moveId.replace(/[^A-Za-z0-9_-]/g, '_')}-out`)
     if (privateProject(rows[0])) {

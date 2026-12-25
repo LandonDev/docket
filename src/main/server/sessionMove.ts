@@ -84,6 +84,10 @@ export interface MoveHost {
   /** Direct hello or registered peer offer for the other end, never just the carrier. */
   projectMoves?(id: string): boolean
   peerName?(id: string): string
+  /** The folder a job's thread works in with no checkout between (plainFolder.ts); null for any other thread. */
+  plainFolder?(rootId: string): string | null
+  /** Whether another computer has one of these projects (their link ids), by the facts it sent (shared/checkouts.ts); null when it sent none. */
+  holdsProject?(peer: string, links: readonly string[]): Promise<boolean | null>
   projectSites?(): Pick<import('./work/repoOpen').JobRepos, 'departure' | 'arrival'> | undefined
   db: DatabaseSync
   environmentId: string

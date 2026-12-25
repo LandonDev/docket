@@ -6,6 +6,7 @@ import { fencedSession, sessionScopeOf } from '@shared/work/ids'
 import { BUILT_IN_RECIPES, DEFAULT_RECIPE_ID, recipeNamed, recipeProblems, roundVerdict, seatLabel, type Recipe } from '@shared/reviewRecipe'
 import { openedReposOf } from '@shared/openedRepos'
 import { callHold, HELD_LONG } from '../callHold'
+import { inPlainFolder, noBranchWords } from '../plainFolder'
 import type { MergeBundle } from '../mergeBranch'
 import type { SessionRegistry } from '../sessions'
 import { givenOf, reviewBrief, REPORT_REVIEW_TOOL_NAME } from './brief'
@@ -51,7 +52,7 @@ type Git = {
 export interface ReviewsDeps {
   store: ReviewStore
   registry: Pick<SessionRegistry, 'create' | 'send' | 'get' | 'eventsRange' | 'interrupt' | 'onMeta' | 'getProject' | 'nextSteer' | 'deliverAgentReport'> &
-    Partial<Pick<SessionRegistry, 'onRemoved'>>
+    Partial<Pick<SessionRegistry, 'onRemoved' | 'repoFolderAt'>>
   /** Whether two fenced threads carry the very same job (work/scope.ts `sameJob`); absent: none do. */
   sameJob?: (a: SessionMeta, b: SessionMeta) => boolean
   git: Git
@@ -345,11 +346,13 @@ export class Reviews {
     // none named it is the thread's own checkout, or the first it opened where its own folder is no repo.
     const work = sessionScopeOf(thread) === 'work'
     const writes = openedReposOf(thread).filter((r) => r.mode === 'write')
-    const opened = writes.find((r) => r.branch === asked) ?? (work ? writes[0] : undefined)
+    const opened = writes.find((r) => r.branch === asked) ?? (work || inPlainFolder(thread.id) ? writes[0] : undefined)
     if (!opened && work) return 'refused: this thread has no repo open, so there is no branch to review. Open one with repo_open, or name a thread of yours in `thread`.'
     const project = !opened && thread.projectId ? this.deps.registry.getProject(thread.projectId) : null
     const repo = opened?.base ?? project?.cwd ?? thread.cwd
     const target = opened?.target ?? project?.branch ?? (await this.deps.git.defaultBranchOf(repo))
+    const folder = target ? null : await this.deps.registry.repoFolderAt?.(repo)
+    if (folder) return noBranchWords(folder, 'review')
     if (!target) return `refused: ${repo} has no project branch and no master or main to review against.`
     const own = await this.deps.git.branchOf(opened?.cwd ?? thread.cwd)
     // A thread's review is of its own branch: a thread on a branch of its own names no other. One that sits on the

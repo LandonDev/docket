@@ -52,6 +52,7 @@ import {
 import { APP_TOOLS, appToolsMcp, computerMechanicsFor, releaseAppTools, withWorkTools } from '../apptools'
 import { loadClaudeSdk } from '../claudeSdk'
 import { masterEditRefusal } from '../batch'
+import { configEditRefusal } from '../plainFolder'
 import { macToolsHooks, withMacTools } from '../macTools'
 import { computerHooks } from '../computer/mcp'
 import { confirmFarDesktop, mayUseFarDesktop } from '../work/scope'
@@ -2409,6 +2410,14 @@ export const claudeDriver: HarnessDriver = {
       if (!why) return { continue: true }
       return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }
     }
+    // His instruction and settings files in a folder this thread shares with his others, with no branch between (plainFolder.ts).
+    const folderConfigHook = async (hookInput: unknown): Promise<HookJSONOutput> => {
+      const input = (hookInput as { tool_input?: Record<string, unknown> }).tool_input
+      const file = input?.file_path ?? input?.notebook_path
+      const why = typeof file === 'string' ? configEditRefusal(session.id, [file]) : null
+      if (!why) return { continue: true }
+      return { continue: true, hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }
+    }
     // COMPUTER_MECHANICS for a thread with no typed prompt; a typed one reads it through mechanicsFor
     const computer = computerMechanicsFor(session)
     const options: Options = {
@@ -2465,7 +2474,7 @@ export const claudeDriver: HarnessDriver = {
           // otherwise, and the question then closed with no answer: a
           // question waits for its answer for as long as a timer can hold.
           { matcher: 'AskUserQuestion', hooks: [askUserQuestionHook], timeout: QUESTION_HOOK_TIMEOUT_S },
-          { matcher: EDIT_TOOLS.join('|'), hooks: [masterEditHook] },
+          { matcher: EDIT_TOOLS.join('|'), hooks: [masterEditHook, folderConfigHook] },
           { matcher: 'Bash', hooks: [longSleepHook] },
           { matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: [baselineHook] },
           ...(session.permission === 'auto' ? [{ matcher: 'Bash', hooks: [guardHook] }] : [])

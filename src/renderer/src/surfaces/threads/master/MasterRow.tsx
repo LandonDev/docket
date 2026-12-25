@@ -22,6 +22,7 @@ import * as commands from "../../../lib/tcserver/commands";
 import { useSessionMeta } from "../../../lib/tcserver/store";
 import type { BoardDigest } from "@server/shared/contract-batch";
 import type { SessionMeta } from "../../../lib/tcserver/types";
+import { plainFolderAt } from "../../../lib/tcserver/workspaces";
 import { hasRunningTurn } from "../../../lib/threadBatch";
 import { actionFailed } from "../../../lib/threadActionToast";
 import { marksAtRest } from "../../../lib/threadStripModel";
@@ -351,7 +352,7 @@ export function MasterRowView({
   // A reading seat's minutes move with the board's half-minute clock (`now`); with none the line names no minutes.
   const review = useLiveReview(meta.environmentId, meta.id);
   const told = review ? { ...digest, state: reviewLine(review, { clock: clockTime, now: now || undefined }) } : digest;
-  const line = boardLine(meta, told, { group, landed, blocked, wait, model: modelMarkName(meta.provider, meta.model), hostName: host?.name, ...(host?.offline ? { hostSaid: hostSaid(host) } : {}), named });
+  const line = boardLine(meta, told, { group, landed, blocked, wait, model: modelMarkName(meta.provider, meta.model), hostName: host?.name, noBranch: !meta.openedRepo && plainFolderAt(meta.environmentId, meta.cwd), ...(host?.offline ? { hostSaid: hostSaid(host) } : {}), named });
   const { state, toned } = line;
   const tasks = taskList(digest);
   // The bar is a working row's: it keeps line two, and the row's line goes under it.

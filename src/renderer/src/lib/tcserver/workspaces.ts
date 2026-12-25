@@ -104,6 +104,12 @@ export function workspaceIndex(workspaces: readonly WorkspaceMeta[]): WorkspaceI
   return index;
 }
 
+/** Whether a path is a project that is a folder and no repo (several repos inside, say): nothing there lands a branch. */
+export const plainFolderAt = (environmentId: string, path: string): boolean => {
+  const found = workspaceByPath(workspaceStore.workspaces, path);
+  return !!found && found.environmentId === environmentId && !found.git && found.kind !== "work";
+};
+
 export function workspaceByPath(
   workspaces: readonly WorkspaceMeta[],
   path: string | null | undefined,

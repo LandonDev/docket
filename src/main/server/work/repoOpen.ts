@@ -7,6 +7,8 @@ import type { WorkspaceLink } from '@shared/contract-work-links'
 import { openedReposOf as checkouts } from '@shared/openedRepos'
 import { branchOf, defaultBranchOf, worktreeOf } from '../mergeBranch'
 import { linkWorktreeFor, readWorktreeFor } from '../orchestration'
+import { noBranchWords, repoFolder } from '../plainFolder'
+import { namedRows } from '../projectLinks'
 import type { Work, WorkDeps } from './ctx'
 import type { WorkTool } from './modules'
 import type { StandIns } from './home/standIn'
@@ -204,7 +206,7 @@ export class JobRepos {
         const repos = links.map(link => {
           const local = registry.listWorkspaces().find(w => this.matches(link, w))
           return { name: link.codeName, workspaceId: local?.id ?? link.codeWorkspaceId,
-            projects: registry.listProjects().filter(p => !p.archived && p.workspaceId === local?.id)
+            projects: (local ? namedRows(registry.listProjects().filter(p => !p.archived && p.workspaceId === local.id), local) : [])
               .map(p => ({ projectId: p.id, name: p.name })) }
         })
         return { content: [{ type: 'text', text: JSON.stringify(repos) }], structuredContent: { repos } }
@@ -269,7 +271,7 @@ export class JobRepos {
   private checkout(workspace: WorkspaceMeta, projectId?: string | null) {
     const projects = this.deps.registry.listProjects().filter(p => !p.archived && p.workspaceId === workspace.id)
     const project = projectId ? projects.find(p => p.id === projectId) : null
-    if (projectId && !project) throw new Error(notItsProjectWords(projectId, workspace.name, projects))
+    if (projectId && !project) throw new Error(notItsProjectWords(projectId, workspace.name, namedRows(projects, workspace)))
     return { base: project?.cwd ?? workspace.path, branch: project?.branch }
   }
 
@@ -367,6 +369,8 @@ export class JobRepos {
     const { base, branch } = this.checkout(code, projectId)
     const target = branch ?? await defaultBranchOf(base)
     const assigned = linkBranch(id, link.id)
+    const folder = target ? null : await repoFolder(base, scopeFactsOf(registry))
+    if (folder) throw new Error(noBranchWords(folder, 'open'))
     if (!target || target === assigned) throw new Error('The linked checkout has no separate project branch.')
     signal.throwIfAborted()
     // A fetch or project lookup can outlive the grant used to start it.

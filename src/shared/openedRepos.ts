@@ -30,6 +30,8 @@ export interface LandFacts extends Partial<Pick<Opened, 'openedRepo' | 'openedRe
   threadType?: string | null
   scope?: string | null
   opensRepo?: boolean
+  /** It works in a folder that is no repo, by the host that runs it (server/plainFolder.ts). */
+  noBranch?: boolean
 }
 
 /** Whether a job's thread opened a repo to change it, not only to read it. */
@@ -37,4 +39,4 @@ export const opensRepo = (s: LandFacts): boolean => s.opensRepo ?? openedReposOf
 
 /** A build that lands a branch: a code thread's own, or one in a repo a job's thread opened to change. */
 export const landsBranch = (s: LandFacts): boolean =>
-  (s.threadType === 'implementation' || s.threadType === 'orchestration') && (s.scope !== 'work' || opensRepo(s))
+  (s.threadType === 'implementation' || s.threadType === 'orchestration') && ((s.scope !== 'work' && !s.noBranch) || opensRepo(s))

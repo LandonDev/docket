@@ -49,6 +49,7 @@ import { callHold, HELD_LONG } from './callHold'
 import { LeftQueue, STACK_MAX, gateQueue, lineOf, type GateQueue, type GateWait, type Rider } from './gateQueue'
 import { declaresGuards, declaresGuardsAt, runGateStep, type GateRunResult, type RunStep } from './gateRun'
 import { landsNothing } from './landsNothing'
+import { noBranchWords } from './plainFolder'
 import { suppressSettleReports, waitForSettled } from './orchestration'
 import { harnessConfigFiles, landsNoHarnessFiles, linkBranch, linkedSectors, MARKED_LANDS_AT_FULL_ACCESS, markedLandsOwnBranch, markedUnpushedWords } from './work/links/rule'
 import { linksOf, marked as markedCode, scopeFactsOf, sideOf, workspaceOfSession } from './work/scope'
@@ -208,7 +209,7 @@ export interface MergeReviewDeps {
     | 'lastTurnStopped'
   > &
     // The thread's line says where its landing stands (absent in tests that give a bare registry).
-    Partial<Pick<SessionRegistry, 'setLanding' | 'checkOpenedRepo' | 'listWorkspaces'>>
+    Partial<Pick<SessionRegistry, 'setLanding' | 'checkOpenedRepo' | 'listWorkspaces' | 'repoFolderAt'>>
   store: {
     getSetting(key: string): string | null
     setSetting(key: string, value: string | null): void
@@ -1304,6 +1305,9 @@ export class MergeReviews {
     if (!opened && repoThread(session) && !project && !workspace) return notLanded('refused: this project has no linked checkout here.')
     const repoCwd = opened?.base ?? project?.cwd ?? workspace?.path ?? cwd
     const target = opened?.target ?? project?.branch ?? (await this.git.defaultBranchOf(repoCwd))
+    // A folder that holds repos has no branch: say where they are (plainFolder.ts).
+    const folder = target ? null : await this.deps.registry.repoFolderAt?.(repoCwd)
+    if (folder) return notLanded(noBranchWords(folder, 'land'))
     if (!target) return notLanded(`refused: ${repoCwd} has no project branch and no master or main to merge into`)
     // A marked code thread (docs/agents/workspace-links.md "What a marked thread keeps") lands the branch its own
     // worktree was made on and no other, and only at full access: the landing runs that branch's scripts as the app.

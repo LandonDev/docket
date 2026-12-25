@@ -464,6 +464,8 @@ describe("boardLine", () => {
   it("Landed: a finished Work build owes no branch and says Finished, never Not landed (R1-S14)", () => {
     expect(boardLine(m({ status: "idle", threadType: "implementation", scope: "work" }), { todos }, at("landed")).detail).toBe("Finished");
     expect(boardLine(m({ status: "idle", threadType: "implementation", scope: "code" }), { todos }, at("landed")).detail).toBe("Not landed");
+    // Nor does a build in a folder that is no repo.
+    expect(boardLine(m({ status: "idle", threadType: "implementation", scope: "code" }), { todos }, at("landed", { noBranch: true })).detail).toBe("Finished");
   });
 
   it("a master of its own batch says its own status, one line, wherever it is not asking him something", () => {

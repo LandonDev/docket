@@ -629,6 +629,10 @@ describe('threads across a workspace link, on two hosts', () => {
       // a repo no copy of which is here
       await expect(ask({ link: { workspaceId: 'nope', codeLinkId: 'wl_nope' } }, method)).rejects.toThrow(/^The Mac has no copy of that repo/)
     }
+    // by its folder's name where the caller sent the project, never by an id of the caller's
+    const project = { linkId: 'pl_x', workspaceLinkId: 'wl_nope', name: 'Alpha', branch: null, mode: 'local', workspacePath: '/srv/client', cwd: '/srv/client' }
+    await expect(mac.threads.handle('thread.start', { caller, args: { threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/', project, link: { ...link, workspaceId: 'nope', codeLinkId: 'wl_nope' } } } as never, { from: BOX, deadlineAt: Date.now() + 60_000 }))
+      .rejects.toThrow('no copy of that repo (client)')
     await expect(ask({ link: { starter: undefined } }, 'thread.spawn')).rejects.toThrow(/names no repo/)
     // a link id named beside a repo that is not linked is not that repo's: the caller's own stamp decides
     await expect(ask({ caller: { workspace: { id: 'stray', linkId: null } }, link: { starter: { host: BOX, workspaceId: 'stray', linkId: 'wl_site' } } })).rejects.toThrow(/cannot be confirmed here/)
@@ -1777,7 +1781,7 @@ describe('threads across a workspace link, on two hosts', () => {
     const second = await mac.registry.createProject(code.id, 'Offline mode', 'local')
     const caller = await box.registry.startWith({ threadType: 'chat', workspaceId: job }, 'go')
     const answer = await appStartThread(box.registry, box.registry.get(caller.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'x', environmentId: MAC, workspaceId: code.id, projectId: 'box-project' })
-    expect(answer).toBe(`refused: project "box-project" is not a project of Site on this host. Its projects here: main (${project.id}), Offline mode (${second.id}).`)
+    expect(answer).toBe(`refused: project "box-project" is not a project of Site on this host. Its projects here: Site (${project.id}), Offline mode (${second.id}).`)
     expect(mac.registry.list()).toEqual([])
   })
 

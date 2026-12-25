@@ -87,7 +87,8 @@ import { ForwardAskerSchema, type ForwardAsker } from '@shared/forwarding'
 import { looksAtWork, showingCount, type LooksDoc } from '@shared/looks'
 import { threadFact } from '../batchTimeline'
 import type { EnsureLinkedArgs, ProjectLinkFacts } from '@shared/projectLinks'
-import { folderName, noCopyWords } from '../projectLinks'
+import { folderName, namedRows, noCopyWords } from '../projectLinks'
+import { inPlainFolder } from '../plainFolder'
 import type { EnsureLinkedResult } from '@shared/wireSchemas'
 import {
   OWN_HOST_ONLY,
@@ -1720,7 +1721,8 @@ export class CrossHostThreads {
       throw new Error('refused: the start names another repo as its own')
     // By the link id its host stamped the caller with, never one the start names beside it.
     const starter = said ? { host: caller.environmentId, workspaceId: caller.workspace!.id, linkId: caller.workspace!.linkId ?? null } : undefined
-    if (!code) throw new Error(noCopyWords(this.hereName(), link.workspaceId))
+    // By its folder's name there, where the caller sent its project: an id of the caller's names nothing to him.
+    if (!code) throw new Error(noCopyWords(this.hereName(), named ? folderName(named.workspacePath) : link.workspaceId))
     if (!starter && link.from.host !== caller.environmentId) throw new Error('the start names another host as its job')
     const target = sideOf(facts, code)
     // This host's rows are a copy of the job host's, which can lag his unlink while this start was on its way: the job
@@ -1758,7 +1760,7 @@ export class CrossHostThreads {
     // A project id of another host's copy (app_linked_workspaces lists each host's own): the answer names this host's, so one more call is right.
     if (task && link.projectId != null && (!project || project.workspaceId !== code.id)) throw new Error('refused: the selected project is unavailable')
     if (link.projectId && (!project || project.workspaceId !== code.id))
-      throw new Error(notItsProjectWords(link.projectId, code.name, this.deps.registry.listProjects().filter((p) => p.workspaceId === code.id)))
+      throw new Error(notItsProjectWords(link.projectId, code.name, namedRows(this.deps.registry.listProjects().filter((p) => p.workspaceId === code.id), code)))
     if (task && (project?.archived || !standIn && !linksOf(facts).some((row) => row.id === task.grant &&
         row.workHost === caller.environmentId && row.workWorkspaceId === link.from.workspaceId &&
         row.codeHost === this.deps.environmentId && row.codeWorkspaceId === code.id)))
@@ -2028,6 +2030,7 @@ export class CrossHostThreads {
       // As stamped here: its owner confirms a record that holds none (one registered by an older host).
       scope: sessionScopeOf(m),
       ...(opensRepo(m) ? { opensRepo: true as const } : {}),
+      ...(inPlainFolder(m.id) ? { noBranch: true as const } : {}),
       fenced: fencedSession(m),
       open: this.opens(m),
       projectPress: protectedBatchThread(m),

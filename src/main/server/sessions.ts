@@ -234,8 +234,10 @@ import {
 import { batchContext } from './batchContext'
 import { batchToolsFor, computerMechanicsFor, reachesAppTools } from './apptools'
 import { OWNER_PREFIX } from './remote/crossHostThreads'
-import { askFarRule, batchMembershipOf, chatPinsItself, farMasterHost, farStarters, joinFarMaster, isMasterSession, isSubMaster, jobWorktree, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, plainFolder, prototypeLooksLines, settleTargets } from './orchestration'
+import { askFarRule, batchMembershipOf, chatPinsItself, farMasterHost, farStarters, joinFarMaster, isMasterSession, isSubMaster, jobWorktree, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
 import { batches } from './batch'
+import { namedRows } from './projectLinks'
+import { configChanged, configChangedWords, configState, folderHead, plainFolder, repoFolder, repoFolderNow, setPlainFolders, type RepoFolder } from './plainFolder'
 import type { ArchiveResult } from '@shared/contract'
 import { MasterArchive, type ArchiveOptions } from './masterArchive'
 import { ARCHIVE_PREFIX, HANDED_OVER, HANDOVER_PREFIX, SUCCESSOR_PREFIX, successorArchiveDue, successorAtFirst, successorCreate, successorStored, type SuccessorDeps } from './masterSuccessor'
@@ -1710,6 +1712,7 @@ export class SessionRegistry {
   private notedDecisions = new Map<string, Set<string>>()
 
   constructor(private store: Store) {
+    setPlainFolders((id) => this.plainFolderOf(id))
     // The kind as it is now, for the harnesses (work/oneKind.ts): this host's rows and his switch.
     setOneKindSource({
       kind: (id) => this.kindLive(id),
@@ -3540,10 +3543,12 @@ export class SessionRegistry {
   /** The `<project-context>` block of a project as this thread may read it. */
   private contextOf(meta: SessionMeta, project: ProjectMeta, siblings: SessionMeta[], opened = false): string {
     const ws = this.store.listWorkspaces().find((w) => w.id === project.workspaceId)
+    // The repo's own row goes by the repo's name: a repo is one project (docs/agents/one-docket.md).
+    const row = ws ? namedRows([project], ws)[0]! : project
     return projectContext(
       meta,
-      project,
-      ws?.name ?? null,
+      row,
+      row === project ? (ws?.name ?? null) : null,
       siblings,
       this.sharedReportsRootFor({ projectId: project.id, workspaceId: project.workspaceId, cwd: project.cwd }),
       (id) => {
@@ -5822,7 +5827,7 @@ export class SessionRegistry {
     if (this.handles.has(sessionId) || this.starting.has(sessionId)) this.kindReboot.add(sessionId)
     this.dropNotices(sessionId, (text) => text.startsWith(PLAIN_BLOCK_LEAD))
     // Its first message says it itself (`workPreambleOf`).
-    if (this.store.hasUserText(sessionId)) this.holdNotice(sessionId, `${JOB_CAME}\n\n${linkPreambleHead({ projectFolder: meta.cwd, job: linkedWorkspaceName(this.scopeFacts(), meta.linkFrom!, 'work'), starter: null, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING) })}`)
+    if (this.store.hasUserText(sessionId)) this.holdNotice(sessionId, `${JOB_CAME}\n\n${linkPreambleHead({ projectFolder: meta.cwd, ...(this.plainFolderOf(sessionId) ? { inFolder: folderHead(repoFolderNow(meta.cwd, this.scopeFacts())) } : {}), job: linkedWorkspaceName(this.scopeFacts(), meta.linkFrom!, 'work'), starter: null, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING) })}`)
     console.log(`[sessions] ${sessionId}: its job's tools came`)
     this.notifyMeta(meta)
   }
@@ -7675,7 +7680,8 @@ export class SessionRegistry {
     // A marked code thread opens with the link's head (work/preamble.ts linkPreambleHead), whatever else applies.
     if (marked(meta)) {
       const starter = [meta.startedBy, meta.parentId].map((id) => (id ? this.store.getSession(id) : null)).find((s) => !!s)
-      const head = linkPreambleHead({ ...(projectThread(meta) ? { projectFolder: meta.cwd } : {}), job: linkedWorkspaceName(this.scopeFacts(), meta.linkFrom!, 'work'), starter: starter?.title ?? null, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING), fromThread: !!(meta.startedBy || meta.parentId) })
+      const folder = this.plainFolderOf(meta.id)
+      const head = linkPreambleHead({ ...(projectThread(meta) ? { projectFolder: meta.cwd } : {}), ...(folder ? { inFolder: folderHead(repoFolderNow(folder, this.scopeFacts())) } : {}), job: linkedWorkspaceName(this.scopeFacts(), meta.linkFrom!, 'work'), starter: starter?.title ?? null, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING), fromThread: !!(meta.startedBy || meta.parentId) })
       // The job's house rules and the lines about its tools, for the thread that holds those tools (none once its link is gone).
       return [head, ...(projectThread(meta) ? this.workPartsOf(meta) : [])].join('\n\n')
     }
@@ -10588,6 +10594,38 @@ export class SessionRegistry {
     return this.store.listWorkspaces().some((w) => w.path === meta.cwd) || this.store.listProjects().some((p) => p.cwd === meta.cwd)
   }
 
+  /** The folder a job's thread works in with no checkout between (plainFolder.ts), a helper's its root's; null for any other thread. */
+  plainFolderOf(sessionId: string): string | null {
+    const root = this.rootSessionOf(sessionId)
+    return this.store.getSetting(IN_PLAIN_FOLDER + root) === null ? null : (this.store.getSession(root)?.cwd ?? null)
+  }
+  /** What a tool that needs a branch answers with there: the folder and its repos; null in a repo. */
+  repoFolderAt(path: string): Promise<RepoFolder | null> {
+    return repoFolder(path, this.scopeFacts())
+  }
+  /** His instruction and settings files there as a thread's turn found them. */
+  private readonly configSeen = new Map<string, Map<string, string>>()
+
+  /**
+   * A shell, and a program that asks nobody before it edits, can still write one of his instruction files in such a
+   * folder. That is seen as the turn ends and said on the thread he reads (a helper's on its root), never put back: it
+   * may have been him. A turn that ends watching is looked at again when its work is over.
+   */
+  private watchConfig(sessionId: string, status: SessionMeta['status']): void {
+    const working = status === 'starting' || status === 'running' || status === 'waiting'
+    const before = this.configSeen.get(sessionId)
+    if (working === !!before && status !== 'watching') return
+    const folder = this.plainFolderOf(sessionId)
+    if (!folder) return
+    const now = configState(folder)
+    if (working || status === 'watching') this.configSeen.set(sessionId, now)
+    else this.configSeen.delete(sessionId)
+    const changed = before && !working ? configChanged(before, now) : []
+    const root = this.rootSessionOf(sessionId)
+    // A root still in its own turn says it at that turn's end.
+    if (changed.length && (root === sessionId || !this.configSeen.has(root))) this.append(root, { type: 'notice', kind: 'harness', message: configChangedWords(folder, changed) })
+  }
+
   /** What some pillar denies this thread's harness (a mail chat's narrowing), as one key; set by Work (work/threads.ts). */
   narrowingOf: ((sessionId: string) => readonly string[]) | null = null
   private narrowedKey(sessionId: string): string {
@@ -11324,6 +11362,7 @@ export class SessionRegistry {
       }
       // Live change stream (M22): watchers follow running sessions.
       if (next) liveDiffOnStatus(this, next, cur?.status)
+      this.watchConfig(sessionId, event.status)
       // A master that handed its work to a successor: the turn that asked has settled, so the mark is spent. It is
       // archived only when that turn ends idle with nothing after it (no queued message, parked report or pass) and
       // its batch is still closed; read before the settle below releases what waits.
@@ -13785,7 +13824,9 @@ export class SessionRegistry {
       }
       if (pass.commit !== 'off') {
         if (this.closed) return
-        const where = project?.branch
+        const where = this.plainFolderOf(sessionId)
+          ? `, in the checkout you opened or in each repo inside ${meta!.cwd} you changed (the folder itself is no repo),`
+          : project?.branch
           ? ` in ${project.cwd} to the project branch ${project.branch}`
           : ' to the current branch'
         // A reviewed project lands through merge_branch (mergeReview.ts):

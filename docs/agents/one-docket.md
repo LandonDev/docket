@@ -718,6 +718,10 @@ the checkout is at, else the repo's own, and never asks which. Rows in
 one folder share its plan file (`planFolders`), and it takes the newest
 plan thread any of them holds (`planOf`).
 
+A project that is a folder and no repo (features/pages/FolderRepos.tsx) opens its Files and Terminal as any other.
+Changes and Plan say in one line that it is no repo and list the repos inside, read from the disk each time. In
+Changes a repo carries its counts and opens its own changes. A plan the folder does have opens as before.
+
 Search (features/search/scope.ts) lists each repo once and nothing under
 it. File search still reads every copy, and a thread is named and
 filtered by its repo.

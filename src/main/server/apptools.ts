@@ -33,6 +33,7 @@ import {
   type Reasoning
 } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
+import { namedRows } from './projectLinks'
 import { opensRepo, reposOpenTo } from '@shared/openedRepos'
 import { ROLE_LABEL, RULE_ROLES, fillFromRecipe, pickWords, roleOfStart, type RolePick, type RuleRole } from '@shared/standingRules'
 import { WORK_TOOL_SERVER, workToolId } from '@shared/work/tools'
@@ -1857,7 +1858,7 @@ async function startAcrossNow(
         })
       } else {
         const project = args.projectId ? reg.getProject(args.projectId) : null
-        if (project && named.row && project.workspaceId !== named.row.id) return notItsProjectWords(project.id, named.row.name, reg.listProjects().filter((p) => p.workspaceId === named.row!.id))
+        if (project && named.row && project.workspaceId !== named.row.id) return notItsProjectWords(project.id, named.row.name, namedRows(reg.listProjects().filter((p) => p.workspaceId === named.row!.id), named.row))
         // The project at the repo's own folder stands for the repo, so a computer can find or make its copy.
         const root = project ?? (named.row ? rootProject(reg, named.row, callerNow) : null)
         const cwd = root?.cwd ?? named.row?.path ?? common.cwd
@@ -1905,7 +1906,7 @@ async function startAcrossNow(
   }
   if (toWork && !job && !workspacesLinked(facts, ownSide, sideOf(facts, target))) return notLinkedWords(own.name, target.name)
   const project = args.projectId ? reg.getProject(args.projectId) : null
-  if (args.projectId && (!project || project.workspaceId !== target.id)) return notItsProjectWords(args.projectId, target.name, reg.listProjects().filter((p) => p.workspaceId === target.id))
+  if (args.projectId && (!project || project.workspaceId !== target.id)) return notItsProjectWords(args.projectId, target.name, namedRows(reg.listProjects().filter((p) => p.workspaceId === target.id), target))
   const seeds = (args.seedThreadIds ?? []).map((id) => reg.get(id))
   if (seeds.some((s) => !s)) return 'refused: seedThreadIds contains an unknown thread id. app_list_threads shows valid ids.'
   const unreached = seeds.find((s) => !withinFence(facts, callerNow, s!))
@@ -2000,7 +2001,7 @@ export function appLinkedWorkspaces(reg: SessionRegistry, caller: SessionMeta): 
         host: here,
         workspaceId: w.id,
         folder: w.path,
-        projects: reg.listProjects().filter((p) => p.workspaceId === w.id).map((p) => ({ projectId: p.id, name: p.name })),
+        projects: namedRows(reg.listProjects().filter((p) => p.workspaceId === w.id), w).map((p) => ({ projectId: p.id, name: p.name })),
         start: `app_start_thread with workspaceId (this host: preferred, its folder is local${w.linkId ? '; environmentId too for its copy on another computer' : ''})`
       }))
       // A thread outside the fence crosses by its own copy's path (`startAcrossNow`), so a repo only elsewhere is not offered it.

@@ -183,7 +183,7 @@ export function withHost(text: string, where: string): string {
 export function boardLine(
   meta: Parameters<typeof rowStatus>[0] & Pick<SessionMeta, "isMaster"> & Partial<Pick<SessionMeta, "scope">>,
   digest: Parameters<typeof rowStatus>[1] & Pick<BoardDigest, "looks">,
-  at: { group: BoardGroupId; landed: boolean; blocked: string | null; wait: BoardWait | null; model: string; hostName?: string; /** the row's host cannot take work: its one state as a sentence */ hostSaid?: string; named?: string },
+  at: { group: BoardGroupId; landed: boolean; blocked: string | null; wait: BoardWait | null; model: string; hostName?: string; /** the row's host cannot take work: its one state as a sentence */ hostSaid?: string; named?: string; /** it works in a folder that is no repo, and opened none: it lands no branch */ noBranch?: boolean },
 ): BoardLine {
   const named = at.named?.trim() ?? "";
   const line = lineOf(meta, digest, at, named);
@@ -211,7 +211,7 @@ function lineOf(
     // only Finished: a thread that works toward a branch and settled without the batch landing it says so on its row.
     const picked = digest.looks?.picked ? `Picked ${digest.looks.picked}` : "";
     // A Work build is never landed (batch.ts `canLand`): it says it finished, never that a landing is missing (R1-S14).
-    const unlanded = BAR_TYPES.has(meta.threadType ?? "") ? (meta.scope === "work" ? FINISHED : NOT_LANDED) : "";
+    const unlanded = BAR_TYPES.has(meta.threadType ?? "") ? (meta.scope === "work" || at.noBranch ? FINISHED : NOT_LANDED) : "";
     const detail = own || picked || (at.landed ? "" : status.detail || unlanded);
     return { state: "done", word: false, detail, toned: false, where: "" };
   }

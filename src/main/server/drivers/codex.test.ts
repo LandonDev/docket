@@ -74,6 +74,7 @@ const driverNotes = vi.fn<(body: string) => void>()
 vi.mock('../stalls', async (importOriginal) => ({ ...(await importOriginal<typeof import('../stalls')>()), recordDriverNote: (body: string) => driverNotes(body) }))
 
 const { codexDriver, codexWarm, bootOptions, setCodexBootFailureLog, withoutImageBytes, codexComputerImages, mcpSettledOf } = await import('./codex')
+const { setPlainFolders } = await import('../plainFolder')
 
 /** Answers the handshake and every later request; starts thread `t1`. */
 const healthy: Script = (proc, frame) => {
@@ -791,6 +792,36 @@ describe('codex approval and question replies', () => {
       expect(events.some((event) => event.type === 'notice' && event.message === editRule.why)).toBe(true)
     } finally {
       editRule.why = null
+      await handle.dispose()
+    }
+  })
+
+  it('in a folder with no branch between, asks at full access, answers every ask itself, and refuses an edit of his instruction files with the reason', async () => {
+    setPlainFolders((id) => (id === session.id ? '/client' : null))
+    const responses: Frame[] = []
+    const started: Frame[] = []
+    const steers: Frame[] = []
+    scripts.push((proc, frame) => {
+      if (frame.method === 'thread/start') started.push(frame)
+      if (frame.method === 'turn/steer') steers.push(frame)
+      if (frame.method) healthy(proc, frame)
+      else responses.push(frame)
+    })
+    const handle = await codexDriver.start({ ...ctx(), session: { ...session, permission: 'auto' } })
+    const write = (frame: object) => spawned[0].stdout.write(JSON.stringify({ jsonrpc: '2.0', ...frame }) + '\n')
+    try {
+      expect(started[0]!.params).toMatchObject({ approvalPolicy: 'untrusted', sandbox: 'danger-full-access' })
+      write({ method: 'turn/started', params: { threadId: 't1', turn: { id: 'turn-1' } } })
+      write({ id: 1, method: 'item/commandExecution/requestApproval', params: { threadId: 't1', itemId: 'c1' } })
+      write({ method: 'item/started', params: { threadId: 't1', item: { type: 'fileChange', id: 'p1', changes: [{ path: '/client/src/a.ts', kind: { type: 'add' }, diff: '' }] } } })
+      write({ id: 2, method: 'item/fileChange/requestApproval', params: { threadId: 't1', itemId: 'p1' } })
+      write({ method: 'item/started', params: { threadId: 't1', item: { type: 'fileChange', id: 'p2', changes: [{ path: '/client/a.md', kind: { type: 'update', move_path: '/client/CLAUDE.md' }, diff: '' }] } } })
+      write({ id: 3, method: 'item/fileChange/requestApproval', params: { threadId: 't1', itemId: 'p2' } })
+      await vi.waitFor(() => expect(responses.map((r) => r.result)).toEqual([{ decision: 'accept' }, { decision: 'accept' }, { decision: 'decline' }]))
+      await vi.waitFor(() => expect(JSON.stringify(steers[0]?.params)).toContain('he makes the change in /client/CLAUDE.md'))
+      expect(events.some((event) => event.type === 'approval-request')).toBe(false)
+    } finally {
+      setPlainFolders(null)
       await handle.dispose()
     }
   })

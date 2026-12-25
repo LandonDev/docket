@@ -74,6 +74,7 @@ import type { RemoteBatchAction, RemoteChildRecord, RemoteLanding } from './cros
 import { CROSS_HOST_PROTOCOL } from '@shared/contract-crosshost'
 import { worktreeSlug } from '@shared/preamble'
 import { NO_MERGE_PREFIX } from './landsNothing'
+import { inPlainFolder, landsNoBranchHere } from './plainFolder'
 import { MergeRefusal, ShuttingDown, atFirstWrite, branchOf, defaultBranchOf, landingState, fastForwardFromOrigin, fastForwardMerge, fetchFastForward, missingFrom, revParse, treeMoved, type MergeResult } from './mergeBranch'
 import type { Landed } from './mergeReview'
 import type { SessionBatchAction } from './sessionBatch'
@@ -209,8 +210,8 @@ const NOT_STARTED = 'the master was unpinned or archived'
 export const canLand = landsBranch
 
 /** A far thread's facts for `canLand`, by this host's record of it (crossHostAgents.ts `work`, `opensRepo`). */
-export const farFacts = (r: Pick<RemoteChildRecord, 'threadType' | 'work' | 'opensRepo'> | null | undefined): LandFacts =>
-  ({ threadType: r?.threadType, ...(r?.work ? { scope: 'work' } : {}), opensRepo: !!r?.opensRepo })
+export const farFacts = (r: Pick<RemoteChildRecord, 'threadType' | 'work' | 'opensRepo' | 'noBranch'> | null | undefined): LandFacts =>
+  ({ threadType: r?.threadType, ...(r?.work ? { scope: 'work' } : {}), opensRepo: !!r?.opensRepo, ...(r?.noBranch ? { noBranch: true } : {}) })
 
 /** The statuses a prototype has settled cleanly in: Archive done may take it (then only once he has nothing to pick). */
 const SETTLED_PROTOTYPE: ReadonlySet<string> = new Set(['idle', 'done', 'watching'])
@@ -1326,7 +1327,7 @@ export class Batches {
     const project = thread.projectId ? this.deps.registry.getProject(thread.projectId) : null
     const repo = opened?.base ?? project?.cwd ?? thread.cwd
     const target = opened?.target ?? project?.branch ?? await defaultBranchOf(repo)
-    if (!target) return 'unknown'
+    if (!target) return inPlainFolder(thread.id) ? 'missing' : 'unknown'
     const trees = this.deps.worktrees?.(thread.id) ?? []
     const names = trees.flatMap(r => r.branch ? [r.branch] : [])
     names.push(worktreeSlug(thread.title))
@@ -1527,7 +1528,7 @@ export class Batches {
   owesChecks(masterId: string, thread: LandFacts & { id: string }): number | null {
     const row = this.rows.get(masterId)
     if (!row || row.rules.land === 'all-at-once') return null
-    if (!canLand(thread)) return null
+    if (!canLand(thread) || landsNoBranchHere(thread)) return null
     if (!row.landed.includes(thread.id)) return 0
     return row.landedAt?.[thread.id] ?? Infinity
   }
@@ -2480,7 +2481,7 @@ export class Batches {
     // its type alone (I R8-S1): as the only lander it would say "0 of 1 landed" and let the gate and release run on
     // the project's bare head. One with a hold or a recorded landing still counts (R7-S1).
     return members.filter(
-      (m) => (!m.remote?.byHand && canLand(m.local ?? farFacts(m.remote))) || row.landed.includes(m.id) || row.held.includes(m.id)
+      (m) => (!m.remote?.byHand && canLand(m.local ?? farFacts(m.remote)) && !(m.local && landsNoBranchHere(m.local))) || row.landed.includes(m.id) || row.held.includes(m.id)
     )
   }
 

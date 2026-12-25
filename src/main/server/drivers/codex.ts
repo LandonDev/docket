@@ -1,5 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { masterEditRefusal } from '../batch'
+import { configEditRefusal, inPlainFolder } from '../plainFolder'
 import { appendFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -101,6 +102,10 @@ const EFFORT: Record<Reasoning, string> = {
 export function codexEffort(session: Pick<SessionMeta, 'provider' | 'model' | 'reasoning'>): string {
   return EFFORT[isModeRung(session.reasoning) ? clampReasoning(session.provider, session.model, session.reasoning) : session.reasoning]
 }
+
+/** Every file a patch touches, gone and moved ones too. */
+const changedPaths = (changes: unknown): string[] =>
+  (Array.isArray(changes) ? (changes as { path?: unknown; kind?: { move_path?: unknown } }[]) : []).flatMap((c) => [c?.path, c?.kind?.move_path]).filter((p): p is string => typeof p === 'string')
 
 export type CodexComputerImages = 'parts' | 'steer' | 'view' | 'none'
 
@@ -924,6 +929,10 @@ export const codexDriver: HarnessDriver = {
     const computerImages = codexComputerImages()
     let pictureSeq = 0
     const pictureCalls = new Set<string>()
+    /** The files of each patch on its way: the ask for one names only the call. */
+    const patchFiles = new Map<string, string[]>()
+    /** Codex asks at full access here, so an edit can be refused (plainFolder.ts); see thread/start. */
+    let askedHere = false
     let currentTurnId: string | null = null
     /** A turn/start the app-server has not yet named with turn/started, and his interrupt owed to that turn alone. */
     let startPending = false
@@ -1105,6 +1114,7 @@ export const codexDriver: HarnessDriver = {
           })
           break
         case 'fileChange':
+          patchFiles.set(String(item.id), changedPaths(item.changes))
           emit({
             type: 'tool-call',
             callId: String(item.id),
@@ -1180,6 +1190,7 @@ export const codexDriver: HarnessDriver = {
           }
           break
         case 'fileChange':
+          patchFiles.delete(String(item.id))
           emit({
             type: 'tool-result',
             callId: String(item.id),
@@ -1639,12 +1650,25 @@ export const codexDriver: HarnessDriver = {
         : method.includes('ileChange') || method === 'applyPatchApproval'
           ? 'apply_patch'
           : method
+      const files = toolName === 'apply_patch' ? (patchFiles.get(String(params.itemId ?? params.callId ?? '')) ?? Object.keys((params.fileChanges ?? {}) as object)) : []
+      const configRefused = configEditRefusal(session.id, files)
+      if (configRefused) {
+        conn.respond(id, { decision: legacy ? 'denied' : 'decline' })
+        // The wire carries no reason: the running turn is told why, as a host line is (`whisper`).
+        if (currentTurnId) void conn.request('turn/steer', { threadId, expectedTurnId: currentTurnId, input: [{ type: 'text', text: configRefused }] }).catch(() => {})
+        return
+      }
       // A master's native edit while a thread of its batch is live is refused here, as Claude's edit tools are
       // (masterEditRefusal): never a card he could allow. The wire carries no reason; the row says it.
       const editRefused = toolName === 'apply_patch' ? masterEditRefusal(session) : null
       if (editRefused) {
         emit({ type: 'notice', kind: 'batch', message: editRefused })
         conn.respond(id, { decision: legacy ? 'denied' : 'decline' })
+        return
+      }
+      // Asked only so the edit above could be refused: at full access the rest goes through, as it does elsewhere.
+      if (askedHere) {
+        conn.respond(id, { decision: legacy ? 'approved' : 'accept' })
         return
       }
       emit({
@@ -1776,12 +1800,15 @@ export const codexDriver: HarnessDriver = {
           ? codexWorkInstructions(narrow || trial || session.agentType === 'reviewer' || ownRulesAtStart(session) ? null : personCodexAgents())
           : plainJob && !seat && !trial ? plainJobStandingRule(plainJob) : null
         const standing = [rule, work || !hisDeveloperInstructions() ? notesWordsOf(session) : null].filter((part): part is string => !!part).join('\n\n')
+        // At full access Codex asks before nothing, so an edit of his instruction files in a folder the thread shares
+        // could not be refused (plainFolder.ts). There it asks, and `onRequest` answers every ask itself: no card opens.
+        askedHere = session.permission === 'auto' && !trial && !narrow && inPlainFolder(session.id)
         const threadParams = {
           cwd: session.cwd,
           model: session.model,
           // A model-test attempt's commands run in Codex's own sandbox, whatever its access: writes in its folder, no
           // network unless his task allows it, never asking (modelTests/wall.ts, the inner wall).
-          approvalPolicy: trial ? 'never' : (narrow?.approvalPolicy ?? APPROVAL_POLICY[session.permission]),
+          approvalPolicy: trial ? 'never' : (narrow?.approvalPolicy ?? (askedHere ? 'untrusted' : APPROVAL_POLICY[session.permission])),
           sandbox: trial ? 'workspace-write' : (narrow?.sandbox ?? SANDBOX[session.permission]),
           // A Work thread's standing rule, where a compaction does not reach (work/preamble.ts).
           // A job's thread has his own AGENTS.md text with it (`personCodexAgents`); a narrowed thread the rule alone.

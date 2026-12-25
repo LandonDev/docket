@@ -9,6 +9,7 @@ import type { DeployStatus, HostLogPush } from '@shared/contract-host'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { MacCannotSign, PublishWaits, MacWentOffline } from '@shared/contract-publish'
 import type { ReleaseState } from '@shared/releaseFeed'
+import { setPlainFolders } from './plainFolder'
 import { Batches, RELEASE_NOTES_MAX, batchTally, canLand, farFacts, withPointer, boundNotes, freshRow, handleBatch, releaseOutcome, releaseReach, releaseTag, spawnShellStep, type BatchesDeps, type PublishRun } from './batch'
 import { BoardDigests, type BoardPush } from './boardDigest'
 import { BoardWatch } from './boardWatch'
@@ -1102,6 +1103,31 @@ describe('Batches: the end of the batch', () => {
     expect(canLand(farFacts(far))).toBe(false)
     expect(canLand(farFacts({ ...far, opensRepo: true }))).toBe(true)
     expect(canLand(farFacts({ ...far, work: false }))).toBe(true)
+    // one in a folder that is no repo owes no landing until it opens a repo there
+    expect(canLand(farFacts({ ...far, work: false, noBranch: true }))).toBe(false)
+    expect(canLand(farFacts({ ...far, work: false, noBranch: true, opensRepo: true }))).toBe(true)
+  })
+
+  it('a build in a folder of repos counts as done at rest: the batch ends and counts no landing, until it opened a repo there', async () => {
+    const repo = { linkId: 'l', workspaceId: 'r', projectId: null, sector: 'job', base: '/r', target: 'main', cwd: '/own', mode: 'write' as const, branch: 'tc/link-in-l' }
+    setPlainFolders((id) => (id === 'in' || id === 'opened' ? '/client' : null))
+    try {
+      const ends = async (child: string, over: object = {}) => {
+        const w = world({ children: [meta('m', {}), meta(child, { masterId: 'm', createdAt: 2, status: 'done', threadType: 'implementation', ...over })] })
+        const b = w.make()
+        b.setRules('m', { steps: [S.land] })
+        await b.review('m')
+        return { b, land: steps(b.get('m')).land }
+      }
+      const { b, land } = await ends('in')
+      expect(land).toEqual(['passed', 'nothing landed'])
+      expect(b.open('m')).toBe(false)
+      expect(b.get('m').done).toEqual(['in'])
+      expect(b.owesChecks('m', { id: 'in', threadType: 'implementation' })).toBeNull()
+      expect((await ends('opened', { openedRepos: [repo] })).land).toEqual(['passed', '0 of 1 landed, 1 left out'])
+    } finally {
+      setPlainFolders(null)
+    }
   })
 
   it("a planning child whose plan is complete holds the batch open until its build exists; the build then counts as a child", async () => {

@@ -806,6 +806,8 @@ export interface CrossHostThreadState {
   scope?: 'code' | 'work'
   /** A job's thread that opened a repo to change: its owner's batch waits for its landing. Absent when it did not, and from an older host. */
   opensRepo?: true
+  /** It works in a folder that is no repo (plainFolder.ts), so it owes its owner's batch no landing until it opens one. Absent from an older host. */
+  noBranch?: true
   /** Whether it runs inside the Work fence as this host stamped it (Work scope, or marked): its owner's record takes it
    *  from a read. Absent from an older host, which says nothing either way. */
   fenced?: boolean

@@ -7,6 +7,7 @@ import type { SessionMeta } from '@shared/events'
 import type { ProjectMeta } from '@shared/domain'
 import { designSystemPointer, designSystemWords, type DesignSystem } from '@shared/designSystem'
 import { mirrorRelPath } from './mirror'
+import { inPlainFolder } from './plainFolder'
 import { computerMechanicsFor, reachesAppTools } from './apptools'
 import { quietAway, awayNow, isMasterSession, masterMechanicsFor, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels } from './orchestration'
 import { awayMechanics } from './awayPrompts'
@@ -122,10 +123,14 @@ ${spawnableModels(rulesFor(session), policyRole(session))}`
  *  thread lands its branch through merge_branch and never by hand — the
  *  tool is where the review runs and where the verdict comes back. */
 export function mergeNote(session: SessionMeta): string {
-  if (!reachesAppTools(session.provider) || !reviewsBeforeMerge(session)) return ''
+  if (!reachesAppTools(session.provider) || inPlainFolder(session.id) || !reviewsBeforeMerge(session)) return ''
   return `Merging: this project reviews every merge with a second model. When your gate is green, land your branch by calling the merge_branch app tool (it fast-forwards the project branch and pushes) — NEVER run git merge, git push or a fast-forward of the project branch yourself, in any form. The tool answers merged, or HELD with findings: address them, commit, and call merge_branch again. The user can merge past a hold from the review card; you cannot.
 `
 }
+
+const REPO_DISCIPLINE = `Git discipline: the directory this thread starts in is the project's own checkout, already on the project's branch — finished work ends up THERE, on THAT branch. Skills and global instructions may bring their own git flow (feature branches, their own worktrees, PR or completion conventions); inside this app the project's setup wins — take a skill's work steps, never its branching or completion steps. A temporary worktree for the build is fine, but cut it from the project branch's current state, land the changes back in the project checkout before you finish, and remove the worktree and its branch. Never push to or open a PR against any other branch unless the user asks for it. The app runs the project's completion actions (verify/build/commit/push) itself after the turn settles — never substitute a skill's completion routine.`
+/** The same for a job's thread in a folder of repos (plainFolder.ts), whose first words list them. */
+const FOLDER_DISCIPLINE = `Git discipline: the directory this thread starts in is a folder, not a checkout: finished work ends up in the repos inside it, each on its own project branch. To land in one that is linked to the job, open it with repo_open, commit in the checkout it gives you and call merge_branch with its ID. In any other, work on a branch at its path, merge it there with git and remove any worktree you made. Never push to or open a PR against another branch unless the user asks for it. A result that is no code needs no landing: say where it is and stop.`
 
 /**
  * Whether the harness reads the standing mechanics (notes, steer, away, computer use, a master's block) in its
@@ -345,7 +350,7 @@ Questions are the exception here, not the method. Reserve them for genuine block
       if (work) return workBuild(session, opening, questions, app)
       // The workspace's design system, where it names one: one line, so a build that touches UI reads it first.
       return `${opening}${designSystem ? `\n${designSystemPointer(designSystem)}` : ''}
-${mergeNote(session)}Git discipline: the directory this thread starts in is the project's own checkout, already on the project's branch — finished work ends up THERE, on THAT branch. Skills and global instructions may bring their own git flow (feature branches, their own worktrees, PR or completion conventions); inside this app the project's setup wins — take a skill's work steps, never its branching or completion steps. A temporary worktree for the build is fine, but cut it from the project branch's current state, land the changes back in the project checkout before you finish, and remove the worktree and its branch. Never push to or open a PR against any other branch unless the user asks for it. The app runs the project's completion actions (verify/build/commit/push) itself after the turn settles — never substitute a skill's completion routine.
+${mergeNote(session)}${inPlainFolder(session.id) ? FOLDER_DISCIPLINE : REPO_DISCIPLINE}
 ${buildListRules(session)}
 ${spawnNote(session)}
 ${app}`

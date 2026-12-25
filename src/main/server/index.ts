@@ -504,6 +504,8 @@ import { releaseState } from '@shared/releaseFeed'
 import { successorPlan } from './masterSuccessor'
 import { Looks, buildAnswer, electronScale, hisNotesOf, hisRowsOf, looks as currentLooks, pressRefusal, previewCallsOf, setLooks } from './looks'
 import { NO_MERGE_PREFIX } from './landsNothing'
+import { landsNoBranchHere } from './plainFolder'
+import type { LandFacts } from '@shared/openedRepos'
 import { LOOK_HTML_WIDTH } from '@shared/looks'
 import { cleanDesignSystem, detectDesignSystem } from '@shared/designSystem'
 import { repoFacts } from './designSystemDetect'
@@ -1943,6 +1945,12 @@ export async function startServer(
       forget: (ids) => store.forgetSessions(ids),
       projectMoves,
       peerName: id => hostNameOf(id) ?? id,
+      plainFolder: (rootId) => registry.plainFolderOf(rootId),
+      // Each computer's `checkouts` fact lists the projects it has a folder for, one that is no repo too.
+      holdsProject: async (peer, links) => {
+        const rows = (await crossHostAgents.fleet())?.hosts.find((h) => h.environmentId === peer)?.facts.checkouts?.rows
+        return rows ? rows.some((r) => links.includes(r.project)) : null
+      },
       projectSites: () => registry.projectSites,
       projectLink: (projectId) => registry.projectLinkFacts(projectId),
       ensureLinked: (args) => ensureLinked(linkedCopies, args)
@@ -4221,7 +4229,7 @@ export async function startServer(
     mergeOwed: (masterId) => batchRuns.mergeOwed(masterId),
     reviewRule: (meta) => registry.masterRules.rulesFor(meta)?.review ?? null,
     branchState: (thread) => batchRuns.branchState(thread),
-    landable: canLand,
+    landable: (thread: LandFacts & { id?: string }) => canLand(thread) && !(thread.id && landsNoBranchHere({ ...thread, id: thread.id })),
     fact: (masterId, entry) => batchTimeline.eta(masterId, entry),
     whisper: (masterId, line) => registry.whisper(masterId, line),
     names: mayName,

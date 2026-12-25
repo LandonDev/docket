@@ -7,6 +7,7 @@ import { sessionStore } from "../../../lib/tcserver/store";
 import { ThreadChanges } from "./ThreadChanges";
 import { ModalBody, ModalPanel } from "../../../chrome/Modal";
 import { Dialog } from "../../../components/ui/dialog";
+import { FolderRepos, LoadingRepos, useReposInside, type InnerRepo } from "./FolderRepos";
 import { LoadingChanges } from "./LoadingChanges";
 import { registry, useEnvironmentStatuses } from "../../../lib/connection";
 import { newFileTab } from "../../../lib/layout";
@@ -65,6 +66,9 @@ export function RepoChanges({ repo, checkout, close, beside, returnToThread }: {
   const [preview, setPreview] = useState<string>();
   const target = checkout ?? checkoutFor(repo);
   const canOpen = target && reachable(repo, target);
+  const inside = useReposInside(canOpen ? target : undefined);
+  const [inner, setInner] = useState<InnerRepo>();
+  const cwd = inner?.path ?? target?.cwd ?? "";
   function diff(path: string) {
     if (!target || !reachable(repo, target)) return;
     if (returnToThread && (!beside || window.innerWidth < 866)) {
@@ -74,11 +78,11 @@ export function RepoChanges({ repo, checkout, close, beside, returnToThread }: {
     choose();
     close();
     openWorkView(null);
-    workspaceActions.openFile(newFileTab(path, target.cwd, true, target.thread ? undefined : "monaco", target.environmentId), beside);
+    workspaceActions.openFile(newFileTab(path, cwd, true, target.thread ? undefined : "monaco", target.environmentId), beside);
   }
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
-      <ModalPanel title={"Changes in " + repo.label} className="h-[min(640px,85dvh)] max-w-[calc(100%-1rem)] sm:max-w-[480px]">
+      <ModalPanel title={"Changes in " + (inner?.name ?? repo.label)} className="h-[min(640px,85dvh)] max-w-[calc(100%-1rem)] sm:max-w-[480px]">
         {/* The native panel supplies the other 12px of the title's 20px inset. */}
         <ModalBody className="min-h-0 flex-1 gap-0 px-2">
           {canOpen ? (
@@ -89,10 +93,18 @@ export function RepoChanges({ repo, checkout, close, beside, returnToThread }: {
                     <ArrowLeft /> Thread
                   </Button>
                   <div className="relative min-h-0 flex-1 overflow-hidden">
-                    <Preview path={preview} cwd={target.cwd} environmentId={target.environmentId} active showDiff readOnly onDirtyChange={() => {}} />
+                    <Preview path={preview} cwd={cwd} environmentId={target.environmentId} active showDiff readOnly onDirtyChange={() => {}} />
                   </div>
                 </>
-              ) : target.thread ? <ThreadChanges target={target} open={diff} /> :
+              ) : inside === undefined ? <LoadingRepos /> : inner ? (
+                <>
+                  <Button size="sm" variant="ghost" className="min-w-0 self-start" aria-label={"Return to " + repo.label} onClick={() => setInner(undefined)}>
+                    <ArrowLeft /> <span className="min-w-0 truncate">{repo.label}</span>
+                  </Button>
+                  <ThreadChanges key={inner.path} target={{ ...target, cwd }} heading={null} open={diff} />
+                </>
+              ) : inside ? <FolderRepos label={repo.label} repos={inside} environmentId={target.environmentId} open={setInner} /> :
+                target.thread ? <ThreadChanges target={target} open={diff} /> :
                 <ChangesPanel cwd={target.cwd} onOpenDiff={diff} />}
             </Suspense>
           ) : (

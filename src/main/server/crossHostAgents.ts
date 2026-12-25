@@ -158,6 +158,8 @@ export interface RemoteChildRecord {
   work?: boolean
   /** A job's thread that opened a repo to change (shared/openedRepos.ts): it lands a branch after all. Set and cleared by every full read. */
   opensRepo?: boolean
+  /** It works in a folder with no branch to land (plainFolder.ts), by its host's full read. */
+  noBranch?: boolean
   /** Its job did not come with it (`ThreadStartResult.job`), and its starter has been told. */
   noJob?: true
   /** Whether it runs inside the Work fence (Work scope, or marked): its words reach a master outside the fence as its
@@ -847,7 +849,7 @@ export class CrossHostAgents {
    * landing: one the engine has not counted is a `landed` report lost on the way, and is counted here, once.
    * False when the state was dropped as older than the one kept: whoever heard it tells nobody of it either.
    */
-  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing' | 'archivedByHand' | 'scope' | 'opensRepo' | 'fenced' | 'open' | 'projectPress' | 'job'>): boolean {
+  private touch(parentId: string, envId: string, state: Pick<CrossHostThreadState, 'sessionId' | 'status' | 'title' | 'at' | 'landing' | 'landed' | 'resumes' | 'kickoff' | 'briefIn' | 'handoff' | 'stop' | 'protocol' | 'prototype' | 'failed' | 'stopped' | 'placing' | 'archivedByHand' | 'scope' | 'opensRepo' | 'noBranch' | 'fenced' | 'open' | 'projectPress' | 'job'>): boolean {
     const list = this.children(parentId)
     const i = list.findIndex((r) => r.environmentId === envId && r.sessionId === state.sessionId)
     if (i < 0) return true
@@ -896,7 +898,7 @@ export class CrossHostAgents {
       ...(state.at !== undefined ? { hostAt: state.at } : {}),
       // Its scope as its host says it on a full read: a record that held none (an older host's registration) is confirmed.
       ...(full && state.scope ? { work: state.scope === 'work' } : {}),
-      ...(full ? { opensRepo: !!state.opensRepo } : {}),
+      ...(full ? { opensRepo: !!state.opensRepo, noBranch: !!state.noBranch } : {}),
       // Its fence as its host says it on a full read; an older host's scope alone confirms only a Work thread's.
       ...(full && state.fenced !== undefined ? { fenced: state.fenced } : full && state.scope === 'work' ? { fenced: true } : {}),
       ...(state.open !== undefined ? { open: state.open } : {}),
@@ -1387,6 +1389,7 @@ export class CrossHostAgents {
           // Of the master's own job where it carries one (`job`), else code, as its answer says when it says.
           work: r.scope === 'work',
           ...(r.opensRepo ? { opensRepo: true } : {}),
+          ...(r.noBranch ? { noBranch: true } : {}),
           ...(r.fenced !== undefined ? { fenced: r.fenced } : {}),
           ...(r.open !== undefined ? { open: r.open } : {}),
           projectPress: r.projectPress,

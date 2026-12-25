@@ -26,6 +26,7 @@ import { directory, projectPages, yourWays, type Group, type Item } from "./dire
 import { inWorkspaceOrder } from "../../frame/rows";
 import { projectChoices } from "./project";
 import { useRepoPage, terminalTarget } from "../doors/useRepoPage";
+import { plainPlace } from "./FolderRepos";
 import { checkoutFor, threadCheckout, type Checkout } from "./RepoChanges";
 
 async function showRelease(rail?: RailActions) {
@@ -118,7 +119,7 @@ export function useDirectory(ports: FramePorts) {
         environmentId: active.environmentId, workspaceId: active.id, cwd: project ? project.cwd : active.path,
       }, order);
       if (to !== "changes") return repoPage.open(to, code, checkout);
-      if (session && active && (active.git || project) && panel && beside &&
+      if (session && active && (active.git || (project && !(checkout && plainPlace(checkout)))) && panel && beside &&
           rightPanel.focused() === session && rightPanel.reaches(session)) {
         choose();
         consumeCoveredCommand("toggle_panel");

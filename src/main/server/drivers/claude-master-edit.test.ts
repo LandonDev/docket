@@ -17,6 +17,7 @@ vi.mock('../endpoint', () => ({ routedEndpointFor: async () => ({ url: null }) }
 
 const { claudeDriver } = await import('./claude')
 const { setBatches } = await import('../batch')
+const { setPlainFolders } = await import('../plainFolder')
 
 /**
  * The master's editing tools at the Claude driver's spawn (docs/master-threads.md
@@ -44,12 +45,12 @@ async function spawnOptions(over: Partial<SessionMeta> = {}): Promise<Options> {
 }
 
 /** What the PreToolUse hooks matched to `tool` decide, in order: the first denial's reason, else null. */
-async function editDenial(options: Options, tool: string): Promise<string | null> {
+async function editDenial(options: Options, tool: string, input: object = {}): Promise<string | null> {
   const matchers = (options.hooks?.PreToolUse ?? []) as HookCallbackMatcher[]
   for (const m of matchers) {
     if (m.matcher && !new RegExp(`^(?:${m.matcher})$`).test(tool)) continue
     for (const hook of m.hooks) {
-      const out = (await hook({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: {} } as never, 'call-1', { signal: new AbortController().signal })) as {
+      const out = (await hook({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input } as never, 'call-1', { signal: new AbortController().signal })) as {
         hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string }
       }
       if (out.hookSpecificOutput?.permissionDecision === 'deny') return out.hookSpecificOutput.permissionDecisionReason ?? ''
@@ -81,4 +82,17 @@ it('each editing call asks the batch: refused while a thread is live, allowed ag
   const chat = await spawnOptions({ id: 'c-0' })
   live('Fix the login')
   expect(await editDenial(chat, 'Edit')).toBe(null)
+})
+
+it("a job's thread in a folder of repos is refused an edit of his instruction files there, with where he makes it, and no other (plainFolder.ts)", async () => {
+  setPlainFolders((id) => (id === 'm-1' ? '/client' : null))
+  try {
+    const inFolder = await spawnOptions()
+    for (const file_path of ['/client/CLAUDE.md', '/client/site/.mcp.json', '/client/.claude/settings.json'])
+      expect(await editDenial(inFolder, 'Write', { file_path })).toContain(`he makes the change in ${file_path}`)
+    expect(await editDenial(inFolder, 'Edit', { file_path: '/client/site/src/a.ts' })).toBe(null)
+    expect(await editDenial(await spawnOptions({ id: 'c-0' }), 'Write', { file_path: '/client/CLAUDE.md' })).toBe(null)
+  } finally {
+    setPlainFolders(null)
+  }
 })

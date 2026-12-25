@@ -39,6 +39,8 @@ let T: string
 let hosts: Map<string, Host>
 /** Methods whose answer is lost on the way back to the box: the call runs, the box hears a timeout. */
 let loseAnswer: Set<string>
+/** What the other computer's facts say of the thread's folder; null when it sent none. */
+let holds: boolean | null = null
 /** Computers out of the box's reach. */
 let down: Set<string>
 
@@ -109,6 +111,8 @@ function makeHost(env: string, name: string, kind: ComputerKind | 'box'): Host {
     environmentId: env,
     projectMoves: id => !!hosts.get(env)?.features.includes(PROJECT_MOVE_FEATURE) && !!hosts.get(id)?.features.includes(PROJECT_MOVE_FEATURE),
     peerName: id => hosts.get(id)?.name ?? id,
+    plainFolder: id => registry.plainFolderOf(id),
+    holdsProject: async () => holds,
     dataDir: dir,
     home: () => home,
     workRoot: () => work,
@@ -450,6 +454,20 @@ describe('the box\'s calls on a computer', () => {
     await expect(receiver.request('session.import.begin', { manifest, asker })).rejects.toThrow(/source does not match/)
     expect(row(pc)).toBeUndefined()
     expect(row(box)).toBeUndefined()
+  })
+
+  it('a thread that works in a folder of repos stays, whole and startable, and the words say whether the other computer has the folder', async () => {
+    seed(box, true)
+    box.store.setSetting(`thread-plain-folder:${ROOT}`, '1')
+    const project = await box.registry.createProject('ws-box', 'Alpha', 'local')
+    box.registry.linkCatalog({ workspaces: [], projects: [{ id: project.id, linkId: 'pl_client' }] })
+    for (const [has, said] of [[true, `${mini.name} has that folder too: start a thread there to go on`], [false, `${mini.name} has no copy of that folder`], [null, `whether ${mini.name} has that folder is not known now`]] as const) {
+      holds = has
+      await expect(box.mover.move({ sessionId: ROOT, to: mini.env })).rejects.toThrow(`it works in the folder shop itself, with no branch of its own for a move to carry; ${said}`)
+      expect(row(box)).toMatchObject({ moved_to: null, archived: 0 })
+      expect(row(mini)).toBeUndefined()
+      expect(box.db.prepare('SELECT moving_to FROM sessions WHERE id = ?').get(ROOT)).toEqual({ moving_to: null })
+    }
   })
 
   it('are served only from the box it links to, and a call that begins a move must name its asker', async () => {

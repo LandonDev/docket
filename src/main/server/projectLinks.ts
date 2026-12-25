@@ -178,6 +178,12 @@ async function cloneCopy(deps: EnsureLinkedDeps, args: EnsureLinkedArgs, lookedF
 export const rootRow = (projects: readonly ProjectMeta[], ws: Pick<WorkspaceMeta, 'id' | 'path'>): ProjectMeta | null =>
   oldest(projects.filter((p) => p.workspaceId === ws.id && !p.archived && p.mode === 'local' && stripSlash(p.cwd) === stripSlash(ws.path)))
 
+/** A repo's rows as a model reads them: its own row (`rootRow`) by the repo's name, never the row's ("Alpha"). */
+export const namedRows = (projects: readonly ProjectMeta[], ws: Pick<WorkspaceMeta, 'id' | 'name' | 'path'>): ProjectMeta[] => {
+  const root = rootRow(projects, ws)
+  return projects.map((p) => (p === root ? { ...p, name: ws.name } : p))
+}
+
 export async function ensureLinked(deps: EnsureLinkedDeps, args: EnsureLinkedArgs, from: EnsureLinkedFrom = { afar: true }): Promise<EnsureLinkedResult> {
   const projects = deps.listProjects()
   const linked = oldest(projects.filter((p) => p.linkId === args.projectLinkId))
