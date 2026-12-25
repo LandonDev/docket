@@ -38,6 +38,7 @@ type StreamAuth = Pick<RemoteAuth, 'mintStreamTicket' | 'consumeStreamTicket' | 
 type Join = () => Promise<ServerStream>
 interface Offer {
   join: Join
+  holder: StreamHolder
   timer: NodeJS.Timeout
   /** nobody came for it */
   abandon(): void
@@ -80,8 +81,23 @@ export class ServerStreams {
       abandon()
     }, STREAM_TICKET_MS + 1_000)
     timer.unref()
-    this.offers.set(stream, { join, timer, abandon })
+    this.offers.set(stream, { join, holder, timer, abandon })
     return { ...answer, ticket: this.auth.mintStreamTicket({ stream, scope: 'drive', holder }).ticket }
+  }
+
+  /** Lets go of one nobody has taken; one that was taken goes on. */
+  drop(stream: string): void {
+    const o = this.offers.get(stream)
+    if (!o) return
+    clearTimeout(o.timer)
+    this.offers.delete(stream)
+    o.abandon()
+  }
+  /** Ends all that was given to a local holder, taken or not. */
+  end(local: string): void {
+    const his = (h: StreamHolder): boolean => 'local' in h && h.local === local
+    for (const [stream, o] of [...this.offers]) if (his(o.holder)) this.drop(stream)
+    for (const [ws, h] of [...this.holders]) if (his(h)) ws.close(STREAM_CLOSE.away)
   }
 
   /**

@@ -121,6 +121,18 @@ describe.skipIf(!hasSshd)('terminals on a real server', () => {
     expect((await open(agent)).state).toBe('open')
   }, 60_000)
 
+  it('gives the keyboard to his next window when the first never came', async () => {
+    const t = await open()
+    const first = await rig.call('servers.terminal.attach', { terminalId: t.id, drive: true })
+    const w = await look(t.id, true)
+    expect([first.drive, w.answer.drive, w.mine]).toEqual([true, true, true])
+    // the first comes late: it watches
+    const late = new Window(first.stream, rig.engine.join(first.stream, first.ticket)!)
+    expect([late.mine, (await look(t.id, true)).mine]).toEqual([false, false])
+    w.type('echo mine-$((1+1))\r')
+    await until(() => late.text.includes('mine-2'))
+  })
+
   it('takes keys and sizes from the one who drives alone; Take over is at once, Hand back is the agent’s again', async () => {
     const t = await open(agent)
     expect(row(t.id).driver).toEqual({ who: 'agent', sessionId: 'thread_1' })

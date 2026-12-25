@@ -584,7 +584,7 @@ export const ServersRequestSchemas = [
   // terminals
   /** → ServerTerminal, with its first size; attach to see it. `folder`: it starts there, not in the server's `startIn`; a Windows server starts in the login's home. `lend`: the servers it may sign in to from there, with a key that never leaves the service */
   request('servers.terminal.open', z.object({ serverId: id, sessionId: sessionId.optional(), ...cells.shape, title: z.string().trim().min(1).max(200).optional(), tmux: z.boolean().optional(), folder: ServerPathSchema.optional(), lend: lend.optional() })),
-  /** → StreamOpenAnswer: `drive` asks for the keyboard too, given when nobody holds it. `near`: the computer the window runs on, whose own server's stream it then gets straight */
+  /** → StreamOpenAnswer: `drive` asks for the keyboard too, given when nobody holds it. `near`: the computer the window runs on, whose own server's stream it then gets straight, if the asked host knows the window's key as that computer's */
   request('servers.terminal.attach', z.object({ terminalId: id, drive: z.boolean().optional(), near: env.optional() })),
   /** → ServerTerminal: Take over (`take: true`, from anyone, the caller's own stream) or Hand back */
   request('servers.terminal.drive', z.object({ terminalId: id, stream: id, take: z.boolean() })),

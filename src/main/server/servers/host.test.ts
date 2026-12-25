@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ServersMethod, ServersParams, ServersPush, ServersState, StreamOpenAnswer } from '@shared/contract-servers'
 import { FakeServers, sampleServers, type FakeOptions } from '@shared/servers/fake'
 import { applyServers } from '@shared/servers/state'
@@ -65,7 +65,7 @@ async function side(env: string, o: FakeOptions, deps: Partial<ServersHostDeps>)
   closing.push(() => host.close(), () => net.stop(), () => door.close())
   return { ...out, host }
 }
-const caller = (o: Partial<ServersCaller> = {}): ServersCaller => ({ press: () => ({ via: 'window' }), wide: () => true, connection: {}, holder: { local: '1' }, push: () => {}, alive: () => true, ...o })
+const caller = (o: Partial<ServersCaller> = {}): ServersCaller => ({ press: () => ({ via: 'window' }), wide: () => true, connection: {}, holder: { local: '1' }, isAt: (env) => env === MAC && JSON.stringify(o.holder ?? {}).includes('mac-window'), push: () => {}, alive: () => true, ...o })
 const me = <M extends ServersMethod>(s: Side, method: M, params: ServersParams<M>): Promise<any> => s.host.call(method, params, caller())
 
 beforeEach(async () => {
@@ -564,5 +564,127 @@ describe('a sign-in that waits for him', () => {
     await until(() => box.host.state().live.find((l) => l.serverId === id)?.asks)
     await me(box, 'servers.signIn.answer', { serverId: id, ask: 'ask_9', secret: null })
     await until(() => box.host.state().live.find((l) => l.serverId === id)?.error?.code === 'not-answered')
+  })
+})
+
+describe('a terminal straight from the Mac, read as an attacker', () => {
+  const openMac = async (): Promise<string> => {
+    const id = (await me(box, 'servers.terminal.open', { serverId: await onMac('free'), cols: 80, rows: 24 })).id as string
+    await until(() => box.host.state().terminals.some((t) => t.id === id))
+    return id
+  }
+  const ask = (id: string, near: string, o: Partial<ServersCaller> = {}): Promise<StreamOpenAnswer> => box.host.call('servers.terminal.attach', { terminalId: id, drive: true, near }, caller({ holder: { keyId: 'mac-window' }, ...o })) as Promise<StreamOpenAnswer>
+  const live = async (port: number, a: Pick<StreamOpenAnswer, 'stream' | 'ticket'>): Promise<Window> => {
+    const w = new Window(port, a)
+    await until(() => w.frames.length > 1)
+    return w
+  }
+
+  /** What revoking a key does to its computer: its streams and its link here close, and the Mac hears that its link did. */
+  const revoke = (keyId: string): void => {
+    for (const fn of box.net.auth.listeners) fn(keyId)
+    if (keyId !== 'mac-window') return
+    linked = false
+    box.host.farDown(MAC)
+    mac.host.homeDown(HOME)
+  }
+
+  it('a phone that says it runs on the Mac is given no stream there', async () => {
+    const a = await ask(await openMac(), MAC, { holder: { keyId: 'phone' } })
+    expect(a.near).toBeUndefined()
+  })
+
+  it('a revoked key ends a terminal that came through home', async () => {
+    const w = await live(box.net.port, await ask(await openMac(), HOME))
+    revoke('mac-window')
+    await until(() => w.closed !== null)
+  })
+  it('a revoked key ends a terminal that came straight', async () => {
+    const id = await openMac()
+    const w = await live(mac.net.port, (await ask(id, MAC)).near!)
+    revoke('mac-window')
+    await until(() => w.closed !== null)
+    expect(w.closed).toBe(STREAM_CLOSE.away)
+  })
+  it('one not taken yet ends with that key too', async () => {
+    const a = await ask(await openMac(), MAC)
+    revoke('mac-window')
+    const w = new Window(mac.net.port, a.near!)
+    await until(() => w.refused !== null)
+  })
+
+  it('a ticket goes with the socket that asked for it', async () => {
+    const connection = {}
+    const id = await openMac()
+    const a = await ask(id, MAC, { connection })
+    box.host.dropConnection(connection)
+    await new Promise((r) => setTimeout(r, 50))
+    const w = new Window(mac.net.port, a.near!)
+    await until(() => w.refused !== null)
+    expect(w.frames).toEqual([])
+    // one that was taken goes on, as one through home does
+    const other = {}
+    const b = await ask(id, MAC, { connection: other })
+    const x = await live(mac.net.port, b.near!)
+    box.host.dropConnection(other)
+    x.type('echo still\r')
+    await until(() => x.text.includes('\r\nstill'))
+  })
+
+  it('one nobody comes for is forgotten', async () => {
+    const id = await openMac()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      for (let i = 0; i < 20; i++) await ask(id, MAC)
+      await vi.advanceTimersByTimeAsync(60_000)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect((mac.host as unknown as { grants: Map<string, unknown> }).grants.size).toBe(0)
+  })
+
+  it('ends with the link to home, and comes back when that does', async () => {
+    const id = await openMac()
+    const w = await live(mac.net.port, (await ask(id, MAC)).near!)
+    linked = false
+    box.host.farDown(MAC)
+    // another of its links is no matter
+    mac.host.homeDown('env_other')
+    w.type('echo on\r')
+    await until(() => w.text.includes('\r\non'))
+    mac.host.homeDown(HOME)
+    await until(() => w.closed !== null)
+    await expect(ask(id, MAC)).rejects.toMatchObject({ code: 'unreachable' })
+    await expect(mac.host.call('servers.terminal.attach', { terminalId: id, near: MAC }, caller())).rejects.toMatchObject({ code: 'not-set-up' })
+    linked = true
+    box.host.farUp(MAC)
+    await until(() => box.host.state().terminals.some((t) => t.id === id))
+    const again = await live(mac.net.port, (await ask(id, MAC)).near!)
+    expect(again.text).toContain('\r\non')
+  })
+  it('Off, Take over, Hand back and its line to the thread', async () => {
+    const server = await onMac('free')
+    const opened = await box.host.agent('t1', 'servers.terminal.open', { serverId: server, cols: 80, rows: 24 }) as { done: { id: string } }
+    const id = opened.done.id
+    await until(() => box.host.state().terminals.some((t) => t.id === id))
+    const a = await ask(id, MAC)
+    const w = await live(mac.net.port, a.near!)
+    expect(a.drive).toBe(false)
+    w.type('echo watcher\r')
+    await new Promise((r) => setTimeout(r, 200))
+    await me(box, 'servers.terminal.drive', { terminalId: id, stream: a.stream, take: true })
+    await expect(box.host.agent('t1', 'servers.terminal.type', { terminalId: id, text: 'x' })).rejects.toMatchObject({ code: 'someone-drives' })
+    w.type('echo mine\r')
+    await until(() => w.text.includes('\r\nmine'))
+    expect(w.text).not.toContain('watcher')
+    await until(() => box.host.state().terminals.find((t) => t.id === id)?.driver?.who === 'owner')
+    await me(box, 'servers.terminal.drive', { terminalId: id, stream: a.stream, take: false })
+    await until(() => box.woke.length)
+    await box.host.agent('t1', 'servers.terminal.type', { terminalId: id, text: 'y' })
+    await me(box, 'servers.access.set', { of: { at: 'server', id: server }, access: 'off' })
+    await until(() => mac.fake.state().servers.find((s) => s.id === server)?.access === 'off')
+    await expect(box.host.agent('t1', 'servers.terminal.type', { terminalId: id, text: 'z' })).rejects.toMatchObject({ code: 'agents-off' })
+    // a thread is given no stream, whatever it says of itself
+    await expect(box.host.agent('t1', 'servers.terminal.attach', { terminalId: id, near: MAC })).rejects.toMatchObject({ code: 'his-press' })
   })
 })

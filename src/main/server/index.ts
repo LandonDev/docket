@@ -1323,6 +1323,7 @@ export async function startServer(
   givenHost.managed = fenced
   /** Look at a master's run plan again, or at every one with threads on other computers (set where the plans are made). */
   let runPlansMoved: ((masterId?: string) => void) | null = null
+  let serversHere: ServersHost | null = null
   const peers = new Peers(
     { store, environmentId },
     {
@@ -1333,6 +1334,7 @@ export async function startServer(
         relayServer.linkDown(id)
         macBridge.linkDown(id)
         macPorts.linkDown(id)
+        serversHere?.homeDown(id)
         if (given?.isBox(id)) portSource?.linkDown()
         keepAwake.peerDown(id)
         mastersWatchRef?.hostsMoved()
@@ -3646,6 +3648,8 @@ export async function startServer(
       )
   })
   serverWebs = serversHost.webs
+  serversHere = serversHost
+  peers.onRemoved((id) => serversHost.homeDown(id))
   setServerTools({ host: serversHost, env: environmentId })
   peerCalls.onRegister((id) => serversHost.farUp(id))
   peerCalls.onDrop((id) => serversHost.farDown(id))
@@ -7176,6 +7180,7 @@ export async function startServer(
           wide: () => ownerReader(principal),
           connection: previewConnection,
           holder: principal.kind === 'remote' ? { keyId: principal.keyId } : { local: String(connection) },
+          isAt: (env) => principal.kind === 'remote' && peerCalls.registrantOf(env) === principal.keyId,
           push: sendFrame,
           alive: () => !socketClosed
         }))

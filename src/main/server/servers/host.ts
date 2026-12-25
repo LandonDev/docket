@@ -21,7 +21,7 @@ import { FAR_CALL_MS, FAR_ROWS_MS, FarParamsSchema, farThread, threadPlace, type
 import { accessFor, accessOf, hopsOf, needsHisPress, touched } from '@shared/servers/rules'
 import type { ServerStream, ServiceAnswer, ServicePush, ServiceStreamAsk, StreamGrant } from '@shared/servers/service'
 import { applyServers } from '@shared/servers/state'
-import type { StreamKind } from '@shared/servers/wire'
+import { STREAM_TICKET_MS, type StreamKind } from '@shared/servers/wire'
 import { useOf, type ServerUse } from '@shared/servers/used'
 import { asServersError, serversWords, ServersError, serversErrorOf } from '@shared/servers/words'
 import type { Press } from '../hisPress'
@@ -57,6 +57,8 @@ export interface ServersCaller {
   connection: object
   /** its streams' tickets are this desktop's own socket's, or a key's (remote/auth.ts `StreamHolder`) */
   holder: { keyId: string } | { local: string }
+  /** whether it holds the key that computer registered its own link with: a window on it, by what this host knows */
+  isAt?(env: string): boolean
   push(push: ServersPush): void
   alive(): boolean
 }
@@ -102,7 +104,7 @@ export interface ServersHostDeps {
     used?(sessionId: string, uses: ServerUse[], nameOf: (id: string) => Promise<string>): void
   }
   /** the sockets of this host's streams, to a window and to another computer (streams.ts) */
-  streams: Pick<ServerStreams, 'offer' | 'expect' | 'dial'>
+  streams: Pick<ServerStreams, 'offer' | 'expect' | 'dial' | 'drop' | 'end'>
   /** the ports it opens on the computers linked to it; null: on this one alone */
   ports?: WebPorts | null
   /** throws a plain error for a real path this copy may not touch */
@@ -114,6 +116,8 @@ export interface ServersHostDeps {
 const FIRST_MS = 3_000
 /** How long an open waits for the computer it is opened on to say its port. */
 const SEAT_MS = 5_000
+/** Holds the streams this computer gave its own window on home's word (`near`). */
+const NEAR = 'servers:near'
 /** Lines for threads of a computer that is away, kept for its next link. */
 const OWED_MAX = 200
 
@@ -145,6 +149,8 @@ export class ServersHost {
   /** where its open web apps answer */
   readonly webs: WebDoors
   private readonly grants = new Map<string, { grant: StreamGrant; connection: object }>()
+  /** streams another computer gave its own window for a socket here, while their tickets last */
+  private readonly near = new Map<object, Set<{ env: string; stream: string }>>()
   private readonly owed = new Map<string, { sessionId: string; line: string }[]>()
   /** settled pushes home has yet to hear, on a computer that is not it */
   private unsaid: ServicePush[] = []
@@ -462,25 +468,41 @@ export class ServersHost {
   private give(open: StreamOpenAnswer, { holder, connection }: Pick<ServersCaller, 'holder' | 'connection'>): StreamOpenAnswer {
     const { stream, ticket, kind } = open
     this.grants.set(stream, { grant: { stream, ticket, kind }, connection })
-    return this.deps.streams.offer({ ...open, on: null }, holder, () => this.joinStream(stream))
+    return this.deps.streams.offer({ ...open, on: null }, holder, () => this.joinStream(stream), () => this.grants.delete(stream))
   }
   /**
    * One that another computer reaches: it dials here with the stream, and the window has it through this host. A window
    * on that very computer gets it there: his press was proved here all the same, and the ticket that computer makes for
-   * it opens nothing but its own loopback socket, once.
+   * it opens nothing but its own loopback socket, once. Which computer it is on this host knows by its key. Such a
+   * stream ends with that computer's link here (`homeDown`), so a key he takes back ends it as it ends the others.
    */
   private async attachFar(env: string, params: ServersParams<'servers.terminal.attach'>, by: ServerActor, caller: ServersCaller): Promise<StreamOpenAnswer> {
     let answer!: StreamOpenAnswer
     const leg = await this.farLeg(env, 'terminal', async (up) => {
-      const a = (await this.askFar(env, { op: 'call', call: { method: 'servers.terminal.attach', params, by }, up, ...(params.near === env ? { near: true } : {}) }, FAR_CALL_MS)) as ServiceAnswer<'servers.terminal.attach'>
+      const a = (await this.askFar(env, { op: 'call', call: { method: 'servers.terminal.attach', params, by }, up, ...(params.near === env && caller.isAt?.(env) ? { near: true } : {}) }, FAR_CALL_MS)) as ServiceAnswer<'servers.terminal.attach'>
       if (!('done' in a)) throw new ServersError('failed')
       answer = a.done
     })
     if (answer.near) {
       leg.drop()
+      this.tickets(caller, { env, stream: answer.near.stream })
       return { ...answer, on: env }
     }
     return this.deps.streams.offer({ ...answer, on: env }, caller.holder, () => leg.stream, leg.drop)
+  }
+
+  /** A ticket another computer made goes with the socket that asked for it, as one of this host's does. */
+  private tickets({ connection, alive }: ServersCaller, given: { env: string; stream: string }): void {
+    if (!alive()) return this.dropNear([given])
+    const all = this.near.get(connection) ?? new Set()
+    this.near.set(connection, all.add(given))
+    setTimeout(() => {
+      all.delete(given)
+      if (!all.size && this.near.get(connection) === all) this.near.delete(connection)
+    }, STREAM_TICKET_MS).unref()
+  }
+  private dropNear(all: Iterable<{ env: string; stream: string }>): void {
+    for (const { env, stream } of all) void this.askFar(env, { op: 'drop', streams: [stream] }, FAR_ROWS_MS).catch(() => undefined)
   }
 
   /**
@@ -544,6 +566,8 @@ export class ServersHost {
   dropConnection(connection: object): void {
     this.watchers.delete(connection)
     for (const [stream, held] of this.grants) if (held.connection === connection) this.grants.delete(stream)
+    this.dropNear(this.near.get(connection) ?? [])
+    this.near.delete(connection)
   }
 
   // ── a thread ────────────────────────────────────────────────────────────
@@ -891,6 +915,9 @@ export class ServersHost {
         this.homeOffers = args.offers ?? 'none'
         if (this.sayOffer()) this.sayOffers()
         return null
+      case 'drop':
+        for (const stream of args.streams) this.deps.streams.drop(stream)
+        return null
       case 'tell':
         this.deps.threads.wake(args.sessionId, args.line)
         return null
@@ -923,7 +950,7 @@ export class ServersHost {
         if (asked.method !== 'servers.terminal.attach') return answer
         const terminal = answer as ServiceAnswer<'servers.terminal.attach'>
         if (!args.near || !('done' in terminal)) return this.sendTerminal(terminal, args.up)
-        const { stream, ticket } = this.give(terminal.done, { holder: { local: 'servers:near' }, connection: this })
+        const { stream, ticket } = this.give(terminal.done, { holder: { local: NEAR }, connection: this })
         return { done: { ...terminal.done, ticket: '', near: { stream, ticket } } }
       }
     }
@@ -957,6 +984,12 @@ export class ServersHost {
     const request = this.deps.home()?.request
     if (!request) return
     for (const push of this.unsaid.splice(0)) void request('peer.servers', { op: 'said', push }).catch(() => (this.unsaid = [...this.unsaid, push].slice(-OWED_MAX)))
+  }
+  /** Its link to a host is down, for good or for now: what it gave its window on home's word goes with home's. */
+  homeDown(env: string): void {
+    // a home that was removed from the list is no one's any more
+    const home = this.deps.home()
+    if (!home || home.env === env) this.deps.streams.end(NEAR)
   }
   /** Its link to home is up again. */
   homeUp(): void {

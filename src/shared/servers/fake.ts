@@ -692,7 +692,7 @@ export class FakeServers implements ServersService {
     },
     'servers.terminal.attach': ({ terminalId, drive }) => {
       const t = this.openTerminal(terminalId)
-      const mine = !!drive && !t.driver
+      const mine = !!drive && (!t.driver || (t.driver.who === 'owner' && !this.shell(terminalId).viewers.has(t.driver.stream)))
       const g = this.grant('terminal', (stream) => this.watch(terminalId, stream))
       if (mine) this.change<ServerTerminal>('terminals', terminalId, { driver: { who: 'owner', stream: g.stream } })
       return { ...g, drive: mine, on: null }

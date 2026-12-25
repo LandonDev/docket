@@ -381,8 +381,9 @@ export class Terminals {
   }
 
   /** Whether the keyboard may be given to a window that only asks for it: nobody's, or that of a window that went. */
+  /** One he asked for that has not come yet holds nothing against his next: its road may not have opened. */
   private free(live: Live, d: TerminalDriver | null): boolean {
-    return !d || (d.who === 'owner' && !live.viewers.has(d.stream) && !live.coming.has(d.stream))
+    return !d || (d.who === 'owner' && !live.viewers.has(d.stream))
   }
   private stopGrace(live: Live): void {
     if (live.grace) clearTimeout(live.grace)

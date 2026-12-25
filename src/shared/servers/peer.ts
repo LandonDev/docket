@@ -24,6 +24,8 @@ export const FarArgsSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('state') }),
   /** → ServiceAnswer: one call, judged again there. `by` is home's word on who asked, as a relayed press is the box's. `up` goes with one whose answer is a stream; `near`: the window that asked runs on that computer, and is given the stream there */
   z.object({ op: z.literal('call'), call: z.object({ method: z.enum(SERVERS_METHODS as [ServersMethod, ...ServersMethod[]]), params: z.unknown(), by: ServerActorSchema }), up: UpStreamSchema.optional(), near: z.boolean().optional() }),
+  /** → null: these streams, given `near`, are let go where nobody took them yet: the window that asked is gone */
+  z.object({ op: z.literal('drop'), streams: z.array(z.string().min(1).max(64)).max(200) }),
   /** → null: a copy between a server and a file of that computer. It dials home (`up`) and pipes the file there. `by` is who began the copy */
   z.object({ op: z.literal('file'), ask: FileAskSchema, by: ServerActorSchema, up: UpStreamSchema }),
   /** → null: one connection of a web app its service reaches. It dials home (`up`) with it */

@@ -97,10 +97,13 @@ describe("a window's terminal on a server", () => {
     last().drop();
     await settle();
     expect(asked).toEqual(["env_mac", "env_mac"]);
+    s.close();
+    await settle(31_000);
     nearTicket = () => "spent";
     const t = open();
     await settle();
-    expect(t.read()).toMatchObject({ status: { at: "live" } });
+    // the stream that never came holds the keyboard against nobody
+    expect(t.read()).toMatchObject({ status: { at: "live" }, mine: true });
     expect(urls.at(-1)).toMatch(/^wss:\/\/home\.example\/server-stream\//);
     expect(asked.slice(2)).toEqual(["env_mac", undefined]);
   });
