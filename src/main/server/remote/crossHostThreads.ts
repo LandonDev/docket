@@ -99,7 +99,7 @@ import {
   todoProgress,
   toolLinesOf,
   turnTail,
-  turnText,
+  turnWords,
   waitForSettled,
   worktreeFor
 } from '../orchestration'
@@ -120,6 +120,7 @@ import { LINE_PREFIX, type KeptLine } from '../fleet/keptJobs'
 import { writerNeedsPress, workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, checkLinked, opensNow, readAnswer, readRefusal, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, wireJobOf, type Reach, type Reader } from '../work/scope'
 import { briefAllowed, jobLaterWords, LOST_JOB, noJobWords, taskChip, notItsProjectWords, notLinkedWords, unaskedWords, whyOf, type LinkSide } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
+import { CHECK_WORDS_MAX, cutWords, REPORT_WORDS_MAX } from '../replyCut'
 
 /**
  * The serving side of threads started from another host (docs/box.md
@@ -161,7 +162,7 @@ import { completedTurn } from '../masterNews'
  *    joins no batch on another host.
  */
 
-/** What a settle's reply carries at most (CrossHostSettledSchema): the reply's tail, then a prototype's looks. */
+/** What a settle's reply carries at most (CrossHostSettledSchema): the reply's words, then a prototype's looks. */
 const SETTLE_REPLY_MAX = 2_000
 export const OWNER_PREFIX = 'crossHost.owner.'
 export const STARTED_PREFIX = 'crossHost.started.'
@@ -2281,13 +2282,13 @@ export class CrossHostThreads {
     const tasks = meta.tasks !== undefined ? meta.tasks : todoProgress(rows)
     const known = { ...this.stateOf(meta), tasks, ...(settleSeq !== undefined ? { settleSeq } : {}) }
     if (reach === 'state') return { ...known, currentTurn: { toolCalls: [], lastText: '' }, pending: pending && { kind: pending.kind, requestId: pending.requestId } }
-    const finals = turnText(turn)
+    const finals = turnWords(turn)
     const deltas = turn
       .filter((r) => r.event.type === 'assistant-text' && r.event.delta && !('parentCallId' in r.event && r.event.parentCallId))
       .map((r) => (r.event as { text: string }).text)
       .join('')
     const looks = unsettled(meta.status) ? '' : (this.deps.settleLines?.(meta) ?? '')
-    const text = `${(finals || deltas).slice(-2000)}${looks}`.slice(-2000)
+    const text = `${cutWords(finals.length ? finals : [deltas], Math.max(500, CHECK_WORDS_MAX - looks.length))}${looks}`
     return { ...known, currentTurn: { toolCalls: toolLinesOf(turn), lastText: reach === 'words' ? text : withMaterial(materialLineOf(reach.job), text) }, pending }
   }
 
@@ -2303,7 +2304,7 @@ export class CrossHostThreads {
     const reach = reached ?? 'words'
     const pending = meta.status === 'waiting' ? pendingShape(turn) : null
     const looks = reached !== undefined && settled ? (this.deps.settleLines?.(meta) ?? '') : ''
-    const reply = `${turnText(turn).slice(-CROSS_HOST_REPLY_MAX)}${looks}`.slice(-CROSS_HOST_REPLY_MAX)
+    const reply = `${cutWords(turnWords(turn), Math.max(500, CROSS_HOST_REPLY_MAX - looks.length))}${looks}`
     return {
       sessionId: meta.id,
       status: meta.status,
@@ -2529,7 +2530,8 @@ export class CrossHostThreads {
   private async reportSettle(owner: string, meta: SessionMeta, gaveUp?: CrossHostSettled['gaveUp']): Promise<'told' | 'never' | 'later'> {
     // When the state it reports was read: the owner drops it if it holds a newer read.
     const at = Date.now()
-    const report = this.report(meta, true)
+    const rows = this.tailNow(meta, true)
+    const report = this.report(meta, true, undefined, rows)
     // What its threads said goes first, so the settle never wakes a master ahead of the lines it should read with it.
     if (this.unsaid.get(owner)?.length) await this.flushSaid(owner)
     // What the push carries is chosen by its recipient's fence, on the owner (its record's `fenced`, `wordsReach`): a
@@ -2549,7 +2551,7 @@ export class CrossHostThreads {
         status: meta.status,
         open: this.opens(meta),
         // A prototype names the looks it shows, as a local one's settle does: the master has them without opening it.
-        reply: statusOnly ? '' : `${report.reply.slice(-600)}${this.deps.settleLines?.(meta) ?? ''}`.slice(0, SETTLE_REPLY_MAX),
+        reply: statusOnly ? '' : `${cutWords(turnWords(latestTurnRows(rows)), REPORT_WORDS_MAX)}${this.deps.settleLines?.(meta) ?? ''}`.slice(0, SETTLE_REPLY_MAX),
         pending: statusOnly && report.pending ? { kind: report.pending.kind, requestId: report.pending.requestId } : report.pending,
         completedTurn: completedTurn(this.deps.registry, meta),
         at,

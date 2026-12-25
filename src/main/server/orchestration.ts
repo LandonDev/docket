@@ -6,6 +6,7 @@ import { gaveUpReport } from '@shared/limitResume'
 import { isFenced, isTrial, ownModelHelpers, trialSpawn } from './modelTests/fence'
 import { callHold, HELD_LONG } from './callHold'
 import { deliverAsPerson, queuedNote } from './deliver'
+import { CHECK_WORDS_MAX, cutWords, REPORT_WORDS_MAX, WAIT_WORDS_MAX } from './replyCut'
 import { execFileBudgeted as execFileP } from './spawnBudget'
 import { notesMechanicsFor, STEER_MECHANICS } from './notesPrompts'
 import { awayMechanics, BATCH_REPORT, QUIET_BATCH, QUIET_REPORT } from './awayPrompts'
@@ -319,8 +320,8 @@ export function latestTurnRows(rows: EventRow[]): EventRow[] {
   return rows
 }
 
-/** Final assistant text of the given rows (deltas and subagent lanes excluded). */
-export const turnText = (rows: EventRow[]): string =>
+/** The assistant's messages in the given rows, in order (deltas and subagent lanes excluded). */
+export const turnWords = (rows: EventRow[]): string[] =>
   rows
     .filter(
       (r) =>
@@ -329,7 +330,9 @@ export const turnText = (rows: EventRow[]): string =>
         !('parentCallId' in r.event && r.event.parentCallId)
     )
     .map((r) => (r.event as { text: string }).text)
-    .join('\n')
+
+/** The same as one text. */
+export const turnText = (rows: EventRow[]): string => turnWords(rows).join('\n')
 
 /** The input keys a tool line names: a path first, else a value. */
 export const TOOL_PATH_KEYS = ['file_path', 'path', 'notebook_path'] as const
@@ -741,7 +744,7 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, o
   if (reg.resumesItself?.(child.id) && !noRoom) return
   const turn = latestTurnRows(turnTail(reg, child.id))
   const pending = child.status === 'waiting' ? pendingOf(turn) : null
-  const tail = turnText(turn).slice(-600)
+  const tail = cutWords(turnWords(turn), REPORT_WORDS_MAX, child.id)
   const asked = pending?.kind === 'question' ? questionLines(pending.questions) : ''
   const question = asked ? `\n${asked}` : ''
   // A turn that ended in a failure says so: the reply's tail alone reads as a finished turn.
@@ -959,7 +962,7 @@ const settledReport = async (parent: SessionMeta, id: string, meta: SessionMeta)
     agentId: id,
     status: meta.status,
     // Its state alone: no reply, and why, never "(no reply yet)", which would keep the reader waiting for one (A R10-O2).
-    reply: reached === 'state' ? '' : underReach(reached, turnText(turn).slice(-8000)) || '(no reply yet)',
+    reply: reached === 'state' ? '' : underReach(reached, cutWords(turnWords(turn), WAIT_WORDS_MAX, id)) || '(no reply yet)',
     ...(reached === 'state' ? { withheld: REACH_WITHHELD } : {}),
     ...(pending ? { pending: reached === 'state' ? { kind: pending.kind, requestId: pending.requestId } : pending } : {}),
     // Its state alone names nothing of its work: no task's label (A R7-S3).
@@ -1513,7 +1516,7 @@ async function checkAgent(parent: SessionMeta, agentId: string): Promise<string>
   const turn = latestTurnRows(rows)
   // Mid-turn, streamed deltas are all there is — fold them per block
   // so lastText shows what the agent is saying right now.
-  const finals = turnText(turn)
+  const finals = turnWords(turn)
   const deltas = turn
     .filter(
       (r) =>
@@ -1535,7 +1538,7 @@ async function checkAgent(parent: SessionMeta, agentId: string): Promise<string>
     idleForSeconds: idleSeconds(agentId),
     currentTurn: {
       toolCalls: reached === 'state' ? [] : toolLinesOf(turn),
-      lastText: underReach(reached, (finals || deltas).slice(-2000))
+      lastText: underReach(reached, cutWords(finals.length ? finals : [deltas], CHECK_WORDS_MAX, agentId))
     },
     pending: reached === 'state' ? pending && { kind: pending.kind, requestId: pending.requestId } : pending,
     // The registry's own fold of the whole log, null when this pass has no list: a fold of the rows read would not
