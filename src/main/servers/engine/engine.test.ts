@@ -1,5 +1,7 @@
 import { statSync } from 'node:fs'
+import type { AddressInfo, Socket } from 'node:net'
 import { DatabaseSync } from 'node:sqlite'
+import { Server as SshServer, utils } from 'ssh2'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { SERVERS_ANSWERS, type Server, type ServerRun } from '@shared/contract-servers'
 import { engineRig, HIM, thread, until, type EngineRig } from '../../../../scripts/lib/serversEngineRig'
@@ -266,6 +268,29 @@ describe.skipIf(!hasSshd)('commands on a real server', () => {
     await until(() => r.state().servers[0].facts?.tar)
     // one connection for all of it
     expect((await r.call('servers.record', {})).rows.filter((x) => x.act === 'connect')).toHaveLength(1)
+  }, 60_000)
+
+  it('that are over in the very packet that opens their channel still say their exit code', async () => {
+    const pair = utils.generateKeyPairSync('ed25519')
+    const server = new SshServer({ hostKeys: [pair.private] }, (client) => {
+      client.on('error', () => {})
+      client.on('authentication', (ctx) => ctx.accept())
+      client.on('session', (accept) =>
+        accept().on('exec', (open) => {
+          const sock = (client as unknown as { _sock: Socket })._sock
+          sock.cork()
+          const ch = open()
+          ch.exit(3)
+          ch.end()
+          setImmediate(() => sock.uncork())
+        })
+      )
+    })
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+    keep({ stop: async () => server.close() })
+    const r = rig()
+    const a = await r.add('web', { port: (server.address() as AddressInfo).port, user: 'me', userKey: pair.private })
+    expect((await run(r, a.id, 'exit 3')).row).toMatchObject({ exit: 3, error: null })
   }, 60_000)
 
   it('answer a watcher as they print, stop when told, and end at their time limit', async () => {

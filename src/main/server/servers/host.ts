@@ -16,7 +16,7 @@ import {
   type StreamOpenAnswer
 } from '@shared/contract-servers'
 import { FAR_CALL_MS, FAR_ROWS_MS, FarParamsSchema, farThread, threadPlace, type FarArgs, type ServerOffer, type UpStream } from '@shared/servers/peer'
-import { accessOf, needsHisPress } from '@shared/servers/rules'
+import { accessFor, accessOf, needsHisPress } from '@shared/servers/rules'
 import type { ServerStream, ServiceAnswer, ServicePush, ServiceStreamAsk, StreamGrant } from '@shared/servers/service'
 import { applyServers } from '@shared/servers/state'
 import type { StreamKind } from '@shared/servers/wire'
@@ -141,7 +141,7 @@ export class ServersHost {
   /** what home said this computer's threads are listed */
   private homeOffers: ServerOffer = 'none'
   private offered: ServerOffer = 'none'
-  private readonly offerFns = new Set<(offer: ServerOffer) => void>()
+  private readonly offerFns = new Set<() => void>()
   private dirty = new Set<ListName | 'service'>()
   private flushing = false
   private shut = false
@@ -183,7 +183,20 @@ export class ServersHost {
     return { rev: this.rev, service: this.service(), ...this.lists }
   }
 
-  /** What a thread of this computer is listed now (tools.ts). */
+  /** What one thread here is listed now (tools.ts): a server kept to other jobs is none of its own. */
+  offersTo(sessionId: string): ServerOffer {
+    const { root, barred, jobs } = this.deps.threads
+    if (barred(sessionId)) return 'none'
+    const all = this.offers()
+    if (all !== 'all' || this.deps.home()) return all
+    const by: ServerActor = { who: 'agent', sessionId, jobs: jobs?.(root(sessionId) ?? sessionId) ?? [] }
+    return this.lists.servers.some((s) => accessFor(by, s, this.lists.groups) !== 'off') ? 'all' : 'none'
+  }
+  /** A thread's work wants him: one notice, as an act that waits rings. */
+  raise(sessionId: string, line: string): void {
+    this.deps.threads.raise(sessionId, line)
+  }
+  /** What the threads of this computer are listed, as far as it can say for all of them. */
   offers(): ServerOffer {
     if (this.deps.home()) return this.homeOffers
     if (!this.link.possible()) return 'none'
@@ -196,17 +209,19 @@ export class ServersHost {
   offersSoon(): boolean {
     return !this.deps.home() && !this.link.now() && this.link.known()
   }
-  /** Told at each change of it, so a thread that runs is listed the tools as the first server comes. */
-  onOffers(fn: (offer: ServerOffer) => void): () => void {
+  /** Told where it may have changed, so a thread that runs is listed the tools as the first server comes. */
+  onOffers(fn: () => void): () => void {
     this.offerFns.add(fn)
     return () => void this.offerFns.delete(fn)
   }
+  private sayOffers(): void {
+    for (const fn of [...this.offerFns]) fn()
+  }
   private sayOffer(): boolean {
     const now = this.offers()
-    if (now === this.offered) return false
+    const moved = now !== this.offered
     this.offered = now
-    for (const fn of [...this.offerFns]) fn(now)
-    return true
+    return moved
   }
 
   private touch(...names: (ListName | 'service')[]): void {
@@ -241,6 +256,8 @@ export class ServersHost {
     this.rev++
     for (const w of this.watchers.values()) if (w.alive()) w.push({ push: 'servers', rev: this.rev, change })
     const moved = this.sayOffer()
+    // the jobs a server is kept to are its rows' too
+    if (moved || change.servers || change.groups) this.sayOffers()
     if (change.waits || moved) this.tellAsks()
     if (change.servers) this.syncFar()
     this.link.look()
@@ -682,7 +699,7 @@ export class ServersHost {
       case 'asks':
         this.asks.set(args.asks as Ask[])
         this.homeOffers = args.offers ?? 'none'
-        this.sayOffer()
+        if (this.sayOffer()) this.sayOffers()
         return null
       case 'tell':
         this.deps.threads.wake(args.sessionId, args.line)

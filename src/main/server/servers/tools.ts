@@ -1,11 +1,16 @@
-import type { SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
+import { z } from 'zod'
 import type { SessionMeta } from '@shared/events'
-import { serversWords } from '@shared/servers/words'
+import type { ServerOffer } from '@shared/servers/peer'
+import { asServersError } from '@shared/servers/words'
+import type { McpServerLike } from '../addons/exposure'
+import type { ServersHost } from './host'
+import { ServerToolCalls, type ToolAnswer } from './toolCalls'
+import { isServerTool, SERVER_DESCRIPTIONS, SERVER_SHAPES, SERVER_TOOL_NAMES, serversLine, type ServerToolArgs, type ServerToolName } from './toolShapes'
 
 /**
  * The server tools of a thread (docs/agents/servers.md "10. Agent tools"), on Claude's `app` server and through the
- * bridge of every other harness. Both mounts are in place and list nothing until the tools are built, so no thread
- * pays for them.
+ * bridge of every other harness: one table of names, words and shapes (toolShapes.ts), one body for each (toolCalls.ts).
+ * A thread that may use no server is listed none of them.
  */
 
 /** A tool as the bridge lists it. */
@@ -14,20 +19,108 @@ export interface ServerToolListing {
   description: string
   inputSchema: Record<string, unknown>
 }
+export interface ServerTools {
+  host: Pick<ServersHost, 'agent' | 'offersTo' | 'offersSoon' | 'onOffers' | 'raise'>
+  /** this computer */
+  env: string
+}
 
-/** Claude's, on the thread's `app` server. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function serverTools(_session: SessionMeta): SdkMcpToolDefinition<any>[] {
-  return []
+let at: (ServerTools & { calls: ServerToolCalls }) | null = null
+/** Set once, as the host starts (index.ts). */
+export function setServerTools(next: ServerTools | null): void {
+  at = next && { ...next, calls: new ServerToolCalls({ env: next.env, agent: (id, method, params) => next.host.agent(id, method, params), raise: (id, line) => next.host.raise(id, line) }) }
+}
+
+type Row = Pick<SessionMeta, 'id'> & Partial<Pick<SessionMeta, 'agentType'>>
+/** A reviewer reads code: it works on no server. */
+const offerFor = (session: Row): ServerOffer => (at && session.agentType !== 'reviewer' ? at.host.offersTo(session.id) : 'none')
+
+/** With no server yet a thread that has tool search is listed the one tool that adds the first; no other pays a word for it. */
+const LISTED: Record<ServerOffer, readonly ServerToolName[]> = { none: [], first: ['server_setup'], all: SERVER_TOOL_NAMES }
+
+const SEARCH_HINT = 'server ssh sftp: his external machines, run commands, files, terminals, deploy, logs'
+const READS: ReadonlySet<ServerToolName> = new Set(['server_list', 'server_run_read'])
+
+/**
+ * Claude's, on the thread's running `app` server and behind its tool search: they come as the first server does and go
+ * when agents are shut out of every one. The answer ends that.
+ */
+export function followServerTools(session: Row & { cwd: string }, instance: McpServerLike, cwdOf: () => string = () => session.cwd): () => void {
+  if (!at) return () => {}
+  const listed = new Map<ServerToolName, { remove(): void }>()
+  const sync = (): void => {
+    const want = LISTED[offerFor(session)]
+    for (const [name, handle] of [...listed]) {
+      if (want.includes(name)) continue
+      listed.delete(name)
+      try {
+        handle.remove()
+      } catch {
+        // the server closed
+      }
+    }
+    for (const name of want) {
+      if (listed.has(name)) continue
+      const handle = instance.registerTool(
+        name,
+        {
+          description: SERVER_DESCRIPTIONS[name],
+          inputSchema: z.object(SERVER_SHAPES[name] as z.ZodRawShape),
+          annotations: { readOnlyHint: READS.has(name) },
+          _meta: { 'anthropic/alwaysLoad': false, 'anthropic/searchHint': SEARCH_HINT }
+        },
+        async (args) => {
+          const { text, isError } = await callServerTool({ ...session, cwd: cwdOf() }, name, args)
+          return { content: [{ type: 'text', text }], ...(isError ? { isError } : {}) }
+        }
+      )
+      listed.set(name, handle)
+    }
+  }
+  sync()
+  return at.host.onOffers(sync)
 }
 
 /** Whether the bridge of this thread asks for the list (`TEMP_CODE_SERVERS`), fixed at its spawn. */
-export const offersServerTools = (_session: SessionMeta): boolean => false
+export const offersServerTools = (session: Row): boolean => offerFor(session) === 'all' || (!!at?.host.offersSoon() && session.agentType !== 'reviewer')
 
-/** `app.serverTools` */
-export const bridgeServerTools = (_session: SessionMeta): { tools: ServerToolListing[] } => ({ tools: [] })
+/** What a thread that is listed the tools reads with its other mechanics; '' for every other. */
+export const serversLineFor = (session: Row, search: boolean): string => (offerFor(session) === 'all' ? serversLine(search) : '')
 
-/** `app.server`: one call of the thread its `appToken` proves. */
-export async function callServerTool(_session: SessionMeta, _tool: string, _args: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
-  return { text: serversWords('not-set-up'), isError: true }
+/** Left out of the bridge's list, where every thread pays for it on each request: the call itself holds a text to its length (`callServerTool`). */
+const spare = (key: string, value: unknown): unknown => (key === 'maxLength' || key === '$schema' || (key === 'maximum' && value === Number.MAX_SAFE_INTEGER) ? undefined : value)
+/** The list as the bridge has it, which its harness reads once. */
+export const serverToolList = (): ServerToolListing[] =>
+  SERVER_TOOL_NAMES.map((name) => ({
+    name,
+    description: SERVER_DESCRIPTIONS[name],
+    inputSchema: JSON.parse(JSON.stringify(z.toJSONSchema(z.object(SERVER_SHAPES[name] as z.ZodRawShape), { io: 'input' }), spare)) as Record<string, unknown>
+  }))
+
+const SOON_MS = 5_000
+/** `app.serverTools`: a service that is being found again after a restart of Docket is waited for a moment. */
+export async function bridgeServerTools(session: Row): Promise<{ tools: ServerToolListing[] }> {
+  for (const until = Date.now() + SOON_MS; at?.host.offersSoon() && Date.now() < until; ) await new Promise((r) => setTimeout(r, 100))
+  return { tools: offerFor(session) === 'all' ? serverToolList() : [] }
+}
+
+/** One call of a thread: Claude's, or `app.server` for the thread its `appToken` proves. */
+export async function callServerTool(session: Row & { cwd: string }, name: string, args: Record<string, unknown>): Promise<ToolAnswer> {
+  const refuse = (text: string): ToolAnswer => ({ text: `refused: ${text}`, isError: true })
+  if (!at || session.agentType === 'reviewer') return refuse('this thread may not use servers.')
+  if (!isServerTool(name)) return refuse(`no tool ${name}`)
+  const shape = SERVER_SHAPES[name] as z.ZodRawShape
+  const read = z.strictObject(shape).safeParse(args ?? {})
+  if (!read.success) {
+    const extra = read.error.issues.flatMap((i) => (i.code === 'unrecognized_keys' && !i.path.length ? i.keys : []))
+    return refuse(extra.length ? `${name} has no argument ${extra.join(', ')}. It takes ${Object.keys(shape).join(', ')}.` : read.error.issues.map((i) => `${i.path.join('.') || 'arguments'}: ${i.message}`).join('; '))
+  }
+  try {
+    return await at.calls.call({ id: session.id, cwd: session.cwd }, name, read.data as ServerToolArgs<typeof name>)
+  } catch (err) {
+    // a fault of ours: its words may hold what was sent
+    const known = asServersError(err)
+    console.error(`[servers] ${name}: ${known.code}`)
+    return { text: known.words, isError: true }
+  }
 }

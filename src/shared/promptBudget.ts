@@ -77,6 +77,15 @@ export const PROMPT_BUDGET = {
    */
   'bridge.browserTools': 6_000,
   /**
+   * The nine server tools (servers/toolShapes.ts), listed only to a thread that may use a server (docs/agents/servers.md
+   * "10. Agent tools"): behind tool search on Claude, on every request of a Codex, Muse or Antigravity thread.
+   * Measured 6,809 on 2026-12-25, then 6,192 with the lengths left out of the shapes, which the app checks itself.
+   */
+  'servers.tools': 6_656,
+  /** The line such a thread reads with its mechanics (202), and the guide it reads once, at its first call (1,337). */
+  'servers.line': 256,
+  'servers.guide': 1_536,
+  /**
    * The codex and Muse bridge's tools/list (scripts/app-mcp-bridge.mjs `listedTools`), each the widest of its variants
    * (linked workspace or not, prototype, reviewer): a thread's list, and with the Mac's and the add-ons' tools.
    * Lowered from 34,304 and 41,984 on 2026-12-07, when the batch's tools left every thread but a master's and a chat

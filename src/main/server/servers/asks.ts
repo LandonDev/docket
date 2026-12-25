@@ -32,12 +32,12 @@ export function outcomeLine(push: { wait: ServerWait; allowed: boolean; error: s
   if (!push.allowed) return `The owner refused ${what}. Do not ask for the same again; go on without it.`
   if (push.error !== null) return `The owner allowed ${what}, and it did not run to its end: ${plain(plainDetail(serversErrorOf(push.error)?.words ?? push.error), 200)}.`
   if (act === 'secret') return `The owner typed what ${what} asked for. Go on; you never see it.`
-  if (act === 'read') return `The owner allowed ${what}. Make the same read again now: it runs for the next 10 minutes.`
+  if (act === 'read') return `The owner allowed ${what}. Make the same call again now: the read runs for the next 10 minutes.`
   const each = push.result as RunsStarted | null
   if (act === 'run' && each?.set) return `The owner allowed ${what}. It started as ${plain(each.set, 64)}: server_run_read has what is there. ${WOKEN}`
   const r = (push.result ?? {}) as { id?: unknown; state?: unknown; exit?: unknown }
   const id = typeof r.id === 'string' ? ` as ${plain(r.id, 64)}` : ''
-  if (act === 'run') return `The owner allowed ${what}. ${r.state === 'running' ? `It runs${id}. ${WOKEN}` : `It ended${id}${typeof r.exit === 'number' ? ` with exit code ${r.exit}` : ''}.`}`
+  if (act === 'run') return `The owner allowed ${what}. ${r.state === 'running' ? `It runs${id}. ${WOKEN}` : `It ended${id}${typeof r.exit === 'number' ? ` with exit code ${r.exit}` : ''}.${typeof r.id === 'string' ? ` Its output: server_run_read ${plain(r.id, 64)}.` : ''}`}`
   return `The owner allowed ${what}. It is done${id}.`
 }
 

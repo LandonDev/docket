@@ -182,7 +182,7 @@ describe('an act that waits', () => {
     await me(box, 'servers.waits.decide', { waitId: w.waits.id, allow: true })
     await until(() => box.woke.length && !box.host.waitsFor('t1'))
     expect(box.woke).toHaveLength(1)
-    expect(box.woke[0]).toMatch(/^t1: The owner allowed "echo b hi \/b" on web-1 \(wait_\S+\)\. It ended as run_\S+ with exit code 0\.$/)
+    expect(box.woke[0]).toMatch(/^t1: The owner allowed "echo b hi \/b" on web-1 \(wait_\S+\)\. It ended as run_\S+ with exit code 0\. Its output: server_run_read run_\S+\.$/)
     const no = await box.host.agent('t1', 'servers.run', { serverId: 'server_a', command: 'reboot' })
     if (!('waits' in no)) throw new Error()
     await me(box, 'servers.waits.decide', { waitId: no.waits.id, allow: false })
@@ -446,6 +446,21 @@ describe('a terminal’s stream', () => {
     expect(got).toMatchObject({ type: 'data', offset: 0 })
     here.close()
     await expect(box.host.farLeg(MAC, 'file', () => Promise.reject(new Error('no')))).rejects.toThrow('no')
+  })
+
+  it('a thread is listed the tools while a server is open to it, on whichever computer it runs', async () => {
+    // the sample's: two on Ask or free, one Off
+    expect([box.host.offersTo('t1'), box.host.offersTo('barred1'), box.host.offersTo('jobbed')]).toEqual(['all', 'none', 'all'])
+    let told = 0
+    const end = box.host.onOffers(() => told++)
+    for (const s of box.host.state().servers) await me(box, 'servers.jobs.set', { of: { at: 'server', id: s.id }, jobs: ['job_a'] })
+    await until(() => box.host.offersTo('t1') === 'none')
+    expect(box.host.offersTo('jobbed')).toBe('all')
+    expect(told).toBeGreaterThan(0)
+    await until(() => mac.host.offersTo('t1') === 'all')
+    for (const s of box.host.state().servers) await me(box, 'servers.access.set', { of: { at: 'server', id: s.id }, access: 'off' })
+    await until(() => box.host.offersTo('jobbed') === 'none' && mac.host.offersTo('t1') === 'none')
+    end()
   })
 
   it('that he took from a thread and hands back is told to that thread in one line, wherever it runs', async () => {

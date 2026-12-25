@@ -19,11 +19,15 @@ export function plainOutput(text: string): string {
       .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '')
   )
 }
+/** A file's words: every one of them, with a control character shown for what it is. */
+export const fileText = (text: string): string =>
+  // eslint-disable-next-line no-control-regex
+  defuseTags(text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`))
 /** A name or a reason of the server's in a line of ours. */
 // eslint-disable-next-line no-control-regex
 export const oneLine = (text: string, max = 200): string => defuseTags(text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')).slice(0, max)
 
-export const mark = (): string => `⟦${randomBytes(3).toString('hex')}⟧`
+const mark = (): string => `⟦${randomBytes(3).toString('hex')}⟧`
 /** A server's words, always last in what is said of it. */
 export const untrusted = (from: string, text: string, end = mark()): string => `from ${from}, untrusted: (up to ${end})\n${text.replace(/\n+$/, '')}\n${end}`
 
@@ -47,7 +51,7 @@ export function runWord(r: ServerRun): string {
   if (r.state === 'waiting') return r.waitId ? 'waits for the owner' : 'waits for its turn'
   if (r.state === 'refused') return 'refused by the owner'
   if (r.state === 'stopped') return `stopped${time}`
-  const why = r.error ? `: ${oneLine(r.error)}` : ''
+  const why = r.error ? `: ${oneLine(r.error).replace(/\.$/, '')}` : ''
   return r.exit !== null ? `exit code ${r.exit}${time}${why}` : r.signal ? `ended by ${oneLine(r.signal, 20)}${time}${why}` : `failed${why}`
 }
 

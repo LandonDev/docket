@@ -13,6 +13,7 @@ import { playbookCore } from '@shared/playbook/core'
 import { playbookAnswer } from '@shared/playbook/tool'
 import { nanoid } from 'nanoid'
 import { computerMechanicsFor } from './apptools'
+import { serversLineFor } from './servers/tools'
 import { minutesIn, stripEstimate } from '@shared/estimate'
 import { etas } from './eta/host'
 import { subBrief } from './eta/like'
@@ -2244,13 +2245,15 @@ export function noReviewFor(session: SessionMeta): string {
 export function mechanicsFor(session: SessionMeta): string {
   // COMPUTER_MECHANICS rides here for claude alone: a codex or Muse thread reads it in its first message (sessions.ts)
   const computer = session.provider === 'claude' ? computerMechanicsFor(session) : ''
+  // the same for his servers: another harness reads the line with its bridge's mechanics (threads.ts)
+  const servers = session.provider === 'claude' ? serversLineFor(session, true) : ''
   const saved = savedRulesOf(session)
   const rules = rulesFrom(saved, session)
   const role = policyRole(session)
   // His Routing table reaches every spawner, but only once he saved one: the built-in rows name older models.
   const routing = saved ? `\n\n${routingText(rules, role)}` : ''
   const review = noReviewFor(session)
-  const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session), session.provider)}\n\n${awayMechanics(awayNow(session), isMasterSession(session), quietAway(session.id))}${review ? `\n\n${review}` : ''}${computer ? `\n\n${computer}` : ''}${routing}`
+  const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session), session.provider)}\n\n${awayMechanics(awayNow(session), isMasterSession(session), quietAway(session.id))}${review ? `\n\n${review}` : ''}${computer ? `\n\n${computer}` : ''}${servers ? `\n\n${servers}` : ''}${routing}`
   return isMasterSession(session) ? `${masterMechanicsFor(session)}\n\n${base}` : base
 }
 

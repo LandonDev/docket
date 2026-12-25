@@ -45,7 +45,7 @@ interface Wire {
 }
 
 /** What ssh2 keeps of a channel and does not name in its types; the package is pinned. */
-type InnerChannel = ClientChannel & { outgoing: { id: number; state: string }; _client: { _protocol: { signal(id: number, name: string): void } } }
+type InnerChannel = ClientChannel & { _exit: { code?: number | null; signal?: string }; outgoing: { id: number; state: string }; _client: { _protocol: { signal(id: number, name: string): void } } }
 
 export interface ConnectionNeeds {
   serverId: string
@@ -369,7 +369,9 @@ export class Connection implements ServerConnection {
 
   private hold(wire: Wire, opened: ClientChannel): ServerChannel {
     const channel = opened as InnerChannel
-    let exit: { code: number | null; signal: string | null } = { code: null, signal: null }
+    const exitOf = (code: number | null | undefined, signal?: string): { code: number | null; signal: string | null } => ({ code: code ?? null, signal: signal ? String(signal).replace(/^SIG/, '') : null })
+    // a command over at once is said to have ended in the packet that opened its channel, before anyone could listen
+    let exit = exitOf(channel._exit.code, channel._exit.signal)
     let over = false
     let done: (e: typeof exit) => void
     const ended = new Promise<typeof exit>((resolve) => (done = resolve))
@@ -382,7 +384,7 @@ export class Connection implements ServerConnection {
       done(exit)
     }
     this.endings.add(finish)
-    channel.on('exit', (code: number | null, signal?: string) => (exit = { code: code ?? null, signal: signal ? String(signal).replace(/^SIG/, '') : null }))
+    channel.on('exit', (code: number | null, signal?: string) => (exit = exitOf(code, signal)))
     channel.once('close', finish)
     channel.on('error', () => {})
     channel.stderr.on('error', () => {})

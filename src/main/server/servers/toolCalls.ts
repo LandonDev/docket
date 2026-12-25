@@ -23,7 +23,7 @@ import { bytesOf, textOf, type FileText } from '@shared/servers/text'
 import { ServersError } from '@shared/servers/words'
 import { WOKEN } from './asks'
 import { SERVERS_GUIDE, type ServerToolArgs, type ServerToolName } from './toolShapes'
-import { ends, fileLine, mark, oneLine, plainOutput, runWord, size, untrusted } from './toolText'
+import { ends, fileLine, fileText, oneLine, plainOutput, runWord, size, untrusted } from './toolText'
 
 /**
  * What a thread's server tools do (docs/agents/servers.md "10. Agent tools"). Every step is a call of the contract, made
@@ -250,7 +250,7 @@ export class ServerToolCalls {
     const blocks = [...same.values()].map((group) => {
       const { r, out } = group[0]
       const who = group.map((x) => x.name).join(', ')
-      return `${who}: ${runWord(r)}${group.length === 1 ? `, ${r.id}` : ''}${out ? `\n${untrustedOutput(who, out)}` : r.endedAt === null ? '' : ', no output'}`
+      return `${who}: ${runWord(r)}${group.length === 1 ? `, ${r.id}` : ''}${out ? `\n${untrusted(who, out)}` : r.endedAt === null ? '' : ', no output'}`
     })
     const open = runs.filter((r) => r.endedAt === null)
     const set = runs[0]?.set
@@ -279,7 +279,7 @@ export class ServerToolCalls {
     const next = begins + Buffer.byteLength(head)
     const middle = Math.max(0, last.next - Buffer.byteLength(tail) - next)
     const call = JSON.stringify({ id: r.id, from: next, ...(only ? { only } : {}) })
-    return `${lost}${plainOutput(head)}\n[${size(middle)} left out: server_run_read ${call}]\n${plainOutput(tail.replace(/^\ufffd+/, ''))}`
+    return `${lost}${plainOutput(head).replace(/\n$/, '')}\n[${size(middle)} left out: server_run_read ${call}]\n${plainOutput(tail.replace(/^\ufffd+/, ''))}`
   }
 
   private async more(by: ToolCaller, a: ServerToolArgs<'server_run_read'>): Promise<string> {
@@ -296,7 +296,7 @@ export class ServerToolCalls {
     }
     if (a.from !== undefined && runs.length === 1) {
       const [r] = runs
-      return `${runWord(r)}, ${size(r.bytes)} in all\n${untrustedOutput(s.servers.find((x) => x.id === r.serverId)?.name ?? 'a server', await this.output(by, r, ONE_MOST, a.only, a.from))}`
+      return `${runWord(r)}, ${size(r.bytes)} in all\n${untrusted(s.servers.find((x) => x.id === r.serverId)?.name ?? 'a server', await this.output(by, r, ONE_MOST, a.only, a.from))}`
     }
     return a.wait ? this.follow(by, runs, s, Date.now() + a.wait * 1000, a.only) : this.tellRuns(by, runs, s, a.only)
   }
@@ -389,7 +389,7 @@ export class ServerToolCalls {
         for (let n = 0; to < lines.length && to - from < (a.lines ?? Infinity) && (to === from || n + lines[to].length < ONE_MOST); to++) n += lines[to].length + 1
         const part = lines.slice(from, to).join('\n')
         const left = lines.length - to
-        return `version ${f.version}; ${size(f.size)}, lines ${from + 1} to ${to} of ${lines.length}${left > 0 ? `; read on with from ${to + 1}` : ''}\n${untrusted(server.name, defused(part.length > ONE_MOST * 2 ? `${part.slice(0, ONE_MOST * 2)}…` : part))}`
+        return `version ${f.version}; ${size(f.size)}, lines ${from + 1} to ${to} of ${lines.length}${left > 0 ? `; read on with from ${to + 1}` : ''}\n${untrusted(server.name, fileText(part.length > ONE_MOST * 2 ? `${part.slice(0, ONE_MOST * 2)}…` : part))}`
       }
       case 'write': {
         const text = need(a.text, 'text')
@@ -650,8 +650,3 @@ function copyWord(t: ServerTransfer): string {
   if (t.state === 'clash') return `${t.id} stopped: taken there already: ${oneLine(t.clashes.join(', '), 500)}. Go on with do "answer" and clash replace, skip or both.`
   return `${t.id} ${t.state === 'done' ? 'is done' : t.state}: ${done}${t.state === 'running' ? speed : ''}${why}.`
 }
-
-const defused = (text: string): string => plainFile(text)
-/** A file's words keep all but what would leave its block or read as the app: tabs, and the codes a config may hold as text. */
-const plainFile = (text: string): string => plainOutput(text)
-const untrustedOutput = (from: string, text: string): string => untrusted(from, text, mark())
