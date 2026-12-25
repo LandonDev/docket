@@ -244,6 +244,16 @@
   counts two bytes per character of the highlight key and HTML. A streaming
   fence keeps its current result locally and saves the final highlight when
   it settles.
+- A streaming code fence costs what it gained, not its length. The worker goes
+  on from the last whole line it coloured (`lib/grownHighlight.ts`, a run a
+  fence by `key`), one ask is out at a time and the newest text goes next
+  (`lib/streamedHighlight.ts`), the open fence's tree is made without the
+  parser (`lib/openFence.ts`, the streaming rows' plugin list alone), and
+  CodeBlock draws its lines in memoised runs of 64. Before, each step coloured,
+  parsed and drew the fence whole, and asks every 150 ms piled up in the one
+  worker every block shares. The tests count: CodeBlock.work.dom.test.tsx,
+  AgentMarkdown.openFence.test.tsx, and grownHighlight.test.ts and
+  openFence.test.ts hold the lines and the tree equal at every character.
 - Opening a box thread is round trips (about 200 ms each from the Mac),
   not bytes: over a remote link a cold open is ONE request,
   `session.events { tail: COLD_OPEN_TAIL_ROWS (60), subscribe: true }`,

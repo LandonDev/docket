@@ -16,6 +16,12 @@ vi.mock("../lib/highlight", () => ({
     asked.push(code);
     return new Promise((resolve) => setTimeout(() => resolve(shiki(code)), 50));
   },
+  highlightGrown: (_key: string, code: string) => {
+    asked.push(code);
+    const [, open, inner] = /^(<pre[^>]*><code>)(.*)<\/code><\/pre>$/s.exec(shiki(code))!;
+    const lines = inner.split(/(?=<span class="line">)/).map((line) => line.slice('<span class="line">'.length, -"</span>".length));
+    return new Promise((resolve) => setTimeout(() => resolve({ from: 0, open, lines }), 50));
+  },
   highlightCached: () => undefined,
   keepHighlight: (...args: unknown[]) => kept(...args),
 }));

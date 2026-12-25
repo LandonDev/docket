@@ -2,6 +2,7 @@ import { memo, useContext, useEffect, useMemo, useRef, useState, type CSSPropert
 import { Check, Copy } from "../chrome/icons";
 import { copyText } from "../lib/clipboard";
 import { highlight, highlightCached, keepHighlight } from "../lib/highlight";
+import { StreamedHighlight } from "../lib/streamedHighlight";
 import { useHeightGlide } from "../lib/heightGlide";
 import { grammarFor } from "../lib/highlightLanguages";
 import { STEP_CLASS, StreamRevealContext } from "../lib/streamReveal";
@@ -39,7 +40,8 @@ import { COPIED_MS } from "../lib/clipboard";
 /** How often a streaming fence asks the worker to colour it, at most. */
 export const HIGHLIGHT_EVERY_MS = 150;
 
-type Colour = { code: string; html: string };
+/** A text's colouring: shiki's markup, or its lines (`split`) where they came as the fence grew. */
+type Colour = { code: string; html?: string; split?: CodeLines };
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -95,15 +97,46 @@ function plainLines(code: string): CodeLines {
  * `pre`. Null when the markup is not shiki's.
  */
 export function colourLines(colour: Colour, code: string): CodeLines | null {
-  const split = splitColoured(colour.html);
+  const split = colour.split ?? splitColoured(colour.html ?? "");
   if (!split) return null;
   if (colour.code === code) return split;
+  if (colour.split && code.startsWith(colour.code)) {
+    // Grown at its end alone: the lines stand, the last one too once its newline came; only what follows is read.
+    const ended = code[colour.code.length] === "\n";
+    const at = ended ? colour.code.length + 1 : colour.code.lastIndexOf("\n") + 1;
+    return { ...split, lines: (ended ? split.lines : split.lines.slice(0, -1)).concat(code.slice(at).split("\n").map(escapeHtml)) };
+  }
   const was = colour.code.split("\n");
   if (split.lines.length !== was.length) return null;
   const now = code.split("\n");
   let same = 0;
   while (same < was.length && same < now.length && was[same] === now[same]) same++;
   return { ...split, lines: [...split.lines.slice(0, same), ...now.slice(same).map(escapeHtml)] };
+}
+
+/** Lines compared as one: a step draws again the few that changed, not a long fence's every line. */
+const CHUNK = 64;
+
+function same(a: readonly unknown[] | null, b: readonly unknown[] | null): boolean {
+  return a === b || (!!a && !!b && a.length === b.length && a.every((value, i) => value === b[i]));
+}
+
+const CodeLinesChunk = memo(
+  function CodeLinesChunk({ lines, fresh }: { lines: string[]; fresh: boolean[] | null }) {
+    return lines.map((line, n) => (
+      <span key={n} className={fresh?.[n] ? `line ${STEP_CLASS}` : "line"} dangerouslySetInnerHTML={{ __html: line }} />
+    ));
+  },
+  (a, b) => same(a.lines, b.lines) && same(a.fresh, b.fresh),
+);
+
+function chunked(lines: string[], fresh: boolean[] | null): ReactNode[] {
+  const out: ReactNode[] = [];
+  for (let at = 0; at < lines.length; at += CHUNK) {
+    const young = fresh?.slice(at, at + CHUNK);
+    out.push(<CodeLinesChunk key={at} lines={lines.slice(at, at + CHUNK)} fresh={young?.includes(true) ? young : null} />);
+  }
+  return out;
 }
 
 export const CodeBlock = memo(function CodeBlock({
@@ -132,8 +165,8 @@ export const CodeBlock = memo(function CodeBlock({
     const known = highlightCached(clean, lang);
     return known ? { code: clean, html: known } : null;
   });
-  const throttle = useRef({ last: -Infinity, timer: 0, code: clean, lang, alive: true });
-  const lastHighlight = useRef<{ code: string; language: string; answer: Promise<string | null> } | null>(null);
+  const throttle = useRef({ last: -Infinity, timer: 0, code: clean, lang, settled: !incomplete, alive: true });
+  const streamed = useRef<StreamedHighlight | null>(null);
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<number | null>(null);
   const [armed, intent] = useArmOnIntent();
@@ -142,31 +175,40 @@ export const CodeBlock = memo(function CodeBlock({
     const t = throttle.current;
     t.code = clean;
     t.lang = lang;
+    t.settled = !incomplete;
+    const keep = (code: string, html: string) =>
+      setColour((cur) => (cur && cur.code === code && cur.html === html ? cur : { code, html }));
+    // A fence that streamed here goes on from the lines it has; one that mounts settled is coloured whole.
+    const whole = (code: string, language: string) =>
+      void highlight(code, language).then((html) => {
+        if (!html) return;
+        keepHighlight(code, language, html);
+        if (t.alive) keep(code, html);
+      });
+    /** The streamed lines are the settled text's: keep them for a remount. */
+    const settle = () => {
+      if (t.settled && streamed.current?.has(t.code, t.lang)) keepHighlight(t.code, t.lang, streamed.current.html());
+    };
     const run = () => {
       t.last = performance.now();
-      const code = t.code;
-      const language = t.lang;
-      const keep = (html: string) =>
-        setColour((cur) => (cur && cur.code === code && cur.html === html ? cur : { code, html }));
-      const known = highlightCached(code, language);
+      const known = highlightCached(t.code, t.lang);
       if (known !== undefined) {
-        keep(known);
+        keep(t.code, known);
         return;
       }
-      let request = lastHighlight.current;
-      if (request?.code !== code || request.language !== language) {
-        request = { code, language, answer: highlight(code, language) };
-        lastHighlight.current = request;
+      if (t.settled && !streamed.current) {
+        whole(t.code, t.lang);
+        return;
       }
-      // When the fence settles, keep the exact answer it already asked for.
-      void request.answer.then((html) => {
-        if (!html) {
-          if (lastHighlight.current === request) lastHighlight.current = null;
-          return;
-        }
-        if (!incomplete) keepHighlight(code, language, html);
-        if (t.alive) keep(html);
+      streamed.current ??= new StreamedHighlight(() => {
+        const { code, open, lines } = streamed.current!;
+        const pre = splitColoured(`${open}</code></pre>`);
+        if (code === null || !pre) return;
+        if (t.alive) setColour({ code, split: { ...pre, lines } });
+        settle();
       });
+      if (streamed.current.has(t.code, t.lang)) settle();
+      else streamed.current.ask(t.code, t.lang);
     };
     if (!incomplete) {
       if (t.timer) window.clearTimeout(t.timer);
@@ -255,9 +297,7 @@ export const CodeBlock = memo(function CodeBlock({
       >
         <pre className={view.className} style={view.style} tabIndex={view.tabIndex}>
           <code>
-            {view.lines.map((line, n) => (
-              <span key={n} className={fresh?.[n] ? `line ${STEP_CLASS}` : "line"} dangerouslySetInnerHTML={{ __html: line }} />
-            ))}
+            {chunked(view.lines, fresh)}
           </code>
         </pre>
       </div>

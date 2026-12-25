@@ -25,6 +25,12 @@ vi.mock("../lib/highlight", () => ({
         .map((line) => `<span class="line"><span class="tok">${line}</span></span>`)
         .join("")}</code></pre>`,
     ),
+  highlightGrown: (_key: string, code: string) =>
+    Promise.resolve({
+      from: 0,
+      open: '<pre class="shiki" style="color:var(--code-strong)" tabindex="0"><code>',
+      lines: code.split("\n").map((line) => `<span class="tok">${line}</span>`),
+    }),
   highlightCached: () => undefined,
   keepHighlight: () => {},
 }));
