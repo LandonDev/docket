@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { LaunchSnapshotWriter, buildLaunchSnapshot, launchSnapshotPath, paintsBeforeServer, readLaunchSnapshot, type LaunchSources } from './launchSnapshot'
+import { LaunchSnapshotWriter, ROWS_WAIT_MS, buildLaunchSnapshot, launchSnapshotPath, paintsBeforeServer, readLaunchSnapshot, type LaunchSources } from './launchSnapshot'
+import { openDb, Store } from './server/db'
 import { MIRROR_MAX_SESSIONS, type LaunchMirrorSnapshot } from '../shared/launchMirror'
 import {
   LAUNCH_SNAPSHOT_MAX_BYTES,
@@ -10,6 +11,7 @@ import {
   parseLaunchSnapshot,
   screenThreadIds,
   serializeLaunchSnapshot,
+  type LaunchDraft,
   type LaunchRow,
   type LaunchSnapshot
 } from '../shared/launchSnapshot'
@@ -47,6 +49,9 @@ const snapshot = (over: Partial<LaunchSnapshot> = {}): LaunchSnapshot => ({
   threads: [{ meta: { id: 's1', title: 'One' }, rows: rows('s1', 1, 3), moreBefore: false }],
   ...over
 })
+
+/** The same, as the writer holds it: each layout its saved text. */
+const asDraft = ({ windows, ...rest }: LaunchSnapshot): LaunchDraft => ({ ...rest, windows: Object.fromEntries(Object.entries(windows).map(([slot, value]) => [slot, JSON.stringify(value)])) })
 
 describe('parseLaunchSnapshot', () => {
   it('reads none written by another version, another format or no object', () => {
@@ -88,7 +93,7 @@ describe('screenThreadIds', () => {
 describe('serializeLaunchSnapshot', () => {
   it('sheds the oldest rows first and marks older rows remaining', () => {
     const big = snapshot({ threads: [{ meta: { id: 's1' }, rows: rows('s1', 1, 40).map((r) => ({ ...r, event: { t: 'y'.repeat(500) } })), moreBefore: false }] })
-    const body = serializeLaunchSnapshot(big, 8_000)
+    const body = serializeLaunchSnapshot(asDraft(big), 8_000)
     expect(body).not.toBeNull()
     expect(Buffer.byteLength(body!, 'utf8')).toBeLessThanOrEqual(8_000)
     const thread = JSON.parse(body!).threads[0]
@@ -100,16 +105,16 @@ describe('serializeLaunchSnapshot', () => {
   it('drops the threads before giving up, and never a layout, however many tabs it holds', () => {
     const heavy = snapshot({ windows: { main: { pad: 'z'.repeat(4_000) } }, threads: [{ meta: { id: 's1', pad: 'z'.repeat(4_000) }, rows: rows('s1', 1, 3), moreBefore: false }] })
     const cut = vi.fn()
-    const body = JSON.parse(serializeLaunchSnapshot(heavy, 1_000, cut) ?? 'null')
+    const body = JSON.parse(serializeLaunchSnapshot(asDraft(heavy), 1_000, cut) ?? 'null')
     expect(body).toMatchObject({ threads: [], windows: heavy.windows })
     expect(cut.mock.calls).toEqual([[expect.stringMatching(/^bytes=4\d{3} rows=3 threads=1$/)]])
-    expect(serializeLaunchSnapshot(heavy, 10)).toBeNull()
+    expect(serializeLaunchSnapshot(asDraft(heavy), 10)).toBeNull()
   })
 
   it('a window with 3,400 tabs keeps its layout and the rows on screen', () => {
     const many = snapshot({ windows: { main: layout('t7', ...Array.from({ length: 3_400 }, (_, i): [string, unknown] => [`t${i}`, { ...leaf(`s${i}`), pad: 'z'.repeat(500) }])) } })
     const cut = vi.fn()
-    const body = serializeLaunchSnapshot(many, undefined, cut)
+    const body = serializeLaunchSnapshot(asDraft(many), undefined, cut)
     expect(Buffer.byteLength(body!, 'utf8')).toBeGreaterThan(LAUNCH_SNAPSHOT_MAX_BYTES)
     expect(JSON.parse(body!)).toEqual(many)
     expect(cut).not.toHaveBeenCalled()
@@ -117,7 +122,7 @@ describe('serializeLaunchSnapshot', () => {
 
   it('keeps the thread list whole outside the ceiling, with the layouts and rows beside it: 4,000 threads', () => {
     const big = snapshot({ mirror: list(MIRROR_MAX_SESSIONS, ['local', 'env_box']) })
-    const body = serializeLaunchSnapshot(big)
+    const body = serializeLaunchSnapshot(asDraft(big))
     expect(Buffer.byteLength(body!, 'utf8')).toBeGreaterThan(LAUNCH_SNAPSHOT_MAX_BYTES)
     expect(JSON.parse(body!)).toEqual(big)
   })
@@ -125,7 +130,7 @@ describe('serializeLaunchSnapshot', () => {
   it('still sheds the oldest rows first beside a list over the ceiling, and never the list', () => {
     const heavy = rows('s1', 1, 40).map((r) => ({ ...r, event: { t: 'y'.repeat(500) } }))
     const big = snapshot({ mirror: list(50), threads: [{ meta: { id: 's1' }, rows: heavy, moreBefore: false }] })
-    const read = parseLaunchSnapshot(JSON.parse(serializeLaunchSnapshot(big, 8_000)!), '1.0.5')
+    const read = parseLaunchSnapshot(JSON.parse(serializeLaunchSnapshot(asDraft(big), 8_000)!), '1.0.5')
     expect(read?.mirror).toEqual(big.mirror)
     expect(read?.windows).toEqual(big.windows)
     const thread = read!.threads[0]!
@@ -136,13 +141,14 @@ describe('serializeLaunchSnapshot', () => {
 })
 
 describe('buildLaunchSnapshot', () => {
+  const SAVED = JSON.stringify(layout('t', ['t', split(leaf('s1'), leaf('far'))]))
   const sources = (over: Partial<LaunchSources> = {}): LaunchSources => ({
     version: '1.0.5',
     workOn: true,
     mirror: null,
     slots: ['main', 'w2'],
     focused: 'main',
-    layout: (slot) => (slot === 'main' ? layout('t', ['t', split(leaf('s1'), leaf('far'))]) : null),
+    layout: (slot) => (slot === 'main' ? { text: SAVED, value: JSON.parse(SAVED) } : null),
     meta: (id) => (id === 'far' ? null : { id, title: id }),
     rows: (id, limit) => rows(id, 1, 100).slice(-limit),
     ...over
@@ -150,12 +156,23 @@ describe('buildLaunchSnapshot', () => {
 
   it('keeps each slot with a layout and the newest rows of this host’s threads on screen', () => {
     const built = buildLaunchSnapshot(sources())
-    expect(Object.keys(built.windows)).toEqual(['main'])
+    // The saved text itself, not a new one made from what it says.
+    expect(built.windows).toEqual({ main: SAVED })
     expect(built.threads.map((t) => t.meta.id)).toEqual(['s1'])
     expect(built.threads[0].rows).toHaveLength(LAUNCH_THREAD_ROWS)
     expect(built.threads[0].rows.at(-1)?.seq).toBe(100)
     expect(built.threads[0].moreBefore).toBe(true)
     expect(built.workOn).toBe(true)
+  })
+
+  it('a layout damaged in the database costs that window alone: the file is whole, with the others in it', () => {
+    const store = new Store(openDb(':memory:'))
+    store.setWorkspaceSnapshot(JSON.parse(SAVED), 'w2')
+    store.setSetting('renderer.workspaceSnapshot.v1', SAVED.slice(0, -9))
+    const body = serializeLaunchSnapshot(buildLaunchSnapshot(sources({ layout: (slot) => store.workspaceLayout(slot) })))
+    const read = parseLaunchSnapshot(JSON.parse(body!), '1.0.5')
+    expect(read?.windows).toEqual({ w2: JSON.parse(SAVED) })
+    expect(read?.threads.map((t) => t.meta.id)).toEqual(['s1'])
   })
 
   it('says no older rows when the thread is short', () => {
@@ -178,7 +195,7 @@ describe('paintsBeforeServer', () => {
 describe('the file', () => {
   it('reads what the writer wrote, renaming a whole file into place', () => {
     const dir = mkdtempSync(join(tmpdir(), 'launch-snapshot-'))
-    const writer = new LaunchSnapshotWriter({ path: launchSnapshotPath(dir), collect: () => snapshot() })
+    const writer = new LaunchSnapshotWriter({ path: launchSnapshotPath(dir), collect: () => asDraft(snapshot()) })
     expect(writer.finish()).toBe(true)
     expect(readdirSync(dir)).toEqual(['launch-snapshot.json'])
     expect(readLaunchSnapshot(dir, '1.0.5')).toEqual(snapshot())
@@ -198,7 +215,7 @@ describe('the file', () => {
     const lists = (): (LaunchMirrorSnapshot | null)[] => write.mock.calls.map(([, body]) => (JSON.parse(body) as LaunchSnapshot).mirror)
     const writer = new LaunchSnapshotWriter({
       path: '/x/launch-snapshot.json',
-      collect: (whole) => snapshot({ mirror: whole ? list(1) : null }),
+      collect: (whole) => asDraft(snapshot({ mirror: whole ? list(1) : null })),
       write,
       rename: vi.fn(),
       setTimer: (fn) => (timers.push(fn), {}),
@@ -219,6 +236,73 @@ describe('the file', () => {
     expect(write).toHaveBeenCalledTimes(2)
   })
 
+  /** A writer on a clock of the test's own: its bodies, and what it holds. */
+  const clocked = (held: () => LaunchDraft) => {
+    vi.useFakeTimers()
+    const bodies: string[] = []
+    const writer = new LaunchSnapshotWriter({ path: '/x/launch-snapshot.json', collect: held, write: (_, body) => void bodies.push(body), rename: vi.fn() })
+    return { writer, bodies }
+  }
+
+  it('rows alone wait at most 10 s, with a touch each second too, and the thread list’s own changes write nothing', () => {
+    let last = 0
+    const { writer, bodies } = clocked(() => asDraft(snapshot({ threads: [{ meta: { id: 's1' }, rows: rows('s1', 1, last), moreBefore: false }] })))
+    // A thread at work for a minute, each second a row and a change of the list.
+    for (last = 1; last <= 60; last++) {
+      writer.touch(ROWS_WAIT_MS)
+      vi.advanceTimersByTime(1_000)
+    }
+    expect(bodies.map((body) => (JSON.parse(body) as LaunchSnapshot).threads[0]!.rows.length)).toEqual([10, 20, 30, 40, 50, 60])
+    // The list goes on changing, the rows on screen do not.
+    last = 60
+    for (let s = 0; s < 60; s++) {
+      writer.touch(ROWS_WAIT_MS)
+      vi.advanceTimersByTime(1_000)
+    }
+    expect(bodies).toHaveLength(6)
+    vi.useRealTimers()
+  })
+
+  it('a layout saved while the rows wait is written after 0.25 s, with the rows of that moment', () => {
+    let last = 1
+    let active = 'a'
+    const { writer, bodies } = clocked(() => asDraft(snapshot({ windows: { main: layout(active) }, threads: [{ meta: { id: 's1' }, rows: rows('s1', 1, last), moreBefore: false }] })))
+    writer.touch(ROWS_WAIT_MS)
+    vi.advanceTimersByTime(3_000)
+    ;[last, active] = [7, 'b']
+    writer.touch()
+    vi.advanceTimersByTime(249)
+    expect(bodies).toHaveLength(0)
+    vi.advanceTimersByTime(1)
+    expect(bodies.map((body) => JSON.parse(body))).toEqual([expect.objectContaining({ windows: { main: layout('b') }, threads: [expect.objectContaining({ rows: rows('s1', 1, 7) })] })])
+    // The rows' own wait went with it: nothing is left to write.
+    vi.advanceTimersByTime(ROWS_WAIT_MS)
+    expect(bodies).toHaveLength(1)
+    vi.useRealTimers()
+  })
+
+  it('a file that would hold what it holds is not written; the quit always writes, and one that failed is tried again', () => {
+    let broken = true
+    const write = vi.fn()
+    const rename = vi.fn(() => {
+      if (broken) throw new Error('disk')
+    })
+    const timers: (() => void)[] = []
+    const writer = new LaunchSnapshotWriter({ path: '/x/launch-snapshot.json', collect: () => asDraft(snapshot({ mirror: null })), write, rename, setTimer: (fn) => (timers.push(fn), {}) })
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const routine = (): void => (writer.touch(), timers.pop()!())
+    routine()
+    broken = false
+    routine()
+    expect(write).toHaveBeenCalledTimes(2)
+    routine()
+    routine()
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(writer.finish()).toBe(true)
+    expect(write).toHaveBeenCalledTimes(3)
+    error.mockRestore()
+  })
+
   it('with three computers at the cap, the threads and layouts stay at a routine write and at quit, and nothing is said', () => {
     const three = list(MIRROR_MAX_SESSIONS, ['local', 'env_box', 'env_far'])
     const shown = {
@@ -230,7 +314,7 @@ describe('the file', () => {
     const note = vi.fn()
     const writer = new LaunchSnapshotWriter({
       path: '/x/launch-snapshot.json',
-      collect: (whole) => snapshot({ ...shown, mirror: whole ? three : null }),
+      collect: (whole) => asDraft(snapshot({ ...shown, mirror: whole ? three : null })),
       write: (_, body) => void bodies.push(body),
       rename: vi.fn(),
       setTimer: (fn) => (timers.push(fn), {}),
@@ -251,10 +335,12 @@ describe('the file', () => {
     const timers: (() => void)[] = []
     const note = vi.fn()
     let at = 0
+    let n = 0
     let full = false
     const writer = new LaunchSnapshotWriter({
       path: '/x/launch-snapshot.json',
-      collect: () => snapshot({ threads: [heavy] }),
+      // Each one differs, or it would not be written.
+      collect: () => asDraft(snapshot({ threads: [heavy], windows: { main: n++ } })),
       write: () => {
         if (full) throw Object.assign(new Error("ENOSPC: '/x/launch-snapshot.json'"), { code: 'ENOSPC' })
       },
@@ -281,9 +367,9 @@ describe('the file', () => {
   it('never throws: a failed write leaves the last file', () => {
     const dir = mkdtempSync(join(tmpdir(), 'launch-snapshot-'))
     const path = launchSnapshotPath(dir)
-    new LaunchSnapshotWriter({ path, collect: () => snapshot() }).finish()
+    new LaunchSnapshotWriter({ path, collect: () => asDraft(snapshot()) }).finish()
     const before = readFileSync(path, 'utf8')
-    const failing = new LaunchSnapshotWriter({ path, collect: () => snapshot({ version: '9' }), rename: () => { throw new Error('disk') } })
+    const failing = new LaunchSnapshotWriter({ path, collect: () => asDraft(snapshot({ version: '9' })), rename: () => { throw new Error('disk') } })
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     expect(failing.finish()).toBe(false)
     error.mockRestore()

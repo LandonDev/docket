@@ -81,7 +81,7 @@ describe('the boot read of the launch mirror', () => {
     const timers: (() => void)[] = []
     const file = new LaunchSnapshotWriter({
       path: launchSnapshotPath(dir),
-      collect: (whole) => ({ v: 1, version: '1', workOn: false, mirror: whole ? mirror.snapshot([]) : null, windows: { main: { tabs: [] } }, threads: [] }),
+      collect: (whole) => ({ v: 1, version: '1', workOn: false, mirror: whole ? mirror.snapshot([]) : null, windows: { main: '{"tabs":[]}' }, threads: [] }),
       setTimer: (fn) => (timers.push(fn), {}),
       clearTimer: () => {}
     })

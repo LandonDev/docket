@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { WORKSPACE_SNAPSHOT_MAX_BYTES } from '@shared/contract-m3a'
 import { openDb, Store } from './db'
 
@@ -35,4 +35,26 @@ it('keeps one snapshot per window slot and drops one without touching the rest',
   store.dropWorkspaceSnapshot('w-second')
   expect(store.getWorkspaceSnapshot('w-second')).toBeNull()
   expect(store.getWorkspaceSnapshot()).toEqual({ tabs: ['a'] })
+})
+
+it('answers a layout as the text that was saved, checks a text once, and throws on a broken one', () => {
+  store.setWorkspaceSnapshot({ tabs: ['a'] })
+  store.setWorkspaceSnapshot({ tabs: ['b'] }, 'w-second')
+  const parse = vi.spyOn(JSON, 'parse')
+  expect(store.workspaceLayout()).toEqual({ text: '{"tabs":["a"]}', value: { tabs: ['a'] } })
+  expect(parse).not.toHaveBeenCalled()
+  // Another run of the app: the text was saved by the last one, so it is checked at its first read, once.
+  const next = new Store(db)
+  expect(next.workspaceLayout()).toEqual({ text: '{"tabs":["a"]}', value: { tabs: ['a'] } })
+  next.workspaceLayout()
+  expect(parse).toHaveBeenCalledTimes(1)
+  parse.mockRestore()
+  // Damaged behind the store's back: this slot alone answers nothing.
+  for (const broken of ['{"tabs":["a"', '["a"]', '7']) {
+    next.setSetting('renderer.workspaceSnapshot.v1', broken)
+    expect(() => next.workspaceLayout()).toThrow()
+    expect(next.workspaceLayout('w-second')?.value).toEqual({ tabs: ['b'] })
+  }
+  next.setSetting('renderer.workspaceSnapshot.v1', null)
+  expect(next.workspaceLayout()).toBeNull()
 })

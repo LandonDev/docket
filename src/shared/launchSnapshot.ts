@@ -43,6 +43,10 @@ export type LaunchSnapshot = {
   threads: LaunchThread[]
 }
 
+/** A snapshot on its way into the file: each layout is its saved text, put in as it is. Only a text that has passed the
+ *  layout's check may stand here (`Store.workspaceLayout`): a broken one would break the whole file. */
+export type LaunchDraft = Omit<LaunchSnapshot, 'windows'> & { windows: Record<string, string> }
+
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 function isRow(v: unknown): v is LaunchRow {
@@ -95,17 +99,19 @@ export function screenThreadIds(windows: Record<string, unknown>, first: string 
 /** The body to write: all but the mirror and the layouts within `maxBytes`, shedding each thread's oldest rows, then whole threads,
  *  and never the layouts or the mirror; null when even the bare record does not fit. `onCut` hears the size it had
  *  and how many rows and threads were left out, when any were. */
-export function serializeLaunchSnapshot(snapshot: LaunchSnapshot, maxBytes = LAUNCH_SNAPSHOT_MAX_BYTES, onCut?: (what: string) => void): string | null {
+export function serializeLaunchSnapshot(snapshot: LaunchDraft, maxBytes = LAUNCH_SNAPSHOT_MAX_BYTES, onCut?: (what: string) => void): string | null {
   let had: number | null = null
-  const fits = (s: LaunchSnapshot): string | null => {
-    const bytes = Buffer.byteLength(JSON.stringify({ ...s, mirror: null, windows: {} }), 'utf8')
+  const fits = (s: LaunchDraft): string | null => {
+    const { windows, ...rest } = s
+    const bytes = Buffer.byteLength(JSON.stringify({ ...rest, mirror: null }), 'utf8')
     had ??= bytes
     if (bytes > maxBytes) return null
     if (s !== snapshot) {
-      const rows = (of: LaunchSnapshot): number => of.threads.reduce((n, t) => n + t.rows.length, 0)
+      const rows = (of: LaunchDraft): number => of.threads.reduce((n, t) => n + t.rows.length, 0)
       onCut?.(`bytes=${had} rows=${rows(snapshot) - rows(s)} threads=${snapshot.threads.length - s.threads.length}`)
     }
-    return JSON.stringify(s)
+    const layouts = Object.entries(windows).map(([slot, text]) => `${JSON.stringify(slot)}:${text}`)
+    return `${JSON.stringify(rest).slice(0, -1)},"windows":{${layouts.join(',')}}}`
   }
   const whole = fits(snapshot)
   if (whole) return whole

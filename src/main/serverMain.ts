@@ -57,7 +57,7 @@ import { setSignInParent } from './aliax/signInWindow'
 import { aboutPanelOptions, buildInfo } from './buildInfo'
 import { registerRevealWindow } from './revealWindow'
 import { APP_NAME } from '../shared/appName'
-import { LaunchSnapshotWriter, buildLaunchSnapshot, launchSnapshotPath } from './launchSnapshot'
+import { LaunchSnapshotWriter, ROWS_WAIT_MS, buildLaunchSnapshot, launchSnapshotPath } from './launchSnapshot'
 import { recordLaunchSnapshot, recordWindowLine } from './server/stalls'
 import { setWindowLog } from './windowRescue'
 import { LAUNCH_SNAPSHOT_TOUCH } from '../shared/bootChannels'
@@ -340,7 +340,7 @@ function registerWindowHandlers(): void {
       const write = parseMirrorWrite(raw)
       if (!write) return
       await (await serverUp).launchMirror.write(write)
-      snapshot?.touch()
+      snapshot?.touch(ROWS_WAIT_MS)
     } catch (err) {
       console.error('[launch-mirror] write failed', err)
     }
@@ -414,13 +414,7 @@ function snapshotWriter(running: RunningServer): LaunchSnapshotWriter {
         mirror: whole ? serverMirror(running) : null,
         slots,
         focused,
-        layout: (slot) => {
-          try {
-            return running.store.getWorkspaceSnapshot(slot)
-          } catch {
-            return null
-          }
-        },
+        layout: (slot) => running.store.workspaceLayout(slot),
         meta: (id) => running.registry.get(id) as ({ id: string } & Record<string, unknown>) | null,
         rows: (id, limit) => running.registry.lastEvents(id, limit) as LaunchRow[]
       })

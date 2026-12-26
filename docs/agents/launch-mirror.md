@@ -123,10 +123,14 @@
   versioned by the record (`v`) and the app's version: another build's file
   is not read, and the boot falls back to the mirror's boot read.
 - The writer runs with the server (serverMain.ts), each write to a temp
-  file renamed over it. A routine one (`touch`) lands 250 ms after a mirror
-  write or a window's layout save (`launch-snapshot:touch`) and carries no
-  mirror: while threads work it runs about once a second, and nothing reads
-  it before the next launch. The last one (`finish`, at quit and on a
+  file renamed over it. A routine one (`touch`) lands 250 ms after a
+  window's layout save (`launch-snapshot:touch`) and at most
+  `ROWS_WAIT_MS` (10 s) after a mirror write, which comes about once a second
+  while threads work. It carries no mirror and is not written when the file
+  would hold what it holds: only a launch after a crash reads it, and that
+  one's first load brings the newer rows. Each layout goes in as its saved
+  text (`Store.workspaceLayout`), checked once a run; a broken one is left out
+  alone. The last one (`finish`, at quit and on a
   signal) carries the mirror too, and a later touch writes nothing. The
   threads stay under 2 MB, shedding rows, then whole threads
   (a `launch-snapshot` line in stalls.log says what went, at most once an hour).

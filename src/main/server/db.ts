@@ -1280,9 +1280,24 @@ export class Store {
     return window && window !== 'main' ? `${base}:${window}` : base
   }
 
+  /** Each slot's saved text that has passed the shape check, and what it says. */
+  private readonly layouts = new Map<string, { text: string; value: WorkspaceSnapshot }>()
+
   getWorkspaceSnapshot(window?: string): WorkspaceSnapshot | null {
-    const raw = this.getSetting(this.snapshotKey(window))
-    return raw === null ? null : WorkspaceSnapshotSchema.parse(JSON.parse(raw))
+    return this.workspaceLayout(window)?.value ?? null
+  }
+
+  /** A slot's layout as its text too, for the launch file, which takes the text as it is. A text is checked once: at its
+   *  save, or at its first read after a start. A broken one throws. */
+  workspaceLayout(window?: string): { text: string; value: WorkspaceSnapshot } | null {
+    const key = this.snapshotKey(window)
+    const text = this.getSetting(key)
+    if (text === null) return null
+    const kept = this.layouts.get(key)
+    if (kept?.text === text) return kept
+    const layout = { text, value: WorkspaceSnapshotSchema.parse(JSON.parse(text)) }
+    this.layouts.set(key, layout)
+    return layout
   }
 
   setWorkspaceSnapshot(snapshot: unknown, window?: string): void {
@@ -1290,10 +1305,12 @@ export class Store {
     const json = JSON.stringify(valid)
     if (Buffer.byteLength(json, 'utf8') > WORKSPACE_SNAPSHOT_MAX_BYTES) throw new Error('workspace snapshot is too large')
     this.setSetting(this.snapshotKey(window), json)
+    this.layouts.set(this.snapshotKey(window), { text: json, value: valid })
   }
 
   dropWorkspaceSnapshot(window: string): void {
     this.setSetting(this.snapshotKey(window), null)
+    this.layouts.delete(this.snapshotKey(window))
   }
 
   setSessionWorkspace(id: string, workspaceId: string): void {
