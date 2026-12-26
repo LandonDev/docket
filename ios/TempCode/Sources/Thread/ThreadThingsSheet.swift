@@ -89,8 +89,18 @@ struct ThreadThingsSheet: View {
         .tcSheet(.document)
         .sheet(isPresented: $resourcesOpen) { ResourcesSheet(client: client, sessionId: sessionId) }
         .task { await load() }
+        // The files come from the thread's own rows, which can land after the sheet, and grow at each turn's end.
+        .onChange(of: rows, initial: true) {
+            let files = ThreadChanges.files(in: client.thread(sessionId)?.value.fold ?? ThreadState().fold, root: client.session(sessionId)?.cwd)
+            if slot.changes != files { slot.changes = files }
+        }
         .task(id: client.status.transport == .open) { await runs.follow(client, sessionId: sessionId) }
         .accessibilityIdentifier("thread-things-sheet")
+    }
+
+    /// What moves when the thread's rows land and when a turn begins or ends, never with a streamed row.
+    private var rows: [String] {
+        ["\(client.thread(sessionId)?.value.isLoading ?? true)", client.session(sessionId)?.status.rawValue ?? ""]
     }
 
     private var facts: ThreadPlace.Facts {
@@ -110,6 +120,10 @@ struct ThreadThingsSheet: View {
         if ready {
             let facts = facts
             List {
+                // What stands may be old, or missing: the computer's state in one sentence, or that it did not answer.
+                if let words = client.status.transport != .open ? client.hostState.words().sentence : runs.silent ? "\(nameAtStart(client.environment.name)) did not answer." : nil {
+                    FailedRead(words: words, retry: nil, identifier: "things-silent")
+                }
                 RunningSection(client: client, runs: runs, stop: { asking = $0 }, open: { output = $0 })
                 Section {
                     ForEach(ThreadPlace.shown(facts), id: \.self) { place in
@@ -189,7 +203,6 @@ struct ThreadThingsSheet: View {
 
     /// Everything the rows stand on, asked at once.
     private func load() async {
-        slot.changes = ThreadChanges.files(in: client.thread(sessionId)?.value.fold ?? ThreadState().fold, root: client.currentSession(sessionId)?.cwd)
         guard client.currentSession(sessionId)?.parentId == nil else {
             await runs.first()
             ready = true
@@ -292,9 +305,9 @@ private struct RunningSection: View {
                 ForEach(runs.rows) { run in
                     row(run)
                 }
-                if let line = runs.failure ?? (runs.silent ? "\(client.environment.name) did not answer" : nil) {
+                if let line = runs.failure {
                     Text(line)
-                        .textStep(.meta, tint: runs.failure == nil ? nil : Tint.destructiveText)
+                        .textStep(.meta, tint: Tint.destructiveText)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.vertical, Layout.rowVertical)
                         .tcRow()
@@ -398,6 +411,15 @@ private struct ThreadChangesPage: View {
                     ToolbarItem(placement: .topBarTrailing) { Button("Keep") { act(undo: false) }.disabled(acting) }
                 }
             }
+            .overlay {
+                if slot.changes.isEmpty {
+                    if client.thread(sessionId)?.value.isLoading ?? true {
+                        ProgressView()
+                    } else {
+                        EmptyState("No changes")
+                    }
+                }
+            }
             .task(id: busy) { if !busy { undoable = try? await client.undoable(sessionId) } }
             .confirmationDialog(ask.title, isPresented: $asking, titleVisibility: .visible) {
                 Button("Undo", role: .destructive) { act(undo: true) }
@@ -437,6 +459,10 @@ private struct ThreadReviewPage: View {
     let client: EnvironmentClient
     let sessionId: String
     @Binding var review: ReviewStory.Review?
+    /// The first read answered, and why the last one did not.
+    @State private var answered = false
+    @State private var failure: String?
+    @State private var attempt = 0
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -448,15 +474,44 @@ private struct ThreadReviewPage: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .overlay {
+            if review == nil {
+                if let failure {
+                    EmptyState("Couldn't load the review", icon: .exclamationmarkTriangle, detail: failure) {
+                        Button("Retry") {
+                            failure = nil
+                            attempt += 1
+                        }
+                        .tcButton(.secondary, size: .small)
+                    }
+                } else if answered {
+                    EmptyState("No review")
+                } else {
+                    ProgressView()
+                }
+            }
+        }
         .tcGround()
         .navigationTitle("Review")
         .tcTitle("Review")
-        .task(id: client.status.transport == .open) {
-            while !Task.isCancelled, client.status.transport == .open {
-                if let read = try? await client.review(sessionId) { review = read }
+        .task(id: Ask(open: client.status.transport == .open, attempt: attempt)) {
+            while !Task.isCancelled {
+                do {
+                    let read = try await client.review(sessionId)
+                    if let read { review = read }
+                    failure = nil
+                    answered = true
+                } catch {
+                    if !Task.isCancelled { failure = ActionError.wrap(error).message }
+                }
                 try? await Task.sleep(for: .seconds(15))
             }
         }
+    }
+
+    private struct Ask: Hashable {
+        let open: Bool
+        let attempt: Int
     }
 
     private func page(_ review: ReviewStory.Review, now: Int) -> some View {

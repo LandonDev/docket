@@ -1583,7 +1583,10 @@ lands under a finger. A page opens inside the sheet and Back returns to the
 same place. Changes has Undo and Keep between turns (`checkpoint.undo`,
 `.keep`), Undo asking with what stays. Review is the desktop's page: a large
 figure for each reviewer, a score only where one was heard, where it stands,
-then the rounds before it (`ReviewStory`).
+then the rounds before it (`ReviewStory`). A page is never blank: a spinner
+until its first answer, then what it holds, "No changes" or "No review", or
+why the read failed with Retry. With the computer out of reach the sheet's
+first row says so, and the rows under it are what this device knows.
 
 **What its agents wait for.** Over the composer, one line
 (`Thread/ThreadNeedLine.swift` over `ThreadNeed`, the desktop's need line): an
@@ -1592,7 +1595,10 @@ sends the thread or its agents hold ("2 mails to send", "Couldn't send" in the
 destructive tint), whose Review opens a sheet with each act open, its Send,
 Edit and Discard as in the transcript (`HeldInline`). A send whose own row is
 on screen is not said a second time (`HeldInView`). Who may press is the row's
-own rule and the host's, as before.
+own rule and the host's, as before. A row finds its act by number and by the
+thread that wrote it, on whichever computer holds it (`OutboxModel.holder`): a
+job's act waits at the job's home, and each computer numbers its own. It reads
+"Was held" only once the lists that could hold it have been read.
 
 **Notes.** Every root thread's notes stand among its things; a 6 pt
 `foreground` dot on the bar's button says they changed since this device last

@@ -785,12 +785,30 @@ import TempCodeContract
         #expect(OutboxModel.inlineLead(held(.failed), pending: true, checking: false) == "Sending")
         #expect(OutboxModel.inlineLead(held(.held), pending: false, checking: true) == "Checking")
         #expect(OutboxModel.inlineLead(nil, pending: false, checking: false) == "Was held")
+        #expect(OutboxModel.inlineLead(nil, pending: false, checking: false, read: false) == "Held")
         // Send Again opens; a held post still sends from the line, a mail never does.
         #expect(OutboxModel.inlineOpens(held(.failed)))
         #expect(OutboxModel.inlineOpens(held(.stale)))
         #expect(!OutboxModel.inlineOpens(held(.held)))
         #expect(OutboxModel.inlineOpens(held(.held, kind: .mailSend)))
         #expect(OutboxModel.pressWord(held(.failed), fallback: "Post") == "Send Again")
+    }
+
+    /// Each computer numbers its own acts: the row's act is the one its thread wrote, on whichever computer holds it,
+    /// and another thread's act under the same number is never taken for it.
+    @Test func aRowFindsItsActByNumberAndWriterOnAnyComputer() {
+        func act(_ id: String, n: Int, writer: String?, state: OutboxItem.State = .held) -> OutboxItem {
+            OutboxItem(ref: .host(.init(id: id)), kind: .teamsPost, workspaceId: "w1", sessionId: writer, sector: "purdue", summary: "Post to Events", verb: "Post", account: nil, state: state,
+                       createdAt: 1, decidedBy: nil, decidedAt: nil, n: n, why: .rule, grantId: nil, error: nil, result: nil, routineRunId: nil, updatedAt: 1)
+        }
+        let own = [act("other", n: 4, writer: "s2"), act("mine", n: 5, writer: "s1")]
+        let home = [act("far", n: 4, writer: "s1"), act("sent", n: 6, writer: "s1", state: .sent)]
+        #expect(OutboxModel.holder(5, writer: "s1", in: [own, home])?.at == 0)
+        let far = OutboxModel.holder(4, writer: "s1", in: [own, home])
+        #expect(far?.at == 1)
+        #expect(far.map { OutboxModel.key($0.item.ref) } == OutboxModel.key(home[0].ref))
+        #expect(OutboxModel.holder(6, writer: "s1", in: [own, home]) == nil)
+        #expect(OutboxModel.holder(4, writer: "s3", in: [own, home]) == nil)
     }
 
     /// A listed Away row follows its host's fresh read by id (Sol R12-S3): an Undo run on the desktop lands here —

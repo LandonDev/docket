@@ -13,7 +13,10 @@ import TempCodeContract
 struct HeldInline: View {
     let n: Int
     let act: String
+    /// The computer the thread runs on; the act may wait on another (`place`).
     let client: EnvironmentClient
+    /// The thread that wrote the act.
+    let writer: String?
     /// Inside a group's table the table is already the frame: the line takes the table's inset and the
     /// opened act draws no frame of its own (never a card in a card).
     var inTable = false
@@ -24,6 +27,7 @@ struct HeldInline: View {
     /// The key this row told `HeldInView` it shows.
     @State private var inView: String?
     @Environment(ShellNavigator.self) private var navigator
+    @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @State private var open = false
@@ -41,33 +45,39 @@ struct HeldInline: View {
         let view: OutboxModel.PayloadView
     }
 
-    /// The waiting item this line names (the host's number), while it waits. Read once per body: the list is every
-    /// host item.
-    private var waiting: OutboxItem? { client.work.items.first { $0.n == n && OutboxModel.needsHim($0) } }
+    /// The waiting item this line names and the computer that holds it, the thread's own first; no item once it is
+    /// decided. `read`: every computer that could hold it has said what waits. Read once per body.
+    private var place: (holder: EnvironmentClient, item: OutboxItem?, read: Bool) {
+        let hosts = [client] + app.registry.ordered.filter { $0 !== client }
+        if let found = OutboxModel.holder(n, writer: writer, in: hosts.map(\.work.items)) { return (hosts[found.at], found.item, true) }
+        let unread = hosts.contains { $0.work.isOn && !$0.work.listed && ($0 === client || $0.status.transport == .open) }
+        return (client, nil, !unread)
+    }
 
     var body: some View {
         let presses = OutboxPresses.shared
-        let item = waiting
-        let entry = item.map { OutboxModel.Entry(environmentId: client.environment.id, item: $0) }
+        let place = place
+        let (holder, item) = (place.holder, place.item)
+        let entry = item.map { OutboxModel.Entry(environmentId: holder.environment.id, item: $0) }
         // Counting (with Undo), waiting its turn behind another, or on its way: all are "Sending".
         let pending = entry.map(presses.hides) ?? false
         let counting = entry.map { presses.pending?.id == $0.id } ?? false
         // A press of this item the background or a lost link put back: said here, as the Outbox's list says it.
         let notice = entry.flatMap(presses.notice(for:))
         // A press whose answer is out or lost: the line says so and offers nothing until it is read back.
-        let checking = item.map { client.work.presses.busy(host: client.environment.id, ref: OutboxModel.key($0.ref)) } ?? false
+        let checking = item.map { holder.work.presses.busy(host: holder.environment.id, ref: OutboxModel.key($0.ref)) } ?? false
         VStack(alignment: .leading, spacing: 6) {
             // Undo sits beside the line's own button, never inside it, so VoiceOver reaches both.
             HStack(spacing: Layout.rowGap) {
                 // Sending, Checking and Was held open nothing: plain text, no button. Held opens the act in place.
                 if item == nil || pending || checking {
-                    lineLabel(item, pending: pending, checking: checking)
+                    lineLabel(item, read: place.read, pending: pending, checking: checking)
                         .accessibilityElement(children: .combine)
                 } else {
                     Button {
                         withAnimation(reduceMotion ? nil : Motion.expand) { open.toggle() }
                     } label: {
-                        lineLabel(item, pending: pending, checking: checking)
+                        lineLabel(item, read: place.read, pending: pending, checking: checking)
                     }
                     .buttonStyle(.pressable)
                     // The line stays 28 pt; the hit area reaches 44 above and below it.
@@ -91,7 +101,7 @@ struct HeldInline: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if open, let item, let entry, !pending, !checking {
-                frame(item, entry: entry)
+                frame(item, entry: entry, holder: holder)
                     .transition(.opacity)
             }
         }
@@ -110,18 +120,18 @@ struct HeldInline: View {
         .onChange(of: item?.ref) { shows(item) }
         .onDisappear { shows(nil) }
         #if DEBUG
-        .task { if TestHooks.open == "held", waiting != nil { open = true } }
+        .onChange(of: item?.ref, initial: true) { if TestHooks.open == "held", item != nil { open = true } }
         #endif
         .outboxDiscardPrompt($confirmDiscard) { item, reason in
             Task {
-                line = await OutboxPresses.shared.discard(OutboxModel.Entry(environmentId: client.environment.id, item: item), reason: reason)
+                line = await OutboxPresses.shared.discard(OutboxModel.Entry(environmentId: holder.environment.id, item: item), reason: reason)
             }
         }
         .accessibilityIdentifier("held-inline")
     }
 
     /// The line itself: the Outbox glyph, where the act stands, and the act in his words.
-    private func lineLabel(_ item: OutboxItem?, pending: Bool, checking: Bool) -> some View {
+    private func lineLabel(_ item: OutboxItem?, read: Bool, pending: Bool, checking: Bool) -> some View {
         HStack(spacing: Layout.rowGap) {
             // A send that did not go shows the desktop's failure mark; else the Outbox's own glyph, muted.
             Group {
@@ -136,7 +146,7 @@ struct HeldInline: View {
             .frame(width: Layout.markWidth)
             // A failed send's mark says "Not sent" (and VoiceOver hears it), so the act stands alone beside it; else the
             // lead word ("Held", "Sending", "May have gone") before the act (`OutboxModel.inlineLead`).
-            (Text(markSays(item) ? "" : OutboxModel.inlineLead(item, pending: pending, checking: checking) + " ").foregroundStyle(.secondary) + Text(act).foregroundStyle(.primary))
+            (Text(markSays(item) ? "" : OutboxModel.inlineLead(item, pending: pending, checking: checking, read: read) + " ").foregroundStyle(.secondary) + Text(act).foregroundStyle(.primary))
                 .font(.footnote)
                 .lineLimit(open ? nil : 1)
             Spacer(minLength: 0)
@@ -164,7 +174,7 @@ struct HeldInline: View {
     }
 
     /// The act as it will go, in a hairline frame (radius 12, no fill), and its three buttons.
-    private func frame(_ item: OutboxItem, entry: OutboxModel.Entry) -> some View {
+    private func frame(_ item: OutboxItem, entry: OutboxModel.Entry, holder: EnvironmentClient) -> some View {
         // The kept view when it is of this very item; else, for the draw before the task lands, made here.
         let view = made.flatMap { $0.item == item ? $0.view : nil } ?? OutboxModel.actView(item)
         return VStack(alignment: .leading, spacing: 8) {
@@ -182,7 +192,7 @@ struct HeldInline: View {
                     .font(.footnote)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if client.work.may(.outboxSend) {
+            if holder.work.may(.outboxSend) {
                 HStack(spacing: 8) {
                     // The desktop's verb bar: Discard plain words at the start, Edit a secondary chip, the verb the one
                     // solid primary. Solid, not glass: the opened act is content in the transcript.

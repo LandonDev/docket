@@ -102,7 +102,7 @@ struct HeldSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Layout.pageRowGap) {
                     ForEach(held) { entry in
-                        HeldInline(n: entry.item.n ?? 0, act: OutboxModel.title(entry.item), client: entry.client, opened: true) { dismiss() }
+                        HeldInline(n: entry.item.n ?? 0, act: OutboxModel.title(entry.item), client: entry.client, writer: entry.item.sessionId, opened: true) { dismiss() }
                     }
                 }
                 .padding(.horizontal, Layout.textEdge)

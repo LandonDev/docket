@@ -110,13 +110,23 @@ public enum OutboxModel {
         return item.kind == .mailSend || item.kind == .officeMailSend ? "Check Sent first" : "Check whether it went first"
     }
 
+    /// The waiting act a thread's row names, and which of the lists holds it: the computers' lists, the thread's own
+    /// first. A job's act waits at the job's home while its thread runs on another computer, and each computer numbers
+    /// its own acts, so the number alone names another thread's act there: the writer must match too.
+    public nonisolated static func holder(_ n: Int, writer: String?, in lists: [[OutboxItem]]) -> (at: Int, item: OutboxItem)? {
+        for (at, items) in lists.enumerated() {
+            if let item = items.first(where: { $0.n == n && $0.sessionId == writer && needsHim($0) }) { return (at, item) }
+        }
+        return nil
+    }
+
     /// Where a thread's held line says the act stands, before the act in his words: "Sending", "Checking", "Was held"
     /// once decided, and for one still waiting the list's own word: "Not sent", "May have gone" for one the host could
-    /// not confirm, "Out of date", else "Held".
-    public nonisolated static func inlineLead(_ item: OutboxItem?, pending: Bool, checking: Bool) -> String {
+    /// not confirm, "Out of date", else "Held". Until the lists are read (`read`) nobody knows it was decided: "Held".
+    public nonisolated static func inlineLead(_ item: OutboxItem?, pending: Bool, checking: Bool, read: Bool = true) -> String {
         if pending { return "Sending" }
         if checking { return "Checking" }
-        guard let item else { return "Was held" }
+        guard let item else { return read ? "Was held" : "Held" }
         switch item.state {
         case .failed: return item.outcomeUnknown == true ? "May have gone" : "Not sent"
         case .stale: return "Out of date"
