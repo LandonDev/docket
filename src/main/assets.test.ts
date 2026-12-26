@@ -54,10 +54,14 @@ describe('a page of another host', () => {
 
   it('answers not found for a page the host lacks, and 503 when the host is out of reach', async () => {
     expect((await page('env_box', '/sess-1/missing.html')).status).toBe(404)
-    read.mockRejectedValueOnce(new Error('The box is not connected'))
+    read.mockRejectedValueOnce(new Error('<Gaming PC> is offline'))
     const down = await page('env_box', '/sess-2/xyz.html')
     expect(down.status).toBe(503)
-    expect(await down.text()).toContain('The box is not connected')
+    // Drawn as a page that asks again by itself, a computer's name in it as text.
+    expect(down.headers.get('Content-Type')).toBe('text/html; charset=utf-8')
+    const words = await down.text()
+    expect(words).toContain('&lt;Gaming PC&gt; is offline')
+    expect(words).toContain('http-equiv="refresh"')
   })
 
   it('reads this host\'s own pages from disk, and fences the host segment', async () => {

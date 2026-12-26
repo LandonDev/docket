@@ -1,5 +1,6 @@
 import { app, net, protocol } from 'electron'
 import { withEscapeRelay } from '@shared/htmlRender'
+import { escapeHtml } from '@shared/pageKit/inline'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -61,8 +62,8 @@ export function pagesRoot(): string {
 
 /**
  * Pages of threads on other hosts (`?host=<environment id>` on a page URL):
- * fetched once over the peer link and kept here, since a published page
- * never changes. Set once the server is up; a URL naming this host reads
+ * fetched once and kept here, since a published page never changes: over
+ * the peer link, or a lane through the box (server/remote/farLanes.ts). Set once the server is up; a URL naming this host reads
  * from disk as before.
  */
 export interface RemotePages {
@@ -80,7 +81,7 @@ function remotePagesRoot(): string {
 /**
  * Media of threads on other hosts (`&host=<environment id>` on every URL
  * server/media.ts mints): the token lives in that host's table, so the
- * bytes are read from there over the peer link in ranges and streamed
+ * bytes are read from there the same way in ranges and streamed
  * through, never kept (a screenshot an agent rewrites must not stick).
  */
 export interface RemoteMedia {
@@ -101,7 +102,7 @@ export async function serveRemoteMedia(host: string, url: URL, request: Request)
   try {
     return (await rangedResponse(request, (offset, length) => remoteMedia!.read(host, token, offset, length))) ?? new Response('not found', { status: 404 })
   } catch (err) {
-    return new Response(`The file is on another host that is not reachable right now (${err instanceof Error ? err.message : err})`, { status: 503 })
+    return new Response(`This file is on another computer that Docket can't reach right now: ${err instanceof Error ? err.message : err}`, { status: 503 })
   }
 }
 
@@ -156,6 +157,10 @@ export async function rangedResponse(request: Request, read: (offset: number, le
   return new Response(body, { status, headers })
 }
 
+/** What a frame shows while a page's computer is out of reach. It asks again by itself, so the page comes when the computer does. */
+const unreachablePage = (why: string): string =>
+  `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta http-equiv="refresh" content="15"><body style="margin:0;font:13px/20px system-ui,sans-serif;opacity:.6">This page is on another computer that Docket can't reach right now: ${escapeHtml(why)}`
+
 /** A page of another host: its cached copy, else fetched and cached. */
 export async function serveRemotePage(host: string, url: URL): Promise<Response> {
   const [sessionId, file] = url.pathname.replace(/^\/+/, '').split('/')
@@ -170,7 +175,7 @@ export async function serveRemotePage(host: string, url: URL): Promise<Response>
   try {
     page = await remotePages.read(host, sessionId!, pageId)
   } catch (err) {
-    return new Response(`The page is on another host that is not reachable right now (${err instanceof Error ? err.message : err})`, { status: 503 })
+    return new Response(unreachablePage(err instanceof Error ? err.message : String(err)), { status: 503, headers: html })
   }
   if (page === null) return new Response('not found', { status: 404 })
   await mkdir(dirname(cached), { recursive: true })

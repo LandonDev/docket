@@ -76,8 +76,7 @@ function readShot(host: string, path: string): Promise<ShotRead> {
   return fileMedia(host, path).then(
     async (m): Promise<ShotRead> => {
       if (!m || m.kind !== "image") return { status: "missing" };
-      // A computer this window reaches through the box: its address is one this window's main process has no link
-      // to fetch (lib/farMedia.ts), so the bytes come over the lane that answered.
+      // A computer this window reaches through the box: the bytes come over the lane that answered (lib/farMedia.ts).
       if (reachedThroughBox(host)) return readOverLane(host, m);
       const url = assetHref(m.url);
       if (await imageDecodes(url)) return { status: "ready", url };

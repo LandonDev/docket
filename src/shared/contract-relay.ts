@@ -165,6 +165,8 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   // a media file's bytes by its token (milestone 47: the phone's short video and small picture);
   // the token is the serving host's own (server/media.ts), so it goes to that host; admin there
   'media.read': 'link',
+  // a page a thread showed (`html_render`), for the main process of a window that reaches the thread's computer through the box
+  'page.read': 'link',
   // an HTML file's live page on a computer the window reaches through the box: its token is that computer's own
   'fs.page': 'link',
   'fs.pagePart': 'link',

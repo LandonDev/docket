@@ -575,7 +575,8 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'remote.sessions.list': 'admin',
   'remote.sessions.revoke': 'admin',
   'remote.settings.set': 'admin',
-  'page.read': 'admin',
+  // A page a thread showed: no more than the /asset mirror serves to any client key.
+  'page.read': 'read',
   // A slice of a media file by the token `fs.media` minted for it: no more than that `read` answer's address loads
   // (the /asset mirror serves it to any client key), so a window reaching a far computer through the box reads a
   // picture's bytes over its own lane with the key that asked (lib/farMedia.ts), an own computer's too.

@@ -205,6 +205,7 @@ import { MacBridge, handleMacBridge } from './remote/macBridge'
 import { CrossHostThreads } from './remote/crossHostThreads'
 import { hostOffers } from './remote/hostOffers'
 import { LINK_STEPS, LinkRefusals, badRequestWords, methodWord } from './remote/linkRefusals'
+import { FarLanes } from './remote/farLanes'
 import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { ThreadForwardRelay } from './remote/threadForward'
 import { BridgeForwardRelay, BridgeReach } from './remote/bridgeForward'
@@ -2084,6 +2085,32 @@ export async function startServer(
     self: environmentId,
     listed: (box) => relayRoster.rows(box)
   })
+  // Pages and media of a thread on a computer this one has no link to: over a lane through the box that lists it, as a
+  // window's own (remote/farLanes.ts). A saved host has a link of its own, up or down, and is never relayed.
+  const farLanes = new FarLanes(async (host) => {
+    const listed = (id: string) => relayRoster.rows(id).find((r) => r.environmentId === host)
+    const boxes = listEnvironments(store).map((e) => e.id)
+    // A window painted at launch asks before the box's link is up, or before the box has said what it lists.
+    if (!boxes.some((id) => listed(id) && peers.get(id)?.connected))
+      await Promise.all(boxes.map(async (id) => {
+        await peers.get(id)?.connect()
+        await relayRoster.ask(id, peerRequest(id))
+      }))
+    const box = boxes.find((id) => listed(id))
+    const link = box ? peers.get(box) : undefined
+    if (!box || !link) throw new Error('the box does not list it')
+    if (!link.connected || !link.route) throw new Error('the box is not connected')
+    const row = listed(box)!
+    if (row.link === 'down') throw new Error(`${row.name ?? 'it'} is offline`)
+    return { url: link.route.url, ticket: () => given?.windowTicket(box) ?? link.request<{ ticket: string }>('remote.ticket', {}) }
+  })
+  /** A read of a page or a media file on another computer: its own link, else a lane through the box. */
+  const readFrom = async <T>(host: string, method: 'page.read' | 'media.read', params: unknown, timeoutMs: number): Promise<T> => {
+    const link = peers.get(host)
+    if (!link) return farLanes.read<T>(host, method, params, timeoutMs)
+    await link.connect()
+    return link.request<T>(method, params, { timeoutMs })
+  }
   // The box carries a call one of his computers makes to another (lane E4); a settle kept for one away goes as it registers.
   const threadForward = new ThreadForwardRelay({ environmentId, store, kindOf: (id) => kindOfRef?.(id) ?? null, links: hostLinks })
   peerCalls.onRegister((id) => void threadForward.registered(id))
@@ -9789,16 +9816,10 @@ export async function startServer(
     relayServer,
     presence,
     remotePage: async (host, sessionId, pageId) => {
-      const link = peers.get(host)
-      if (!link) throw new Error('no link to that host')
-      const { html } = await link.request<{ html: string | null }>('page.read', { sessionId, pageId })
+      const { html } = await readFrom<{ html: string | null }>(host, 'page.read', { sessionId, pageId }, 30_000)
       return html
     },
-    remoteMedia: (host, token, offset, length) => {
-      const link = peers.get(host)
-      if (!link) throw new Error('no link to that host')
-      return link.request<MediaRange | null>('media.read', { token, offset, length }, { timeoutMs: 60_000 })
-    },
+    remoteMedia: (host, token, offset, length) => readFrom<MediaRange | null>(host, 'media.read', { token, offset, length }, 60_000),
     attach,
     isInteractive: (sessionId) => focus.isInteractive(sessionId),
     remoteAuth,
@@ -9957,6 +9978,7 @@ export async function startServer(
       sessionMover.close()
       relayServer.close()
       hostRelay.close()
+      farLanes.close()
       macBridge.close()
       macPorts.shutdown()
       setLookPorts(null)

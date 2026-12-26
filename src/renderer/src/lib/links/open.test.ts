@@ -37,7 +37,6 @@ vi.mock("../native", () => ({
   },
 }));
 vi.mock("../fs", () => ({ digestFiles: async () => [{ sha256: null }], revealPath: w.reveal }));
-vi.mock("../farMedia", () => ({ reachedThroughBox: (id: string) => id === "mini" }));
 vi.mock("../macBridge", () => ({ macBridgeStore: { getState: () => ({ threads: {}, localId: "env_me" }) }, loadThreadBridge: async () => null }));
 vi.mock("../tcserver/projects", () => ({ ownersOfPath: () => w.owners }));
 vi.mock("../tcserver/store", () => ({ sessionStore: { metaOf: () => ({}) } }));
@@ -85,12 +84,12 @@ describe("a press on a link", () => {
     expect(onOpenFile).toHaveBeenCalledWith("/repo/src/a.ts", { line: 12, column: 3 }, { onHost: "box" });
     expect(w.bridge.begin).not.toHaveBeenCalled();
   });
-  it("draws a picture from where it lies, or from a copy where the viewer cannot reach", async () => {
+  it("draws a picture from where it lies, on a computer behind the box too", async () => {
     w.holds = { box: { "/tmp/a.png": {} }, mini: { "/tmp/b.png": {} } };
     await press("/tmp/a.png");
     expect(onOpenFile).toHaveBeenLastCalledWith("/tmp/a.png", undefined, { onHost: "box" });
     await press("/tmp/b.png");
-    expect(onOpenFile).toHaveBeenLastCalledWith("/Downloads/Docket/copy", undefined, { onHost: "local" });
+    expect(onOpenFile).toHaveBeenLastCalledWith("/tmp/b.png", undefined, { onHost: "mini" });
   });
   it("finds the one file a shortened name stands for", async () => {
     w.holds = { box: { "/repo/src/a.ts": {} } };

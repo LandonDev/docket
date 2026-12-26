@@ -227,8 +227,6 @@ describe('METHOD_CAPABILITY', () => {
         // what he asked for crosses only between his own computers (remote/askListSync.ts)
         'askList.get',
         'askList.set',
-        // A stored agent page, read by another host's main process over the peer link.
-        'page.read',
         // A forwarded dev server's binding and streams, from the Mac's main process (contract-ports.ts).
         ...methods.filter((m) => m.startsWith('ports.') && m !== 'ports.forwards' && m !== 'ports.setForwarding'),
         // A thread crosses between hosts only under an admin key, judged by mayAct's move row for both ends (shared/moving.ts).

@@ -2,10 +2,10 @@ import { mediaRange, type FileMedia } from "./fs";
 import { registry } from "./connection";
 
 /**
- * A media file of another computer, read over this window's own lane to it. An `fs.media` address is fetched by the
- * window's main process over links of its own (main/assets.ts `serveRemoteMedia`), and those are only the hosts it
- * saved, the box: a computer the window reaches through the box (a relayed lane, lib/farHosts.ts `via`) has none,
- * so its address never loads. Its bytes come over the lane that answered `fs.media`, by the token that read minted
+ * A picture of another computer, read over this window's own lane to it. An `fs.media` address is fetched by the
+ * window's main process over a link or a lane of its own (main/assets.ts `serveRemoteMedia`); a computer the window
+ * reaches through the box (a relayed lane, lib/farHosts.ts `via`) already has this window's lane open. Its bytes come
+ * over that lane, by the token its `fs.media` answer minted
  * (`media.read`, the phone's path): no path crosses, and the host serves only what its fence admitted. Held as an
  * object URL, the newest `HELD` of them; one that is dropped is revoked.
  */
@@ -18,7 +18,7 @@ const HELD = 64;
 
 const TOKEN = /^tempcode-asset:\/\/file\/([a-f0-9]{32})\//;
 
-/** Whether this window reaches the computer through the box, so its main process cannot fetch its files. */
+/** Whether this window reaches the computer through the box: its own lane there is open already. */
 export const reachedThroughBox = (environmentId: string): boolean => !!registry.environment(environmentId)?.via;
 
 /** By host and address (its token and mtime), least recently used first. */

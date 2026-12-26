@@ -731,8 +731,7 @@ the window is on, wherever it lies. The window does it (`lib/links/`): `find.ts`
   there, a row of its tools) or when the two are not the same bytes. In none of them, every other computer of his
   is asked. A path no such system can hold is never asked of it (`mayHold`).
 - **How it opens** (`wayOf`). Code, text and media open in Docket's editor or viewer from where they lie, at the line,
-  so an edit reaches the file itself; media on a computer behind the box is copied first, as the viewer's own links do
-  not reach it. A page (`.html`) is code in a project and opens in the browser elsewhere. A document of a job's thread
+  so an edit reaches the file itself. A page (`.html`) is code in a project and opens in the browser elsewhere. A document of a job's thread
   opens in the job's Files, and falls to the next rule when that place may not hold it. Any other document opens in this
   computer's own app, and a folder in its file manager. A name that says nothing is read first: text is shown.
 - **A copy** is made of what lies on another computer, into Downloads/Docket under its own name (src/main/linkCopies.ts).
@@ -1094,8 +1093,14 @@ any linked host, with no change of their own.
   is offered where the table lets this window's key set that computer's kind (`useHost`'s `may`, `farMay`), else
   words. The stuck clock sits with the listener's settings (`remote.*`), which never cross, so a far page leaves it
   out. A managed computer's lane takes only its own reads and its name (`MANAGED_LANE_READS`, `MANAGED_ORDERS_FROM_AFAR`).
+- **Its pages and media.** A page a thread showed (`html_render`) and a file in the viewer load by address
+  (`tempcode-asset://…?host=<id>`), which this computer's main process answers. It has a link to the box alone, so for
+  a computer behind it the main process opens a lane of its own through the box (`FarLanes`,
+  src/main/server/remote/farLanes.ts), reads `page.read` or `media.read` there, and closes it after a minute with no
+  read. Until 1.0.573 it looked for a direct link only, and every such page said its host was not reachable. The box
+  and the far computer both have to carry `page.read` (`RELAY_METHODS`): one on an older build answers `forbidden`.
 
-**Tests.** `lib/farHosts.test.ts` (who sees what, a direct link wins, a box out of reach keeps its computers, a
+**Tests.** `remote/farLanes.test.ts` (one lane for many reads, a dropped lane dialled again), `bun run script:e2e-far-pages` (a box and two computers), `lib/farHosts.test.ts` (who sees what, a direct link wins, a box out of reach keeps its computers, a
 removed box drops them, routes and keys followed, a return dialled once), `lib/connection/registry.test.ts` (the
 box's ticket, `host=`, no spare), `src/shared/computerKind.test.ts` (`mayOpenLane`, `laneRefusedTo`),
 `remote/listener.test.ts` (a given computer's lane 403, an `own` one's on to the host's reachability),
