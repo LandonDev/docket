@@ -597,6 +597,11 @@ final class WorkLifeHost: LifeActions {
     }
 }
 
+/// An item a sheet opens on: Ask about a file or a thread's item, and a file added to a thread.
+extension ContextChip: @retroactive Identifiable {
+    public var id: String { ChipWords.line(self) }
+}
+
 /// A thread about an item, not started yet: the item as its chip and the job it starts in.
 struct ItemDraft: Identifiable {
     let chip: ContextChip

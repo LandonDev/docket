@@ -168,6 +168,11 @@ public struct DraftSeat: Sendable, Hashable {
     public var host: String?
     public var choices: [Choice]
 
+    public init(host: String?, choices: [Choice]) {
+        self.host = host
+        self.choices = choices
+    }
+
     public var current: Choice? { choices.first { $0.id == host } }
 
     /// A place's seat. `picked` is his choice and wins while the thread can run there.
