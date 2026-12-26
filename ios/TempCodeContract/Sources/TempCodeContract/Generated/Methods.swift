@@ -4103,6 +4103,32 @@ public enum Methods {
         public typealias Output = String
     }
 
+    public enum AttachmentReadRange: ContractMethod {
+        public static let name = "attachment.readRange"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let path: String
+            public let offset: Int
+            public let length: Int
+
+            public init(path: String, offset: Int, length: Int) {
+                self.path = path
+                self.offset = offset
+                self.length = length
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let dataBase64: String
+            public let size: Double
+
+            public init(dataBase64: String, size: Double) {
+                self.dataBase64 = dataBase64
+                self.size = size
+            }
+        }
+    }
+
     public enum RemoteStatus: ContractMethod {
         public static let name = "remote.status"
 
@@ -7924,6 +7950,229 @@ public enum Methods {
         }
 
         public typealias Output = MediaRange?
+    }
+
+    public enum FsPage: ContractMethod {
+        public static let name = "fs.page"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let path: String
+            public let cwd: String?
+
+            public init(path: String, cwd: String? = nil) {
+                self.path = path
+                self.cwd = cwd
+            }
+        }
+
+        public typealias Output = TempCodeContract.FsPage?
+    }
+
+    public enum FsPagePart: ContractMethod {
+        public static let name = "fs.pagePart"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let token: String
+            public let at: String
+            public let offset: Int
+            public let length: Int
+
+            public init(token: String, at: String, offset: Int, length: Int) {
+                self.token = token
+                self.at = at
+                self.offset = offset
+                self.length = length
+            }
+        }
+
+        public typealias Output = TempCodeContract.FsPagePart?
+    }
+
+    public enum PageRead: ContractMethod {
+        public static let name = "page.read"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let pageId: String
+
+            public init(sessionId: String, pageId: String) {
+                self.sessionId = sessionId
+                self.pageId = pageId
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let html: String
+
+            public init(html: String) {
+                self.html = html
+            }
+        }
+    }
+
+    public enum FsList: ContractMethod {
+        public static let name = "fs.list"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let projectId: String
+            public let dir: String?
+
+            public init(projectId: String, dir: String? = nil) {
+                self.projectId = projectId
+                self.dir = dir
+            }
+        }
+
+        public typealias Output = [FsEntry]
+    }
+
+    public enum FsProjectFiles: ContractMethod {
+        public static let name = "fs.projectFiles"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let cwd: String
+
+            public init(cwd: String) {
+                self.cwd = cwd
+            }
+        }
+
+        public typealias Output = [FsProjectFile]
+    }
+
+    public enum ResourcesMadeList: ContractMethod {
+        public static let name = "resources.made.list"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public struct ScopeCase0: Codable, Hashable, Sendable {
+                public let master: String
+
+                public init(master: String) {
+                    self.master = master
+                }
+            }
+            public struct ScopeCase1: Codable, Hashable, Sendable {
+                public let project: String
+
+                public init(project: String) {
+                    self.project = project
+                }
+            }
+            public struct ScopeCase2: Codable, Hashable, Sendable {
+                public let workspace: String
+
+                public init(workspace: String) {
+                    self.workspace = workspace
+                }
+            }
+            public enum Scope: Codable, Hashable, Sendable {
+                case object(ScopeCase0)
+                case object1(ScopeCase1)
+                case object2(ScopeCase2)
+                /// A shape this build does not know, untouched.
+                case unknown(JSONValue)
+
+                public init(from decoder: any Decoder) throws {
+                    let container = try decoder.singleValueContainer()
+                    if let value = try? container.decode(ScopeCase0.self) { self = .object(value); return }
+                    if let value = try? container.decode(ScopeCase1.self) { self = .object1(value); return }
+                    if let value = try? container.decode(ScopeCase2.self) { self = .object2(value); return }
+                    self = .unknown(try container.decode(JSONValue.self))
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    switch self {
+                    case .object(let value): try container.encode(value)
+                    case .object1(let value): try container.encode(value)
+                    case .object2(let value): try container.encode(value)
+                    case .unknown(let value): try container.encode(value)
+                    }
+                }
+            }
+            public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+                case page
+                case looks
+                case plan
+                case report
+                case document
+                case sheet
+                case deck
+                case run
+                case file
+                case board
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "page": self = .page
+                    case "looks": self = .looks
+                    case "plan": self = .plan
+                    case "report": self = .report
+                    case "document": self = .document
+                    case "sheet": self = .sheet
+                    case "deck": self = .deck
+                    case "run": self = .run
+                    case "file": self = .file
+                    case "board": self = .board
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .page: "page"
+                    case .looks: "looks"
+                    case .plan: "plan"
+                    case .report: "report"
+                    case .document: "document"
+                    case .sheet: "sheet"
+                    case .deck: "deck"
+                    case .run: "run"
+                    case .file: "file"
+                    case .board: "board"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+
+            public let scope: Scope
+            public let kind: [Kind]?
+            public let text: String?
+            public let pinned: Bool?
+            public let cursor: String?
+            public let limit: Int?
+
+            public init(scope: Scope, kind: [Kind]? = nil, text: String? = nil, pinned: Bool? = nil, cursor: String? = nil, limit: Int? = nil) {
+                self.scope = scope
+                self.kind = kind
+                self.text = text
+                self.pinned = pinned
+                self.cursor = cursor
+                self.limit = limit
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let rows: [MadeRow]
+            public let next: String?
+
+            public init(rows: [MadeRow], next: String? = nil) {
+                self.rows = rows
+                self.next = next
+            }
+        }
+    }
+
+    public enum ResourcesMadeChange: ContractMethod {
+        public static let name = "resources.made.change"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public init() {}
+        }
+
+        public typealias Output = MadeView
     }
 
     public enum WorkMeetingsGet: ContractMethod {

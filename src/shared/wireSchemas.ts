@@ -96,6 +96,8 @@ import {
 } from './catalog'
 import type { Capability } from './capabilities'
 import { PowerStateSchema, ScreenStateSchema, type HostPresence } from './contract-relay'
+import type { AttachmentRange } from './contract-attachments'
+import { MADE_KINDS, type MadeList, type MadeRow, type ResourceView } from './contract-resources-made'
 import type {
   QueuedMessage,
   QueueAddResult,
@@ -109,6 +111,9 @@ import type {
 } from './contract'
 import type {
   FsMedia,
+  FsPage,
+  FsPagePart,
+  FsProjectFile,
   GitHubPrDiff,
   GitHubPrFile,
   GitHubWorkItemComment,
@@ -144,6 +149,7 @@ import {
   type RemoteStatus
 } from './contract-remote'
 import {
+  type FsEntry,
   ProjectModeSchema,
   ThreadTypeSchema,
   type FileChange,
@@ -1581,6 +1587,70 @@ export const PdfFirstPageSchema = z.object({ png: z.string(), rev: z.string(), w
 export const Base64DataSchema = z.object({ data: z.string() })
 /** A slice of a media file by its token (`media.read`, admin): the phone's path to a proxy, an original or a picture. */
 export const MediaRangeSchema = z.object({ dataBase64: z.string(), mime: z.string(), size: z.number(), mtimeMs: z.number() })
+/** `fs.page`: any file inside the host's fence, by the token its bytes are read with. */
+export const FsPageSchema = z.object({ token: z.string(), path: z.string(), web: z.boolean() })
+/** `fs.pagePart` as the phone reads it: a slice, or `redirect` for a folder; one struct, since Swift cannot tell two bare objects apart. */
+export const FsPagePartPhoneSchema = z.object({
+  dataBase64: z.string().optional(),
+  mime: z.string().optional(),
+  size: z.number().optional(),
+  mtimeMs: z.number().optional(),
+  redirect: z.boolean().optional()
+})
+/** `attachment.readRange`: raw bytes of any file inside the host's fence. */
+export const AttachmentRangeSchema = z.object({ dataBase64: z.string(), size: z.number() })
+export const PageReadSchema = z.object({ html: z.string() })
+export const FsEntrySchema = z.object({ name: z.string(), kind: z.enum(['file', 'dir']), size: z.number() })
+export const FsProjectFileSchema = z.object({ name: z.string(), path: z.string(), relative: z.string() })
+/** Resources made for him (contract-resources-made.ts): a row, and what one opens as. */
+export const MadeOpenSchema = z.discriminatedUnion('at', [
+  z.object({ at: z.literal('saved') }),
+  z.object({ at: z.literal('page'), sessionId: z.string(), pageId: z.string() }),
+  z.object({ at: z.literal('looks'), sessionId: z.string() }),
+  z.object({ at: z.literal('markdown'), path: z.string() }),
+  z.object({ at: z.literal('work'), workspaceId: z.string(), source: z.unknown() })
+])
+export const MadeVersionSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  madeAt: z.number(),
+  changedAt: z.number(),
+  open: MadeOpenSchema,
+  shown: z.literal(true).optional(),
+  about: z.string().optional()
+})
+export const MadeRowSchema = z.object({
+  id: z.string(),
+  kind: z.enum(MADE_KINDS),
+  title: z.string(),
+  by: z.object({ sessionId: z.string(), title: z.string(), provider: z.string(), model: z.string(), reasoning: z.string().nullable() }),
+  house: z.object({ masterId: z.string().nullable(), projectId: z.string().nullable(), workspaceId: z.string().nullable() }),
+  madeAt: z.number(),
+  changedAt: z.number(),
+  count: z.object({ n: z.number(), noun: z.string() }).optional(),
+  thumb: z.string().optional(),
+  previews: z.object({ light: z.string(), dark: z.string() }).optional(),
+  filed: z.boolean().optional(),
+  pinned: z.boolean().optional(),
+  seen: z.boolean().optional(),
+  archived: z.boolean().optional(),
+  private: z.boolean().optional(),
+  open: MadeOpenSchema,
+  shown: z.literal(true).optional(),
+  about: z.string().optional(),
+  earlier: z.array(MadeVersionSchema).optional()
+})
+export const MadeListPhoneSchema = z.object({ rows: z.array(MadeRowSchema), next: z.string().optional() })
+/** `resources.made.change` as the phone reads it, for `open` alone: one of these fields says which viewer. */
+export const MadeViewPhoneSchema = z.object({
+  html: z.string().optional(),
+  page: z.object({ sessionId: z.string(), pageId: z.string(), title: z.string(), kit: z.number() }).optional(),
+  set: z.string().optional(),
+  text: z.string().optional(),
+  workspaceId: z.string().optional(),
+  source: z.unknown().optional(),
+  about: z.string().optional()
+})
 /** A box on a page as shares of its width and height, origin top left (`Bbox`): x0, y0, x1, y1. */
 const PdfBoxPhoneSchema = z.array(z.number())
 const PdfValuePhoneSchema = z.union([z.string(), z.boolean(), z.null()])
@@ -2616,6 +2686,14 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof RemotePairingSchema, RemotePairing>>,
   Expect<Mirror<typeof RemoteSessionSchema, RemoteSession>>,
   Expect<Mirror<typeof FsMediaSchema, FsMedia>>,
+  Expect<Mirror<typeof AttachmentRangeSchema, AttachmentRange>>,
+  Expect<Mirror<typeof FsPageSchema, FsPage>>,
+  Expect<Reads<typeof FsPagePartPhoneSchema, FsPagePart>>,
+  Expect<Mirror<typeof FsEntrySchema, FsEntry>>,
+  Expect<Mirror<typeof FsProjectFileSchema, FsProjectFile>>,
+  Expect<Reads<typeof MadeRowSchema, MadeRow>>,
+  Expect<Reads<typeof MadeListPhoneSchema, MadeList>>,
+  Expect<Reads<typeof MadeViewPhoneSchema, ResourceView>>,
   Expect<Mirror<typeof BuildOutputSchema, BuildOutput>>,
   Expect<Equal<z.infer<typeof BuildRunSchema>['status'], BuildStatus>>,
   Expect<Mirror<typeof BuildRunSchema, BuildRun>>,

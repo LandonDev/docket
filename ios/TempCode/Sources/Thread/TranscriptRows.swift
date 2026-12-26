@@ -284,8 +284,8 @@ private struct AttachmentWrap: View {
     let client: EnvironmentClient
 
     var body: some View {
-        let images = attachments.filter(\.isImage)
-        let others = attachments.filter { !$0.isImage }
+        let images = attachments.filter(\.drawsInPlace)
+        let others = attachments.filter { !$0.drawsInPlace }
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(images.enumerated()), id: \.offset) { _, attachment in
                 MediaImage(client: client, path: attachment.path, name: attachment.name)
@@ -302,6 +302,7 @@ private struct AttachmentWrap: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .inlineWash()
+                            .opensAttachment(attachment)
                     }
                 }
             }

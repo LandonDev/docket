@@ -525,7 +525,7 @@ private struct PlainText: UIViewRepresentable {
 }
 
 /// The system's own view of a file, in the page.
-private struct LookView: UIViewControllerRepresentable {
+struct LookView: UIViewControllerRepresentable {
     let url: URL
 
     func makeCoordinator() -> Source { Source(url: url) }

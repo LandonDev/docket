@@ -12503,6 +12503,373 @@ public struct MediaRange: Codable, Hashable, Sendable {
     }
 }
 
+public struct FsPage: Codable, Hashable, Sendable {
+    public let token: String
+    public let path: String
+    public let web: Bool
+
+    public init(token: String, path: String, web: Bool) {
+        self.token = token
+        self.path = path
+        self.web = web
+    }
+}
+
+public struct FsPagePart: Codable, Hashable, Sendable {
+    public let dataBase64: String?
+    public let mime: String?
+    public let size: Double?
+    public let mtimeMs: Double?
+    public let redirect: Bool?
+
+    public init(dataBase64: String? = nil, mime: String? = nil, size: Double? = nil, mtimeMs: Double? = nil, redirect: Bool? = nil) {
+        self.dataBase64 = dataBase64
+        self.mime = mime
+        self.size = size
+        self.mtimeMs = mtimeMs
+        self.redirect = redirect
+    }
+}
+
+public struct FsEntry: Codable, Hashable, Sendable {
+    public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+        case file
+        case dir
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "file": self = .file
+            case "dir": self = .dir
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .file: "file"
+            case .dir: "dir"
+            case .unknown(let value): value
+            }
+        }
+    }
+
+    public let name: String
+    public let kind: Kind
+    public let size: Double
+
+    public init(name: String, kind: Kind, size: Double) {
+        self.name = name
+        self.kind = kind
+        self.size = size
+    }
+}
+
+public struct FsProjectFile: Codable, Hashable, Sendable {
+    public let name: String
+    public let path: String
+    public let relative: String
+
+    public init(name: String, path: String, relative: String) {
+        self.name = name
+        self.path = path
+        self.relative = relative
+    }
+}
+
+public enum MadeOpen: Codable, Hashable, Sendable {
+    public struct Case0: Codable, Hashable, Sendable {
+        public init() {}
+    }
+    public struct Case1: Codable, Hashable, Sendable {
+        public let sessionId: String
+        public let pageId: String
+
+        public init(sessionId: String, pageId: String) {
+            self.sessionId = sessionId
+            self.pageId = pageId
+        }
+    }
+    public struct Case2: Codable, Hashable, Sendable {
+        public let sessionId: String
+
+        public init(sessionId: String) {
+            self.sessionId = sessionId
+        }
+    }
+    public struct Case3: Codable, Hashable, Sendable {
+        public let path: String
+
+        public init(path: String) {
+            self.path = path
+        }
+    }
+    public struct Case4: Codable, Hashable, Sendable {
+        public let workspaceId: String
+        public let source: JSONValue?
+
+        public init(workspaceId: String, source: JSONValue? = nil) {
+            self.workspaceId = workspaceId
+            self.source = source
+        }
+    }
+
+    case saved(Case0)
+    case page(Case1)
+    case looks(Case2)
+    case markdown(Case3)
+    case work(Case4)
+    /// A `at` this build does not know: the whole object, untouched.
+    case unknown(JSONValue)
+
+    private enum Tag: String, CodingKey {
+        case at
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let tag = try decoder.container(keyedBy: Tag.self).decode(String.self, forKey: .at)
+        switch tag {
+        case "saved": self = .saved(try Case0(from: decoder))
+        case "page": self = .page(try Case1(from: decoder))
+        case "looks": self = .looks(try Case2(from: decoder))
+        case "markdown": self = .markdown(try Case3(from: decoder))
+        case "work": self = .work(try Case4(from: decoder))
+        default: self = .unknown(try JSONValue(from: decoder))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .saved(let value): try Self.encode(tag: "saved", value, to: encoder)
+        case .page(let value): try Self.encode(tag: "page", value, to: encoder)
+        case .looks(let value): try Self.encode(tag: "looks", value, to: encoder)
+        case .markdown(let value): try Self.encode(tag: "markdown", value, to: encoder)
+        case .work(let value): try Self.encode(tag: "work", value, to: encoder)
+        case .unknown(let value): try value.encode(to: encoder)
+        }
+    }
+
+    private static func encode(tag: String, _ value: some Encodable, to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: Tag.self)
+        try container.encode(tag, forKey: .at)
+        try value.encode(to: encoder)
+    }
+}
+
+public struct MadeVersion: Codable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+    public let madeAt: Double
+    public let changedAt: Double
+    public let open: MadeOpen
+    public let shown: Bool?
+    public let about: String?
+
+    public init(id: String, title: String, madeAt: Double, changedAt: Double, open: MadeOpen, shown: Bool? = nil, about: String? = nil) {
+        self.id = id
+        self.title = title
+        self.madeAt = madeAt
+        self.changedAt = changedAt
+        self.open = open
+        self.shown = shown
+        self.about = about
+    }
+}
+
+public struct MadeRow: Codable, Hashable, Sendable {
+    public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+        case page
+        case looks
+        case plan
+        case report
+        case document
+        case sheet
+        case deck
+        case run
+        case file
+        case board
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "page": self = .page
+            case "looks": self = .looks
+            case "plan": self = .plan
+            case "report": self = .report
+            case "document": self = .document
+            case "sheet": self = .sheet
+            case "deck": self = .deck
+            case "run": self = .run
+            case "file": self = .file
+            case "board": self = .board
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .page: "page"
+            case .looks: "looks"
+            case .plan: "plan"
+            case .report: "report"
+            case .document: "document"
+            case .sheet: "sheet"
+            case .deck: "deck"
+            case .run: "run"
+            case .file: "file"
+            case .board: "board"
+            case .unknown(let value): value
+            }
+        }
+    }
+    public struct By: Codable, Hashable, Sendable {
+        public let sessionId: String
+        public let title: String
+        public let provider: String
+        public let model: String
+        public let reasoning: String?
+
+        public init(sessionId: String, title: String, provider: String, model: String, reasoning: String?) {
+            self.sessionId = sessionId
+            self.title = title
+            self.provider = provider
+            self.model = model
+            self.reasoning = reasoning
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case sessionId, title, provider, model, reasoning
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(sessionId, forKey: .sessionId)
+            try container.encode(title, forKey: .title)
+            try container.encode(provider, forKey: .provider)
+            try container.encode(model, forKey: .model)
+            try container.encode(reasoning, forKey: .reasoning)
+        }
+    }
+    public struct House: Codable, Hashable, Sendable {
+        public let masterId: String?
+        public let projectId: String?
+        public let workspaceId: String?
+
+        public init(masterId: String?, projectId: String?, workspaceId: String?) {
+            self.masterId = masterId
+            self.projectId = projectId
+            self.workspaceId = workspaceId
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case masterId, projectId, workspaceId
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(masterId, forKey: .masterId)
+            try container.encode(projectId, forKey: .projectId)
+            try container.encode(workspaceId, forKey: .workspaceId)
+        }
+    }
+    public struct Count: Codable, Hashable, Sendable {
+        public let n: Double
+        public let noun: String
+
+        public init(n: Double, noun: String) {
+            self.n = n
+            self.noun = noun
+        }
+    }
+    public struct Previews: Codable, Hashable, Sendable {
+        public let light: String
+        public let dark: String
+
+        public init(light: String, dark: String) {
+            self.light = light
+            self.dark = dark
+        }
+    }
+
+    public let id: String
+    public let kind: Kind
+    public let title: String
+    public let by: By
+    public let house: House
+    public let madeAt: Double
+    public let changedAt: Double
+    public let count: Count?
+    public let thumb: String?
+    public let previews: Previews?
+    public let filed: Bool?
+    public let pinned: Bool?
+    public let seen: Bool?
+    public let archived: Bool?
+    public let `private`: Bool?
+    public let open: MadeOpen
+    public let shown: Bool?
+    public let about: String?
+    public let earlier: [MadeVersion]?
+
+    public init(id: String, kind: Kind, title: String, by: By, house: House, madeAt: Double, changedAt: Double, count: Count? = nil, thumb: String? = nil, previews: Previews? = nil, filed: Bool? = nil, pinned: Bool? = nil, seen: Bool? = nil, archived: Bool? = nil, `private`: Bool? = nil, open: MadeOpen, shown: Bool? = nil, about: String? = nil, earlier: [MadeVersion]? = nil) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.by = by
+        self.house = house
+        self.madeAt = madeAt
+        self.changedAt = changedAt
+        self.count = count
+        self.thumb = thumb
+        self.previews = previews
+        self.filed = filed
+        self.pinned = pinned
+        self.seen = seen
+        self.archived = archived
+        self.`private` = `private`
+        self.open = open
+        self.shown = shown
+        self.about = about
+        self.earlier = earlier
+    }
+}
+
+public struct MadeView: Codable, Hashable, Sendable {
+    public struct Page: Codable, Hashable, Sendable {
+        public let sessionId: String
+        public let pageId: String
+        public let title: String
+        public let kit: Double
+
+        public init(sessionId: String, pageId: String, title: String, kit: Double) {
+            self.sessionId = sessionId
+            self.pageId = pageId
+            self.title = title
+            self.kit = kit
+        }
+    }
+
+    public let html: String?
+    public let page: Page?
+    public let set: String?
+    public let text: String?
+    public let workspaceId: String?
+    public let source: JSONValue?
+    public let about: String?
+
+    public init(html: String? = nil, page: Page? = nil, set: String? = nil, text: String? = nil, workspaceId: String? = nil, source: JSONValue? = nil, about: String? = nil) {
+        self.html = html
+        self.page = page
+        self.set = set
+        self.text = text
+        self.workspaceId = workspaceId
+        self.source = source
+        self.about = about
+    }
+}
+
 public struct MeetingPhone: Codable, Hashable, Sendable {
     public struct Speaker: Codable, Hashable, Sendable {
         public let id: String

@@ -52,6 +52,8 @@
 	<string>Docket checks it is you before anything you send leaves this device.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Docket listens while you hold the microphone to take a voice note.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Docket saves a picture or clip you choose to your photos.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Your voice notes are transcribed on this device and never leave it.</string>
 	<key>NSSupportsLiveActivities</key>

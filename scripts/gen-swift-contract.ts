@@ -523,6 +523,7 @@ export const SUBSET: SubsetEntry[] = [
   method('attachment.settings', AttachmentSettingsSchema),
   // a picture on the thread's host as a data URL (a look's picture and its small copy), fenced to the attachment roots
   method('attachment.read', z.string()),
+  method('attachment.readRange', W.AttachmentRangeSchema),
   method('remote.status', W.RemoteStatusSchema),
   method('remote.keys.list', z.array(W.RemoteKeySchema)),
   method('remote.keys.create', W.CreatedKeySchema),
@@ -706,6 +707,23 @@ export const SUBSET: SubsetEntry[] = [
   method('work.media.tile', W.Base64DataSchema),
   type('MediaRange', W.MediaRangeSchema),
   method('media.read', W.MediaRangeSchema.nullable()),
+  // a thread's pages and files, read over the lane of the computer they are on (docs/agents/ios-client.md "Files anywhere")
+  type('FsPage', W.FsPageSchema),
+  type('FsPagePart', W.FsPagePartPhoneSchema),
+  type('FsEntry', W.FsEntrySchema),
+  type('FsProjectFile', W.FsProjectFileSchema),
+  method('fs.page', W.FsPageSchema.nullable()),
+  method('fs.pagePart', W.FsPagePartPhoneSchema.nullable()),
+  method('page.read', W.PageReadSchema),
+  method('fs.list', z.array(W.FsEntrySchema)),
+  method('fs.projectFiles', z.array(W.FsProjectFileSchema)),
+  // Resources made for him: a thread's, a job's and a master's (contract-resources-made.ts)
+  type('MadeOpen', W.MadeOpenSchema),
+  type('MadeVersion', W.MadeVersionSchema),
+  type('MadeRow', W.MadeRowSchema),
+  type('MadeView', W.MadeViewPhoneSchema),
+  method('resources.made.list', W.MadeListPhoneSchema),
+  method('resources.made.change', W.MadeViewPhoneSchema),
   type('MeetingPhone', W.MeetingPhoneSchema),
   method('work.meetings.get', W.MeetingAnswerSchema),
   // a recording's player reads it by range; his word on the tasks it yielded files them in LifeOS (M3b)
