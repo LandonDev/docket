@@ -279,8 +279,9 @@ private struct RunPlanRow: View, Equatable {
             }
             if !words.isEmpty {
                 HStack(alignment: .top, spacing: Layout.rowGap) {
+                    // With no mark the column still stands, so the words keep the title's edge.
                     Lead {
-                        if let mark = row.mark { AgentStatusMark(status: markStatus(mark.state)) }
+                        if let mark = row.mark { AgentStatusMark(status: markStatus(mark.state)) } else { Text(verbatim: " ").textStep(.meta) }
                     }
                     Text(StatusDetail.sentenceStart(words) ?? words)
                         .textStep(.meta, tint: ink)
@@ -292,7 +293,8 @@ private struct RunPlanRow: View, Equatable {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Layout.textEdge)
         .padding(.vertical, Layout.rowVertical)
-        .frame(minHeight: Layout.rowHeight)
+        // At the top of its height, so a heading is as far from a row of one line as from one of two.
+        .frame(minHeight: Layout.rowHeight, alignment: .top)
         .contentShape(Rectangle())
         .background {
             if let route { NavigationLink(value: route) { EmptyView() }.opacity(0) }
