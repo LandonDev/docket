@@ -14,7 +14,7 @@ function page(over: { settled?: (id: string) => boolean; listed?: () => boolean;
   const counter = new UnaskedNames();
   const readName = (id: string): void => counter.note(id, readName);
   const off = counter.install({ settled: over.settled ?? (() => false), listed: over.listed ?? (() => true), off: () => over.off ?? 0, report: (line) => lines.push(line) });
-  return { lines, readName, off };
+  return { lines, counter, readName, off };
 }
 
 describe("names nothing asked for", () => {
@@ -45,6 +45,15 @@ describe("names nothing asked for", () => {
     p.readName("a");
     vi.advanceTimersByTime(2 * HOUR);
     expect(p.lines).toEqual([]);
+  });
+
+  it("leaves out one a host was asked for since, whatever came of it", () => {
+    const p = page();
+    p.readName("a");
+    p.readName("b");
+    p.counter.asked("a");
+    vi.advanceTimersByTime(60_000);
+    expect(p.lines[0]).toMatch(/^unasked-names n=1 /);
   });
 
   it("waits for every host's list first", () => {
@@ -82,14 +91,14 @@ describe("names nothing asked for", () => {
     expect(lines).toBeLessThanOrEqual(24);
   });
 
-  it("looks at each thread once and at 500 a page, however often it is read", () => {
+  it("looks at each thread once and at 200 a page, however often it is read", () => {
     const captured = vi.spyOn(Error, "captureStackTrace");
     const p = page();
     for (let i = 0; i < 2_000; i += 1) p.readName(`t${i % 800}`);
-    expect(captured).toHaveBeenCalledTimes(500);
+    expect(captured).toHaveBeenCalledTimes(200);
     captured.mockRestore();
     vi.advanceTimersByTime(60_000);
-    expect(p.lines[0]).toContain("n=500 ");
+    expect(p.lines[0]).toContain("n=200 ");
   });
 
   it("counts no unsent new chat in the app's own window, and still a missing thread and a chat whose first send was cut", () => {

@@ -94,11 +94,11 @@ describe("the copy-only drafts", () => {
 
   it("asks for the thread a draft came from, which may be archived", async () => {
     fakeLink((method) => (method === "work.messages.drafts" ? Promise.resolve({ drafts: [{ id: "md_2", chatId: "c1", sessionId: "t-old", text: "Clip 4.", at: 1 }] }) : Promise.resolve({ items: [], waiting: 0, grants: [] })));
-    const want = vi.spyOn(sessionStore, "want");
+    const hold = vi.spyOn(sessionStore, "hold");
     const live = await data("ws-named");
     renderHook(() => live.useDrafts("c1"));
     await flush();
-    expect(want).toHaveBeenCalledWith(["t-old"]);
+    expect(hold).toHaveBeenCalledWith(["t-old"]);
   });
 });
 

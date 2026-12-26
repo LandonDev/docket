@@ -8280,7 +8280,9 @@ export async function startServer(
             // page alone: a 3,000-thread host once decorated every row to
             // answer a 60-row page. Skip listRaw's createdAt sort because
             // sessionPage orders by (bucket, updatedAt, id).
-            const sessions = profile === 'remote' ? registry.listRaw({ ...opts, sort: false }) : registry.list(opts)
+            // Threads by id go a page at a time to every window: 200 of the largest families are 5,000 rows.
+            const paged = profile === 'remote' || !!ids
+            const sessions = paged ? registry.listRaw({ ...opts, sort: false }) : registry.list(opts)
             if (!firstListMarked && !ids) {
               firstListMarked = true
               bootMark('first-session-list', `${sessions.length} sessions`)
@@ -8288,7 +8290,7 @@ export async function startServer(
             // This app's own window loaded, connected and was answered: a code-only update on trial is good (codeChoice.ts).
             if (principal.kind === 'local' && profile !== 'remote') codeUpdates.windowAnswered()
             let result: SessionMeta[] | SessionPage
-            if (profile === 'remote') {
+            if (paged) {
               const page = sessionPage(sessions, req.params?.cursor)
               result = { ...page, sessions: registry.decorateAll(page.sessions) }
             } else result = sessions

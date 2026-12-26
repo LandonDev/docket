@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ProjectPlanState } from "@server/shared/contract-projectplan";
 
 let planState: ProjectPlanState | null | undefined = null;
@@ -11,6 +11,7 @@ vi.mock("../surfaces/threads/ProjectPlanCard", () => ({ ProjectPlanOptions: ({ s
 
 import { MENU_ROW } from "../components/ui/menu-row";
 import { sessionStore } from "../lib/tcserver/store";
+import { dialogsChunk } from "../surfaces/chunks";
 import { FakeMetaLink, wireMeta } from "../test/fakeMetaLink";
 import { ProjectPlanChip } from "./ProjectPlanChip";
 
@@ -33,6 +34,8 @@ const base: ProjectPlanState = {
   missing: [],
 };
 
+// The options are drawn from a lazy chunk: a busy machine takes seconds to load it.
+beforeAll(() => dialogsChunk.load(), 60_000);
 afterEach(cleanup);
 
 describe("ProjectPlanChip", () => {

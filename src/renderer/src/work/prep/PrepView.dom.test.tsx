@@ -821,11 +821,11 @@ describe("Brief me", () => {
   });
 
   it("asks for its threads, so one archived since it ended stops holding the header", async () => {
-    const want = vi.spyOn(sessionStore, "want").mockImplementation(() => undefined);
+    const hold = vi.spyOn(sessionStore, "hold").mockImplementation(() => () => {});
     host.page = facts({ rev: 2, state: "after", briefSessionId: "t-brief", followSessionId: "t-follow" });
     await mount();
-    expect(want).toHaveBeenCalledWith(["t-brief", "t-follow"]);
-    want.mockRestore();
+    expect(hold).toHaveBeenCalledWith(["t-brief", "t-follow"]);
+    hold.mockRestore();
   });
 
   it("counts a thread that is starting as at work, and asks for no restart of one it does not hold", async () => {

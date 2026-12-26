@@ -98,6 +98,14 @@ it('answers by id no thread, family or master that the same caller would not fin
   }
 })
 
+it('answers by id in pages to this computer\'s own window too, which gets its lists whole', async () => {
+  const local = await openClient(localUrl(server), 10_000, { hello: true })
+  clients.push(local)
+  const answer = async (params: object): Promise<unknown> => (await local.request('session.list', params, 5_000)).frame!.result
+  expect(await answer({ archived: true, ids: [ids.thread] })).toMatchObject({ cursor: null })
+  expect(Array.isArray(await answer({ archived: true }))).toBe(true)
+})
+
 it('answers a window that knows no ids as before: the live threads, or the whole archive', async () => {
   const c = await keyed(['operate', 'approve', 'admin'])
   expect(await list(c, {})).toEqual([ids.live])
