@@ -27,6 +27,12 @@ export function notWokenWords(threadError: string): string {
   return `Its thread did not start. ${/^this thread's folder (no longer exists|is gone)/.test(threadError) ? "Its folder is gone." : "Open it to see why."}`;
 }
 
+/** What he pressed ran, and a question it opened is still his to press: the host's own words (computer/run.ts `leftOpen`). */
+export function leftWords(item: Pick<OutboxItem, "result">): string | null {
+  const left = (item.result?.ref as { left?: unknown } | undefined)?.left;
+  return typeof left === "string" && left ? left : null;
+}
+
 /** Why a press (send, discard, a grant, an undo) went wrong, else the act's own line. */
 export function pressFailWords(err: unknown, otherwise: string, host?: string): string {
   return workErrorWords(err, { host, write: true }) || otherwise;

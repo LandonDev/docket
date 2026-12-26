@@ -1338,7 +1338,12 @@ beside it, or in a heading or a title; and at least one beside the control.
 So "Remove Dana from Moderators?" goes with a press on Dana's row under
 Moderators, "Are you sure?" goes as before, and "Remove Sam?" or "Remove all
 members?" waits. A question in another language waits too, and one the read
-cut (a name past 100 characters, a text past 160) is left open for the thread.
+cut (a name past 100 characters, a text past 160) is left open for him to press
+in the window. The act he pressed ran, so its item reads as done; under its
+title it says "The question it opened is too long to be read whole. Press it
+yourself in the window." (`left`, run.ts `leftOpen`), once more as a notice
+where he pressed, and its thread hears the same. So does a question that
+changed as it was pressed, or whose words could not be told apart.
 
 **Many like acts, one card.** A held computer act's answer tells its thread
 to make every like act the job still has (more removals, more invites) at

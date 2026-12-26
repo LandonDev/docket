@@ -9,7 +9,7 @@ import { sessionStore } from "../../lib/tcserver/store";
 import { setOutboxFailed, setOutboxWaiting, workSwitch } from "../../lib/workSwitch";
 import { applyResult, loadResults as reloadResultsOf, reloadResults, resetResults, resultsHeld, seedResults } from "./results";
 import { workErrorWords } from "../../lib/workErrorWords";
-import { itemFailWords, notWokenWords } from "./failWords";
+import { itemFailWords, leftWords, notWokenWords } from "./failWords";
 import { loadToast } from "../../components/ui/toaster";
 import { subscribeOutboxWant, wantOutbox, wantedOutbox, type OutboxWant } from "../../lib/outboxWant";
 import { loadRequests, resetRequests } from "./requests";
@@ -267,12 +267,12 @@ function subscribe(listener: () => void): () => void {
 
 // ── presses: each goes to the host that holds the item ───────────────────
 
-/** What this window pressed whose thread may still fail to wake: the host says so after its answer, and it shows here once. */
+/** What this window pressed that may still leave him something (a question it opened, a thread that does not wake): said here once. */
 const pressedHere = new Set<string>();
 const pressKey = (environmentId: string, ref: Pick<OutboxItem["ref"], "at" | "id">): string => `${environmentId}:${ref.at}:${ref.id}`;
-function sayNotWoken(environmentId: string, item: OutboxItem): void {
-  if (!item.threadError || !pressedHere.delete(pressKey(environmentId, item.ref))) return;
-  const words = notWokenWords(item.threadError);
+function sayLeft(environmentId: string, item: OutboxItem): void {
+  const words = [leftWords(item), item.threadError ? notWokenWords(item.threadError) : null].filter(Boolean).join(" ");
+  if (!words || !pressedHere.delete(pressKey(environmentId, item.ref))) return;
   void loadToast().then((t) => t.error(words));
 }
 
@@ -769,7 +769,7 @@ registry.onLink((link, event) => {
       // A row that changed has ended its run, or not begun one: what it said of its progress goes.
       if (push.item && push.item.state !== "sending" && push.item.ref.at === "host") dropProgress(link.environmentId, push.item.ref.id);
       if (push.item) for (const fn of [...pushedItems]) fn(link.environmentId, push.item);
-      if (push.item) sayNotWoken(link.environmentId, push.item);
+      if (push.item) sayLeft(link.environmentId, push.item);
       const state = hosts.get(link.environmentId) ?? emptyHost();
       // The count is the push's own: patched in place, with no ask.
       if (state.count !== push.waiting || state.failed !== (push.failed ?? state.failed)) {

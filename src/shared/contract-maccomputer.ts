@@ -228,6 +228,8 @@ export const ComputerPeerAnswerSchema = z.object({
   held: MacHeldActSchema.optional(),
   /** A pressed act whose window no longer holds what he was shown: nothing ran. */
   stale: z.literal(true).optional(),
+  /** A pressed act that ran, and a question it opened that is still his to press: the words his Outbox shows. */
+  left: z.string().optional(),
   /** The Mac's row for the session after the call. */
   row: ComputerSessionRowSchema.nullable(),
   /** What the Mac spent, leg by leg (computer/bridgeTiming.ts); an older Mac sends none. */

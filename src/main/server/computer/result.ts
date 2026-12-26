@@ -39,6 +39,8 @@ export interface ComputerToolOutcome {
   stale?: true
   /** a pressed act refused before it reached the computer it runs on: nothing ran, and a plain press may try again */
   notSent?: true
+  /** a pressed act that ran, and a question it opened that is still his to press: the words his Outbox shows him */
+  left?: string
 }
 
 export interface StepsResult {

@@ -424,7 +424,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       if (out.stale) throw new ActStale(`${HELD_STALE}. Nothing was sent.`)
       if (out.notSent) throw new ActNotSent(out.body ?? 'It was refused before anything ran.')
       if (out.isError) throw new Error(out.body ?? 'the computer call failed')
-      return { summary: act.item.summary, ref: { text: outcomeText(out) } }
+      return { summary: act.item.summary, ref: { text: outcomeText(out), ...(out.left ? { left: out.left } : {}) } }
     },
     wayBack: () => null
   }

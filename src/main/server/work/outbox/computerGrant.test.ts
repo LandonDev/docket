@@ -23,7 +23,7 @@ const remove = (over: Partial<ComputerActPayload> = {}): ComputerActPayload => (
   read: { step: 0, why: 'control', label: 'Remove', on: 'button "Remove"' },
   picture: null,
   mark: 'm1',
-  targets: [{ step: 0, param: 'element', sig: '[["button","Remove"]]', ordinal: 0, count: 1 }],
+  targets: [{ step: 0, param: 'element', sig: '[["button","Remove"]]', ordinal: 0, count: 1, near: { in: 'row', mark: '["unimoro"]', words: ['unimoro'], count: 1 } }],
   via: 'vm',
   thread: 't-work',
   ...over

@@ -847,7 +847,9 @@ describe('a click and the confirm dialog it opens are one act', () => {
       await click(h, REMOVE)
       const out = await held[0].carryOut()
       expect(out.isError).toBe(false)
-      expect(out.steps.join('\n')).toContain('The dialog it opened was left open')
+      // His item in the Outbox says it is his to press, and so does the thread's answer.
+      expect(out.left).toBe('The question it opened is too long to be read whole. Press it yourself in the window.')
+      expect(out.steps.join('\n')).toContain('unpressed: it is too long to be read whole. The owner is told to press it in the window.')
       expect(elements(h)).toEqual([REMOVE])
       expect(held).toHaveLength(1)
     }

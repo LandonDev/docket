@@ -1321,6 +1321,9 @@ function nearOf(screen: Screen, index: number): HeldNear {
   return { ...near, count: apart ? 1 : here.length }
 }
 
+/** Whether something in the words round a control was read cut: a name, or a value. */
+export const cutBeside = (screen: Screen, index: number): boolean => around(screen, index).scope.some(isCut)
+
 const saysSame = (screen: Screen, index: number, near: Pick<HeldNear, 'in' | 'mark'>): boolean => {
   const now = around(screen, index)
   return now.in === near.in && now.mark === near.mark

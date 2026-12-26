@@ -745,6 +745,16 @@ describe("the Outbox", () => {
     expect(await screen.findByText("Its thread did not start. Its folder is gone.")).toBeTruthy();
   });
 
+  it("says in Done that a question his press opened is still his to press", async () => {
+    const left = "The question it opened is too long to be read whole. Press it yourself in the window.";
+    const click: OutboxItem = { ...addonCall, state: "sent", decidedBy: "owner", decidedAt: Date.now(), ref: { at: "host", id: "c9" }, kind: "computer.act", summary: "Click Remove in Chat", payload: { title: "Click Remove in Chat", app: "Chat" }, result: { summary: "Click Remove in Chat", ref: { text: "", left } } };
+    world.items.set("box", [click]);
+    world.items.set("mac", []);
+    rememberOutboxTab("done");
+    render(<OutboxView besideRail onClose={() => undefined} />);
+    expect(await screen.findByText(left)).toBeTruthy();
+  });
+
   it("groups Done by day, newest first, each row led by its kind's glyph and ending in its time", async () => {
     const DAY = 86_400_000;
     world.items.set("box", [

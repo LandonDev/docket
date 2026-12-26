@@ -1054,6 +1054,13 @@ describe('a held computer act after a restart', () => {
     expect(runs.map((r) => (r[3] as { targets: unknown[] }).targets)).toEqual([[expect.objectContaining({ near })]])
   })
 
+  it('that opened a question still his to press is sent, and keeps those words for his item', async () => {
+    const left = 'The question it opened is too long to be read whole. Press it yourself in the window.'
+    const row = holdLive('window')
+    configureHeldComputer('host', computer(() => ({ steps: ['clicked Remove'], shots: [], body: null, isError: false, left })))
+    expect(await rig.rpc<OutboxItem>('work.outbox.send', { ref: { at: 'host', id: row.id } })).toMatchObject({ state: 'sent', result: { ref: { text: 'clicked Remove', left } } })
+  })
+
   it('goes to the computer that held it, and fails as not sent while it cannot run, so a plain press tries again', async () => {
     const row = holdLive('vm')
     let awake = false

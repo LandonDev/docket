@@ -575,7 +575,7 @@ export class ComputerBridge {
       const kept = await this.held(t, meta, a.held.args ? ({ ...call, tool: 'computer_act', args: a.held.args } as ComputerToolCall) : call, a.held, inflight.macPeer)
       return a.steps.length ? { ...kept, steps: a.steps, shots, isError: a.isError } : kept
     }
-    return { steps: a.steps, shots, body: a.body, isError: a.isError, ...(a.stale ? { stale: true as const } : {}) }
+    return { steps: a.steps, shots, body: a.body, isError: a.isError, ...(a.stale ? { stale: true as const } : {}), ...(a.left ? { left: a.left } : {}) }
   }
 
   /**

@@ -34,7 +34,7 @@ import { clipboardHeldLine } from '@shared/computer/scheduleRules'
 import { fallsToFront, frontFallLine, withFront } from '@shared/computer/frontFall'
 import { LOCAL_CARD_WORDS, READER_WAIT_WORDS, UNREAD_WORDS } from '@shared/computer/heldCalls'
 import { awayVerdict } from '@shared/away'
-import { asksOther, RUN_BOX_EXES, clicksBlind, confirmOf, cutFields, elementAt, formsPageHost, heldTargets, isBrowserApp, isMirrorUrl, mirrorPage, isCutValue, withValues, namedKeysUnplaced, needsFreshRead, pointerAfter, readOutward, restage, screenMark, screenOfBook, screenOfObservation, uploadSends, type HeldTarget, type OutwardRead, type PointerAt, type Screen } from '@shared/computer/outward'
+import { asksOther, RUN_BOX_EXES, clicksBlind, confirmOf, cutBeside, cutFields, elementAt, formsPageHost, heldTargets, isBrowserApp, isMirrorUrl, mirrorPage, isCutValue, withValues, namedKeysUnplaced, needsFreshRead, pointerAfter, readOutward, restage, screenMark, screenOfBook, screenOfObservation, uploadSends, type HeldTarget, type OutwardRead, type PointerAt, type Screen } from '@shared/computer/outward'
 import type { PermissionPolicy, SessionMeta } from '@shared/events'
 import type { ApprovalRequest } from '../drivers/types'
 import { computerAxWaits, planBatch, stoppedBefore, type AxWaitRows } from './batchPlan'
@@ -1518,7 +1518,7 @@ async function runChecked(
     if (stoppedLine && result.observation) discarded(result.observation)
     if (!stoppedLine && pressedOn && ctx.pressed?.confirm && result.steps.every((s) => s.status === 'ok')) {
       const confirmed = await confirmOpened(host, t, ctx, args, pressedOn, ctx.pressed.confirm, { pid: pin.app.pid, identity: { bundleId: pin.app.bundleId, name: pin.app.name } }, windowOf(true), followed !== null, call, signal)
-      if (confirmed) return { ...out, steps: [...out.steps, ...notes, ...confirmed.steps], shots: [...out.shots, ...confirmed.shots], ...(confirmed.body ? { body: confirmed.body } : {}), isError: out.isError || confirmed.isError }
+      if (confirmed) return { ...out, steps: [...out.steps, ...notes, ...confirmed.steps], shots: [...out.shots, ...confirmed.shots], ...(confirmed.body ? { body: confirmed.body } : {}), isError: out.isError || confirmed.isError, ...(confirmed.left ? { left: confirmed.left } : {}) }
     }
     return { ...out, steps: [...out.steps, ...notes], ...(stoppedLine ? { body: stoppedLine, isError: true } : {}) }
   } catch (e) {
@@ -1555,6 +1555,15 @@ async function keptPicture(host: RunHost, t: ThreadComputer, obs: Observation): 
   }
 }
 
+/** A question a press opened that was left open for him to press: why, for its thread and for his own item in the Outbox. */
+const leftOpen = (said: string, why: string): ComputerToolOutcome => ({
+  steps: [`The question it opened was left open, its ${said} unpressed: it ${why}. The owner is told to press it in the window.`],
+  shots: [],
+  body: '',
+  isError: false,
+  left: `The question it opened ${why}. Press it yourself in the window.`
+})
+
 /**
  * His press on a held act whose steps opened a dialog asking the same ("Remove Dana?" after Remove): the dialog's one
  * confirm is pressed as part of the act, as its own pressed call, bound to the window as it was just read, so it
@@ -1587,8 +1596,9 @@ async function confirmOpened(
   const step: ComputerAction = { action: 'left_click', element: index }
   const other = asksOther(before, now, index, label, ctx.pressed!.targets)
   const targets = heldTargets([step], now, null, other === null ? '' : label)
-  // A field or a word of the question the read printed cut cannot be bound whole here: the dialog is left for the thread, as any new step is.
-  if (!targets || cutFields(now, targets).length || targets.some((x) => x.near && x.near.count !== 1)) return { steps: [`The dialog it opened was left open: its ${said} could not be bound to the window as read.`], shots: [], body: '', isError: false }
+  // A field or a word of the question the read printed cut cannot be bound whole here, nor one of two alike: he presses it himself.
+  if (targets && (cutFields(now, targets).length || (targets.some((x) => x.near) && cutBeside(now, index)))) return leftOpen(said, 'is too long to be read whole')
+  if (!targets || targets.some((x) => x.near && x.near.count !== 1)) return leftOpen(said, 'could not be told from what stands beside it')
   remember(t, args.app!, obs)
   lookupApp(t, args.app!)!.needsFull = true
   // the window the steps followed is the thread's bound one now: named by no title, the call goes to it
@@ -1620,7 +1630,7 @@ async function confirmOpened(
     return { ...left, body: line }
   }
   const out = await runComputerTool(host, t, { ...ctx, pressed: { mark: screenMark(now), targets } }, 'computer_act', confirmArgs, signal)
-  if ((out as { stale?: true }).stale) return { steps: [`The dialog it opened was left open: it changed before its ${said} was pressed.`], shots: [], body: '', isError: false }
+  if ((out as { stale?: true }).stale) return leftOpen(said, 'changed before it was pressed')
   const { stale: _stale, ...rest } = out as ComputerToolOutcome & { stale?: true }
   return { ...rest, steps: [`Confirmed in the dialog it opened: ${said}.`, ...rest.steps] }
 }
