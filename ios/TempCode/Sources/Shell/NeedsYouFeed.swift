@@ -26,6 +26,8 @@ final class NeedsYouFeed {
     @ObservationIgnored private var hidden: Set<String> = []
     /// Told each time the count moves (the app icon's badge).
     @ObservationIgnored var counted: (Int) -> Void = { _ in }
+    /// Told after each read: a notice may tell of something just met (`NoticeSweep`).
+    @ObservationIgnored var wasRead: () -> Void = {}
 
     private init() {}
 
@@ -89,6 +91,7 @@ final class NeedsYouFeed {
             counted(count)
         }
         readAsks(clients)
+        wasRead()
     }
 
     private func readAsks(_ clients: [EnvironmentClient]) {

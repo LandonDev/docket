@@ -47,6 +47,7 @@ extension EnvironmentClient {
             next.out = answer.out
             next.answered = true
             if next != masters { masters = next }
+            mastersReadAt = Int(Date.now.timeIntervalSince1970 * 1000)
             // A step that no longer stands failed lets its Run again receipt go: failing again is a new order. A brief
             // names only the newest failed step, so with one standing the board, which knows them all, settles.
             for brief in answer.masters { settleOrders(masterId: brief.id, steps: OrderReceipts.mastersSteps(failedStep: brief.failedStep?.name), reviews: nil) }

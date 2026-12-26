@@ -68,13 +68,19 @@ enum AwayEnds {
         )
     }
 
-    /// The lock screen's one notice when the app is not in front: "Away ended", what waits.
+    /// When the notice last lit the phone.
+    private static var told = Date.distantPast
+
+    /// The lock screen's one notice when the app is not in front: "Away ended", what waits. Each computer ends its
+    /// stretch as it hears of it, so for ten minutes a later one's word takes the notice's place and lights nothing.
     static func notify(_ line: String) {
+        let again = Date.now.timeIntervalSince(told) < 600
+        if !again { told = .now }
         let content = UNMutableNotificationContent()
         content.title = "Away ended"
         content.body = line
         content.threadIdentifier = "tc.away"
-        content.interruptionLevel = .active
+        content.interruptionLevel = again ? .passive : .active
         let request = UNNotificationRequest(identifier: "tc.away.end", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
     }

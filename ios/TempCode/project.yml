@@ -177,6 +177,8 @@ targets:
       - path: NotificationService
       # The App Group's host directory, published by the app.
       - path: Sources/Push/HostDirectory.swift
+      # The buttons a question's and a held act's notice show.
+      - path: Sources/Push/NoticeCategory.swift
     entitlements:
       path: NotificationService/NotificationService.entitlements
       properties:

@@ -7,8 +7,8 @@ import os
 
 /// What the push delegate hands the app: tokens, taps, decisions and the
 /// on-screen checks. `AppModel` conforms with what it already holds (the
-/// registry, the router, the activities); the decision and the live check
-/// are written once here, on those.
+/// registry, the router, the activities); the buttons' acts are written on
+/// those (NoticeActs.swift).
 @MainActor
 protocol PushHandler: AnyObject {
     var registry: ClientRegistry { get }
@@ -30,62 +30,29 @@ extension PushHandler {
     func pushHasLiveActivity(_ target: PushTarget) -> Bool {
         activities.isLive(ThreadKey(environmentId: target.environmentId, sessionId: target.sessionId))
     }
-
-    /// Approve or Deny (Run now or Skip) from the notification's actions: the host's `session.approve`,
-    /// through the thread's client. The app runs in the background for this, so that
-    /// host's socket alone is brought up first and given a moment. A refusal (a key that may not
-    /// approve, a host out of reach, a prompt already decided) is said back as one
-    /// quiet notification on the same thread, and the card in the app says why too.
-    func pushDecide(_ decision: PushDecision) async {
-        let target = decision.target
-        // A server act is answered to the computer that keeps the servers, whichever one the thread runs on.
-        guard let client = target.serverAsk == nil ? registry.client(target.environmentId) : serversHome(registry) else {
-            PushDelegate.explain(decision, "This host is no longer paired")
-            return
-        }
-        // Only the thread's host comes up (and the carrier it is relayed through):
-        // the other hosts' sockets stay down while the app is in the background.
-        let woken = [client] + [client.environment.via.flatMap { registry.client($0) }].compactMap { $0 }
-        for host in woken { await host.setForeground(true) }
-        let deadline = Date.now.addingTimeInterval(8)
-        while client.status.transport != .open, Date.now < deadline {
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-        do {
-            if target.serverAsk == nil {
-                try await client.approve(target.sessionId, requestId: decision.requestId, allow: decision.allow, choices: decision.choices)
-            } else if !decision.allow {
-                // a server act is allowed on its card alone (`PushCategories.serverAsk`)
-                try await client.servers.decide(decision.requestId, .deny)
-            }
-        } catch {
-            PushDelegate.explain(decision, target.serverAsk == nil ? ActionError.wrap(error).message : ServersError.line(error))
-        }
-        if UIApplication.shared.applicationState != .active {
-            for host in woken { await host.setForeground(false) }
-        }
-    }
-}
-
-/// An Approve or Deny (Run now or Skip) tapped on an approval notice.
-nonisolated struct PushDecision: Sendable, Hashable {
-    let target: PushTarget
-    /// The prompt's id, or a server act's wait (`PushTarget.serverAsk`).
-    let requestId: String
-    let allow: Bool
-    /// The choices the notification's category names: the words of a refusal.
-    let choices: ApprovalRequestEvent.Choices?
-    /// The notice's own words, for the answer when the decision is refused.
-    let title: String
-    let subtitle: String
 }
 
 /// The UIKit side of push: the device token callbacks, the notification
 /// categories and the notification centre's delegate. SwiftUI makes it
-/// through `UIApplicationDelegateAdaptor`, so the handler is wired after
-/// launch (`PushDelegate.handler`).
+/// through `UIApplicationDelegateAdaptor`; `AppModel` names itself the
+/// handler as it is made, and what came first waits for it (`ready`): the
+/// tap or the button that launched the app is never dropped.
 final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    @MainActor static weak var handler: PushHandler?
+    @MainActor static weak var handler: PushHandler? {
+        didSet {
+            guard let handler else { return }
+            for wait in early { wait.resume(returning: handler) }
+            early = []
+        }
+    }
+    @MainActor private static var early: [CheckedContinuation<PushHandler, Never>] = []
+
+    /// The handler, once there is one.
+    @MainActor static func ready() async -> PushHandler {
+        if let handler { return handler }
+        return await withCheckedContinuation { early.append($0) }
+    }
+
     nonisolated private static let log = Logger(subsystem: "dev.landon.tempcode", category: "push")
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
@@ -95,16 +62,21 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
         return true
     }
 
-    /// The host's categories (`PushCategories`): an approval's Approve and a
-    /// held computer step's Run now ask for the phone's unlock; Deny and Skip
-    /// are the destructive ones. Every other thread notice opens the thread on tap.
+    /// The categories as the system takes them (`PushCategories`): every button but Deny and Skip asks for the phone's
+    /// unlock first.
     nonisolated static func categories() -> Set<UNNotificationCategory> {
         Set(PushCategories.all.map { category in
-            let actions = category.actions.map { action in
-                UNNotificationAction(identifier: action.id, title: action.title, options: action.option == .destructive ? [.destructive] : [.authenticationRequired])
-            }
-            return UNNotificationCategory(identifier: category.id, actions: actions, intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: category.hiddenPreview, options: [])
+            UNNotificationCategory(identifier: category.id, actions: category.actions.map(button), intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: category.hiddenPreview, options: [])
         })
+    }
+
+    nonisolated private static func button(_ action: PushCategory.Action) -> UNNotificationAction {
+        switch action.option {
+        case .destructive: UNNotificationAction(identifier: action.id, title: action.title, options: [.destructive])
+        case .authenticationRequired: UNNotificationAction(identifier: action.id, title: action.title, options: [.authenticationRequired])
+        case .opensApp: UNNotificationAction(identifier: action.id, title: action.title, options: [.authenticationRequired, .foreground])
+        case .text: UNTextInputNotificationAction(identifier: action.id, title: action.title, options: [.authenticationRequired], textInputButtonTitle: "Send", textInputPlaceholder: "Your answer")
+        }
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
@@ -123,57 +95,40 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
     // asserts the main thread there (the async forms returned on a
     // cooperative thread and aborted the app on the first real tap).
 
-    /// A tap on a notification opens the thread and its card; Approve or Deny (Run now or Skip) decides the prompt without opening anything.
+    /// A tap on a notification opens the thread and its card; its buttons decide the prompt, answer the question or
+    /// take a held act to its Send (`NoticeAct`).
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         // The payload is read here; only Sendable values cross to the main actor.
-        let content = response.notification.request.content
-        let target = PushTarget(userInfo: content.userInfo)
-        let decision: PushDecision? = {
-            guard let target, let allow = PushCategories.allow(action: response.actionIdentifier),
-                  let tc = content.userInfo["tc"] as? [AnyHashable: Any], let requestId = target.serverAsk ?? tc["requestId"] as? String, !requestId.isEmpty else { return nil }
-            let choices = PushCategories.named(content.categoryIdentifier)?.choices
-            return PushDecision(target: target, requestId: requestId, allow: allow, choices: choices, title: content.title, subtitle: content.subtitle)
-        }()
+        let target = PushTarget(userInfo: response.notification.request.content.userInfo)
+        let act = NoticeAct(response)
+        let tapped = response.actionIdentifier == UNNotificationDefaultActionIdentifier
         // UIKit's handler is not Sendable in this SDK; it is made to be called once, on the main thread, which is where this lands.
-        let action = response.actionIdentifier
         nonisolated(unsafe) let finish = completionHandler
         Task { @MainActor in
-            if let decision {
-                await PushDelegate.handler?.pushDecide(decision)
-            } else if let target, action == UNNotificationDefaultActionIdentifier {
-                PushDelegate.route(target)
+            let handler = await PushDelegate.ready()
+            if let act {
+                await handler.pushAct(act)
+            } else if let target, tapped {
+                handler.pushTapped(target)
             }
             finish()
         }
     }
 
-    /// Delivery in the foreground: nothing for the thread on screen; the list only
-    /// for a thread whose Live Activity already shows the change, unless it needs
-    /// the person, for a batch thread's finish or silence (its master's to tell),
-    /// and for a notice of Work's while the Digest is on screen; the banner
-    /// otherwise.
+    /// Delivery in the foreground: nothing for what is already met or is what he is looking at (its thread, or the
+    /// list that shows it); the list only for a thread whose Live Activity already shows the change, unless it needs
+    /// the person, for a batch thread's finish or silence (its master's to tell), and for a notice of Work's while
+    /// the Digest is on screen; the banner otherwise.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        let userInfo = notification.request.content.userInfo
-        let target = PushTarget(userInfo: userInfo)
-        let event = (userInfo["tc"] as? [AnyHashable: Any])?["event"] as? String
+        let notice = Notice(userInfo: notification.request.content.userInfo)
         nonisolated(unsafe) let finish = completionHandler
         Task { @MainActor in
-            guard let target, let handler = PushDelegate.handler else {
+            NoticeSweep.shared.came()
+            guard let notice, let handler = PushDelegate.handler else {
                 finish([.banner, .sound, .list])
                 return
             }
-            if target.work {
-                // A notice of Work's: a banner, unless the Digest it would open is the screen he is on.
-                finish(handler.router.digestShows ? [.list] : [.banner, .sound, .list])
-            } else if handler.pushIsOnScreen(target) {
-                finish([])
-            } else if event != "needs_you", handler.pushHasLiveActivity(target) {
-                finish([.list])
-            } else if PushTarget.mastersToTell(event: event, batchThread: handler.pushIsBatchThread(target)) {
-                finish([.list])
-            } else {
-                finish([.banner, .sound, .list])
-            }
+            finish(handler.pushShows(notice))
         }
     }
 
@@ -185,28 +140,6 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
 
     @MainActor static func route(_ target: PushTarget) {
         handler?.pushTapped(target)
-    }
-
-    /// A decision the host refused: one notification on the same thread saying why; a tap opens the card.
-    nonisolated static func explain(_ decision: PushDecision, _ reason: String) {
-        let content = UNMutableNotificationContent()
-        content.title = decision.title
-        if !decision.subtitle.isEmpty { content.subtitle = decision.subtitle }
-        content.body = decision.choices == nil
-            ? "\(decision.allow ? "Not approved" : "Not denied"): \(reason)"
-            : CardDecision.refusalLine(allow: decision.allow, reason: reason, choices: decision.choices)
-        content.threadIdentifier = decision.target.sessionId
-        content.categoryIdentifier = PushCategories.thread.id
-        content.interruptionLevel = .timeSensitive
-        content.relevanceScore = 1
-        var tc: [String: Any] = ["event": "needs_you", "environmentId": decision.target.environmentId, "threadId": decision.target.sessionId, "ts": Int(Date.now.timeIntervalSince1970 * 1000)]
-        if let seq = decision.target.seq { tc["seq"] = seq }
-        content.userInfo = ["tc": tc]
-        let request = UNNotificationRequest(identifier: "tc.decide.\(decision.requestId)", content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request) { error in
-            if let error { log.error("could not say why the decision failed: \(error.localizedDescription, privacy: .public)") }
-        }
-        log.notice("decision refused: \(reason, privacy: .public)")
     }
 }
 

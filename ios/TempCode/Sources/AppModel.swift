@@ -57,12 +57,12 @@ final class AppModel: PushHandler {
         launchThread = nil
         launchSearch = nil
         #endif
+        PushDelegate.handler = self
     }
 
     func start() async {
         guard !started else { return }
         started = true
-        PushDelegate.handler = self
         HitchMetrics.shared.start()
         #if DEBUG
         WorkPerfRun.begin(registry)
@@ -73,6 +73,10 @@ final class AppModel: PushHandler {
             NeedsYouFeed.shared.soon()
         }
         NeedsYouFeed.shared.counted = { [weak self] in self?.setBadge($0) }
+        NeedsYouFeed.shared.wasRead = { [weak self] in
+            guard let self else { return }
+            NoticeSweep.shared.soon(registry, router: router)
+        }
         NeedsYouFeed.shared.follow(registry)
         await applyLaunchPairing()
         await registry.sync()
@@ -126,6 +130,7 @@ final class AppModel: PushHandler {
         switch phase {
         case .active:
             TerminalGlasses.shared.appCame(registry)
+            NoticeSweep.shared.came()
             await registry.setForeground(true)
             await ShareBridge.drain(registry)
             settleAfterReturn()
