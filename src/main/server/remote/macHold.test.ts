@@ -178,7 +178,7 @@ d("a submit on another computer's screen, held where the thread runs", () => {
     expect(await send(first)).toMatchObject({ state: 'sent' })
     expect(site.posts).toEqual([])
     const next = (await rig.waiting()).at(-1)!
-    expect(next.n).toBeGreaterThan(first.n)
+    expect(next.n).toBeGreaterThan(first.n!)
     expect(next.payload).toMatchObject({ via: 'mac', label: 'Remove', title: expect.stringContaining('Remove Sam?'), args: { action: 'left_click' }, picture: { mimeType: expect.any(String) } })
     expect(await send(next)).toMatchObject({ state: 'sent' })
     expect(site.posts).toEqual(['/removed-Sam'])
