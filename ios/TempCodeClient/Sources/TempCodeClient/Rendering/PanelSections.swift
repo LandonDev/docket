@@ -42,7 +42,7 @@ public struct PanelFacts: Sendable, Hashable {
     public var root: Bool
     /// The thread's own subagents, live or done. A master's batch lives on its board, never here.
     public var agents: Int
-    /// A Work thread's Results: what its tree sent and wrote that lasts.
+    /// The thread's Results: what its tree sent and wrote that lasts.
     public var results: Int
     /// A Work thread: a job, not a checkout, so it lists no Changes (the desktop's `WORK_SECTIONS`).
     public var work: Bool
@@ -83,7 +83,7 @@ public enum PanelSections {
     private static func content(_ facts: PanelFacts) -> [PanelSection] {
         var out: [PanelSection] = []
         if facts.agents > 0 { out.append(.agents) }
-        if facts.work, facts.results > 0 { out.append(.results) }
+        if facts.results > 0 { out.append(.results) }
         if !facts.work, !facts.boardListsChanges, facts.changedFiles > 0 { out.append(.changes) }
         return out
     }

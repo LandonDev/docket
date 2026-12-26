@@ -126,6 +126,9 @@ import { ModelPolicySchema, OrchestrationRulesSchema } from '../src/shared/rules
 import { ThreadDefaultsSchema } from '../src/shared/defaults'
 import { MacBridgePolicySchema } from '../src/shared/contract-macbridge'
 import { ResourceAction } from '../src/shared/contract-resources-made'
+import { CheckpointStatusSchema } from '../src/shared/contract-checkpoint'
+import { ReviewSeatViewSchema, ReviewViewSchema } from '../src/shared/contract-reviewView'
+import { RunningReportSchema, RunningScopeSchema, RunningThingSchema } from '../src/shared/running'
 import * as W from '../src/shared/wireSchemas'
 import { FolderRefSchema } from '../src/shared/contract-work-files'
 import { FrameTableSchema } from '../src/shared/contract-work-media'
@@ -297,6 +300,10 @@ export const SUBSET: SubsetEntry[] = [
   // the Masters page (batch.masters)
   type('MasterBrief', MasterBriefSchema),
   type('MasterBriefs', MasterBriefsSchema),
+  // a thread's things: what it runs, its review's seats
+  type('RunningScope', RunningScopeSchema),
+  type('RunningThing', RunningThingSchema),
+  type('ReviewSeatView', ReviewSeatViewSchema),
   // notes, the project plan, reviews, plans, resources, the launch mirror
   type('ReviewSettings', ReviewSettingsSchema),
   type('PlanSettings', PlanSettingsSchema),
@@ -517,6 +524,18 @@ export const SUBSET: SubsetEntry[] = [
   method('session.forwardFiles', W.ForwardFilesLeftSchema),
   // a running item's output, read from an offset: the phone's follow-the-tail page
   method('session.taskLog', W.TaskLogSchema),
+  // Stop on one background task, for a host without `running.stop`
+  method('session.stopTask', z.null()),
+  // the composer's meter: compact now, as the desktop's does
+  method('session.compact', z.null()),
+  // what a thread runs, thing by thing, and his Stop on one (docs/agents/what-is-running.md)
+  method('running.get', RunningReportSchema.pick({ at: true, host: true, things: true })),
+  method('running.stop', z.object({ stopped: z.boolean(), why: z.string().optional() })),
+  // a thread's review with its rounds, the files it changed with his Undo and Keep
+  method('reviews.view', ReviewViewSchema.nullable()),
+  method('checkpoint.status', CheckpointStatusSchema),
+  method('checkpoint.undo', CheckpointStatusSchema),
+  method('checkpoint.keep', CheckpointStatusSchema),
   method('session.notes.get', W.ThreadNotesDocSchema),
   method('session.notes.set', W.ThreadNotesDocSchema),
   // a photo or file from the phone lands in the thread's attachment dir

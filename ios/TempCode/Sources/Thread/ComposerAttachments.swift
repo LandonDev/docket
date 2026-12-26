@@ -16,9 +16,10 @@ import UniformTypeIdentifiers
 /// shows, how far the upload is, and what the host answered.
 @Observable
 final class ComposerUpload: Identifiable {
-    /// Where the bytes come from: the photo library, the camera, or a file picked in Files.
+    /// Where the bytes come from: the photo library, a picture pasted into the field, the camera, or a file picked in Files.
     enum Source {
         case photo(PhotosPickerItem)
+        case pasted(NSItemProvider, UTType)
         case shot(Data)
         case file(URL)
     }
@@ -54,6 +55,17 @@ final class ComposerUpload: Identifiable {
         source = .shot(shot)
         name = "photo-\(number).jpeg"
         mime = "image/jpeg"
+    }
+
+    /// A picture pasted into the field, as it was copied; nil for one that is no picture.
+    init?(pasted provider: NSItemProvider, number: Int) {
+        let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }.filter { $0.conforms(to: .image) }
+        // The kinds a model reads come first: a copied screenshot offers several.
+        guard let type = [UTType.png, .jpeg, .webP, .gif].first(where: types.contains) ?? types.first else { return nil }
+        source = .pasted(provider, type)
+        let ext = type.preferredFilenameExtension ?? "png"
+        name = "photo-\(number).\(ext)"
+        mime = type.preferredMIMEType ?? "image/\(ext)"
     }
 
     /// A file from Files. A sound goes with its audio mime: the host stamps it `audio`, and a model that takes no
@@ -121,6 +133,12 @@ final class ComposerUpload: Identifiable {
             guard let loaded = try await item.loadTransferable(type: Data.self) else { throw ReadError.photo }
             return loaded
         case .shot(let data): return data
+        case .pasted(let provider, let type):
+            return try await withCheckedThrowingContinuation { answer in
+                _ = provider.loadDataRepresentation(for: type) { data, _ in
+                    answer.resume(with: data.map(Result.success) ?? .failure(ReadError.photo))
+                }
+            }
         case .file(let url):
             let loaded = await Task.detached {
                 let granted = url.startAccessingSecurityScopedResource()

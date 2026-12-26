@@ -53,6 +53,11 @@ struct ThreadHeader: View {
                     .textStep(.screen)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                // Which account it spends from, and the way to another, as every other thread's line has it.
+                if !compactHeight, let session, client.accountScope(session) != nil {
+                    AccountChipButton(client: client, session: session, open: { accountOpen = true })
+                        .font(.caption)
+                }
             } else if compactHeight {
                 // One line: the mark says the state, the words wait for the tall pose.
                 HStack(spacing: 6) {
@@ -274,13 +279,15 @@ struct ThreadTitleRoom: ViewModifier {
     static let leadingReserve: CGFloat = 72
     /// The trailing group at its widest (flag, notes, agents and More in one glass capsule) with its margin.
     static let trailingReserve: CGFloat = 160
+    /// A phone's and the Duo's: one button holds what Notes and the agents button held apart.
+    static let phoneTrailingReserve = trailingReserve - Layout.hitTarget
     /// A title never narrower than two touch widths, so its first word reads.
     static let minimum = Layout.hitTarget * 2
     /// The desk's sidebar button and Panel button, each a touch target in its own glass with the gap between glasses.
     static let deskReserve = 2 * (Layout.hitTarget + GlassMetrics.mergeSpacing)
 
     func body(content: Content) -> some View {
-        let room = max(Self.minimum, barWidth - Self.leadingReserve - reserve - (renaming ? 0 : Self.trailingReserve))
+        let room = max(Self.minimum, barWidth - Self.leadingReserve - reserve - (renaming ? 0 : DeskDevice.pad ? Self.trailingReserve : Self.phoneTrailingReserve))
         CappedWidth(room: room, fill: renaming) { content }
     }
 }

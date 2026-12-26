@@ -844,8 +844,9 @@ what needs him, and whether anything is stuck. It is no second board.
 The header has two forms. **In a project's shell** (every root of a project
 or of a workspace's loose chats, `ThreadScreen(shellTitle:)` from
 `ProjectShell`), the bar's title is the project's name (the workspace's for
-its loose chats) and there is no line under it
-(`ThreadHeaderLine.subtitle(inShell: true)` is nil): the strip's chip says
+its loose chats) and under it stands the account chip alone, on a thread that
+spends from an account (`ThreadHeaderLine.subtitle(inShell: true)` is nil; the
+chip leaves at a compact height): the strip's chip says
 the thread and its state, the composer's row the model, the slot above the
 composer the time, so nothing is said twice. **A subagent's screen and a
 bare thread** keep the thread's own header, the way
@@ -881,23 +882,26 @@ width. A key that cannot operate never opens the field: it sees the reason
 in the "Couldn't do that" alert. The title and the mark cross-fade when
 they change; nothing animates on the first paint.
 
-The toolbar's trailing group, left to right. In the shell: the project's
-plan chip (`ProjectPlanChip`, when the project has a plan), the agents
-button (shown when the thread has unarchived children and no Fleet segment
-lists them already; it pushes the subagent list), Notes (roots), and the
-ellipsis menu last. Outside the shell: Notes (roots), the agents button,
-the menu. The agents button follows the desktop's cue (`AgentsCue`): while
+The toolbar's trailing group on a phone and the Duo, left to right: in the
+shell the project's plan chip (`ProjectPlanChip`, when the project has a
+plan), then one button for everything the thread has (`ThingsButton`, "The
+thread's things" below), and the ellipsis menu last. An iPad outside its desk
+keeps the agents button and Notes (roots) in that button's place. The button
+(and the iPad's agents button) follows the desktop's cue (`AgentsCue`): while
 any subagent at any depth works, waits or is queued (a master's batch is
 left to its board), the loudest live state's glyph (waiting's needs-you
 mark in warning, else working's spinner, a still dot while the thread's own
 turn runs, else the queued ring) and the live count, in warning while one
-needs you; with nothing live the agent glyph (`.person2`) alone, 20 pt.
+needs you; with nothing live the panel's glyph (`.tcSidebarTrailing`; the
+iPad's agents button `.person2`) alone, 20 pt, with Notes' dot when the notes
+changed since this device read them.
 Its accessibility label is
 the cue's line ("Agents: 1 needs you, 2 working"). The menu (`ThreadMenuItem.items`), in order: the reason a
 lesser key cannot act (first, when there is one), Rename…, in the shell
 Account… for a thread that spends from an account (the account chip's
 sheet, "The account chip and menu" below), Pin, the master pin, the fleet
-switches and Resources… (roots), a divider, Archive (roots, destructive). A
+switches and, on an iPad, Resources… (roots; a phone's are among the thread's
+things), a divider, Archive (roots, destructive). A
 subagent's menu has the reason and Rename only. In an iPad's desk the
 agents button and Notes give way to a Panel button at the bar's trailing
 edge, and the panel beside the thread holds Agents, Results, Changes and
@@ -1176,8 +1180,12 @@ with the box empty; a paused thread's text queues. A long press mid-turn
 with text offers "Queue for the next turn" (`queue.add`, the desktop's
 ⌘-click): past the system's long press (0.5 s) the button shows the queue
 glyph and one quiet line above the box names it, with a selection tick;
-release queues, sliding away lets go. A queued message says "Queued for the
-next turn" above the box until the next edit or the turn's end. The glyphs
+release queues, sliding away lets go. What waits stands as one line over the
+composer, "2 queued" and the next one's words (`Thread/WaitingMessagesView.swift`
+over `QueueRules`, the desktop's MessageQueue), whose Open shows them in the
+order they go: a tap edits the words, a drag moves a row, the arrow sends it
+into the running turn now (absent where the host would refuse it: a `/compact`
+mid-turn, anything behind one, a paused thread), a swipe removes it. The glyphs
 trade on the icon swap; with nothing to do the button is `muted` with a
 muted glyph, and `primary` fills it as text arrives. Mid-turn means the
 host runs, starts or waits on the person, or a send of this device's is
@@ -1203,7 +1211,17 @@ a control, a field or a link keeping its own tap (`ListScroll`). A page
 beside the chat, the empty draft canvas and a Work chat do the same
 (`keysAway`), and moving to a page that is not the transcript puts it away.
 
-**The composer's `@` in a Work thread.** Typing `@` at the start of a word opens a
+**A box keeps what was not sent.** Each thread's box is its own
+(`Thread/ThreadBoxes.swift`): leaving the thread and coming back finds the
+words, the photos and the sounds as they were, an upload still on its way
+among them. The words outlive a relaunch too (`ThreadDrafts`, 60 threads, in
+UserDefaults `thread.drafts.v1`, written as the thread leaves the screen or
+the app leaves the front); photos do not. A copied picture pasted into the
+field becomes a photo of the turn; words copied with a picture paste as words.
+
+**The composer's `@`.** Any thread on a computer with Work on has it, a repo's
+thread of a job among them; the host answers a thread in no job with nothing,
+and there the list stays away (no Loading…, no No Matches) and takes no room. Typing `@` at the start of a word opens a
 list over the box on the same glass as the box, its own shape: up to four and a half
 rows show and the rest scroll. A row is the kind's glyph in the glyph column, the
 thing's name in the title step (two lines at most) with its time a trailing stamp on
@@ -1325,7 +1343,9 @@ the context meter, a 14 pt ring (a quarter-strength track and the filled
 arc) and the percent in tabular digits from `SessionMeta.context`, muted
 below 85 % and the warning tint from it, never red, a mini spinner in the
 ring's place while the harness compacts, and nothing until the host reports
-both the level and the window; then the permission mode (the lock, pencil
+both the level and the window (a tap says how many tokens of the window are
+used and offers Compact, off while a turn is in flight:
+`ComposerRow.canCompact`, `session.compact`); then the permission mode (the lock, pencil
 or open lock and the desktop's words: Supervised, Auto-accept edits, Full
 access), a menu over `session.permission` with each mode's hint, shown at
 once and put back if the host refuses. Every control is quiet: the detail
@@ -1369,7 +1389,8 @@ Paused: the two bars in muted, "Paused", on a master "and 3
 batch threads with it", the frozen time last in muted, then Stop and
 Continue (the primary). The actions follow the composer field's block: a read key sees
 none, a dropped link leaves them disabled only past the field's 1.5 s grace,
-and the row's words never dim. Stopped:
+and the row's words never dim. A Stop, Continue, Resume or Start now the host
+refuses says why in a toast. Stopped:
 the stop square in muted, "The harness is gone", the frozen time and Resume
 (the primary). Queued: the dashed ring, the host's reason ("Waiting for <sibling>", "120 of
 120 running") and Start now. Nothing for watching, failed, idle or done (the
@@ -1501,8 +1522,8 @@ files, never an empty view):
   `Frame/ThreadHeader.swift` `HeaderPartView` (thread 22).
 - (b) account chip: a `Part.account` case after `.model` in
   `Rendering/ThreadFrame.swift`, rendered in `HeaderPartView` (thread 24).
-- (c) Notes: the trailing group in `ThreadScreen.swift` `trailing(…)`,
-  before the agents button (thread 18).
+- (c) Notes: a page of the thread's things; on an iPad the trailing group in
+  `ThreadScreen.swift` `trailing(…)`, before the agents button (thread 18).
 - (d) fleet switches and Resources…: `ThreadMenu` in
   `Frame/ThreadToolbar.swift`, between `pinItem` and the divider (thread 20).
 - (e) master view: `ThreadSegment.segments(for: .master)` and the `.board`
@@ -1511,12 +1532,43 @@ files, never an empty view):
   (thread 17).
 - (g) the subtitle by status: the table above, in `ThreadHeaderLine.init`.
 
-**Notes.** Every root thread's bar carries the notes glyph with a 6 pt
-`foreground` dot when the notes changed since this device last read them (a
-per-thread mark in UserDefaults, never synced). It presents the Notes sheet
-at the large detent with the 16 pt sheet radius: the menu (Copy as brief,
-light haptic) leading, Edit ↔ Done trailing, no close button; swiping down
-dismisses and saves. The document is the five sections (Goal, Decisions,
+**The thread's things** (`Thread/ThreadThingsSheet.swift`; the rules
+`ThreadPlace` and `ThreadRun` in the client package). One document sheet, the
+thread's name over it, on a phone and the Duo. First **Running**, gone when
+nothing runs: each background command, server, window or browser the thread or
+its agents hold (`running.get`, read every 5 s while the sheet is up; from a
+host before it, the background tasks on the thread's meta), its glyph, its
+name, one line in the desktop's words (`RunningWords`), its output on a tap
+where it has some, and Stop, which asks first ("Stop Vite dev server on
+Studio?") and turns to a spinner while it is out. The agent app itself has no
+row (the thread's own Stop ends it), nor has a thing that ended well; one that
+ended badly stays in red with no Stop. Under it one ruled row for each thing
+there is, its one figure at the end: Agents (closes the sheet and pushes the
+list), Changes (never where a board lists them), Review (where it stands),
+Results, Notes (always, on a root), Resources. A row with nothing behind it is
+not drawn. The rows wait for the first answers, a second at most, so none
+lands under a finger. A page opens inside the sheet and Back returns to the
+same place. Changes has Undo and Keep between turns (`checkpoint.undo`,
+`.keep`), Undo asking with what stays. Review is the desktop's page: a large
+figure for each reviewer, a score only where one was heard, where it stands,
+then the rounds before it (`ReviewStory`).
+
+**What its agents wait for.** Over the composer, one line
+(`Thread/ThreadNeedLine.swift` over `ThreadNeed`, the desktop's need line): an
+agent's question ("An agent has a question", Open pushes its thread), else the
+sends the thread or its agents hold ("2 mails to send", "Couldn't send" in the
+destructive tint), whose Review opens a sheet with each act open, its Send,
+Edit and Discard as in the transcript (`HeldInline`). A send whose own row is
+on screen is not said a second time (`HeldInView`). Who may press is the row's
+own rule and the host's, as before.
+
+**Notes.** Every root thread's notes stand among its things; a 6 pt
+`foreground` dot on the bar's button says they changed since this device last
+read them (a per-thread mark in UserDefaults, never synced). On an iPad they
+are a sheet of their own
+at the large detent with the 16 pt sheet radius, no close button; swiping down
+dismisses and saves. Copy as brief (light haptic) and Edit ↔ Done stand in
+the bar. The document is the five sections (Goal, Decisions,
 State, Pointers, Open questions) in order, each heading in the document
 ladder's second step (`documentH2`) and its body in the document step
 through the plan page's block stack (parsed through the plan pages'
@@ -4090,7 +4142,8 @@ milestone 46 built, where it lives now:
   "Send Again…" opens the item, where the reason and "Check Sent first"
   stand: nothing sends from the line (`OutboxModel.inlineLead`,
   `inlineOpens`). Once decided the line reads "Was held" and opens nothing.
-- **Results**: a Work thread's menu has Results, a document sheet in two
+- **Results**: a page of the thread's things (an iPad's menu has it on a
+  Work thread), in two
   groups, Can undo (each with Undo or the pillar's own words) and Can't
   undo; an undone row stays, struck through, with "Undone", or "Partly
   undone" and not struck through where the host's summary names what was
@@ -7301,8 +7354,8 @@ inside it stays clear of it.
   More menu, then Edit or Done.
 - **Sections** (`PanelSections.sections`), in the desktop's order, each only
   when it has something: **Agents** (the Agents screen's own list,
-  needs-you first), **Results** (a Work thread with results: what the
-  Results sheet draws), **Changes** (the files this thread edited, from rows
+  needs-you first), **Results** (any thread that sent or made something that
+  lasts: what the Results sheet draws), **Changes** (the files this thread edited, from rows
   the transcript already holds; never on a Work thread, which is a job and
   not a checkout, and never where a board lists them), **Notes** (what the
   Notes sheet draws, with its edit). Notes is listed whenever the column is

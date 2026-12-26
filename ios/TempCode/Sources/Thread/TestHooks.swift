@@ -88,6 +88,14 @@ enum TestHooks {
     /// Actions, in the list above: `batch:pause|batch:resume|batch:stop|batch:archive` on Home run the host-scope
     /// batch without the sheet. Only `remove-resources` removes resources.
     static let sheet = env["TC_TEST_SHEET"].flatMap { $0.isEmpty ? nil : $0 }
+    /// The phone's sheet of the thread's things opens on this page (`TC_TEST_SHEET=things|notes|changes|review|results`).
+    static let thingsPage: ThreadThingsSheet.Page? = switch sheet {
+    case "notes": .notes
+    case "changes": .changes
+    case "review": .review
+    case "results": .results
+    default: nil
+    }
     /// With `TC_TEST_ROUTE=notification`: "title part|seq", a payload the delegate routes like a tap;
     /// "title part|seq|words" is a master's needs-you item of those words.
     static let notification = env["TC_TEST_NOTIFICATION"].flatMap { $0.isEmpty ? nil : $0 }
@@ -206,6 +214,7 @@ enum TestHooks {
     static let history = false
     static let action: String? = nil
     static let sheet: String? = nil
+    static let thingsPage: ThreadThingsSheet.Page? = nil
     static let notification: String? = nil
     static let payload: String? = nil
     static let groupGlide: String? = nil

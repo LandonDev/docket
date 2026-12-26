@@ -200,14 +200,18 @@ struct WorkingStripView: View {
         }
     }
 
-    /// A refused action re-enables the control and is otherwise silent: the
-    /// block is already in the composer field, and the row has no room for a line.
+    /// A refused action re-enables the control and says why in the app's own
+    /// toast: the row has no room for a line.
     private func run(_ action: Acting, _ body: @escaping () async throws -> Void) {
         guard acting == nil else { return }
         acting = action
         Task {
             defer { acting = nil }
-            try? await body()
+            do {
+                try await body()
+            } catch {
+                FleetToastCenter.shared.post(message: ActionError.wrap(error).message)
+            }
         }
     }
 }
@@ -216,7 +220,7 @@ struct WorkingStripView: View {
 /// content: a glyph and a word on the kit's floating glass at the small size,
 /// the prominent `primary` glass when it is the one thing to do; a 44 pt
 /// touch around it.
-private struct StripButton: View {
+struct StripButton: View {
     let title: String
     let icon: Icon
     var prominent = false

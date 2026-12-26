@@ -126,6 +126,7 @@ import { dirname, join, resolve } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { configure } from 'aliax-core'
 import { startServer } from '../src/main/server/index'
+import { asOwner, ownerKey } from './lib/ownerKey'
 import { attachmentDir } from '../src/main/server/attachmentDir'
 import { looksRowKey, type Look, type LookNote, type ThreadLooks } from '../src/shared/looks'
 import { FABLE_FALLBACK_SETTING, LIMIT_RESUME_SETTING } from '../src/main/server/sessions'
@@ -178,6 +179,8 @@ import { runAddonChild } from '../src/main/server/addons/addonChild'
 import type { AddonWireMessage } from '../src/main/server/addons/addonWire'
 import { wirePair } from '../src/main/server/addons/testWire'
 import { heldLine } from '../src/main/server/work/outbox/words'
+import { RunningBook } from '../src/main/server/running/book'
+import type { RunningThing } from '../src/shared/running'
 import { DigestStore } from '../src/main/server/work/digest/store'
 import type { TellGroup, TellOpen } from '../src/shared/work/tell'
 import { bridgeMcpConfig } from '../src/main/server/apptools'
@@ -355,9 +358,30 @@ if (process.env.TC_TEST_WORK_SERVICE === '1') {
     }
   }
 }
+// TC_TEST_RUNNING_SEEDS=1: the billing thread runs a dev server and a build, and one command of it failed (the phone's
+// sheet of a thread's things, ios/TempCode/Sources/Thread/ThreadThingsSheet.swift); every other thread runs nothing.
+if (process.env.TC_TEST_RUNNING_SEEDS === '1') {
+  const read = RunningBook.prototype.read
+  RunningBook.prototype.read = async function (this: RunningBook, scope) {
+    const report = await read.call(this, scope)
+    const now = report.at
+    const row = (id: string, kind: RunningThing['kind'], name: string, detail: RunningThing['detail'], minutes: number, more: Partial<RunningThing> = {}): RunningThing => ({
+      id, kind, name, detail, threadId: 'ios-running', rootId: 'ios-running', threadTitle: 'Add the billing export', threadState: 'running', state: 'running',
+      since: now - minutes * 60_000, cpu: 0.4, memory: 400_000_000, processes: 3, tail: true, taskId: id, stop: true, ...more
+    })
+    const things = scope && 'thread' in scope && scope.thread === 'ios-running' ? [
+      row('seed-server', 'server', 'Vite dev server', { port: 5173, head: 'bun run dev' }, 42),
+      row('seed-build', 'command', 'Build', { head: 'bun run build' }, 3),
+      row('seed-types', 'command', 'Typecheck', { head: 'bun run typecheck' }, 9, { state: 'ended', stop: false, ended: { at: now - 2 * 60_000, how: 'failed', bad: true, reason: { kind: 'out-of-memory' } } })
+    ] : []
+    return { ...report, things }
+  }
+}
+
 const server = await startServer(dbPath, {
   claimShim: false,
   remotePort: 0,
+  ownerKey: ownerKey(),
   assets,
   spawnExecBroker,
   devices: new MacDevices(fakeMacDevicesDeps(environmentId, { session: (id) => (id === 'ios-resources' ? { title: 'Clean up after the simulator run', status: 'idle' } : null) })),
@@ -2172,6 +2196,21 @@ const operatePairing = server.remoteAuth.createPairing({ name: 'ios-sim-operate'
 const operateOnly = await server.remoteAuth.createKey({ name: 'ios-test-operate-only', audience: 'client', caps: ['operate'], createdBy: 'local' })
 // An admin key and pairing: the host detail's deploy row, log sheet and sync lines (iOS thread 21).
 const admin = await server.remoteAuth.createKey({ name: 'ios-test-admin', audience: 'client', caps: ['operate', 'approve', 'admin'], createdBy: 'local' })
+// The work sets run as the box (TEMP_CODE_HEADLESS): a job is made only there or by one of his own computers, so the
+// seeds' key is the giver's, said on the local socket as its owner.
+if (process.env.TEMP_CODE_HEADLESS === '1')
+  await new Promise<void>((done, fail) => {
+    const ws = asOwner(new WebSocket(`ws://127.0.0.1:${server.port}/`))
+    ws.addEventListener('open', () => ws.send(JSON.stringify({ id: 'giver', method: 'devices.setGiver', params: { keyId: admin.key.id, name: 'Test Mac' } })))
+    ws.addEventListener('message', (event) => {
+      const frame = JSON.parse(String(event.data)) as { id?: string; ok?: boolean; error?: string }
+      if (frame.id !== 'giver') return
+      ws.close()
+      if (frame.ok) done()
+      else fail(new Error(`devices.setGiver: ${frame.error}`))
+    })
+    ws.addEventListener('error', () => fail(new Error('devices.setGiver: the local socket did not open')))
+  })
 const adminPairing = server.remoteAuth.createPairing({ name: 'ios-sim-admin', audience: 'client', caps: ['operate', 'approve', 'admin'], createdBy: 'local', ttlMs: PROOF_PAIRING_TTL_MS })
 
 // ── the Mac bridge's calls for the host detail (iOS thread 21) ──────────
@@ -2288,6 +2327,16 @@ stub('queueAdd', (sessionId, text, opts) => {
   record('queue', sessionId, { text })
   return { kind: 'queued', item: { id: `q${actions.length}`, text, ts: Date.now() } }
 })
+// TC_TEST_RUNNING_SEEDS: the billing thread holds two of his messages for its next turns (WaitingMessagesView.swift).
+if (process.env.TC_TEST_RUNNING_SEEDS === '1')
+  stub('queueList', (sessionId) =>
+    sessionId === 'ios-running'
+      ? [
+          { id: 'seed-q1', text: 'Then name the columns the way the invoice page does', ts: Date.now() - 90_000 },
+          { id: 'seed-q2', text: 'When that is in, run the export against last month and tell me the row count', ts: Date.now() - 40_000 }
+        ]
+      : []
+  )
 stub('stopRun', async (sessionId) => {
   record('stop', sessionId)
   registry.append(sessionId, { type: 'error', message: 'Stopped', stopped: true })

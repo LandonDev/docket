@@ -18,18 +18,21 @@ export const CheckpointRequestSchemas = [
 
 export type CheckpointRequest = z.infer<(typeof CheckpointRequestSchemas)[number]>
 
-export interface CheckpointFile {
-  path: string
-  relative: string
-  status: string
-  additions: number
-  deletions: number
-}
-export interface CheckpointStatus {
-  files: CheckpointFile[]
+export const CheckpointFileSchema = z.object({
+  path: z.string(),
+  relative: z.string(),
+  status: z.string(),
+  additions: z.number().int(),
+  deletions: z.number().int()
+})
+export type CheckpointFile = z.infer<typeof CheckpointFileSchema>
+
+export const CheckpointStatusSchema = z.object({
+  files: z.array(CheckpointFileSchema),
   /** How many more files the thread changed that Undo leaves as they are, since the person's own work may be in them; absent for none. An
    *  Undo of all counts those that changed while it made its copies. */
-  left?: number
+  left: z.number().int().optional(),
   /** An Undo's answer alone: the folder on the host with the files as they were just before it, kept 30 days; absent when it wrote over nothing. */
-  kept?: string
-}
+  kept: z.string().optional()
+})
+export type CheckpointStatus = z.infer<typeof CheckpointStatusSchema>

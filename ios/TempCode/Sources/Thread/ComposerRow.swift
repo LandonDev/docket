@@ -80,7 +80,7 @@ struct ComposerRowView: View {
             model(fit, truncates: truncates)
             Spacer(minLength: 0)
             if let meter = ComposerRow.meter(chrome?.context, compacting: compacting) {
-                MeterView(meter: meter, showsPercent: fit.percent)
+                context(meter, fit: fit)
                     .fixedSize()
                     .layoutPriority(1)
             }
@@ -208,6 +208,38 @@ struct ComposerRowView: View {
                 try await client.tune(sessionId, fast: values.fast, ultrafast: values.ultrafast)
             } catch {
                 askedSpeed = nil
+            }
+        }
+    }
+
+    // MARK: the context
+
+    /// The meter, and on a thread at rest a tap on it: how full the window is in tokens, and Compact.
+    @ViewBuilder
+    private func context(_ meter: ComposerRow.Meter, fit: ComposerRow.Fit) -> some View {
+        let view = MeterView(meter: meter, showsPercent: fit.percent)
+        if let sessionId, client.environment.allows(.operate) {
+            Menu {
+                Section(meter.label) {
+                    Button("Compact") { compact(sessionId) }
+                        .disabled(meter.compacting || !ComposerRow.canCompact(chrome?.status) || client.operateBlock != nil)
+                }
+            } label: {
+                view.rowHit()
+            }
+            .quietMenu()
+            .accessibilityIdentifier("composer-context")
+        } else {
+            view
+        }
+    }
+
+    private func compact(_ sessionId: String) {
+        Task {
+            do {
+                try await client.compact(sessionId)
+            } catch {
+                FleetToastCenter.shared.post(message: ActionError.wrap(error).message)
             }
         }
     }

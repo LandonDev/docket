@@ -77,6 +77,8 @@ struct ComposerChipRow: View {
 struct MentionPanel: View {
     let draft: ComposerDraft
     let ask: MentionAsk
+    /// A thread that may be in no job: only rows show, so a plain `@` in his words opens nothing.
+    var quiet = false
     let pick: (ContextChip) -> Void
     /// Four rows and a half show, so a longer answer is seen to scroll.
     private static let rowsShown: CGFloat = 4.5
@@ -84,48 +86,57 @@ struct MentionPanel: View {
     var body: some View {
         if let query = draft.mention {
             let rows = ask.rows(for: query)
-            VStack(alignment: .leading, spacing: 0) {
-                if ask.loading {
-                    HStack(spacing: Layout.rowGap) {
-                        ProgressView().controlSize(.small)
-                        Text("Loading…").textStep(.meta)
-                    }
-                    .padding(.horizontal, Layout.textEdge)
-                    .frame(minHeight: Layout.rowHeight, alignment: .leading)
-                } else {
-                    if !rows.isEmpty {
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(rows, id: \.self) { hit in
-                                    MentionRow(hit: hit) { pick(hit.chip) }
-                                }
-                            }
-                        }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .frame(maxHeight: Layout.rowHeight * Self.rowsShown)
-                        .fixedSize(horizontal: false, vertical: rows.count < Int(Self.rowsShown))
-                    } else if ask.answered == query, ask.note == nil {
-                        Text("No Matches")
-                            .textStep(.meta)
-                            .padding(.horizontal, Layout.textEdge)
-                            .frame(minHeight: Layout.rowHeight, alignment: .leading)
-                    }
-                    if let note = ask.note {
-                        QuietLine(icon: .exclamationmarkCircle, text: note)
-                            .padding(.horizontal, Layout.textEdge)
-                            .padding(.vertical, Layout.rowVertical)
-                    }
-                }
+            VStack(spacing: 0) {
+                if !quiet || !rows.isEmpty { panel(query, rows) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, Layout.rowVertical)
-            .tcGlass(in: RoundedRectangle.corner(Radius.field))
-            .accessibilityIdentifier("mention-panel")
-            // Open, it hears Escape and Return before the shell and the composer (Desk/DeskCommands.swift).
-            .holdsDeskKeys(.mentionList)
+            .frame(maxWidth: .infinity)
+            // Nothing to show takes no room: the stack's gap under it is taken back.
+            .padding(.bottom, quiet && rows.isEmpty ? -ComposerBar.stackGap : 0)
             // Keyed on the words: a new key cancels the ask before it, and the first ask goes at once.
             .task(id: query) { await ask.ask(query) }
         }
+    }
+
+    private func panel(_ query: String, _ rows: [MentionHit]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if ask.loading {
+                HStack(spacing: Layout.rowGap) {
+                    ProgressView().controlSize(.small)
+                    Text("Loading…").textStep(.meta)
+                }
+                .padding(.horizontal, Layout.textEdge)
+                .frame(minHeight: Layout.rowHeight, alignment: .leading)
+            } else {
+                if !rows.isEmpty {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(rows, id: \.self) { hit in
+                                MentionRow(hit: hit) { pick(hit.chip) }
+                            }
+                        }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: Layout.rowHeight * Self.rowsShown)
+                    .fixedSize(horizontal: false, vertical: rows.count < Int(Self.rowsShown))
+                } else if ask.answered == query, ask.note == nil {
+                    Text("No Matches")
+                        .textStep(.meta)
+                        .padding(.horizontal, Layout.textEdge)
+                        .frame(minHeight: Layout.rowHeight, alignment: .leading)
+                }
+                if let note = ask.note {
+                    QuietLine(icon: .exclamationmarkCircle, text: note)
+                        .padding(.horizontal, Layout.textEdge)
+                        .padding(.vertical, Layout.rowVertical)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, Layout.rowVertical)
+        .tcGlass(in: RoundedRectangle.corner(Radius.field))
+        .accessibilityIdentifier("mention-panel")
+        // Open, it hears Escape and Return before the shell and the composer (Desk/DeskCommands.swift).
+        .holdsDeskKeys(.mentionList)
     }
 }
 
