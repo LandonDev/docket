@@ -17,10 +17,9 @@
   activation and opening a thread), so New chat never drafts in the
   window's last folder. The draft host picker moves a home draft to another
   host's home.
-- On the phone, Chats and Work Chats are strip scopes of their own
-  (`StripScope.Kind.chats(work:)`, keys `chats` and `work-chats`): their
-  threads open in a shell with the strip, and New Thread there keeps one
-  draft each. Its first send names `workspaceId: null` (`ThreadDraft.outside`),
+- On the phone both homes are one row of the list, Chats, whose page has
+  the headings Chats and Chats across jobs. New Thread under each keeps its
+  own draft (`StripScope.Kind.chats(work:)`, keys `chats` and `work-chats`). Its first send names `workspaceId: null` (`ThreadDraft.outside`),
   on the first computer that can take it, or the one he picks (`ChatSeat`).
   Chats stands on Home before its first chat.
 - The outward MCP's `start_session` with no `repo` makes one the same way

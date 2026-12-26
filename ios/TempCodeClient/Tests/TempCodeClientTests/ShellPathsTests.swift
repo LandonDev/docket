@@ -122,7 +122,7 @@ private let serverRoutes: [Route] = [
         #expect(ShellPaths.column(of: .github) == .sidebar)
         #expect(ShellPaths.column(of: route) == .detail)
         #expect(ShellPaths.list(under: route) == .github)
-        #expect(ShellPaths.tab(of: route, isWork: { _ in false }) == .inbox)
+        #expect(ShellPaths.tab(of: route) == .inbox)
         #expect(try JSONDecoder().decode(Route.self, from: JSONEncoder().encode(route)) == route)
     }
 

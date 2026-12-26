@@ -192,7 +192,7 @@
   `ProjectDraftStore`, one draft per link key or `loose:<workspace>`, 64
   keys for 30 days in UserDefaults `project.drafts.v1` written after 500 ms
   of quiet (`flush` when the draft leaves the screen or the app the
-  foreground), photos in memory, Chats and Work Chats one each under their own
+  foreground), photos in memory, Chats and Chats across jobs one each under their own
   keys, sent with `workspaceId: null` to the computer `ChatSeat` answers; the first send waits for the host's
   catalog (`DraftSend.canSend`; a host switch reloads it, `CatalogLoad`) and
   is `session.create { firstMessage }`, or create, upload, send and
