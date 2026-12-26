@@ -210,6 +210,8 @@ struct ComposerBar: View {
     static let edge = ReadingMeasure.edge
     /// Photos per turn, a thread's sounds counted with them.
     static let maxPhotos = 4
+    /// Between the lines, the strips and the box.
+    static let stackGap: CGFloat = 6
 
     /// The first frame draws what is already known: the thread's own model with the catalog this host last gave
     /// (no spinner that then fades into the name), and a key that cannot act or a halted host as the flat box
@@ -257,7 +259,7 @@ struct ComposerBar: View {
 
     var body: some View {
         let _ = PerfCounters.bump(.composerBarBody)
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Self.stackGap) {
             if let failure {
                 QuietLine(icon: .exclamationmarkCircle, text: failure, tint: Tint.destructiveText)
                     .transition(.opacity)
