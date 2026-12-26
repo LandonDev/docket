@@ -87,6 +87,9 @@ else:
     for n, (before, after) in enumerate(returns, 1):
         if not before:
             continue
+        if before['bottom']:
+            failures.append(f'return {n}: the reader was at the bottom when they left, so the run proves nothing')
+            continue
         # The first row whose top is on the screen: what the reader's eye holds.
         mark = next((c for c in before['cells'] if c['top'] >= 0 and c['key'] >= 0), None)
         if not mark:
