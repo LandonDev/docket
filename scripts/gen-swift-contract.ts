@@ -1620,9 +1620,9 @@ export interface GenerateOptions {
 export function generate(subset: readonly SubsetEntry[] = SUBSET, options: GenerateOptions = {}): Record<string, string> {
   const met = new Set<string>()
   for (const entry of subset) {
-    const key = JSON.stringify([entry.kind, entry.name])
+    const key = entry.kind === 'method' ? entry.method : entry.id
     // Two branches that each add a method merge without a conflict, and Swift would hold it twice.
-    if (met.has(key)) throw new Error(`gen:swift: ${entry.name} is in the subset twice`)
+    if (met.has(key)) throw new Error(`gen:swift: ${key} is in the subset twice`)
     met.add(key)
   }
   const { defs, methods } = jsonSchemas(subset, options.methods)

@@ -4066,42 +4066,6 @@ public enum Methods {
         public typealias Output = NoOutput
     }
 
-    public enum RunningGet: ContractMethod {
-        public static let name = "running.get"
-
-        public struct Params: Codable, Hashable, Sendable {
-            public let scope: RunningScope?
-
-            public init(scope: RunningScope? = nil) {
-                self.scope = scope
-            }
-        }
-
-        public struct Output: Codable, Hashable, Sendable {
-            public struct Host: Codable, Hashable, Sendable {
-                public let id: String
-                public let name: String
-                public let platform: String
-
-                public init(id: String, name: String, platform: String) {
-                    self.id = id
-                    self.name = name
-                    self.platform = platform
-                }
-            }
-
-            public let at: Double
-            public let host: Host
-            public let things: [RunningThing]
-
-            public init(at: Double, host: Host, things: [RunningThing]) {
-                self.at = at
-                self.host = host
-                self.things = things
-            }
-        }
-    }
-
     public enum RunningStop: ContractMethod {
         public static let name = "running.stop"
 
