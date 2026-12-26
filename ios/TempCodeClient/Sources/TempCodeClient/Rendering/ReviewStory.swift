@@ -64,11 +64,15 @@ public enum ReviewStory {
 
     /// What an earlier round said and at what scores: "Not yet. Opus 6, Astra 7".
     public static func said(_ round: Round) -> String {
-        let verdict = round.readEndedAt == nil ? "Reading" : switch round.verdict {
-        case .pass?: "Passed"
-        case .notYet?: "Not yet"
-        case .noneRan?: "No reviewer ran"
-        default: "No verdict heard"
+        let verdict = if round.readEndedAt == nil {
+            "Reading"
+        } else {
+            switch round.verdict {
+            case .pass?: "Passed"
+            case .notYet?: "Not yet"
+            case .noneRan?: "No reviewer ran"
+            default: "No verdict heard"
+            }
         }
         let seats = zip(round.seats, names(round.seats.map(\.label))).map { seat, name in
             seat.state == .scored ? "\(name) \(seat.score.map(number) ?? "")" : "\(name) \(noScore(seat))"
