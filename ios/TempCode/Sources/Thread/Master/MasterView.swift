@@ -1,6 +1,7 @@
 import SwiftUI
 import TempCodeClient
 import TempCodeContract
+import UIKit
 
 /// A master's Board segment (docs/IOS-DESIGN.md "Master: the batch is the
 /// hero"): the head (the master's newest update, when the batch will be
@@ -290,6 +291,13 @@ struct MasterView: View, Equatable {
             case "run-plan", "sister":
                 // The proof's pages of a master: pushed over its board, as a press on the row does.
                 navigator?.detailStack.append(Route.masterPage(environmentId: client.environment.id, masterId: sessionId, page: open == "sister" ? .sister : .plan))
+            case "board-scroll":
+                // The board of 200 threads, its folds open: a 25 s glide to its foot, each frame timed (Documents/scroll-report.json).
+                opened = MasterBoard.Opened(queue: true, landed: true)
+                Task {
+                    try? await Task.sleep(for: .seconds(3))
+                    await BoardScrollProof.run(rows: snap.placed.count)
+                }
             case "board-work":
                 // The proof's second shot: the work (Working, Waiting, Finished) at the list's top, once its rows are drawn.
                 Task {
@@ -1564,3 +1572,23 @@ private struct SectionAir: ViewModifier {
             .background(ground)
     }
 }
+
+#if DEBUG
+/// The proof's glide over a long board: the list under the key window, scrolled by the recorder and timed frame by frame.
+@MainActor
+private enum BoardScrollProof {
+    static func run(rows: Int) async {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        guard let list = windows.lazy.compactMap({ find($0, rows: rows) }).first else { return LayoutProbe.note("board.scroll", "no list") }
+        let recorder = FrameRecorder()
+        recorder.start(sourceRows: rows, items: (0..<list.numberOfSections).reduce(0) { $0 + list.numberOfItems(inSection: $1) }, scrollView: list)
+        try? await Task.sleep(for: .seconds(52))
+        _ = recorder.stop()
+    }
+
+    private static func find(_ view: UIView, rows: Int) -> UICollectionView? {
+        if let list = view as? UICollectionView, (0..<list.numberOfSections).reduce(0, { $0 + list.numberOfItems(inSection: $1) }) >= rows { return list }
+        return view.subviews.lazy.compactMap { find($0, rows: rows) }.first
+    }
+}
+#endif
