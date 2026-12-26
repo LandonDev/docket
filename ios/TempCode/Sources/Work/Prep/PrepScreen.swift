@@ -16,10 +16,11 @@ struct PrepScreen: View {
 
     var body: some View {
         if let client = model.registry.client(environmentId) {
-            PrepPageView(client: client, workspaceId: workspaceId, eventId: eventId)
+            PrepPageView(client: client, life: MessagesReads.host(environmentId: environmentId, workspaceId: workspaceId, registry: model.registry), workspaceId: workspaceId, eventId: eventId)
                 .id("\(environmentId)|\(workspaceId)|\(eventId)")
         } else {
             EmptyState("Meeting Not Here", icon: .calendar, detail: "Its job’s computer is not paired with \(ThisDevice.thisDevice).")
+                .tcGround()
                 .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -29,7 +30,10 @@ private struct PrepPageView: View {
     @Environment(ShellNavigator.self) private var navigator
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
     let client: EnvironmentClient
+    /// The job's LifeOS session, where New Thread reads the threads about this meeting; nil for a job not listed yet.
+    let life: WorkLifeHost?
     let workspaceId: String
     let eventId: String
     @State private var page: PrepPagePhone?
@@ -57,7 +61,11 @@ private struct PrepPageView: View {
                 }
             }
             .refreshable { await read() }
-            .task(id: client.work.prepRev[workspaceId] ?? 0) { await read() }
+            // Read again on its push, and when its computer comes back.
+            .task(id: "\(client.work.prepRev[workspaceId] ?? 0)|\(client.work.linked)") {
+                if client.work.linked || page == nil { await read() }
+            }
+            .modifier(PrepThreads(life: life))
             .background { PrepNotesQuiet(notes: notes) { await save(force: false) } }
             .onChange(of: phase) { _, now in if now != .active { Task { await save(force: true) } } }
             .onDisappear { Task { await save(force: true) } }
@@ -75,6 +83,18 @@ private struct PrepPageView: View {
                         .textStep(.meta)
                         .padding(.vertical, Layout.rowVertical)
                         .tcRow()
+                    if let join = PrepRules.joinURL(page.event), !PrepRules.isOver(page.event, now: now, calendar: .current) {
+                        Button { openURL(join) } label: {
+                            Text("Join")
+                                .textStep(.title, tint: Tint.link)
+                                .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.pressable)
+                        .tcRow()
+                        .accessibilityHint(join.host() ?? "")
+                        .accessibilityIdentifier("prep-join")
+                    }
                     if let line {
                         stateLine(line, retry: lineRead)
                     } else if let words = PrepRules.problemWords(page.problems) {
@@ -94,12 +114,13 @@ private struct PrepPageView: View {
             .scrollDismissesKeyboard(.interactively)
         } else if let failure = readError {
             EmptyState("Can’t Read This Meeting", icon: .calendar, detail: failure) {
-                // The spinner in the error's place while it reads, then the page or the new reason.
+                // The bones in the error's place while it reads, then the page or the new reason.
                 Button("Try Again") { self.readError = nil; Task { await read() } }
                     .tcButton(.secondary, size: .small)
             }
+            .tcGround()
         } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            PageBones(label: "Loading the meeting")
         }
     }
 
@@ -139,7 +160,7 @@ private struct PrepPageView: View {
         if !page.drafts.isEmpty {
             Section {
                 ForEach(page.drafts, id: \.outboxId) { draft in
-                    LineRow(title: PrepRules.draftLine(draft), line: "Waits in the Outbox", trail: nil, open: { navigator.open(.place(.outbox)) })
+                    LineRow(title: PrepRules.draftLine(draft), line: "Waits in the Outbox", trail: nil, open: { navigator.open(.outboxItem(environmentId: client.environment.id, ref: OutboxModel.key(.lifeos(.init(table: .outbox, id: draft.outboxId))))) })
                         .padding(.vertical, Layout.rowVertical)
                         .tcRow()
                 }
@@ -154,7 +175,7 @@ private struct PrepPageView: View {
         if let last = page.last {
             Section {
                 ForEach(PrepRules.keyed(last.decided + last.open), id: \.id) { line in Text(line.value.text).textStep(.title).padding(.vertical, Layout.rowVertical).tcRow() }
-                ForEach(last.tasks, id: \.id) { task in LineRow(title: task.title, line: PrepRules.taskLine(task), trail: nil, open: nil).padding(.vertical, Layout.rowVertical).tcRow() }
+                ForEach(last.tasks, id: \.id) { task in LineRow(title: task.title, line: PrepRules.taskLine(task), trail: nil, open: opens(task)).padding(.vertical, Layout.rowVertical).tcRow() }
             } header: {
                 SectionHeader(PrepRules.lastLabel(last, calendar: .current))
             }
@@ -179,7 +200,7 @@ private struct PrepPageView: View {
         if !page.tasks.isEmpty {
             Section {
                 ForEach(page.tasks, id: \.id) { task in
-                    LineRow(title: task.title, line: PrepRules.taskLine(task), trail: task.dueAt.map { TodayWords.taskDue($0, timed: task.dueTimed) }, open: nil)
+                    LineRow(title: task.title, line: PrepRules.taskLine(task), trail: task.dueAt.map { TodayWords.taskDue($0, timed: task.dueTimed) }, open: opens(task))
                         .padding(.vertical, Layout.rowVertical)
                         .tcRow()
                 }
@@ -329,6 +350,12 @@ private struct PrepPageView: View {
             if PrepRules.thread(page) != nil {
                 Button("Open Thread", icon: .bubbleLeft) { openThread(page) }
             }
+            if let life, life.startsThreads {
+                Button("New Thread", icon: .plusBubble) {
+                    life.startThread(about: ChipWords.lifeos(.event, table: .events, id: eventId, label: page.event.title), sector: life.sector)
+                }
+                .accessibilityIdentifier("prep-thread")
+            }
             if page.doc.brief != nil, !PrepRules.isOver(page.event, now: now, calendar: .current), !PrepRules.briefWorks(page, now: now), client.work.may(.prepBrief) {
                 Button("Prepare Again", icon: .arrowClockwise) { Task { await start(follow: false, restart: true) } }
             }
@@ -421,9 +448,30 @@ private struct PrepPageView: View {
         }
     }
 
+    /// A task opens on its own in the job's Tasks.
+    private func opens(_ task: PrepTask) -> (() -> Void)? {
+        guard let sector = life?.sector?.rawValue else { return nil }
+        return { navigator.open(.lifeTask(environmentId: client.environment.id, workspaceId: workspaceId, sector: sector, taskId: task.id)) }
+    }
+
     /// Someone on the meeting opens their page when they are one of the job's people.
     private func route(_ person: PrepPagePhone.People) -> Route? {
         person.personId.map { .person(environmentId: client.environment.id, workspaceId: workspaceId, personId: $0) }
+    }
+}
+
+/// New Thread about the meeting, with the threads already about it: the job's LifeOS session raises the sheet.
+private struct PrepThreads: ViewModifier {
+    let life: WorkLifeHost?
+
+    func body(content: Content) -> some View {
+        if let life {
+            content
+                .lifeSheets(life)
+                .task(id: ObjectIdentifier(life)) { await life.prepare() }
+        } else {
+            content
+        }
     }
 }
 

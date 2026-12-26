@@ -97,9 +97,10 @@ struct OutboxItemScreen: View {
                     }
                 }
             } else {
-                ProgressView()
+                PageBones(label: "Loading this item", rows: 4)
             }
         }
+        .tcGround()
         .navigationBarTitleDisplayMode(.inline)
         // The host refused the key: the whole read goes from memory, not only from the list.
         .onChange(of: revoked) { if revoked { fetched = nil } }
@@ -190,10 +191,24 @@ struct OutboxItemScreen: View {
                             .lineLimit(1)
                             .layoutPriority(1)
                         // Who made it: the thread, or a routine's run (the desktop's facts line, "from <thread>").
+                        // A thread this phone holds opens.
                         if let maker = maker(item, client: client) {
-                            Text(maker)
-                                .textStep(.meta)
-                                .lineLimit(1)
+                            if let thread = OutboxPick.thread(item, client: client) {
+                                Button { navigator.open(thread) } label: {
+                                    Text(maker)
+                                        .textStep(.meta, tint: Tint.link)
+                                        .lineLimit(1)
+                                        // The press reaches 44 pt round the words; the line keeps its height.
+                                        .contentShape(Rectangle().inset(by: -14))
+                                }
+                                .buttonStyle(.pressable)
+                                .accessibilityHint("Opens the thread")
+                                .accessibilityIdentifier("outbox-item-thread")
+                            } else {
+                                Text(maker)
+                                    .textStep(.meta)
+                                    .lineLimit(1)
+                            }
                         }
                         Text(HeldTime.of(item.createdAt))
                             .textStep(.stamp)

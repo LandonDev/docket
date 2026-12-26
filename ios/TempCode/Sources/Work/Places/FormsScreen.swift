@@ -68,9 +68,10 @@ struct FormsScreen: View {
                         .tcButton(.secondary, size: .small)
                 }
             } else {
-                ProgressView()
+                PageBones(label: "Loading forms")
             }
         }
+        .tcGround()
         .navigationTitle("Forms")
         .tcTitle("Forms")
         .task(id: work.msformsRev[workspace.id] ?? 0) { await load() }
@@ -305,7 +306,7 @@ struct MsFormAnswersScreen: View {
                     .tcButton(.secondary, size: .small)
             }
         } else {
-            ProgressView()
+            PageBones(label: "Loading the answers")
         }
     }
 

@@ -83,6 +83,12 @@ public enum PrepRules {
         return parts.joined(separator: ", ")
     }
 
+    /// Where to join it: the first web link in its place ("Zoom, https://…"). Nil for a room, or no place.
+    public static func joinURL(_ event: Page.Event) -> URL? {
+        guard let place = event.location, let link = place.firstMatch(of: /https?:\/\/[^\s<>"]+/.ignoresCase()) else { return nil }
+        return URL(string: String(link.output).trimmingCharacters(in: CharacterSet(charactersIn: ".,;)")))
+    }
+
     /// "Today", "Tomorrow", "Yesterday", else "Mon, Nov 16".
     public static func dayWords(_ at: Double, now: Double, calendar: Calendar) -> String {
         let day = calendar.startOfDay(for: Date(timeIntervalSince1970: at / 1000))

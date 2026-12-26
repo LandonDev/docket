@@ -26,7 +26,8 @@ public extension WorkCache {
         var bands: [String: [WaitingRow]] = [:]
         var order: [String] = []
         for row in rows.sorted(by: { ($0.at, $0.id) < ($1.at, $1.id) }) {
-            let place = row.place ?? "Work"
+            // Rows kept by an older build name the chats as the desktop does.
+            let place = row.place.map { $0 == "Work Chats" ? OutboxModel.chatsName : $0 } ?? OutboxModel.chatsName
             if bands[place] == nil { order.append(place) }
             bands[place, default: []].append(row)
         }

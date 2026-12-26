@@ -440,7 +440,8 @@ struct TodayScreen: View {
 
     /// The job a row is of, said before its title to VoiceOver.
     private func jobName(_ row: TodayRow) -> String? {
-        row.job ?? row.sector.flatMap { jobOf($0)?.name }
+        // The desktop's name for the chats outside every job is this phone's Chats.
+        row.job.map { $0 == "Work Chats" ? OutboxModel.chatsName : $0 } ?? row.sector.flatMap { jobOf($0)?.name }
     }
 
     /// The host whose LifeOS session read the row; a row with no supplier goes by its job's host.
@@ -571,7 +572,7 @@ struct TodayRowView: View {
     @Environment(ShellNavigator.self) private var navigator
     let row: TodayRow
     let job: String?
-    /// Jobs mix on the page: the job's dot trails the time, the job's identity beside the fact, never in the mark column.
+    /// Jobs mix on the page: the job stands under the time, never in the mark column.
     var mixed = false
     /// The tick's press, for a fresh task row a key may complete; nil draws the tick as a plain mark.
     let tick: (() -> Void)?
@@ -643,21 +644,18 @@ struct TodayRowView: View {
     /// the foreground ink ("Leave 5:10 PM", "in 25 min", "Now"), the desktop's one live line.
     @ViewBuilder
     private func times(alignment: HorizontalAlignment) -> some View {
-        if row.when != nil || row.whenLine != nil {
+        let job = mixed && row.sector != nil ? job : nil
+        if row.when != nil || row.whenLine != nil || job != nil {
             VStack(alignment: alignment, spacing: 2) {
                 if let when = row.when {
-                    HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
-                        if mixed, row.sector != nil {
-                            SectorDot(sector: row.sector, size: Layout.dotSize)
-                        }
-                        Text(when)
-                            .textStep(.stamp, tint: row.late ? Tint.destructiveText : nil)
-                    }
+                    Text(when)
+                        .textStep(.stamp, tint: row.late ? Tint.destructiveText : nil)
                 }
                 if let line = row.whenLine {
                     Text(line)
                         .textStep(.stamp, weight: .medium, tint: Ink.foreground)
                 }
+                if let job { JobMark(name: job, sector: row.sector) }
             }
             .lineLimit(1)
         }

@@ -104,7 +104,7 @@ struct OutboxScreen: View {
         .tcList()
         .overlay {
             switch OutboxModel.emptyState(bandsEmpty: sections.isEmpty && kept.isEmpty, anyReading: workHosts.contains { OutboxModel.stillReading(listed: $0.work.listed, listError: $0.work.listError, requestsRead: $0.work.requestsRead, open: TodayFeed.open($0)) }, anyFailed: !failed.isEmpty) {
-            case .reading?: ProgressView()
+            case .reading?: PageBones(label: "Loading the Outbox")
             case .nothingHeld?: EmptyState("Nothing Held", icon: WorkGlyph.outboxIcon)
             case nil: EmptyView()
             }
@@ -192,7 +192,7 @@ struct OutboxScreen: View {
                 let index = workspaceId.flatMap { id in client?.workspaces.firstIndex { $0.id == id } } ?? 9_999
                 return (hostOrder[env] ?? 99) * 10_000 + index
             },
-            jobOf: { env, workspaceId in model.registry.client(env)?.workPlace(workspaceId).name ?? "Work Chats" },
+            jobOf: { env, workspaceId in model.registry.client(env)?.workPlace(workspaceId).name ?? OutboxModel.chatsName },
             titleOf: { entry in entry.item.sessionId.flatMap { model.registry.client(entry.environmentId)?.session($0)?.title } }
         )
     }
@@ -225,6 +225,7 @@ struct OutboxScreen: View {
                     pressLine: presses?.state(host: entry.environmentId, ref: ref).flatMap(OutboxRow.line) ?? OutboxPresses.shared.reason(entry),
                     tick: selecting.on ? (tickable.contains(entry.id) ? .open(selecting.selection.contains(entry.id)) : .closed) : nil,
                     toggle: { selecting.selection.toggle(entry.id) },
+                    thread: OutboxPick.thread(entry.item, client: client),
                     discard: { confirmDiscard = entry }
                 )
             }
@@ -248,6 +249,12 @@ struct OutboxScreen: View {
 enum OutboxPick {
     static func route(_ entry: OutboxModel.Entry) -> Route {
         .outboxItem(environmentId: entry.environmentId, ref: OutboxModel.key(entry.item.ref))
+    }
+
+    /// The thread a held item came from, when this phone holds it.
+    static func thread(_ item: OutboxItem, client: EnvironmentClient?) -> Route? {
+        guard let client, let id = item.sessionId, client.session(id) != nil else { return nil }
+        return .thread(environmentId: client.environment.id, sessionId: id, seq: nil)
     }
 
     /// The open Duo's detail while he selects: the summary of his ticks. An item route with no host, which no held
@@ -391,6 +398,8 @@ private struct OutboxRow: View {
     /// While he selects: the row's tick (ticked or not), or `.closed` for one that takes none; nil otherwise.
     let tick: Tick?
     let toggle: () -> Void
+    /// The thread it came from, when this phone holds it.
+    let thread: Route?
     let discard: () -> Void
 
     enum Tick: Equatable { case open(Bool), closed }
@@ -476,6 +485,9 @@ private struct OutboxRow: View {
             }
         }
         .contextMenu {
+            if let thread, tick == nil {
+                Button("Open Thread", icon: .bubbleLeft) { navigator.open(thread) }
+            }
             if pressable, tick == nil {
                 sendButton
                 Button("Discard", icon: .trash, role: .destructive, action: discard)

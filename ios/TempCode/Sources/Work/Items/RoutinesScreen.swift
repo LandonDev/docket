@@ -56,7 +56,7 @@ struct RoutinesScreen: View {
                     Button("Try Again") { self.error = nil; Task { await load() } }.tcButton(.secondary, size: .small)
                 }
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                PageBones(label: "Loading routines")
             }
         }
         .tcGround()

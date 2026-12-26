@@ -30,9 +30,10 @@ struct HouseRulesScreen: View {
                         .tcButton(.secondary, size: .small)
                 }
             } else {
-                ProgressView()
+                PageBones(label: "Loading house rules")
             }
         }
+        .tcGround()
         .navigationTitle("House Rules")
         .tcTitle("House Rules")
         .toolbar {

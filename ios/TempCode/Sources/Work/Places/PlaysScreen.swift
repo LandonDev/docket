@@ -59,9 +59,10 @@ struct PlaysScreen: View {
                         .tcButton(.secondary, size: .small)
                 }
             } else {
-                ProgressView()
+                PageBones(label: "Loading plays")
             }
         }
+        .tcGround()
         .navigationTitle("Plays")
         .tcTitle("Plays")
         .task(id: work.playsRev[workspace.id] ?? 0) { await load() }

@@ -141,6 +141,7 @@ nonisolated enum Icon: String, CaseIterable, Sendable {
     case person3 = "person.3"
     case personCropCircle = "person.crop.circle"
     case personCropCircleBadgePlus = "person.crop.circle.badge.plus"
+    case phone = "phone"
     case photo = "photo"
     case photoOnRectangle = "photo.on.rectangle"
     case pin = "pin"

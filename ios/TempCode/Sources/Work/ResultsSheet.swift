@@ -70,7 +70,7 @@ struct ResultsSheet: View {
                 } else if let error {
                     EmptyState("Can’t Read Results", icon: .exclamationmarkTriangle, detail: error)
                 } else {
-                    ProgressView()
+                    PageBones(label: "Loading results")
                 }
             }
             .navigationTitle("Results")
