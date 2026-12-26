@@ -196,9 +196,8 @@ private struct MasterLines: View {
                     }
                 }
             }
-            // When its batch is expected done, in its board's own words: the time, and under it on its edge how
-            // far it has slipped.
-            // Before it, how many of its threads are at work.
+            // How many of its threads are at work and when its batch is expected done, in its board's own words,
+            // and under them on their edge how far it has slipped.
             if let facts = facts {
                 facts
                     .foregroundStyle(Ink.foreground)

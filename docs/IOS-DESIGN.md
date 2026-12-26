@@ -2733,10 +2733,11 @@ host that has not yet said its platform is of no known kind.
   a 44 pt touch at the end of a raised item (`batch.clearNeed`) and of a
   thread that asks, failed or stopped (`session.clearNeed`, sent to the
   thread's own computer with the state he saw), the word "Clear" under the
-  words at an accessibility size, and VoiceOver's Clear action. A cleared
-  question waits under Waiting, a cleared failure or stop goes to Finished
-  with its word; the thread's menu says "Bring back Needs you" until the
-  thread moves, which ends the mark by itself (src/shared/needEnds.ts). A
+  words at an accessibility size, a swipe on a raised item, and VoiceOver's
+  Clear action. A cleared question waits under Waiting, a cleared failure
+  or stop goes to Finished with its word; the thread's menu says "Bring
+  back Needs you" until the thread moves, which ends the mark by itself
+  (src/shared/needEnds.ts). A
   raised item does not come back. An item met or moot goes by itself: the
   master or its check clears it.
 - **The pages a board leads to** stand under Needs you with no heading,
