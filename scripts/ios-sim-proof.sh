@@ -2645,7 +2645,7 @@ replies_set() {
   REPLIES_FAILED=0
   mkdir -p "$OUT/replies"
   appearance light
-  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null 2>&1 || true
+  xcrun simctl ui "$TC_SIM_UDID" content_size "${TC_REPLIES_SIZE:-large}" >/dev/null 2>&1 || true
   for run in ${TC_REPLIES_RUNS:-short short-up often ended minute minute-up host-gone keyboard text-size ${POSE:+folded turned} ${TC_REPLIES_LONG:+long}}; do
     case "$run" in
       short) replies_run short bottom 40 leave wait:5 back wait:2 leave wait:5 back wait:3 ;;
