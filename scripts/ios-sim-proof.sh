@@ -2665,12 +2665,12 @@ replies_run() {
     wait_for "$docs/transcript-report.json" 90 || echo "ios-sim-proof: replies $name: no landing report" >&2
   fi
   sleep 2
-  control /stream "{\"cps\":${TC_REPLIES_CPS:-160},\"seconds\":$seconds,\"intervalMs\":20}" >/dev/null
+  control /stream "{\"cps\":${TC_REPLIES_CPS:-160},\"seconds\":$seconds,\"intervalMs\":20,\"asClaude\":true}" >/dev/null
   sleep 6
   for step in "$@"; do
     case "$step" in
       leave) replies_shot "$name-before"; xcrun simctl launch "$TC_SIM_UDID" com.apple.Preferences >/dev/null ;;
-      back) replies_back; sleep 0.4; replies_shot "$name-back"; sleep 2 ;;
+      back) replies_back; sleep 0.4; replies_shot "$name-back"; sleep 1; replies_shot "$name-back-1s"; sleep 1 ;;
       drop) control /drop >/dev/null ;;
       hold:*) control /hold "{\"seconds\":${step#hold:}}" >/dev/null ;;
       wait:*) sleep "${step#wait:}" ;;
