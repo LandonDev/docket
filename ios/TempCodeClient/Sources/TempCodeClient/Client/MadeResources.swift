@@ -221,7 +221,7 @@ extension EnvironmentClient {
         let live: HtmlRender? = if case .page(let page) = row.open { HtmlRender(sessionId: page.sessionId, pageId: page.pageId, title: row.title, height: HtmlRender.maxHeight) } else { nil }
         // Opening a filed copy marks it read, which a key that may only read may not do; the page itself it may.
         guard environment.allows(.approve) else {
-            guard let live else { throw .said("This phone may not open it") }
+            guard let live else { throw .said("\(ThisDevice.Opening.thisDevice) may not open it") }
             return .page(live)
         }
         do {

@@ -20,7 +20,7 @@ public enum HostFileProblem: Error, Sendable, Hashable {
         case .away(let state): state.words().sentence
         case .needsNewest(let host): "\(nameAtStart(host)) needs the newest Docket to show this"
         case .missing(let host): "It is not on \(nameInLine(host))"
-        case .outside(let host): "It is outside the folders \(nameInLine(host)) shows this phone"
+        case .outside(let host): "It is outside the folders \(nameInLine(host)) shows \(ThisDevice.thisPhone)"
         case .folder: "This is a folder"
         case .tooLarge(let size): "Too large to open here (\(Self.megabytes(size)))"
         case .said(let words): words

@@ -3534,56 +3534,9 @@ public enum Methods {
         public static let name = "running.get"
 
         public struct Params: Codable, Hashable, Sendable {
-            public struct ScopeCase0: Codable, Hashable, Sendable {
-                public let thread: String
+            public let scope: RunningScope?
 
-                public init(thread: String) {
-                    self.thread = thread
-                }
-            }
-            public struct ScopeCase1: Codable, Hashable, Sendable {
-                public let batch: String
-
-                public init(batch: String) {
-                    self.batch = batch
-                }
-            }
-            public struct ScopeCase2: Codable, Hashable, Sendable {
-                public let host: Bool
-
-                public init(host: Bool) {
-                    self.host = host
-                }
-            }
-            public enum Scope: Codable, Hashable, Sendable {
-                case object(ScopeCase0)
-                case object1(ScopeCase1)
-                case object2(ScopeCase2)
-                /// A shape this build does not know, untouched.
-                case unknown(JSONValue)
-
-                public init(from decoder: any Decoder) throws {
-                    let container = try decoder.singleValueContainer()
-                    if let value = try? container.decode(ScopeCase0.self) { self = .object(value); return }
-                    if let value = try? container.decode(ScopeCase1.self) { self = .object1(value); return }
-                    if let value = try? container.decode(ScopeCase2.self) { self = .object2(value); return }
-                    self = .unknown(try container.decode(JSONValue.self))
-                }
-
-                public func encode(to encoder: any Encoder) throws {
-                    var container = encoder.singleValueContainer()
-                    switch self {
-                    case .object(let value): try container.encode(value)
-                    case .object1(let value): try container.encode(value)
-                    case .object2(let value): try container.encode(value)
-                    case .unknown(let value): try container.encode(value)
-                    }
-                }
-            }
-
-            public let scope: Scope?
-
-            public init(scope: Scope? = nil) {
+            public init(scope: RunningScope? = nil) {
                 self.scope = scope
             }
         }

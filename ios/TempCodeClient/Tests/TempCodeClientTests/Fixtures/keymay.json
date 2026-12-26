@@ -652,6 +652,24 @@
       "relayedLocked": false
     },
     {
+      "method": "away.history",
+      "word": null,
+      "relay": "link",
+      "allowed": {
+        "read": true,
+        "operate": true,
+        "approve": true,
+        "admin": true,
+        "operateApprove": true,
+        "operateApproveAdmin": true,
+        "device": true,
+        "pending": false,
+        "revoked": false
+      },
+      "relayed": true,
+      "relayedLocked": true
+    },
+    {
       "method": "away.set",
       "word": null,
       "relay": "never",
@@ -3263,6 +3281,24 @@
     },
     {
       "method": "attachment.read",
+      "word": null,
+      "relay": "link",
+      "allowed": {
+        "read": true,
+        "operate": true,
+        "approve": true,
+        "admin": true,
+        "operateApprove": true,
+        "operateApproveAdmin": true,
+        "device": true,
+        "pending": false,
+        "revoked": false
+      },
+      "relayed": true,
+      "relayedLocked": true
+    },
+    {
+      "method": "attachment.readRange",
       "word": null,
       "relay": "link",
       "allowed": {

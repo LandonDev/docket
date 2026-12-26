@@ -166,6 +166,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
     /// Ask about an item or a file in its own thread.
     case sessionSend = "session.send"
     case awayGet = "away.get"
+    case awayHistory = "away.history"
     case awaySet = "away.set"
     // LifeOS, mail, capture, money
     case lifeosStatus = "work.lifeos.status"
@@ -331,6 +332,8 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
     case filesThumbs = "work.files.thumbs"
     case attachmentSettings = "attachment.settings"
     case attachmentRead = "attachment.read"
+    /// Part of a file by its path, from any computer.
+    case attachmentReadRange = "attachment.readRange"
     case attachmentBegin = "attachment.begin"
     case attachmentChunk = "attachment.chunk"
     case attachmentCommit = "attachment.commit"
@@ -440,7 +443,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
              .slidesRead, .slidesSlide, .pdfOpen, .pdfRead, .pdfFirst, .mediaView, .mediaTile, .mediaSegment,
              .formatsPreviewRead, .formsResponses, .msformsList, .meetingsGet, .meetingsRecording, .officeLiveAddress,
              .filesPlaces, .filesList, .filesSearch, .filesThreads, .filesNames, .filesSearches, .filesAcross,
-             .attachmentSettings, .attachmentRead, .computerSessions, .prepPage, .clashesMiles, .msformsByPerson, .mailWaiting, .mailChatFind,
+             .attachmentSettings, .attachmentRead, .attachmentReadRange, .awayHistory, .computerSessions, .prepPage, .clashesMiles, .msformsByPerson, .mailWaiting, .mailChatFind,
              .moneyRead, .moneySums, .moneyPicture,
              .playsList, .routinesRuns, .templatesList, .formsList, .msformsGet, .msformsResponses, .health, .lapses, .winvmState:
             KeyRule(.read)
