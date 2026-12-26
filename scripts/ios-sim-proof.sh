@@ -2150,10 +2150,11 @@ work_m46() {
 # a shot beside it. TC_KEYS_PART=shell,back,panel,lists,return,phone picks parts (all when unset). xcodebuild test can
 # stay up after its suite has ended (Xcode 27.1): 20 s after the suite's last line it is stopped by its own pid.
 ui_tests() {
-  local dir=$1 suite=$2 xb waited=0 act=test
-  [ -n "${TC_PROOF_APP:-}" ] && act=test-without-building
-  xcodebuild "$act" -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
-    -derivedDataPath "$DERIVED" -only-testing:"TempCodeUITests/$suite" -resultBundlePath "$dir/result.xcresult" \
+  local dir=$1 suite=$2 xb waited=0
+  local -a what=(test -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -derivedDataPath "$DERIVED")
+  [ -n "${TC_PROOF_APP:-}" ] && what=(test-without-building -xctestrun "$(ls -t "$DERIVED"/Build/Products/*.xctestrun | head -1)")
+  xcodebuild "${what[@]}" -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
+    -only-testing:"TempCodeUITests/$suite" -resultBundlePath "$dir/result.xcresult" \
     > "$dir/xcodebuild.log" 2>&1 &
   xb=$!
   while kill -0 "$xb" 2>/dev/null; do
