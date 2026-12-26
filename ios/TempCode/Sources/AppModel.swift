@@ -57,12 +57,12 @@ final class AppModel: PushHandler {
         launchThread = nil
         launchSearch = nil
         #endif
+        PushDelegate.handler = self
     }
 
     func start() async {
         guard !started else { return }
         started = true
-        PushDelegate.handler = self
         HitchMetrics.shared.start()
         #if DEBUG
         WorkPerfRun.begin(registry)
@@ -70,8 +70,14 @@ final class AppModel: PushHandler {
         registry.setSessionObserver { [weak self] client, metas in
             guard let self else { return }
             activities.apply(client, metas, registry: registry)
-            refreshBadge()
+            NeedsYouFeed.shared.soon()
         }
+        NeedsYouFeed.shared.counted = { [weak self] in self?.setBadge($0) }
+        NeedsYouFeed.shared.wasRead = { [weak self] in
+            guard let self else { return }
+            NoticeSweep.shared.soon(registry, router: router)
+        }
+        NeedsYouFeed.shared.follow(registry)
         await applyLaunchPairing()
         await registry.sync()
         ready = true
@@ -124,6 +130,7 @@ final class AppModel: PushHandler {
         switch phase {
         case .active:
             TerminalGlasses.shared.appCame(registry)
+            NoticeSweep.shared.came()
             await registry.setForeground(true)
             await ShareBridge.drain(registry)
             settleAfterReturn()
@@ -159,13 +166,13 @@ final class AppModel: PushHandler {
             }
             guard !Task.isCancelled else { return }
             activities.reconcile(registry)
-            refreshBadge()
+            NeedsYouFeed.shared.read()
+            setBadge(NeedsYouFeed.shared.count)
         }
     }
 
-    /// The badge is Home's Needs you count across every host, never a push's own number.
-    func refreshBadge() {
-        let count = registry.ordered.reduce(0) { $0 + HomeModel.needsYouCount($1.currentSessions) }
+    /// The app's badge is Needs You's count, never a push's own number.
+    private func setBadge(_ count: Int) {
         guard count != badge else { return }
         badge = count
         Task { try? await UNUserNotificationCenter.current().setBadgeCount(count) }

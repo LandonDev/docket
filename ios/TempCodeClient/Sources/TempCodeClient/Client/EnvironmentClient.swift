@@ -495,6 +495,9 @@ public final class EnvironmentClient {
     @ObservationIgnored var mastersShown = false
     @ObservationIgnored var mastersRenew: Task<Void, Never>?
     @ObservationIgnored var mastersLater: Task<Void, Never>?
+    /// When this phone last heard the whole list of masters (its own clock, ms); 0 until it has. Unobserved: a read
+    /// that changed nothing draws nothing.
+    @ObservationIgnored public internal(set) var mastersReadAt = 0
     /// The masters whose batch is being read again after a delta started past the log held.
     @ObservationIgnored var gapReads: Set<String> = []
     /// The order this device heard of each thread (the list walks in `refreshShell`): every

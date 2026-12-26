@@ -139,9 +139,17 @@ enum TabBarLook {
     /// The pill's side before it stretches, and its corner: a capsule.
     static let pillSide: CGFloat = 32
 
+    /// The digits on the warning fill: the page's own ground, dark ink in dark and white in light.
+    static let badgeInkToken = TokenValues.background
+    static let badgeInk = Color(token: badgeInkToken)
+
     static func apply() {
         let bar = UITabBar.appearance()
         bar.tintColor = UIColor(token: TokenValues.foreground)
+        // A count on a tab is what needs him: the warning colour, never the system's red, which means failed.
+        let item = UITabBarItem.appearance()
+        item.badgeColor = UIColor(token: TokenValues.warning)
+        for state in [UIControl.State.normal, .selected] { item.setBadgeTextAttributes([.foregroundColor: UIColor(token: badgeInkToken)], for: state) }
         if indicator { bar.selectionIndicatorImage = pill() }
     }
 

@@ -1,10 +1,9 @@
 import Foundation
 import TempCodeContract
 
-/// Where a tap goes on Home, Work and Search. The app's shell resolves these in
+/// Where a tap goes on every tab. The app's shell resolves these in
 /// its split's two columns (`ShellPaths.column(of:)` says which); the values
-/// live here so the navigation memory is a pure, tested value. The Inbox has
-/// its own typed path (the app's `InboxRoute`).
+/// live here so the navigation memory is a pure, tested value.
 public enum Route: Hashable, Codable, Sendable {
     /// `seq`: a row to land on (a search hit); the thread screen scrolls to it.
     case thread(environmentId: String, sessionId: String, seq: Int?)
@@ -79,6 +78,11 @@ public enum Route: Hashable, Codable, Sendable {
     case folder(environmentId: String, workspaceId: String, placeId: String, at: FolderRef, title: String, through: String? = nil)
     /// A file picked in Files, in the detail: seated and read on its page, or its Quick Look (`FilesOpen`).
     case filesFile(environmentId: String, workspaceId: String, placeId: String, entry: FileEntry)
+    /// GitHub's inbox over every computer (Shell/InboxView.swift), from the Needs You list's bar: a list, in the
+    /// sidebar column.
+    case github
+    /// One issue or pull request of it, as its row had it, in the detail.
+    case githubItem(environmentId: String, item: GithubInboxItem)
 }
 
 public extension Route {
@@ -120,7 +124,8 @@ public enum WorkPlace: String, Hashable, Codable, Sendable, CaseIterable {
     public static let shipped: Set<WorkPlace> = [.today, .outbox, .mail, .messages, .tasks, .agenda, .files, .people, .review, .digest, .computers, .connections]
 }
 
-/// The four tabs, in the bar's order. Work is absent while every host has Work off.
+/// The four tabs, in the bar's order. Work is absent while every host has Work off. `inbox` is Needs You: the name a
+/// saved place holds, so it stays.
 public enum AppTab: String, Hashable, Codable, Sendable, CaseIterable, CodingKeyRepresentable {
     case home
     case work

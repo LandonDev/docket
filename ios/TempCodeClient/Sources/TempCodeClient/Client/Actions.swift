@@ -589,6 +589,18 @@ extension EnvironmentClient {
         try await act(.admin) { try await self.request(Methods.DefaultsSet.self, .init(workspaceId: .clear, defaults: defaults)) }
     }
 
+    /// The rules every thread's agents run under (`rules.get`, read).
+    public func agentRules() async throws -> OrchestrationRules {
+        try await acting(.read) { try await self.request(Methods.RulesGet.self, .init(workspaceId: .clear)).rules }
+    }
+
+    /// Whether agents may run one model (`rules.set`, admin), written over the rules as they stand now.
+    public func allowModel(_ provider: ProviderId, _ model: String, _ on: Bool) async throws -> OrchestrationRules {
+        let next = AgentModels.setting(try await agentRules(), provider: provider, model: model, on: on)
+        try await act(.admin) { try await self.request(Methods.RulesSet.self, .init(workspaceId: .clear, rules: next)) }
+        return next
+    }
+
     /// The thread's permission mode (`session.permission`, approve): the row
     /// under the composer; the `sessions` push carries the new mode back.
     public func setPermission(_ sessionId: String, _ permission: PermissionPolicy) async throws {

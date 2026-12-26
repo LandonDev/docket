@@ -172,7 +172,7 @@ public struct DeskKeyContext: Sendable, Hashable {
     public var filesInFront: Bool
     /// The detail has something to go back from.
     public var canGoBack: Bool
-    /// The tab on screen has the shell's sidebar press (the Inbox keeps its own split, with none).
+    /// The tab on screen has the shell's sidebar press.
     public var hasSidebarPress: Bool
     /// Some workspace can take a new thread now: the strip's project, or one of the tab's kind on a host.
     public var canStartThread: Bool
@@ -284,7 +284,7 @@ public enum DeskKeys {
         // The tabs, with no key (the desktop has none). The Search tab is the Search… row above: one row a place.
         DeskKey(.goHome, .go, "Home"),
         DeskKey(.goWork, .go, "Work"),
-        DeskKey(.goInbox, .go, "Inbox"),
+        DeskKey(.goInbox, .go, "Needs You"),
         DeskKey(.settings, .app, "Settings…", "⌘,"),
         DeskKey(.close, .view, "Close", "⎋", takenFirstBy: [.sheet, .searchField, .mentionList, .softwareKeyboard]),
         DeskKey(.listUp, nil, "Previous Row", "↑", handler: .list, takenFirstBy: [.sheet, .field, .hostedEditor, .searchField, .mentionList]),
@@ -350,7 +350,7 @@ public enum DeskKeys {
         case .searchWork, .today, .goWork:
             return c.workOn
         case .toggleSidebar:
-            // A stack has no sidebar to show, and the Inbox's split has no shell press.
+            // A stack has no sidebar to show.
             return c.frame != .stack && c.hasSidebarPress
         case .togglePanel:
             return c.frame == .desk && c.offersPanel

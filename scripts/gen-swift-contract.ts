@@ -41,6 +41,7 @@ import {
   ThreadEtaSchema,
   UsualSchema
 } from '../src/shared/contract-eta'
+import { AwayHistoryPage } from '../src/shared/contract-awayHistory'
 import { RevealAnswerSchema, RevealTargetSchema } from '../src/shared/contract-work-reveal'
 import { SyncStatusSchema } from '../src/shared/syncStatus'
 import { SearchHitSchema, SearchOpenSchema } from '../src/shared/contract-work-search'
@@ -625,6 +626,7 @@ export const SUBSET: SubsetEntry[] = [
   method('work.projects.overview', W.WorkPlacesPhoneSchema),
   method('work.project.open', W.ProjectMetaSchema),
   method('rules.get', z.object({ rules: OrchestrationRulesSchema, overridden: z.boolean() })),
+  method('rules.set', z.null()),
   // Report to Docket's master (`reportTo`) rides the global thread defaults: read, and laid on the set as it stands
   type('ThreadDefaults', ThreadDefaultsSchema),
   method('defaults.get', z.object({ defaults: ThreadDefaultsSchema, overridden: z.boolean() })),
@@ -982,6 +984,7 @@ export const SUBSET: SubsetEntry[] = [
   method('work.digest.set', W.DigestSettingsWireSchema),
   method('work.digest.seen', z.null()),
   method('away.get', W.AwaySnapshotSchema),
+  method('away.history', AwayHistoryPage),
   method('away.set', z.object({ state: W.AwaySnapshotSchema.shape.state })),
   // live video of the computer an agent drives (docs/agents/live-video.md): a stream's ticket, and who is driven where
   type('VideoOpenAnswer', W.VideoOpenWireSchema),

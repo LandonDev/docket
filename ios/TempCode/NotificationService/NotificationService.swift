@@ -1,12 +1,14 @@
 import UserNotifications
 
 /// The notification service extension: every alert the host sends is
-/// `mutable-content`, and this adds one thing before it shows: the host's
-/// name after the subtitle ("temp-code on box"), when the phone pairs with
-/// two or more hosts (`HostDirectory`, the App Group's defaults the app keeps
-/// current, which also hold the name he gave each host). With
-/// one host, or no name on the notice, the content is delivered untouched.
-/// Nothing else is read, fetched or changed.
+/// `mutable-content`, and this adds two things before it shows. A question's
+/// notice gets Answer and a held act's gets Send (`NoticeCategory`), whichever
+/// version the host runs. And the host's name goes after the subtitle
+/// ("temp-code on box"), when the phone pairs with two or more hosts
+/// (`HostDirectory`, the App Group's defaults the app keeps current, which
+/// also hold the name he gave each host). With one host, or no name on the
+/// notice, the words are delivered untouched. It also takes away the notices
+/// this one says are met: a finished thread's old question.
 final class NotificationService: UNNotificationServiceExtension {
     private var handler: ((UNNotificationContent) -> Void)?
     private var content: UNMutableNotificationContent?
@@ -18,8 +20,18 @@ final class NotificationService: UNNotificationServiceExtension {
             return
         }
         content = mutable
+        if let tc = mutable.userInfo["tc"] as? [AnyHashable: Any], let category = NoticeCategory.of(tc) { mutable.categoryIdentifier = category }
         Self.addHost(to: mutable, hosts: HostDirectory.names())
-        contentHandler(mutable)
+        let center = UNUserNotificationCenter.current()
+        nonisolated(unsafe) let deliver = contentHandler
+        nonisolated(unsafe) let ready = mutable
+        center.getDeliveredNotifications { shown in
+            if let new = ready.userInfo["tc"] as? [AnyHashable: Any] {
+                let met = shown.filter { NoticeCategory.met($0.request.content.userInfo["tc"] as? [AnyHashable: Any] ?? [:], by: new) }
+                center.removeDeliveredNotifications(withIdentifiers: met.map(\.request.identifier))
+            }
+            deliver(ready)
+        }
     }
 
     /// The system's deadline: deliver what there is.

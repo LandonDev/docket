@@ -2287,8 +2287,9 @@ public struct AccountProfile: Codable, Hashable, Sendable {
     public let `static`: Bool?
     public let kind: Kind?
     public let host: String?
+    public let accountId: String?
 
-    public init(name: String, email: String? = nil, nickname: String? = nil, color: String? = nil, active: Bool, duplicate: Bool? = nil, `static`: Bool? = nil, kind: Kind? = nil, host: String? = nil) {
+    public init(name: String, email: String? = nil, nickname: String? = nil, color: String? = nil, active: Bool, duplicate: Bool? = nil, `static`: Bool? = nil, kind: Kind? = nil, host: String? = nil, accountId: String? = nil) {
         self.name = name
         self.email = email
         self.nickname = nickname
@@ -2298,6 +2299,7 @@ public struct AccountProfile: Codable, Hashable, Sendable {
         self.`static` = `static`
         self.kind = kind
         self.host = host
+        self.accountId = accountId
     }
 }
 
@@ -2325,19 +2327,30 @@ public struct UsageReport: Codable, Hashable, Sendable {
             self.until = until
         }
     }
+    public struct Plan: Codable, Hashable, Sendable {
+        public let name: String
+        public let monthlyUsd: Double?
+
+        public init(name: String, monthlyUsd: Double? = nil) {
+            self.name = name
+            self.monthlyUsd = monthlyUsd
+        }
+    }
 
     public let profileName: String
     public let windows: [UsageWindow]
     public let note: String?
     public let expired: Bool?
     public let rateLimit: RateLimit?
+    public let plan: Plan?
 
-    public init(profileName: String, windows: [UsageWindow], note: String? = nil, expired: Bool? = nil, rateLimit: RateLimit? = nil) {
+    public init(profileName: String, windows: [UsageWindow], note: String? = nil, expired: Bool? = nil, rateLimit: RateLimit? = nil, plan: Plan? = nil) {
         self.profileName = profileName
         self.windows = windows
         self.note = note
         self.expired = expired
         self.rateLimit = rateLimit
+        self.plan = plan
     }
 }
 
@@ -11803,14 +11816,28 @@ public struct LifeosStatus: Codable, Hashable, Sendable {
 }
 
 public struct AwaySnapshot: Codable, Hashable, Sendable {
+    public struct Place: Codable, Hashable, Sendable {
+        public let workspaceId: String
+        public let key: String
+        public let name: String
+
+        public init(workspaceId: String, key: String, name: String) {
+            self.workspaceId = workspaceId
+            self.key = key
+            self.name = name
+        }
+    }
+
     public let state: AwayState
     public let decided: AwayDecided
     public let spacesHeld: Bool?
+    public let places: [Place]?
 
-    public init(state: AwayState, decided: AwayDecided, spacesHeld: Bool? = nil) {
+    public init(state: AwayState, decided: AwayDecided, spacesHeld: Bool? = nil, places: [Place]? = nil) {
         self.state = state
         self.decided = decided
         self.spacesHeld = spacesHeld
+        self.places = places
     }
 }
 

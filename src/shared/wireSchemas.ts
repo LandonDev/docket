@@ -282,8 +282,8 @@ export const AccountPinsSchema = z.partialRecord(AccountProviderSchema, z.string
 
 // ── accounts on the wire (the phone's subset of accounts.ts) ────────────
 // The desktop's ProfileView and UsageReport carry more; the phone reads the
-// fields the chip, the menu's rows and the headroom bar need and ignores
-// the rest (createdAt, syncedAt, plan, …).
+// fields the chip, the menu's rows, the headroom bar and the Usage page need
+// and ignores the rest (createdAt, syncedAt, …).
 
 /** The account fields the phone reads; the desktop's ProfileView carries more. */
 export const AccountProfileSchema = z.object({
@@ -301,7 +301,9 @@ export const AccountProfileSchema = z.object({
    * stays on the computer that signed in, docs/agents/antigravity.md); absent for an
    * account any host may use.
    */
-  host: z.string().optional()
+  host: z.string().optional(),
+  /** The account's own id, the same on every host that holds it: Usage counts it once. */
+  accountId: z.string().optional()
 })
 export const UsageWindowSchema = z.object({
   label: z.string(),
@@ -314,7 +316,9 @@ export const UsageReportSchema = z.object({
   windows: z.array(UsageWindowSchema),
   note: z.string().optional(),
   expired: z.boolean().optional(),
-  rateLimit: z.object({ provider: z.string(), until: z.number().int().optional() }).optional()
+  rateLimit: z.object({ provider: z.string(), until: z.number().int().optional() }).optional(),
+  /** The plan and its price: how much the account counts in Usage's sums. */
+  plan: z.object({ name: z.string(), monthlyUsd: z.number().optional() }).optional()
 })
 export const AccountHeadroomSchema = z.object({
   room: z.number().nullable(),
@@ -1501,7 +1505,13 @@ export const OutboxDecideAnswerSchema = z.object({ results: z.array(DecisionResu
 /** `work.outbox.undoSend`'s answer: whether it came back, and the item as it stands. */
 export const OutboxUndoSendSchema = z.object({ back: z.boolean(), item: OutboxItemSchema.optional() })
 export const LifeosStatusSchema = z.object({ lifeos: LifeosStateSchema, keys: z.array(LifeosKeyStateSchema), sectorGeneration: z.number().optional() })
-export const AwaySnapshotSchema = z.object({ state: AwayStateSchema, decided: AwayDecidedSchema, spacesHeld: z.boolean().optional() })
+export const AwaySnapshotSchema = z.object({
+  state: AwayStateSchema,
+  decided: AwayDecidedSchema,
+  spacesHeld: z.boolean().optional(),
+  /** This host's workspaces by the key Away knows them by: only in the answer to an `away.get` that asked for `places`. */
+  places: z.array(z.object({ workspaceId: z.string(), key: z.string(), name: z.string() })).optional()
+})
 /** Something in the Outbox changed: how many wait, and the item that changed (no picture). To keys that can approve. */
 export const WorkOutboxPushSchema = push('work.outbox', { waiting: z.number().int(), unreviewed: z.number().int(), failed: z.number().int().optional(), item: OutboxItemSchema.optional() })
 /** A Result was made or undone. */

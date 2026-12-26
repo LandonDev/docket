@@ -53,7 +53,7 @@ struct PanelAgents: View {
     var body: some View {
         // `AgentsList` owns the reads and counts its own body; its gather is the narrow one beside a live chat.
         AgentsList(client: client, rootSessionId: rootSessionId, narrow: true)
-            // Without the shell's stack (the Inbox's own) a row keeps today's push.
+            // Without the shell's stack a row keeps today's push.
             .environment(\.agentPick, navigator.map { navigator in
                 AgentPick(chosen: chosenAgent) { route in Self.open(route, replacing: chosenAgent != nil, in: navigator) }
             })
@@ -74,7 +74,7 @@ struct PanelAgents: View {
 extension View {
     /// An agent's detail route at the detail stack's root (Shell/ShellSplit.swift): the panel's picks and every fleet
     /// row append it there, and a root registration is the one no resize, shut panel or covering push removes. It is
-    /// the only one: fleet rows are drawn only in a shell's detail stack (never the Inbox's, the share sheet's or a
+    /// the only one: fleet rows are drawn only in a shell's detail stack (never the share sheet's or a
     /// project's settings).
     /// On an iPad alone: a phone and the Duo keep the fleet screens' own registrations, as on master.
     @ViewBuilder

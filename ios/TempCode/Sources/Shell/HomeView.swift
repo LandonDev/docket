@@ -309,6 +309,7 @@ struct WorkspaceEntryRow: View {
             .contextMenu {
                 if let lead {
                     Button("New Thread", icon: .squareAndPencil) { presenter.compose(lead.client, lead.workspace, nil) }
+                    AwaySpaceItem(client: lead.client, workspaceId: lead.workspace.id)
                 } else if entry.id == HomeSections.chatsKey || entry.id == HomeSections.workChatsKey {
                     Button("New Thread", icon: .squareAndPencil) { presenter.start(in: entry.id) }
                 }

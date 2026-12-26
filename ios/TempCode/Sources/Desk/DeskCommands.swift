@@ -76,7 +76,6 @@ struct DeskKeyActs {
     var newThread: () -> Void = {}
     /// Some workspace of the tab's kind can take a new thread (read in the board's `follow`, so it is observed there).
     var canStartThread: () -> Bool = { false }
-    var popInbox: () -> Void = {}
 }
 
 /// What a row of the menus shows now: its title and whether it can run.
@@ -104,8 +103,6 @@ final class DeskKeyBoard {
     var tab: AppTab = .home
     var frame: ShellFrame = .stack
     var workOn = false
-    /// Pushed over the Inbox's item (the split's selection is not counted).
-    var inboxDepth = 0
     @ObservationIgnored var navigators: [AppTab: ShellNavigator] = [:]
     @ObservationIgnored weak var desk: DeskState?
     @ObservationIgnored var acts = DeskKeyActs()
@@ -229,7 +226,7 @@ final class DeskKeyBoard {
         }
         return DeskKeyFacts(
             frame: frame,
-            detailStack: navigator?.detailStack.count ?? inboxDepth,
+            detailStack: navigator?.detailStack.count ?? 0,
             sidebarDepth: navigator?.sidebarPath.count ?? 0,
             workOn: workOn,
             sheets: sheets.count,
@@ -316,7 +313,10 @@ final class DeskKeyBoard {
         case .nextThread, .previousThread, .thread1, .thread2, .thread3, .thread4, .thread5, .thread6, .thread7, .thread8, .lastThread:
             if let strip = shown(strips), let id = DeskKeys.stripTarget(act, ids: strip.ids, selected: strip.selected) { strip.open(id) }
         case .back:
-            guard let navigator else { return shown(backs).map { $0() } ?? acts.popInbox() }
+            guard let navigator else {
+                shown(backs)?()
+                return
+            }
             switch DeskKeys.back(front: shown(backs) != nil, detailStack: navigator.detailStack.count, sidebar: navigator.sidebarPath.count) {
             case .front: shown(backs)?()
             case .detail: navigator.detailStack.removeLast()
@@ -641,12 +641,11 @@ extension KeyCombo.Key {
 
 // MARK: - the root's part
 
-/// The root's facts the keys read: its tab, frame, Work's tab, the Inbox's depth.
+/// The root's facts the keys read: its tab, frame, Work's tab.
 struct DeskKeyRootFacts: Equatable {
     var tab: AppTab
     var frame: ShellFrame
     var workOn: Bool
-    var inboxDepth: Int
 }
 
 extension View {
@@ -687,7 +686,6 @@ private struct DeskKeysHost: ViewModifier {
                 board.tab = root.tab
                 board.frame = root.frame
                 board.workOn = root.workOn
-                board.inboxDepth = root.inboxDepth
             }
             .onAppear {
                 board.navigators = Dictionary(uniqueKeysWithValues: navigators.map { ($0.tab, $0) })

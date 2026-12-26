@@ -6044,6 +6044,32 @@ public enum Methods {
         }
     }
 
+    public enum RulesSet: ContractMethod {
+        public static let name = "rules.set"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let workspaceId: Patch<String>?
+            public let rules: OrchestrationRules?
+
+            public init(workspaceId: Patch<String>? = nil, rules: OrchestrationRules?) {
+                self.workspaceId = workspaceId
+                self.rules = rules
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case workspaceId, rules
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encodeIfPresent(workspaceId, forKey: .workspaceId)
+                try container.encode(rules, forKey: .rules)
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
     public enum DefaultsGet: ContractMethod {
         public static let name = "defaults.get"
 
@@ -13955,6 +13981,108 @@ public enum Methods {
         }
 
         public typealias Output = AwaySnapshot
+    }
+
+    public enum AwayHistory: ContractMethod {
+        public static let name = "away.history"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public struct Before: Codable, Hashable, Sendable {
+                public let sessionId: String
+                public let seq: Int
+                public let ts: Int
+
+                public init(sessionId: String, seq: Int, ts: Int) {
+                    self.sessionId = sessionId
+                    self.seq = seq
+                    self.ts = ts
+                }
+            }
+
+            public let before: Before?
+
+            public init(before: Before? = nil) {
+                self.before = before
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public struct Row: Codable, Hashable, Sendable {
+                public let sessionId: String
+                public let seq: Int
+                public let ts: Int
+                public let away: AwayNotice
+                public let title: String
+                public let workspace: String?
+                public let project: String?
+                public let threadType: ThreadType?
+                public let model: String
+                public let provider: String
+
+                public init(sessionId: String, seq: Int, ts: Int, away: AwayNotice, title: String, workspace: String?, project: String?, threadType: ThreadType?, model: String, provider: String) {
+                    self.sessionId = sessionId
+                    self.seq = seq
+                    self.ts = ts
+                    self.away = away
+                    self.title = title
+                    self.workspace = workspace
+                    self.project = project
+                    self.threadType = threadType
+                    self.model = model
+                    self.provider = provider
+                }
+
+                private enum CodingKeys: String, CodingKey {
+                    case sessionId, seq, ts, away, title, workspace, project, threadType, model, provider
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(sessionId, forKey: .sessionId)
+                    try container.encode(seq, forKey: .seq)
+                    try container.encode(ts, forKey: .ts)
+                    try container.encode(away, forKey: .away)
+                    try container.encode(title, forKey: .title)
+                    try container.encode(workspace, forKey: .workspace)
+                    try container.encode(project, forKey: .project)
+                    try container.encode(threadType, forKey: .threadType)
+                    try container.encode(model, forKey: .model)
+                    try container.encode(provider, forKey: .provider)
+                }
+            }
+            public struct Next: Codable, Hashable, Sendable {
+                public let sessionId: String
+                public let seq: Int
+                public let ts: Int
+
+                public init(sessionId: String, seq: Int, ts: Int) {
+                    self.sessionId = sessionId
+                    self.seq = seq
+                    self.ts = ts
+                }
+            }
+
+            public let host: String
+            public let rows: [Row]
+            public let next: Next?
+
+            public init(host: String, rows: [Row], next: Next?) {
+                self.host = host
+                self.rows = rows
+                self.next = next
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case host, rows, next
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(host, forKey: .host)
+                try container.encode(rows, forKey: .rows)
+                try container.encode(next, forKey: .next)
+            }
+        }
     }
 
     public enum AwaySet: ContractMethod {

@@ -102,21 +102,6 @@ import Testing
         #expect(SidebarColumn.of(halfOpen: true, foldX: 475) == SidebarColumn(min: 260, ideal: 475, max: 475))
     }
 
-    @Test func `the Inbox's own list takes the desk's 320 in the desk and its own 320 to 420 elsewhere`() {
-        #expect(InboxList.column(frame: .desk) == SidebarColumn(min: 320, ideal: 320, max: 320))
-        #expect(InboxList.column(frame: .split) == SidebarColumn(min: 320, ideal: 360, max: 420))
-        #expect(InboxList.column(frame: .stack) == SidebarColumn(min: 320, ideal: 360, max: 420))
-    }
-
-    @Test func `on an iPad the Inbox's one split shows the item over the list while one is picked, and Back clears it`() {
-        #expect(InboxColumns.compactColumn([String]()) == .list)
-        #expect(InboxColumns.compactColumn(["pr"]) == .detail)
-        #expect(InboxColumns.compactColumn(["pr", "diff"]) == .detail)
-        #expect(InboxColumns.moved(["pr", "diff"], to: .list) == [])
-        #expect(InboxColumns.moved(["pr", "diff"], to: .detail) == ["pr", "diff"])
-        #expect(InboxColumns.moved([String](), to: .list) == [])
-    }
-
     // MARK: - the probe's column rules
 
     @Test func `the probe takes a vertical list, never a tall horizontal pager`() {
