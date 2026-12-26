@@ -47,7 +47,7 @@ private func fields(_ value: some Encodable) throws -> [String: JSONValue] {
         #expect(ActionBlock.offline(reason: nil).text(now: 0) == "Offline")
         #expect(ActionBlock.readOnly.text(now: 0) == "This key can read but not act")
         #expect(ActionBlock.noApprove.text(now: 0) == "This key can't approve")
-        #expect(ActionBlock.halted(.contractMismatch(app: 3, host: 4)).text(now: 0).hasPrefix("Update the app"))
+        #expect(ActionBlock.halted(.contractMismatch(app: 3, host: 4)).text(now: 0) == "This app needs an update")
         #expect(ActionBlock.readOnly.isTransient == false)
         #expect(ActionBlock.reconnecting(retryAt: nil).isTransient)
     }
