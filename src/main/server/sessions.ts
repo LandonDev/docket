@@ -1166,6 +1166,9 @@ const OWN_WORKTREE = 'thread-worktree:'
 /** A job's thread that runs in a folder that is no git checkout, by its id: nothing there to cut a worktree from (`legacySharedMarked`). */
 const IN_PLAIN_FOLDER = 'thread-plain-folder:'
 
+/** What a thread says at a Restore when a line the app hands it came while it was archived. */
+export const KEPT_WHILE_ARCHIVED = 'Something came for this thread while it was archived. It goes in with the next turn.'
+
 export class SessionRegistry {
   resourceHost?:()=>Promise<import('./work/resources/host').ResourceHost>
   private catalogListeners = new Set<(kind: 'workspaces' | 'projects') => void>()
@@ -9478,6 +9481,7 @@ export class SessionRegistry {
     }
     if (archived) await this.keepResources(sessionId, !!this.row(sessionId)?.isMaster)
     if (!archived) await this.warmForUnarchive(sessionId)
+    const restored = !archived && this.store.getSession(sessionId)?.archived === true
     const next = this.store.updateSession(sessionId, { archived })
     this.archiving.delete(sessionId)
     if (next) this.notifyMeta(next)
@@ -9486,10 +9490,20 @@ export class SessionRegistry {
     if (!archived && this.reviveOwed(sessionId)) this.scheduler.schedule()
     // What an Archive held in its queue (a release it overtook) goes now, once, if the thread is at rest.
     else if (!archived && (this.queues.get(sessionId)?.length ?? 0) > 0) this.drainIfSettled(sessionId, false)
+    else if (restored) this.sayKept(sessionId)
     // Its rows leave the hot file in the background; an unarchive moved
     // them back inside updateSession, before anything reads the thread,
     // and a long thread left its cold rows for the mover to clear.
     this.coldMover?.kick()
+  }
+
+  /** A Restore starts no turn: the thread says that a line was kept for it, once until anything else is written there.
+   *  A quiet line never shows as a row, so nothing is said of it. */
+  private sayKept(sessionId: string): void {
+    if (!this.pendingReports.get(sessionId)?.some((r) => !r.quiet)) return
+    const last = this.store.lastEvents(sessionId, 5).findLast((r) => r.event.type !== 'status')?.event
+    if (last?.type === 'notice' && last.message === KEPT_WHILE_ARCHIVED) return
+    this.append(sessionId, { type: 'notice', kind: 'harness', message: KEPT_WHILE_ARCHIVED })
   }
 
   /**

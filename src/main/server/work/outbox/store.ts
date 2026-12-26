@@ -40,7 +40,8 @@ export const WAITING: readonly HeldState[] = ['held', 'live', 'failed', 'sending
 /**
  * The kinds whose out-of-date row needs nothing from him: a computer act is the screen as it was, which no press can
  * bring back. It is put away by the host the moment it goes stale, and its thread is told to stage it again
- * (words.ts `staleNote`). Any other kind's stale row waits for his Discard or his Ask the thread again.
+ * (words.ts `staleNote`), unless its thread is archived: then his Ask again brings the thread back (`ActStale.waits`).
+ * Any other kind's stale row waits for his Discard or his Ask the thread again.
  */
 export const STALE_PUTS_ITSELF_AWAY: readonly string[] = ['computer.act']
 /** The columns a stale row of such a kind takes as it goes stale, in an UPDATE whose `?` is the time. */
@@ -613,11 +614,11 @@ export class HeldStore {
   }
 
   /** How a claimed send ended. Only a row that is `sending` is settled. */
-  settle(id: string, state: 'sent' | 'failed' | 'stale', out: { result?: ActResult | null; error?: string | null; unknown?: boolean } = {}): HeldRow | null {
+  settle(id: string, state: 'sent' | 'failed' | 'stale', out: { result?: ActResult | null; error?: string | null; unknown?: boolean; waits?: boolean } = {}): HeldRow | null {
     const done = this.db
       .prepare(`UPDATE ${HELD_TABLE} SET state = ?, result = ?, error = ?, outcome_unknown = ?, updated_at = MAX(updated_at + 1, ?) WHERE id = ? AND state = 'sending'`)
       .run(state, out.result ? JSON.stringify(out.result) : null, out.error ?? null, state === 'failed' && out.unknown ? 1 : 0, this.now(), id)
-    if (Number(done.changes) === 1 && state === 'stale') this.putAwayStale(id)
+    if (Number(done.changes) === 1 && state === 'stale' && !out.waits) this.putAwayStale(id)
     return Number(done.changes) === 1 ? this.told(id) : null
   }
 

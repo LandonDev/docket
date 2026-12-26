@@ -6,7 +6,7 @@ import type { AgentEvent } from '@shared/events'
 import { openDb, Store } from './db'
 import { orchSendToAgent, orchWaitForAgent, setOrchestrationRegistry } from './orchestration'
 import { BootResumer } from './resumeAfterBoot'
-import { LIMIT_CONTINUE_DELAY_MS, SessionRegistry, type AccountRouter } from './sessions'
+import { KEPT_WHILE_ARCHIVED, LIMIT_CONTINUE_DELAY_MS, SessionRegistry, type AccountRouter } from './sessions'
 import { movedClock } from './testClock'
 
 /** One controlled driver: every start hands back its emit, every send is recorded. */
@@ -92,7 +92,7 @@ afterEach(async () => {
 const LIMIT: AgentEvent = { type: 'error', message: "You've hit your limit", limit: { window: '5h' } }
 const report = { agentId: 'x', title: 'X', status: 'done', text: 'the report' }
 const say = (id: string, ...events: AgentEvent[]) => events.forEach((event) => emits.get(id)!(event))
-const status = (status: 'running' | 'idle'): AgentEvent => ({ type: 'status', status })
+const status = (status: 'running' | 'idle' | 'error'): AgentEvent => ({ type: 'status', status })
 
 async function thread(params: Partial<Parameters<SessionRegistry['create']>[0]> = {}): Promise<string> {
   const session = await registry.create({ cwd: root, provider: 'claude', model: 'claude-sonnet-5-5', ...params })
@@ -320,5 +320,88 @@ describe('Restore', () => {
     await settle()
     expect(sent(id).join('\n')).toContain('the report')
     expect(parked()).toEqual([])
+  })
+
+  /** The rows that say something was kept, and what each thread shows of itself. */
+  const said = (id: string) => store.lastEvents(id, 50).filter((r) => r.event.type === 'notice' && r.event.message === KEPT_WHILE_ARCHIVED).length
+
+  it('says so in the thread when a line waits there, a host restart between included, and starts nothing', async () => {
+    const id = await rested()
+    await shelve(id)
+    registry.deliverAgentReport(id, report)
+    await settle()
+    expect(said(id)).toBe(0)
+    await restart()
+    await registry.setArchived(id, false)
+    await settle()
+    expect(said(id)).toBe(1)
+    expect(sent(id)).toEqual([])
+    expect(parked()).toEqual([id])
+  })
+
+  it('says nothing when nothing waits, a master of its own included, nor for a line that never shows as a row', async () => {
+    const id = await rested()
+    const master = await rested()
+    store.updateSession(master, { isMaster: true })
+    const quiet = await rested()
+    for (const t of [id, master, quiet]) await shelve(t)
+    registry.deliverAgentReport(quiet, { ...report, quiet: true })
+    for (const t of [id, master, quiet]) await registry.setArchived(t, false)
+    await settle()
+    for (const t of [id, master, quiet]) {
+      expect(registry.get(t)?.archived).toBeFalsy()
+      expect(said(t)).toBe(0)
+    }
+  })
+
+  it('says it once for two Restores with nothing between, however many lines came, and again once something else was written', async () => {
+    const id = await rested()
+    await shelve(id)
+    registry.deliverAgentReport(id, report)
+    await registry.setArchived(id, false)
+    await shelve(id)
+    registry.deliverAgentReport(id, { ...report, agentId: 'y', text: 'a second line' })
+    await registry.setArchived(id, false)
+    // A Restore of a thread that is not archived is none.
+    await registry.setArchived(id, false)
+    await settle()
+    expect(said(id)).toBe(1)
+    await registry.send(id, 'go on', { by: { kind: 'owner' } })
+    say(id, status('running'), status('idle'))
+    await settle()
+    await shelve(id)
+    registry.deliverAgentReport(id, report)
+    await registry.setArchived(id, false)
+    expect(said(id)).toBe(2)
+  })
+
+  it('his message and his press bring it back without the line: the turn they start reads what waited', async () => {
+    const [wrote, pressed] = [await rested(), await rested()]
+    for (const id of [wrote, pressed]) {
+      await shelve(id)
+      registry.deliverAgentReport(id, report)
+    }
+    await registry.send(wrote, 'go on', { by: { kind: 'owner' } })
+    registry.revive(pressed)
+    registry.deliverAgentReport(pressed, { ...report, agentId: 'y', text: 'the result' })
+    say(wrote, status('running'), status('idle'))
+    await settle()
+    for (const id of [wrote, pressed]) {
+      expect(registry.get(id)?.archived).toBeFalsy()
+      expect(said(id)).toBe(0)
+      expect(sent(id).join('\n')).toContain('the report')
+    }
+  })
+
+  it('a failed last turn can still be continued after the line', async () => {
+    const id = await rested()
+    say(id, status('running'), { type: 'error', message: 'the connection broke' }, status('error'))
+    await settle()
+    expect(registry.get(id)?.canContinue).toBe(true)
+    await shelve(id)
+    registry.deliverAgentReport(id, report)
+    await registry.setArchived(id, false)
+    expect(said(id)).toBe(1)
+    expect(registry.get(id)).toMatchObject({ canContinue: true, treeCanContinue: true })
   })
 })

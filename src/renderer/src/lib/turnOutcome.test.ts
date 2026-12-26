@@ -35,6 +35,11 @@ describe("errorRowOf", () => {
     expect(errorRowOf(inPausedTree, inPausedTree.blocks[0])).toMatchObject({ canRetry: false });
   });
 
+  it("keeps Retry on the error a host notice follows (a Restore that says something waits)", () => {
+    const s = session([err(1), note(2)]);
+    expect(errorRowOf(s, s.blocks[0])).toMatchObject({ canRetry: true });
+  });
+
   it("offers Retry on a watching thread whose own last turn failed, which the tree's flag leaves out", () => {
     const watching = session([err(1)], { status: "watching", treeCanContinue: false, canContinue: true });
     expect(errorRowOf(watching, watching.blocks[0])).toMatchObject({ canRetry: true });

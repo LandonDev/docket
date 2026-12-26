@@ -397,6 +397,8 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     words: (p) => ({ summary: p.title, verb: p.label }),
     async execute(p, act) {
       const id = act.item.ref.at === 'host' ? act.item.ref.id : ''
+      // An archived thread's step is never carried out, kept in memory or not: his Ask again brings it back to look anew.
+      if (act.item.sessionId && rowOf(deps.registry, act.item.sessionId)?.archived) throw new ActStale(THREAD_GONE, true)
       // A computer that cannot run now (the VM asleep, computer use off) sends nothing: a plain press tries again.
       const computer = heldComputer(p.via)
       const why = computer?.unavailable(p.mac) ?? null

@@ -1062,10 +1062,10 @@ describe('a held computer act after a restart', () => {
     expect(rig.host.store.get(row.id)).toMatchObject({ state: 'failed', error: NO_COMPUTER, outcomeUnknown: false })
   })
 
-  it('reads stale when its thread was deleted since (an archived one his press brings back: archivedPress.test.ts)', async () => {
+  it('reads stale when its thread was archived since', async () => {
     const row = holdLive()
     configureHeldComputer('host', computer(() => ({ steps: ['clicked Send'], shots: [], body: null, isError: false })))
-    rig.sessions.delete('t-work')
+    rig.thread('t-work', { scope: 'work', workspaceId: 'ws-purdue', archived: true } as Partial<SessionMeta>)
     const out = await rig.rpc<OutboxItem>('work.outbox.send', { ref: { at: 'host', id: row.id } })
     expect(out).toMatchObject({ state: 'stale' })
     expect(rig.host.store.get(row.id)?.error).toBe(THREAD_GONE)

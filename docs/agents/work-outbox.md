@@ -1101,14 +1101,17 @@ held item N (…): it went out of date because <why>. Draft it again from
 what is true now."
 
 **An archived thread's items.** They wait in his Outbox as before, and his
-press carries them out: no kind needs its thread awake. A press that asks the
-thread for something (Send on an add-on call or a computer act, Ask again)
+press carries them out, all but a computer step, which is out of date in an
+archived thread before and after a restart: it stays with him, and Ask again
+brings the thread back to look anew (ctx.ts, `ActStale.waits`). A press that asks the
+thread for something (Send on an add-on call, Ask again)
 first brings the thread back, as his message into it does (`revive`), and the
 result then starts its turn. Everything else leaves it archived: Discard, a
 kind told quietly, an item that goes out of date, a send he timed, a grant,
 "Approve everything automatically". A line that would start a turn there is
-parked on disk for the thread's next one (sessions.ts `shelved`); Restore
-alone starts none. Archived again while the act runs, it stays archived. A
+parked on disk for the thread's next one (sessions.ts `shelved`). Restore
+alone starts none: where such a line waits, the thread says so in one row
+(`sayKept`). Archived again while the act runs, it stays archived. A
 thread that does not wake (its folder is gone) never undoes or repeats the
 act: the item reads "Its thread did not start" (`threadError`), said where he
 pressed and in Done. Its open request ends as before.
@@ -1340,8 +1343,8 @@ app bears exactly that title, or the step is out of date; the read and
 every step of the call then go to that window by its id. A step in a
 browser reads stale before any of that: no tab is known across a restart.
 A click with no target of its own reads stale: where the
-pointer was went with the restart. A row whose thread was deleted reads
-stale; an archived one is brought back by his press first.
+pointer was went with the restart. A row whose thread was archived reads
+stale.
 
 **What stays with him.** In a thread he asked for the job (he wrote in it,
 or above it), a step that only puts his own things in order runs with no

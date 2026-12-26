@@ -439,9 +439,9 @@ export class Outbox {
       return this.wire(now)
     }
     if (opts.many) this.markBatch(claimed.runKey)
-    // His press on what the thread needs to go on: an archived one is back in his list before the act runs, so archiving
-    // it again while the act runs is the later word and stands.
-    if (WAKES.includes(claimed.kind) && byPress(claimed)) this.revive(claimed)
+    // His press on an add-on call: an archived thread is back in his list before it runs, so archiving it again while it
+    // runs is the later word and stands. A computer step is not carried out for an archived thread at all (ctx.ts).
+    if (claimed.kind === 'addon.call' && byPress(claimed)) this.revive(claimed)
     // A kind that wakes its thread with what came back still does: the thread needs it to go on.
     const quiet = !!opts.quiet?.(claimed) && !WAKES.includes(claimed.kind)
     return this.wire(await this.run(claimed, def, { quiet }))
@@ -1430,7 +1430,7 @@ export class Outbox {
       // Unless the kind says nothing went, a failed send may have gone (a timeout, a lost answer). A LifeOS row is the
       // exception: LifeOS holds what became of it, and its kind reads that before it sends again.
       const unknown = started && !(err instanceof ActNotSent) && def.store !== 'lifeos'
-      end = err instanceof ActStale ? this.store.settle(row.id, 'stale', { error: err.message }) : this.store.settle(row.id, 'failed', { error: errorText(err), unknown })
+      end = err instanceof ActStale ? this.store.settle(row.id, 'stale', { error: err.message, waits: err.waits }) : this.store.settle(row.id, 'failed', { error: errorText(err), unknown })
     } finally {
       this.running.delete(row.id)
     }
@@ -1505,7 +1505,8 @@ export class Outbox {
         else this.deps.whisper(sessionId, note)
       } else if (row.state === 'failed') this.deps.whisper(sessionId, failedNote(row))
       else if (row.state === 'discarded') this.deps.whisper(sessionId, discardedNote(row))
-      else if (row.state === 'stale') this.deps.whisper(sessionId, staleNote(row))
+      // A computer step that still waits on his Ask again tells its thread then.
+      else if (row.state === 'stale' && (row.kind !== 'computer.act' || row.dismissedAt !== null)) this.deps.whisper(sessionId, staleNote(row))
     } catch (err) {
       this.deps.ctx.log(`outbox: thread ${sessionId} was not told of item ${row.n}: ${errorText(err)}`)
     }

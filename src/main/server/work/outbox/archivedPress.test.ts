@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import type { DecisionResult, OutboxItem, OutboxRequest } from '@shared/contract-work-outbox'
 import type { SessionMeta } from '@shared/events'
-import { configureHeldComputer } from '../../computer/run'
+import { configureHeldComputer, HELD_STALE, holdForPress } from '../../computer/run'
 import { NOT_A_PERSON } from '../../ownerAccess'
 import type { ActKindDef, WorkModule } from '../modules'
+import { THREAD_GONE } from './ctx'
 import { outbox as outboxModule } from './index'
 import { AUTO } from './outbox'
-import { approveKey, cast, makeRig, until, type Rig } from './rig'
+import { approveKey, cast, makeRig, type Rig } from './rig'
 
 /**
  * What an archived thread left in the Outbox (docs/agents/work-outbox.md "An archived thread's items"). His press on a
@@ -54,15 +55,6 @@ async function call(): Promise<OutboxItem> {
   return (await rig.waiting()).find((i) => i.kind === 'addon.call')!
 }
 const post = (chat = 'Staff'): OutboxItem => rig.work.ctx.held.create({ kind: 'teams.post', sessionId: 't-work', payload: { chat } }) as OutboxItem
-const click = (): OutboxItem =>
-  rig.host.outbox.wire(
-    rig.host.outbox.hold({
-      kind: 'computer.act',
-      sessionId: 't-work',
-      state: 'live',
-      payload: { tool: 'computer_act', args: { app: 'Mail', action: 'left_click', element: 7 }, app: { name: 'Mail', bundleId: null }, window: 'Inbox', why: 'screen', label: 'Send', title: 'Click Send in Mail', read: null, picture: null, mark: 'm1', targets: [] }
-    }).row
-  )
 const ask = async (refs: OutboxItem[], by = rig.sessions.get('t-work') as SessionMeta): Promise<string> => {
   const r = await rig.work.tools.call(by, 'outbox_request', { items: refs.map((i) => ({ ref: `#${i.n}`, do: 'send' })) }, new AbortController().signal)
   return (r.structuredContent as { outboxRequest: { id: string } }).outboxRequest.id
@@ -78,17 +70,6 @@ describe('his press on what an archived thread needs', () => {
     expect(archived()).toBe(false)
     expect(rig.woke.map((w) => w.sessionId)).toEqual(['t-work'])
     expect(rig.woke[0]!.text).toContain('to the team')
-  })
-
-  it('a computer act: the same, a restart since it was held included', async () => {
-    const runs: string[] = []
-    configureHeldComputer('host', { unavailable: () => null, run: async (id) => (runs.push(id), { steps: ['clicked Send'], shots: [], body: null, isError: false }) })
-    const held = click()
-    archive()
-    expect(await send(held)).toMatchObject({ state: 'sent' })
-    expect(runs).toEqual(['t-work'])
-    expect(archived()).toBe(false)
-    expect(rig.woke).toHaveLength(1)
   })
 
   it('Ask again on an item out of date', async () => {
@@ -122,15 +103,14 @@ describe('his press on what an archived thread needs', () => {
   })
 
   it('archived again while the act runs: the later word stands, and the result still goes to the thread', async () => {
-    let letGo = (): void => {}
-    const held = click()
-    configureHeldComputer('host', { unavailable: () => null, run: () => new Promise((r) => (letGo = () => r({ steps: ['clicked Send'], shots: [], body: null, isError: false }))) })
+    const held = await call()
+    const def = (rig.host.outbox as unknown as { deps: { kinds: { get(kind: string): ActKindDef } } }).deps.kinds.get('addon.call')
+    const execute = def.execute
+    const back: boolean[] = []
+    vi.spyOn(def, 'execute').mockImplementation(async (...a) => (back.push(!archived()), archive(), execute(...a)))
     archive()
-    const pressed = send(held)
-    await until(() => !archived())
-    archive()
-    letGo()
-    expect(await pressed).toMatchObject({ state: 'sent' })
+    expect(await send(held)).toMatchObject({ state: 'sent' })
+    expect(back).toEqual([true])
     expect(archived()).toBe(true)
     expect(rig.revived).toHaveLength(1)
     // Handed to the thread: an archived one keeps it on disk (sessions-archived-wakes.test.ts).
@@ -158,6 +138,64 @@ describe('his press on what an archived thread needs', () => {
     expect(rig.downstream).toHaveLength(1)
     expect(archived()).toBe(true)
     expect(rig.woke).toHaveLength(1)
+  })
+})
+
+describe('a computer act of an archived thread', () => {
+  const step = { tool: 'computer_act' as const, args: { app: 'Mail', action: 'left_click', element: 7 }, app: { name: 'Mail', bundleId: null }, window: 'Inbox', why: 'screen' as const, label: 'Send', title: 'Click Send in Mail', read: null, picture: null, mark: 'm1', targets: [] }
+  const ran: string[] = []
+  const done = { steps: ['clicked Send'], shots: [], body: null, isError: false }
+  beforeEach(() => {
+    ran.length = 0
+    configureHeldComputer('host', { unavailable: () => null, run: async () => (ran.push('from its row'), done) })
+  })
+  /** Held as a real step is, its way to run kept in memory; `restarted`: that way is gone. */
+  const held = async (restarted: boolean): Promise<OutboxItem> => {
+    if (restarted) return rig.host.outbox.wire(rig.host.outbox.hold({ kind: 'computer.act', sessionId: 't-work', state: 'live', payload: step }).row)
+    holdForPress({ ...step, threadId: 't-work', carryOut: async () => (ran.push('kept'), done) })
+    return (await rig.waiting()).find((i) => i.kind === 'computer.act')!
+  }
+
+  it.each([
+    ['pressed before a restart', false, undefined],
+    ['pressed after one', true, undefined],
+    ['pressed from the phone', false, approveKey]
+  ] as const)('%s: nothing runs, the thread stays archived, and Ask again brings it back once to look anew', async (_what, restarted, by) => {
+    const it = await held(restarted)
+    archive()
+    expect(await send(it, by)).toMatchObject({ state: 'stale', error: THREAD_GONE })
+    expect(ran).toEqual([])
+    expect(archived()).toBe(true)
+    expect([rig.woke, rig.whispers]).toEqual([[], []])
+    // out of date, and still his to answer
+    expect((await rig.waiting()).map((i) => [i.state, i.dismissedAt ?? null])).toEqual([['stale', null]])
+    await rig.rpc('work.outbox.askAgain', { ref: it.ref }, by)
+    expect(archived()).toBe(false)
+    expect(rig.woke.map((w) => w.sessionId)).toEqual(['t-work'])
+    expect(rig.woke[0]!.text).toContain('redo held item')
+    await expect(rig.rpc('work.outbox.askAgain', { ref: it.ref })).rejects.toThrow(/out of date/)
+    expect(rig.woke).toHaveLength(1)
+    expect(await rig.waiting()).toEqual([])
+    expect(ran).toEqual([])
+  })
+
+  it('it waits on over a restart of the app too', async () => {
+    const it = await held(true)
+    archive()
+    await send(it)
+    rig.host.store.recover()
+    expect((await rig.waiting()).map((i) => i.state)).toEqual(['stale'])
+  })
+
+  it('in a thread that is not archived: it runs as ever, and one out of date puts itself away and its thread hears it', async () => {
+    expect(await send(await held(false))).toMatchObject({ state: 'sent' })
+    expect(ran).toEqual(['kept'])
+    configureHeldComputer('host', { unavailable: () => null, run: async () => ({ ...done, body: HELD_STALE, isError: true, stale: true as const }) })
+    const moved = await held(true)
+    expect(await send(moved)).toMatchObject({ state: 'stale' })
+    expect((await item(moved.ref)).dismissedAt).toBeTruthy()
+    expect(rig.whispers.map((w) => w.text.includes('It was put away'))).toEqual([true])
+    await expect(rig.rpc('work.outbox.askAgain', { ref: moved.ref })).rejects.toThrow(/out of date/)
   })
 })
 
