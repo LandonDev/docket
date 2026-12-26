@@ -4113,7 +4113,7 @@ What milestone 47 added (approved pages `phone-life.html` and
   now.
 - **Start Thread** opens a form sheet, "New Thread": the item as a chip
   (28 pt, radius 8, the fill, the kind's glyph and its label) over the
-  job it starts in (`JobMark`), then his words, Cancel and Start. Nothing
+  name of the job it starts in, then his words, Cancel and Start. Nothing
   runs until Start; the thread opens. The job may be on any computer he
   has: the thread starts there (`LifeReach.seats`). Under the field,
   "Threads about this": the threads LifeOS holds for the item, newest
