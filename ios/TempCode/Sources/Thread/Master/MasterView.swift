@@ -288,6 +288,7 @@ struct MasterView: View, Equatable {
             case "archive-done": sheet = .archive(.done)
             case "thread-lines": feed.lines = true
             case "seen-updates": feed.earlier = true
+            #if DEBUG
             case "run-plan", "sister":
                 // The proof's pages of a master: pushed over its board, as a press on the row does.
                 navigator?.detailStack.append(Route.masterPage(environmentId: client.environment.id, masterId: sessionId, page: open == "sister" ? .sister : .plan))
@@ -298,6 +299,7 @@ struct MasterView: View, Equatable {
                     try? await Task.sleep(for: .seconds(3))
                     await BoardScrollProof.run(rows: snap.placed.count)
                 }
+            #endif
             case "board-work":
                 // The proof's second shot: the work (Working, Waiting, Finished) at the list's top, once its rows are drawn.
                 Task {
