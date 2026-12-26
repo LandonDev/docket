@@ -36,6 +36,8 @@ public struct TranscriptScenario: Sendable {
         case reveal, fade, hold, morph, drain
         /// The steer word under its bubble moves only forward (A9).
         case steer
+        /// No reply and no message shows more often than it was said.
+        case once
 
         /// The checks `run` implements.
         public static let built: Set<Check> = Set(allCases)
@@ -51,6 +53,8 @@ public struct TranscriptScenario: Sendable {
         case reader(ReaderPlace)
         /// Older rows join above (a page loaded), then the thread refolds.
         case history([EventRow])
+        /// A resume's page: what follows the rows held, or with `reset` a fresh tail in their place.
+        case page([EventRow], reset: Bool)
         /// The rows are replayed whole (a resync, a remount): a refold.
         case refold
         /// The thread pauses (`true`) or resumes: the open turn's line folds and reopens.
@@ -175,6 +179,9 @@ public enum ScenarioRunner {
         var endKeys: [Int: TranscriptRowID] = [:]
         var endsShown: Set<TranscriptRowID> = []
         var steers: [Int: SteerEvent.State] = [:]
+        // What the thread already said counts beside what is sent.
+        var sent: [String: Int] = [:]
+        for case .userText(let event) in scenario.history.map(\.event) { sent[event.text, default: 0] += 1 }
         // The rows come from the model the view reads, and every push holds
         // them to a whole build on a memory of its own: a row the model left
         // stale is a jerk like any other.
@@ -221,6 +228,13 @@ public enum ScenarioRunner {
             case .history(let older):
                 state.rows = (older + state.rows).sorted { ($0.ephemeral == true ? Int.max : $0.seq) < ($1.ephemeral == true ? Int.max : $1.seq) }
                 state.refold()
+            case .page(let rows, let reset):
+                if reset {
+                    state.replaceRows(with: EventsPage(rows: rows, moreBefore: true, moreAfter: false, reset: true))
+                } else {
+                    state.append(rows, trim: false)
+                    state.settle(rows)
+                }
             case .refold:
                 state.refold()
             case .paused(let paused):
@@ -235,6 +249,10 @@ public enum ScenarioRunner {
             }
             if report.checked.contains(.steer) {
                 report.violations += steerJerks(next, last: &steers, at: at)
+            }
+            if report.checked.contains(.once) {
+                if case .send(let text) = push.step { sent[text, default: 0] += 1 }
+                report.violations += repeats(in: state, sent: sent, at: at)
             }
             if case .reader = push.step {} else { follow(at) }
             reveals.sync(state.entries, turns: turnKeys(next), checks: report.checked, label: at)
@@ -278,6 +296,38 @@ public enum ScenarioRunner {
         for row in rows {
             guard let id = identity(row) else { continue }
             if seen[id] == nil { seen[id] = row.id }
+        }
+    }
+
+    /// A reply the thread holds more items of than the host has whole rows
+    /// of, or a message shown more often than it was sent and echoed.
+    static func repeats(in state: ThreadState, sent: [String: Int], at: String) -> [String] {
+        func plain(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var said: [String: Int] = [:]
+        var echoed: [String: Int] = [:]
+        for row in state.rows where row.ephemeral != true {
+            switch row.event {
+            case .assistantText(let event) where !event.delta: said[plain(event.text), default: 0] += 1
+            case .userText(let event): echoed[plain(event.text), default: 0] += 1
+            default: break
+            }
+        }
+        var replies: [String: Int] = [:]
+        var messages: [String: Int] = [:]
+        for entry in state.entries {
+            switch entry.item {
+            case .assistant(let block): replies[plain(block.text), default: 0] += 1
+            case .user(let turn): messages[plain(turn.text), default: 0] += 1
+            default: break
+            }
+        }
+        var most: [String: Int] = [:]
+        for (text, count) in sent { most[plain(text), default: 0] += count }
+        return replies.compactMap { text, count in
+            guard let whole = said[text], count > whole else { return nil }
+            return "\(at): the reply \"\(text)\" shows \(count) times, said \(whole)"
+        } + messages.compactMap { text, count in
+            count > max(most[text] ?? 0, echoed[text] ?? 0) ? "\(at): the message \"\(text)\" shows \(count) times" : nil
         }
     }
 

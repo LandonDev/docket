@@ -133,6 +133,7 @@ struct TranscriptView: View {
                         .onDisappear { noteOnScreen(row.id, false, from: start) }
                         .environment(\.revealTurn, model.turnKey(of: row.id))
                         .rowInitProbe(row.id)
+                        .drawnRowProbe(row.id)
                         .accessibilityIdentifier("transcript-item")
                         // The gap above each row is the boundary's (`RowGap`); the end
                         // row carries its own inside its fold, so a folded line takes none.
@@ -242,16 +243,15 @@ struct TranscriptView: View {
                 pinTail(proxy: proxy)
                 if hold != nil { noteHold(nil) }
             }
-            // Leaving the app scrolled up puts the transcript back at the bottom before the
-            // system takes its snapshot, so the return shows the newest rows with no scroll.
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .background, FollowRule.write(for: .enteringBackground, atBottom: scrollState.atBottom) == .snap {
-                    snapToBottom(proxy: proxy)
-                }
-                #if DEBUG
-                if phase == .active { TestHooks.recordTranscript(sessionId: sessionId, state: scrollState) }
-                #endif
+            // A fresh tail after a long time away asks where the reader is: up in the thread they keep their row.
+            .onAppear {
+                client.readerPlace(sessionId) { readerRow } lost: { snapToBottom(proxy: proxy) }
             }
+            #if DEBUG
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { TestHooks.recordTranscript(sessionId: sessionId, state: scrollState) }
+            }
+            #endif
             .onChange(of: count, initial: true) {
                 if !empty, !initializedScroll, FollowRule.write(for: .opened, atBottom: true, landing: targetSeq != nil) == .snap {
                     initializedScroll = true
@@ -286,6 +286,10 @@ struct TranscriptView: View {
                 await scrollProof(proxy: proxy)
             }
             #if DEBUG
+            .task(id: TestHooks.drawnRows) {
+                guard TestHooks.drawnRows else { return }
+                await DrawnRows.shared.run(list: { listScroll.scroll }, window: { listScroll.window }, atBottom: { scrollState.atBottom })
+            }
             .task(id: TestHooks.groupGlide == nil ? "" : "\(flags.isLoading)|\(empty)") {
                 guard TestHooks.groupGlide != nil, !flags.isLoading, !empty, !scrollRan else { return }
                 scrollRan = true
@@ -349,6 +353,12 @@ struct TranscriptView: View {
     @State private var reflowTask: Task<Void, Never>?
     /// An `extend` in flight: no reflow runs over it.
     @State private var extending = false
+
+    /// The seq of the row at the top edge for a reader up in the thread; nil at the bottom.
+    private var readerRow: Int? {
+        guard !scrollState.atBottom, let top = scrollState.topRow, let at = model.index(of: top) else { return nil }
+        return model.rows[at].anchorSeq
+    }
 
     /// The rows on screen, by their appear and disappear (no geometry, nothing
     /// per frame); the earliest in list order is the top row, the reflow's
@@ -1259,6 +1269,11 @@ final class ListScroll: NSObject, UIGestureRecognizerDelegate {
     /// The window as the last body pass drew it, and the rows above it (the sentinel, the empty state).
     private var shown: [TranscriptRowModel] = []
     private var lead = 0
+
+    #if DEBUG
+    /// The same, for the drawn-rows proof.
+    var window: (rows: [TranscriptRowModel], lead: Int) { (shown, lead) }
+    #endif
 
     /// The list's item for a row of that window (`TranscriptReflow.item`): nil while the list holds another count.
     func item(of id: TranscriptRowID, items: Int) -> Int? {

@@ -84,6 +84,12 @@
 #           up, each run recorded; scripts/lib/group_glide_check.py holds
 #           what was drawn (rows in steps, the ones above still when up, the
 #           ones under still at the bottom, no overlap).
+#   replies A reply streams while the app is left and come back to (5 s, 60 s, the link dropped, the host gone for
+#           a while), the reader at the bottom and then up reading; the text size and the keyboard change under
+#           one, and on a Duo a fold and a turn. The app notes every row it draws twenty times a second
+#           (TC_TEST_DRAWN_ROWS); scripts/lib/drawn_rows_check.py holds that no row is over another, none stands
+#           twice, and the reader's place is kept. TC_REPLIES_RUNS names some of its runs; TC_REPLIES_LONG=300 adds
+#           one that long. TC_PROOF_APP=<app> runs a kept app and builds nothing.
 #   box     TC_TEST_THREADS ("title part|title part|…", else TC_TEST_THREAD):
 #           both segments of each named thread, light only, for a real host.
 #   actions The steering shots: a read key's disabled composer and card, then
@@ -383,7 +389,10 @@ fi
 # Under the iPad axis the device is turned after every boot: a fresh SpringBoard stands it upright.
 [ -z "$PAD" ] || pad_turn || exit 1
 
-if [ "$SET" = perf ] && [ -n "${TC_PERF_APP:-}" ]; then
+if [ -n "${TC_PROOF_APP:-}" ]; then
+  APP=$TC_PROOF_APP
+  echo "ios-sim-proof: running the kept app $APP"
+elif [ "$SET" = perf ] && [ -n "${TC_PERF_APP:-}" ]; then
   # A kept app (the baseline, measured in turn with a candidate): nothing is built.
   APP=$TC_PERF_APP
   echo "ios-sim-proof: measuring the kept app $APP"
@@ -576,6 +585,7 @@ launch_app() {
   SIMCTL_CHILD_TC_TEST_TARGET_SEQ="${TC_TARGET_SEQ:-}" \
   SIMCTL_CHILD_TC_TEST_TARGET_SEQ_NEXT="${TC_TARGET_SEQ_NEXT:-}" \
   SIMCTL_CHILD_TC_TEST_STREAM_DRAG="${TC_STREAM_DRAG:-}" \
+  SIMCTL_CHILD_TC_TEST_DRAWN_ROWS="${TC_DRAWN_ROWS:-}" \
   SIMCTL_CHILD_TC_TEST_HISTORY="${TC_HISTORY_RUN:-}" \
   SIMCTL_CHILD_TC_TEST_SCROLL="${TC_SCROLL_RUN:-}" \
   SIMCTL_CHILD_TC_TEST_ACTION="${TC_ACTION:-}" \
@@ -646,6 +656,8 @@ if [ "$SET" = digest ] && [ -n "${TC_TEST_PAIR_LINK_ADMIN:-}" ]; then TC_TEST_PA
 if [ "$SET" = looks ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 # The video set opens streams: video.open needs approve, which the acting key has.
 if [ "$SET" = video ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
+# The replies set types under the keyboard, which a key that only reads cannot.
+if [ "$SET" = replies ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 # The orders set shows the presses a key that may act gets: Answer and Take all recommended, the add sheet's Add.
 if [ "$SET" = orders ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 # The board set shows Mark seen, which a key that only reads does not get.
@@ -2581,6 +2593,77 @@ glide_set() {
   echo "ios-sim-proof: glide set PASS; recordings in $OUT/glide/"
 }
 
+# Replies while the reader comes and goes (TC_TEST_DRAWN_ROWS, Sources/Thread/DrawnRows.swift). One launch a run, each
+# on "Streaming on the phone" with a reply streaming under it:
+#   replies_run <name> <bottom|up> <seconds of stream> <step>...
+# A step is a word the case below knows. The app writes what it draws; drawn_rows_check.py reads it.
+replies_back() { xcrun simctl launch "$TC_SIM_UDID" "$BUNDLE" >/dev/null; }
+replies_shot() {
+  local display=(); [ -n "$POSE" ] && display=("--display=$LIT")
+  xcrun simctl io "$TC_SIM_UDID" screenshot ${display[@]+"${display[@]}"} --type png "$OUT/replies/$1$FORCED.png" >/dev/null 2>&1 || true
+}
+replies_run() {
+  local name=$1 place=$2 seconds=$3 step docs shots=0; shift 3
+  docs=$(xcrun simctl get_app_container "$TC_SIM_UDID" "$BUNDLE" data)/Documents
+  rm -f "$docs/drawn-rows.json" "$docs/transcript-report.json" "$docs/scroll-hold.json"
+  control /quiet >/dev/null
+  if [ "$place" = up ]; then
+    TC_DRAWN_ROWS=1 TC_SCROLL_UP_RUN=1 TC_SIDEBAR=hidden launch_app thread "Streaming on the phone" chat
+    wait_for "$docs/scroll-hold.json" 90 || echo "ios-sim-proof: replies $name: the reader was not scrolled up" >&2
+  else
+    TC_DRAWN_ROWS=1 TC_SIDEBAR=hidden launch_app thread "Streaming on the phone" chat
+    wait_for "$docs/transcript-report.json" 90 || echo "ios-sim-proof: replies $name: no landing report" >&2
+  fi
+  sleep 2
+  control /stream "{\"cps\":${TC_REPLIES_CPS:-160},\"seconds\":$seconds,\"intervalMs\":20}" >/dev/null
+  sleep 6
+  for step in "$@"; do
+    case "$step" in
+      leave) replies_shot "$name-before"; xcrun simctl launch "$TC_SIM_UDID" com.apple.Preferences >/dev/null ;;
+      back) replies_back; sleep 0.4; replies_shot "$name-back"; sleep 2 ;;
+      drop) control /drop >/dev/null ;;
+      hold:*) control /hold "{\"seconds\":${step#hold:}}" >/dev/null ;;
+      wait:*) sleep "${step#wait:}" ;;
+      size:*) xcrun simctl ui "$TC_SIM_UDID" content_size "${step#size:}" >/dev/null 2>&1 || true; sleep 2; shots=$((shots + 1)); replies_shot "$name-size-$shots" ;;
+      fold:*) fold "${step#fold:}" live; sleep 1; shots=$((shots + 1)); replies_shot "$name-fold-$shots" ;;
+      *) echo "ios-sim-proof: replies: unknown step $step" >&2; return 2 ;;
+    esac
+  done
+  sleep 2
+  replies_shot "$name-end"
+  cp "$docs/drawn-rows.json" "$OUT/replies/$name.json" 2>/dev/null || echo '[]' > "$OUT/replies/$name.json"
+  python3 "$here/lib/drawn_rows_check.py" "$OUT/replies/$name.json" "$name" "$place" || REPLIES_FAILED=1
+}
+replies_set() {
+  [ -n "${TC_TEST_CONTROL_URL:-}" ] || { echo "ios-sim-proof: the replies set needs TC_TEST_CONTROL_URL" >&2; return 2; }
+  local run
+  REPLIES_FAILED=0
+  mkdir -p "$OUT/replies"
+  appearance light
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null 2>&1 || true
+  for run in ${TC_REPLIES_RUNS:-short short-up ended minute minute-up host-gone keyboard text-size ${POSE:+folded turned} ${TC_REPLIES_LONG:+long}}; do
+    case "$run" in
+      short) replies_run short bottom 40 leave wait:5 back wait:2 leave wait:5 back wait:3 ;;
+      short-up) replies_run short-up up 40 leave wait:5 back wait:4 ;;
+      # The reply ends while the app is away.
+      ended) replies_run ended bottom 8 leave wait:12 back wait:4 ;;
+      minute) replies_run minute bottom 100 leave wait:30 drop wait:30 back wait:5 ;;
+      minute-up) replies_run minute-up up 100 leave wait:30 drop wait:30 back wait:5 ;;
+      host-gone) replies_run host-gone bottom 60 leave wait:3 hold:15 wait:8 back wait:12 ;;
+      keyboard) TC_ACTION="draft:Keep the toggle in the header" replies_run keyboard bottom 40 wait:3 leave wait:5 back wait:3 ;;
+      text-size) replies_run text-size bottom 45 size:accessibility-large wait:3 size:extra-small wait:3 size:large wait:3 ;;
+      folded) replies_run folded bottom 60 fold:folded wait:3 fold:unfolded wait:3 fold:folded wait:2 fold:unfolded wait:2 ;;
+      turned) replies_run turned bottom 60 fold:unfolded-portrait wait:3 fold:unfolded wait:3 ;;
+      long) replies_run long bottom $((TC_REPLIES_LONG + 60)) leave wait:"$TC_REPLIES_LONG" back wait:8 ;;
+      *) echo "ios-sim-proof: replies: unknown run $run" >&2; return 2 ;;
+    esac
+  done
+  control /quiet >/dev/null
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null 2>&1 || true
+  [ "$REPLIES_FAILED" = 0 ] || { echo "ios-sim-proof: replies set FAIL" >&2; return 1; }
+  echo "ios-sim-proof: replies set PASS; pictures in $OUT/replies/"
+}
+
 # The stream report: frames recorded (FrameRecorder's stream driver) while
 # POST /stream plays a bursty turn into "Streaming on the phone" with the
 # reader pinned at the bottom. Pass: no frame later than its expected
@@ -3023,6 +3106,7 @@ case "$SET" in
   transcript) transcript_set ;;
   stream) stream_set ;;
   glide) glide_set ;;
+  replies) replies_set ;;
   box) box_set ;;
   actions) actions_set ;;
   catalog) catalog_set ;;

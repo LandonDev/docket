@@ -1,10 +1,9 @@
 import Foundation
 
-/// Where a thread's transcript lands. The person's last scroll position is
-/// never restored: a thread opens at its newest row, and leaving the app with
-/// a thread on screen puts it back at the bottom, so coming back always shows
-/// the latest. The one exception is a launch or a tap that names a row (a
-/// search hit, a notification, any `targetSeq`): that lands on the row.
+/// Where a thread's transcript lands when it opens: at its newest row, or on
+/// the row a launch or a tap names (a search hit, a notification, any
+/// `targetSeq`). A transcript already on screen is where the reader left it:
+/// the app coming and going moves nothing (`FollowRule`).
 public enum TranscriptLanding: Hashable, Sendable {
     case bottom
     case row(Int)
@@ -29,14 +28,6 @@ public enum TranscriptLanding: Hashable, Sendable {
     public var seq: Int? {
         if case .row(let seq) = self { return seq }
         return nil
-    }
-
-    /// Whether a transcript snaps to its bottom on a scene change: when the
-    /// app goes to the background with the reader scrolled up. Snapping then,
-    /// before the system takes its snapshot, means neither the switcher nor
-    /// the return ever shows the old position or a scroll.
-    public static func snapsToBottom(enteringBackground: Bool, atBottom: Bool) -> Bool {
-        enteringBackground && !atBottom
     }
 }
 

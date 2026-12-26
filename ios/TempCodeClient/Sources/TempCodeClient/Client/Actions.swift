@@ -159,6 +159,9 @@ public struct PendingTurn: Sendable, Hashable, Identifiable {
     /// The row key it is drawn under (`ThreadState.nextPendingKey` when it
     /// was sent); the host's echo keeps it.
     public var key: Int?
+    /// The newest seq held as it left: its echo is a later row, never an
+    /// earlier message of the same words.
+    var after = 0
 
     public init(id: UUID = UUID(), text: String, sentAt: Int, key: Int? = nil) {
         self.id = id
@@ -447,6 +450,9 @@ extension EnvironmentClient {
         do {
             try await request(Methods.SessionSend.self, .init(sessionId: sessionId, text: text, provider: model?.provider, model: model?.model, reasoning: model?.reasoning, attachments: named, newPass: newPass))
         } catch {
+            // The link went with the message out: the host may have it. The thread's next page says so, and until
+            // then it stands as sending; given back at once, his second press sent it twice.
+            if (error as? TransportError)?.mayHaveReached == true, !Task.isCancelled, await landed(turn, in: sessionId) { return }
             write(sessionId) { state in
                 state.pending.removeAll { $0.id == turn.id }
                 if state.pending.isEmpty {
@@ -476,6 +482,7 @@ extension EnvironmentClient {
                 try await request(Methods.QueueSteer.self, .init(sessionId: sessionId, messageId: queued.item.id))
             }
         } catch {
+            if (error as? TransportError)?.mayHaveReached == true, !Task.isCancelled, await landed(turn, in: sessionId) { return }
             write(sessionId) { state in state.pending.removeAll { $0.id == turn.id } }
             throw ActionError.wrap(error)
         }

@@ -1,0 +1,107 @@
+"""What the transcript drew, held to one rule a line (scripts/ios-sim-proof.sh `replies_set`).
+
+    python3 scripts/lib/drawn_rows_check.py <drawn-rows.json> <label> <bottom|up>
+
+The app (TC_TEST_DRAWN_ROWS, ios/TempCode/Sources/Thread/DrawnRows.swift) notes, twenty times a second, every cell its
+list draws: where its top is on the screen, how tall it is and how tall its content is. Held while the app is on the
+glass (phase active or inactive):
+
+  - no cell's bottom passes the next one's top, no content is taller than its cell, and no cell the list has let go of
+    is still drawn, each for no longer than one look (two looks in a row are a person's to see);
+  - the rows run down the screen in the list's order;
+  - no reply stands in the window twice;
+  - a reader at the bottom (`bottom`) is there at the first look after a return and stays;
+  - a reader up reading (`up`) has the row they left at the top edge, where they left it, at every look after a return.
+
+Exit 1 on a failure, with the worst of each in points.
+"""
+import json
+import sys
+
+SLACK = 1.0  # points: half-pixel rounding on both sides
+
+path, label, place = sys.argv[1:4]
+samples = json.load(open(path))
+failures = []
+worst = {'over': 0.0, 'past': 0.0, 'again': 0, 'left': 0, 'moved': 0.0, 'gap': 0.0}
+
+
+def rows_over(sample):
+    cells = sample['cells']
+    over = 0.0
+    for above, below in zip(cells, cells[1:]):
+        over = max(over, above['top'] + above['height'] - below['top'])
+    return over
+
+
+def content_past(sample):
+    return max([c['content'] - c['height'] for c in sample['cells']] or [0.0])
+
+
+def held(name, seen, words):
+    """A fault seen at two looks in a row (or one that lasted 80 ms) is on the glass long enough to see."""
+    run = []
+    for sample, value in seen + [(None, 0)]:
+        if value and value > (SLACK if isinstance(value, float) else 0):
+            run.append((sample, value))
+            continue
+        if run:
+            worst[name] = max(worst[name], max(v for _, v in run))
+            if len(run) > 1:
+                failures.append(f"{words} by {max(v for _, v in run)} from {run[0][0]['t']} to {run[-1][0]['t']} ms ({len(run)} looks)")
+        run = []
+
+
+glass = [s for s in samples if s['phase'] != 'background']
+if len(glass) < 5:
+    failures.append(f'only {len(glass)} looks at the list')
+held('over', [(s, rows_over(s)) for s in glass], 'a row was over the next')
+held('past', [(s, content_past(s)) for s in glass], "a row's content ran past its cell")
+held('left', [(s, sum(1 for c in s['cells'] if c['item'] < 0)) for s in glass], 'cells the list let go of were still drawn,')
+held('again', [(s, s['again']) for s in glass], 'replies stood twice')
+for s in glass:
+    items = [c['item'] for c in s['cells'] if c['item'] >= 0]
+    if items != sorted(items):
+        failures.append(f"the rows ran out of order at {s['t']} ms: {items}")
+        break
+
+# Each return: the last look before the app left, and the looks from the moment it was on the glass again.
+returns = []
+for at in range(1, len(samples)):
+    if samples[at]['phase'] != 'background' and samples[at - 1]['phase'] == 'background':
+        before = next((s for s in reversed(samples[:at]) if s['phase'] == 'active'), None)
+        after = []
+        for s in samples[at:]:
+            if s['phase'] == 'background':
+                break
+            after.append(s)
+        returns.append((before, after))
+if place == 'bottom':
+    for n, (_, after) in enumerate(returns, 1):
+        gap = max([abs(s['end']) for s in after[:40]] or [0])
+        worst['gap'] = max(worst['gap'], gap)
+        off = [s for s in after if abs(s['end']) > 64 or not s['bottom']]
+        if off:
+            failures.append(f"return {n}: the reader was off the bottom at {len(off)} looks, the first at {off[0]['t']} ms by {off[0]['end']} pt")
+else:
+    for n, (before, after) in enumerate(returns, 1):
+        if not before:
+            continue
+        # The first row whose top is on the screen: what the reader's eye holds.
+        mark = next((c for c in before['cells'] if c['top'] >= 0 and c['key'] >= 0), None)
+        if not mark:
+            continue
+        for s in after:
+            now = next((c for c in s['cells'] if c['key'] == mark['key']), None)
+            if now is None:
+                failures.append(f"return {n}: the row the reader was at is gone from the screen at {s['t']} ms")
+                break
+            worst['moved'] = max(worst['moved'], abs(now['top'] - mark['top']))
+        if worst['moved'] > SLACK:
+            failures.append(f"return {n}: the reader's row moved by {worst['moved']} pt")
+
+numbers = ', '.join(f'{k} {round(v, 1)}' for k, v in worst.items())
+print(f'ios-sim-proof: replies {label}: {len(samples)} looks, {len(returns)} returns; worst: {numbers}')
+for f in failures[:12]:
+    print(f'ios-sim-proof: replies {label} FAIL: {f}', file=sys.stderr)
+sys.exit(1 if failures else 0)
