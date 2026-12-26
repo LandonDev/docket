@@ -5360,6 +5360,32 @@ public enum Methods {
         }
     }
 
+    public enum RulesSet: ContractMethod {
+        public static let name = "rules.set"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let workspaceId: Patch<String>?
+            public let rules: OrchestrationRules?
+
+            public init(workspaceId: Patch<String>? = nil, rules: OrchestrationRules?) {
+                self.workspaceId = workspaceId
+                self.rules = rules
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case workspaceId, rules
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encodeIfPresent(workspaceId, forKey: .workspaceId)
+                try container.encode(rules, forKey: .rules)
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
     public enum DefaultsGet: ContractMethod {
         public static let name = "defaults.get"
 

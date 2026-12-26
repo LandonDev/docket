@@ -17,7 +17,6 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @AppStorage("appearance") private var appearance = Appearance.system
     @State private var tab: AppTab
     @State private var handoff: ContinuityLink?
     @State private var home: ShellNavigator
@@ -328,7 +327,7 @@ struct RootView: View {
         }
         // Work went off on every host while he stood on its tab.
         .onChange(of: showsWork) { if !showsWork, tab == .work { tab = .home } }
-        .preferredColorScheme(appearance.scheme)
+        .modifier(WornLook(tab: tab, navigators: navigators)) // the workspace's own light or dark (AppearanceSettings.swift)
         .modifier(layoutProbe) // DEBUG: the layout report the Duo proof reads (LayoutProbe.swift)
         .modifier(padHooks) // DEBUG: the pad proof's notes and live presses (TC_TEST_SIDEBAR=guest, TC_TEST_COMMANDS)
         // The fleet switches' confirm sheet, shared by every menu; the outcome line sits on each tab (thread iOS 20).

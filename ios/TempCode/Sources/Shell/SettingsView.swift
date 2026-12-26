@@ -3,35 +3,13 @@ import TempCodeClient
 import TempCodeContract
 import UIKit
 
-/// System, light or dark, remembered.
-enum Appearance: String, CaseIterable {
-    case system
-    case light
-    case dark
-
-    var scheme: ColorScheme? {
-        switch self {
-        case .system: nil
-        case .light: .light
-        case .dark: .dark
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .system: "System"
-        case .light: "Light"
-        case .dark: "Dark"
-        }
-    }
-}
-
 /// Settings, from the Home navigation bar, in the desktop's Page anatomy: a
 /// row's title, one muted line under it where the row needs one, one control
 /// at its end; a heading over each group; hairlines between the rows from the
-/// text edge. The computers, Work and Away; Notifications; Appearance; About
-/// with Diagnostics, the app's version as its value. The words are the
-/// Settings 2 glossary's: a computer, never a host.
+/// text edge. The computers and what they have used; what a thread starts on;
+/// Away and Work; Notifications; Appearance; About with Diagnostics, the app's
+/// version as its value. The words are the Settings 2 glossary's: a computer,
+/// never a host.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
@@ -41,6 +19,8 @@ struct SettingsView: View {
     @State private var pushPending: Bool?
     /// Diagnostics, from its row (and the proof's route).
     @State private var showsDiagnostics = false
+    /// The values of the two rows every computer keeps alike, read each time Settings shows.
+    @State private var shared = (newThreads: String?.none, models: String?.none)
 
     var body: some View {
         let clients = model.registry.ordered
@@ -104,6 +84,36 @@ struct SettingsView: View {
                     .accessibilityIdentifier("away-settings-row")
                     .tcRow(.ruled)
                 }
+
+                NavigationLink {
+                    AppearanceSettingsScreen().sidebarButtonPage()
+                } label: {
+                    PageRow("Appearance", value: appearance.label)
+                }
+                .accessibilityIdentifier("appearance-row")
+                .tcRow(.ruled)
+            }
+
+            if !clients.isEmpty {
+                Section {
+                    NavigationLink {
+                        NewThreadsSettingsScreen().sidebarButtonPage()
+                    } label: {
+                        PageRow("New Threads", value: shared.newThreads)
+                    }
+                    .accessibilityIdentifier("new-threads-row")
+                    .tcRow(.ruled)
+                    NavigationLink {
+                        AgentModelsScreen().sidebarButtonPage()
+                    } label: {
+                        PageRow("Models Agents May Run On", value: shared.models)
+                    }
+                    .monospacedDigit()
+                    .accessibilityIdentifier("agent-models-row")
+                    .tcRow(.ruled)
+                } header: {
+                    SectionHeader("Threads")
+                }
             }
 
             Section {
@@ -129,20 +139,6 @@ struct SettingsView: View {
             }
 
             Section {
-                // A choice in a set: the tick at the end of the chosen row, as the desktop's Appearance page has it.
-                ForEach(Appearance.allCases, id: \.self) { choice in
-                    Button { appearance = choice } label: {
-                        PageRow(choice.label, checked: appearance == choice)
-                    }
-                    .buttonStyle(.pressable)
-                    .tcRow(.ruled)
-                }
-                SectionNote("System follows \(ThisDevice.thePhone)'s setting.")
-            } header: {
-                SectionHeader("Appearance")
-            }
-
-            Section {
                 // The app's version is the row's value: the first thing to read off a screenshot when a computer says
                 // the app is too old, and clear of the tab bar (the council's round 1). The contract it speaks is on
                 // Diagnostics.
@@ -163,11 +159,20 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .tcTitle("Settings")
         .task { for client in clients { await client.loadAccounts() } }
+        .task(id: SharedSettings.reader(clients)?.environment.id) { await readShared() }
         .navigationDestination(isPresented: $showsDiagnostics) { DiagnosticsScreen().sidebarButtonPage() }
         #if DEBUG
         // The proof's `diagnostics` route: Settings opens straight onto Diagnostics and its Work Checks.
         .task { if ProcessInfo.processInfo.environment["TC_TEST_ROUTE"] == "diagnostics" { showsDiagnostics = true } }
         #endif
+    }
+
+    private func readShared() async {
+        guard let client = SharedSettings.reader(model.registry.ordered) else { return }
+        let choice = CatalogChoice(provider: .claude, model: "", reasoning: nil, catalog: client.catalog)
+        await choice.load(client)
+        if let defaults = try? await client.globalDefaults() { shared.newThreads = NewThreadDefaults.summary(defaults, catalog: choice.catalog) }
+        if let rules = try? await client.agentRules(), choice.catalog != nil { shared.models = AgentModels.summary(AgentModels.groups(rules, providers: choice.providers)) }
     }
 
     /// One computer's Away as Settings shows it: its switches only once this link's read answered.

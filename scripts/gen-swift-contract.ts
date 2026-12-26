@@ -593,6 +593,7 @@ export const SUBSET: SubsetEntry[] = [
   method('project.settings.set', z.null()),
   method('project.ensureLinked', W.EnsureLinkedResultSchema),
   method('rules.get', z.object({ rules: OrchestrationRulesSchema, overridden: z.boolean() })),
+  method('rules.set', z.null()),
   // Report to Docket's master (`reportTo`) rides the global thread defaults: read, and laid on the set as it stands
   type('ThreadDefaults', ThreadDefaultsSchema),
   method('defaults.get', z.object({ defaults: ThreadDefaultsSchema, overridden: z.boolean() })),

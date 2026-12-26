@@ -98,7 +98,7 @@ private struct UsageLine: View {
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Layout.rowGap))
             layout {
                 HStack(alignment: .firstTextBaseline, spacing: ButtonMetrics.glyphGap) {
-                    if let provider { ProviderGlyph(provider: provider, beside: .title).accessibilityHidden(true) }
+                    if let provider { ProviderGlyph(provider: provider, beside: .row).accessibilityHidden(true) }
                     Text(name).textStep(.title, weight: provider == nil ? nil : .medium)
                 }
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
