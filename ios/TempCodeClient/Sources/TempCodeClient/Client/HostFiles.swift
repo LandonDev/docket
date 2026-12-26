@@ -155,9 +155,7 @@ extension EnvironmentClient {
         var whole = Data()
         var mime = ""
         while true {
-            guard let answer = try? await request(Methods.FsPagePart.self, .init(token: page.token, at: address, offset: whole.count, length: Self.filePart)),
-                  let part = answer
-            else { return nil }
+            guard let part = try? await request(Methods.FsPagePart.self, .init(token: page.token, at: address, offset: whole.count, length: Self.filePart)) else { return nil }
             if part.redirect == true { return address.hasSuffix("/") ? nil : await livePageFile(page, at: address + "/") }
             guard let text = part.dataBase64, let bytes = Data(base64Encoded: text), let size = part.size, size <= Double(Self.livePageFileMost) else { return nil }
             if whole.isEmpty { mime = part.mime ?? "application/octet-stream" }
