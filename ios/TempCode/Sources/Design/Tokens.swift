@@ -404,6 +404,8 @@ enum Layout {
     static let rowHeight: CGFloat = 44
     /// The least a lone glyph button or a bar's text button takes for a finger: Apple's 44 pt.
     static let hitTarget: CGFloat = 44
+    /// One of a job's places at the head of its page: a mark over a word (`JobPlaces`).
+    static let placeHeight: CGFloat = 60
     /// Between the status mark, the type glyph and the text.
     static let rowGap: CGFloat = 10
     /// The status dot or spinner's column.

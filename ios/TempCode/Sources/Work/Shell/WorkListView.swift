@@ -35,7 +35,7 @@ struct WorkListView: View {
         .tcList()
         .placeTop(nil, ids: keys)
         // ↑, ↓ and Return with a keyboard (Desk/ListKeys.swift): the places, then the foot.
-        .listKeys(keys, takesFocus: true) { key in if let place = Self.place(of: key) { navigator.open(.place(place)) } }
+        .listKeys(keys, takesFocus: true) { openKey($0) }
         .navigationTitle("All Jobs")
         .tcTitle("All Jobs")
         .toolbar {
@@ -58,6 +58,10 @@ struct WorkListView: View {
                 _ = try? await client.work.winvmState()
             }
         }
+    }
+
+    private func openKey(_ key: String) {
+        if let place = Self.place(of: key) { navigator.open(.place(place)) }
     }
 
     /// A place's key among the list's rows.

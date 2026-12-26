@@ -118,7 +118,7 @@ private struct JobPlaceLabel: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
-        .frame(maxWidth: .infinity, minHeight: 60)
+        .frame(maxWidth: .infinity, minHeight: Layout.placeHeight)
         .contentShape(Rectangle())
     }
 }
