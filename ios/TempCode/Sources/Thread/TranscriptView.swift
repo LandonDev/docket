@@ -101,6 +101,9 @@ struct TranscriptView: View {
         let _ = listScroll.follows = { followsTail() && !scrollState.offBottomWrite }
         let _ = listScroll.joined = { regrow() }
         let _ = bornRows.open(loading: flags.isLoading, live: flags.isLive, hasRows: flags.hasRows, lastSeq: content.lastSeq)
+        // What was missed while away stands at once: its rows are not born, its text is not written out again.
+        let _ = bornRows.landed(pages: thread.value.pages, lastSeq: content.lastSeq, rows: model.rows)
+        let _ = follow.pages = thread.value.pages
         #if DEBUG
         let _ = LayoutProbe.note("bornOpenedAt", bornRows.openedAt.map(String.init) ?? "waiting")
         #endif
@@ -109,7 +112,12 @@ struct TranscriptView: View {
             let _ = follow.resize = { change in handResize(proxy: proxy, change) }
             List {
                 if moreAbove {
-                    TopSentinel(loading: flags.isLoadingOlder) {
+                    TopSentinel(loading: flags.isLoadingOlder, asks: "\(flags.isLive)|\(shown.count)") {
+                        await extend(proxy: proxy, shown: shown)
+                    } again: {
+                        // The list lays the new rows out first.
+                        try? await Task.sleep(for: .milliseconds(100))
+                        guard let list = listScroll.scroll, list.contentSize.height <= list.bounds.height else { return }
                         await extend(proxy: proxy, shown: shown)
                     }
                     .listRowInsets(edge.map(deskRowInsets) ?? rowInsets)
@@ -365,6 +373,7 @@ struct TranscriptView: View {
     /// anchor for a reader off the bottom. Never moved while a reflow is open.
     private func noteOnScreen(_ id: TranscriptRowID, _ on: Bool, from start: Int) {
         if on { onScreen.ids.insert(id) } else { onScreen.ids.remove(id) }
+        if on { listScroll.clipRows() }
         // A row near the window's top came on screen, or the top is within reach of the screen at the
         // reader's speed: the window grows above while the reader is still screens away.
         if on, reachesTop(id, from: start) { grow() }
@@ -1190,6 +1199,7 @@ final class ListScroll: NSObject, UIGestureRecognizerDelegate {
     /// asked for a turn later.
     private func laidOut() {
         guard let scroll else { return }
+        clipRows()
         guard var held = join else {
             pinEnd(scroll)
             return
@@ -1212,6 +1222,14 @@ final class ListScroll: NSObject, UIGestureRecognizerDelegate {
             speed.shifted(by: shift)
         }
         if pass.over { joined() } else { watchWake() }
+    }
+
+    /// The second guard: no row draws past its cell. A card that closes on its own animation gives its cell the new
+    /// height at once while what it drops still fades, and it stood over the rows under it. A cell that keeps a wrong
+    /// height is a fault this hides, so the replies proof reads heights under it (`DrawnRows.want`). Cells are reused:
+    /// each is told once.
+    func clipRows() {
+        for case let cell as UICollectionViewCell in scroll?.subviews ?? [] where !cell.clipsToBounds { cell.clipsToBounds = true }
     }
 
     /// The content's end at the list's bottom edge, for a reader at the
@@ -1367,9 +1385,13 @@ enum TranscriptAnchor: Hashable {
     case bottom
 }
 
+/// The line above the oldest row shown: it asks for the page above when it comes on screen, and `again` when `asks`
+/// moves, since a thread that opens from its cache asks before it is live, and one page may not fill the screen.
 private struct TopSentinel: View {
     let loading: Bool
+    let asks: String
     let reach: () async -> Void
+    let again: () async -> Void
 
     var body: some View {
         HStack {
@@ -1381,6 +1403,7 @@ private struct TopSentinel: View {
         }
         .frame(height: 24)
         .onAppear { Task { await reach() } }
+        .onChange(of: asks) { Task { await again() } }
     }
 }
 
@@ -1591,13 +1614,14 @@ private struct BornMotion: ViewModifier {
 
     func body(content: Content) -> some View {
         if moves {
+            // The animation is these two values' own. An animated transaction here reached the list too, and it slid
+            // its rows and its offset to their new places while other rows were already drawn at theirs.
             content
-                .opacity(arrived ? 1 : 0)
-                .offset(y: arrived || reduceMotion || !rises ? 0 : Self.rise)
-                .onAppear {
-                    guard !arrived else { return }
-                    withAnimation(rises && !reduceMotion ? Motion.rise : Motion.fast) { arrived = true }
+                .animation(rises && !reduceMotion ? Motion.rise : Motion.fast) {
+                    $0.opacity(arrived ? 1 : 0)
+                        .offset(y: arrived || reduceMotion || !rises ? 0 : Self.rise)
                 }
+                .onAppear { arrived = true }
         } else {
             content
         }

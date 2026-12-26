@@ -44,6 +44,8 @@ final class StreamFadeState {
     /// published that the fade has not drawn yet keeps the row streaming,
     /// so a reply short enough to land in one step still fades in.
     var drawnUnits = 0
+    /// The pages of missed rows the row's text has taken in (`TranscriptFollow.pages`); nil until it is drawn.
+    var pages: Int?
 
     /// `armed`: a row born live mounts empty, so its very first words fade too.
     init(armed: Bool = false) {
@@ -97,6 +99,8 @@ struct ProofGroupTap: Equatable {
 final class TranscriptFollow {
     var pin: () -> Void = {}
     var resize: (_ change: () -> Void) -> Void = { change in withAnimation(Motion.layout) { change() } }
+    /// The pages of missed rows the thread has taken (`ThreadState.pages`), as the last pass drew it.
+    var pages = 0
 
     /// A hand's resize through the transcript the row is in, else on the layout spring alone.
     static func resize(_ follow: TranscriptFollow?, _ change: () -> Void) {

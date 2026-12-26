@@ -957,8 +957,18 @@ extension ToolItem {
 public final class BornRows {
     public private(set) var openedAt: Int?
     private var claimed: Set<TranscriptRowID> = []
+    private var pages: Int?
 
     public init() {}
+
+    /// A page of missed rows landed since the last pass (`ThreadState.pages`): every row held now was written before
+    /// it came, so none of them is born. A person who comes back finds the rows as they stand, not written out again.
+    public func landed(pages: Int, lastSeq: Int, rows: [TranscriptRowModel]) {
+        defer { self.pages = pages }
+        guard let seen = self.pages, seen != pages, let openedAt else { return }
+        for row in rows where isUnclaimed(row) { claimed.insert(row.id) }
+        self.openedAt = max(openedAt, lastSeq)
+    }
 
     /// A placeholder or a first page still loading is not the opening paint.
     public func open(thread: ThreadState?) {

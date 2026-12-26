@@ -2661,19 +2661,24 @@ replies_shot() {
   xcrun simctl io "$TC_SIM_UDID" screenshot ${display[@]+"${display[@]}"} --type png "$OUT/replies/$1$FORCED.png" >/dev/null 2>&1 || true
 }
 replies_run() {
-  local name=$1 place=$2 seconds=$3 step docs shots=0; shift 3
+  local name=$1 place=$2 seconds=$3 step docs shots=0 thread="Streaming on the phone" id=ios-streaming film=""; shift 3
+  # Up in the thread there must be rows to be up among: the short thread fits the screen whole.
+  case "$name" in *up|often) thread="2,000 rows"; id=ios-long ;; esac
   docs=$(xcrun simctl get_app_container "$TC_SIM_UDID" "$BUNDLE" data)/Documents
   rm -f "$docs/drawn-rows.json" "$docs/transcript-report.json" "$docs/scroll-hold.json"
   control /quiet >/dev/null
   if [ "$place" = up ]; then
-    TC_DRAWN_ROWS=1 TC_SCROLL_UP_RUN=1 TC_SIDEBAR=hidden launch_app thread "Streaming on the phone" chat
+    TC_DRAWN_ROWS=1 TC_SCROLL_UP_RUN=1 TC_SIDEBAR=hidden launch_app thread "$thread" chat
     wait_for "$docs/scroll-hold.json" 90 || echo "ios-sim-proof: replies $name: the reader was not scrolled up" >&2
   else
-    TC_DRAWN_ROWS=1 TC_SIDEBAR=hidden launch_app thread "Streaming on the phone" chat
+    TC_DRAWN_ROWS=1 TC_SIDEBAR=hidden launch_app thread "$thread" chat
     wait_for "$docs/transcript-report.json" 90 || echo "ios-sim-proof: replies $name: no landing report" >&2
   fi
   sleep 2
-  control /stream "{\"cps\":${TC_REPLIES_CPS:-160},\"seconds\":$seconds,\"intervalMs\":20,\"asClaude\":true}" >/dev/null
+  # TC_REPLIES_FILM=1: the run recorded whole.
+  if [ "${TC_REPLIES_FILM:-}" = 1 ]; then xcrun simctl io "$TC_SIM_UDID" recordVideo ${POSE:+--display="$LIT"} --codec h264 --force "$OUT/replies/$name.mov" >/dev/null 2>&1 & film=$!; fi
+  # `turns` plays whole turns (tool groups that fold by themselves, a steer, a table) in place of one long reply.
+  if [ "$name" = turns ] || [ "$name" = away ]; then control /scenario "{\"sessionId\":\"$id\"}" >/dev/null; else control /stream "{\"sessionId\":\"$id\",\"cps\":${TC_REPLIES_CPS:-160},\"seconds\":$seconds,\"intervalMs\":20,\"asClaude\":true}" >/dev/null; fi
   sleep 6
   for step in "$@"; do
     case "$step" in
@@ -2689,6 +2694,7 @@ replies_run() {
   done
   sleep 2
   replies_shot "$name-end"
+  if [ -n "$film" ]; then kill -INT "$film" 2>/dev/null; wait "$film" 2>/dev/null || true; fi
   cp "$docs/drawn-rows.json" "$OUT/replies/$name.json" 2>/dev/null || echo '[]' > "$OUT/replies/$name.json"
   python3 "$here/lib/drawn_rows_check.py" "$OUT/replies/$name.json" "$name" "$place" || REPLIES_FAILED=1
 }
@@ -2698,11 +2704,15 @@ replies_set() {
   REPLIES_FAILED=0
   mkdir -p "$OUT/replies"
   appearance light
-  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null 2>&1 || true
-  for run in ${TC_REPLIES_RUNS:-short short-up ended minute minute-up host-gone keyboard text-size ${POSE:+folded turned} ${TC_REPLIES_LONG:+long}}; do
+  xcrun simctl ui "$TC_SIM_UDID" content_size "${TC_REPLIES_SIZE:-large}" >/dev/null 2>&1 || true
+  for run in ${TC_REPLIES_RUNS:-short short-up often turns away ended minute minute-up host-gone keyboard text-size ${POSE:+folded turned} ${TC_REPLIES_LONG:+long}}; do
     case "$run" in
       short) replies_run short bottom 40 leave wait:5 back wait:2 leave wait:5 back wait:3 ;;
       short-up) replies_run short-up up 40 leave wait:5 back wait:4 ;;
+      often) replies_run often bottom 90 leave wait:3 back leave wait:6 back leave wait:3 drop wait:3 back leave wait:12 back leave wait:3 back leave wait:3 back wait:3 ;;
+      turns) replies_run turns bottom 70 leave wait:4 back wait:6 leave wait:6 back wait:12 leave wait:8 back wait:16 ;;
+      # As it is in use: the host plays four turns and part of the sixth while the app is away with its link gone.
+      away) replies_run away bottom 70 leave wait:2 drop wait:45 back wait:14 ;;
       # The reply ends while the app is away.
       ended) replies_run ended bottom 8 leave wait:12 back wait:4 ;;
       minute) replies_run minute bottom 100 leave wait:30 drop wait:30 back wait:5 ;;

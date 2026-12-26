@@ -153,13 +153,21 @@ struct ActionGroup: View {
     }
 
     /// The hold has run its time: the group folds now if the reader is at
-    /// the bottom (on the collapse; nothing above them moves while they are
-    /// up), else once they are back.
+    /// the bottom (nothing above them moves while they are up), else once
+    /// they are back. The cell and the table in it shrink as one motion
+    /// (`ListGlide`, as for a hand): with a SwiftUI animation the cell had one
+    /// line's height at once and the table stood over the rows under it. A
+    /// hold that ran out long ago (the app was away) is folded, with no motion.
     private func letGo() {
         guard fold.holding else { awaitingBottom = false; return }
         guard scroll?.atBottom != false else { awaitingBottom = true; return }
         awaitingBottom = false
-        withAnimation(reduced ? nil : Motion.collapse) { _ = fold.release(at: Self.now) }
+        let late = fold.heldUntil.map { Self.now - $0 > GroupFold.hold } ?? false
+        if late {
+            Motion.withoutAnimation { _ = fold.release(at: Self.now) }
+        } else {
+            TranscriptFollow.resize(follow) { _ = fold.release(at: Self.now) }
+        }
     }
 
     /// A person's hand: their choice holds from now on, outlives the row,

@@ -125,6 +125,21 @@ private let prose = String(repeating: "the gateway forwards every request ", cou
         #expect(!rig.clock.pending)
     }
 
+    @Test func `text missed while away lands whole, and the stream after it is paced again`() {
+        let rig = Rig(text: "hello", streaming: true)
+        rig.reveal.update(text: "hello " + prose, streaming: true)
+        rig.run(limitMs: 200)
+        #expect(rig.reveal.revealing)
+        let missed = "hello " + prose + prose
+        rig.reveal.land(text: missed, streaming: true)
+        #expect(rig.reveal.revealed == missed)
+        #expect(!rig.clock.pending, "nothing is left to write out")
+        rig.reveal.update(text: missed + prose, streaming: true)
+        #expect(rig.reveal.revealed == missed, "live text waits for its step")
+        rig.run()
+        #expect(rig.reveal.revealed == missed + prose)
+    }
+
     @Test func `a row born live reveals from its first word even when it mounts settled`() {
         let rig = Rig(text: prose, streaming: false, fromStart: true)
         #expect(rig.reveal.revealedUnits == 0)
