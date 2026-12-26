@@ -4,9 +4,20 @@ import { ownerTab, type JobKey, type MemberRef, type WorkspaceIdentity, type Wor
 // second job shares this repo or the tabs move before the first send.
 const drafts = new Map<string, JobKey>();
 const prefix = "docket.project.origin.";
-/** The computer he picked for an unsent draft, kept beside its job. */
-const hosts = new Map<string, string>();
-const hostPrefix = "docket.project.host.";
+/** The computer he picked for each unsent draft. A draft's words come back after a relaunch (lib/projectDrafts.ts), so his pick does too. */
+const hostsKey = "docket.project.hosts";
+/** As many as the drafts that come back: the oldest picks go first. */
+const HOSTS_KEPT = 64;
+let hosts: Readonly<Record<string, string>> = {};
+/** Read again each time: another window may have written since. */
+function readHosts(): Readonly<Record<string, string>> {
+  try { return JSON.parse(localStorage.getItem(hostsKey) ?? "{}") as Record<string, string>; } catch { return hosts; }
+}
+function writeHosts(id: string, environmentId?: string) {
+  const { [id]: _was, ...rest } = readHosts();
+  hosts = Object.fromEntries([...Object.entries(rest), ...(environmentId ? [[id, environmentId]] : [])].slice(-HOSTS_KEPT));
+  try { localStorage.setItem(hostsKey, JSON.stringify(hosts)); } catch { /* The in-memory pick still applies. */ }
+}
 
 const listeners = new Set<() => void>();
 /** A draft's job changed: the tab it stands in is read again. */
@@ -29,7 +40,10 @@ export function moveOrigin(id: string, key: JobKey | undefined) {
 }
 /** He pressed New thread in `key`'s repo. The repo's one unsent draft may still be another job's: it is this one's now. */
 export function openOrigin(id: string, key: JobKey) {
-  if (pinned(id) !== key) moveOrigin(id, key);
+  const was = pinned(id);
+  // After a relaunch no job is known: the draft is `key`'s, and the computer he picked for it stands.
+  if (!was) rememberOrigin(id, key);
+  else if (was !== key) moveOrigin(id, key);
 }
 export function pinned(id: string) {
   try { return drafts.get(id) ?? sessionStorage.getItem(prefix + id); } catch { return drafts.get(id); }
@@ -40,18 +54,14 @@ export function tabOfDraft(identity: WorkspaceIdentity, at: MemberRef, pin: stri
 }
 export function forgetOrigin(id: string) {
   drafts.delete(id);
-  hosts.delete(id);
-  try {
-    sessionStorage.removeItem(prefix + id);
-    sessionStorage.removeItem(hostPrefix + id);
-  } catch { /* Storage may be unavailable. */ }
+  if (pickedHost(id)) writeHosts(id);
+  try { sessionStorage.removeItem(prefix + id); } catch { /* Storage may be unavailable. */ }
   tell();
 }
 
 export function pickHost(id: string, environmentId: string) {
-  hosts.set(id, environmentId);
-  try { sessionStorage.setItem(hostPrefix + id, environmentId); } catch { /* The in-memory pick still applies. */ }
+  writeHosts(id, environmentId);
 }
-export function pickedHost(id: string) {
-  try { return hosts.get(id) ?? sessionStorage.getItem(hostPrefix + id); } catch { return hosts.get(id); }
+export function pickedHost(id: string): string | undefined {
+  return readHosts()[id];
 }

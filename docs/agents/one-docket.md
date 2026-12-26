@@ -344,7 +344,8 @@ no project.
 A job's repo draft runs on the first of these that holds (`seatOf`,
 features/project/start.ts):
 
-1. the computer he picked for this draft (`pickHost`, draftOrigin.ts);
+1. the computer he picked for this draft (`pickHost`, draftOrigin.ts), kept
+   over a relaunch as the draft's words are;
 2. the job's home computer, when the repo is there or that computer can
    fetch it (`canRunOn`, checkout.ts: linked, with a GitHub remote) and
    can tell its copy is the linked repo (`homeKnows`: a link made before
