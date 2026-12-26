@@ -1,6 +1,7 @@
 import SafariServices
 import SwiftUI
 import TempCodeClient
+import TempCodeContract
 import UIKit
 
 extension EnvironmentValues {
