@@ -20,10 +20,12 @@
  *                                 answers, creates, renames, archives and pins the stubs recorded
  *   POST /actions/clear         → forgets them
  *   POST /finish { sessionId, text? }  → ends a simulated turn: the reply, turn-complete, idle (and stops a /stream)
- *   POST /stream { sessionId?, cps?, seconds?, seed?, markup?, frames?, rows?, hold?, intervalMs? }  → plays a bursty
+ *   POST /stream { sessionId?, cps?, seconds?, seed?, markup?, frames?, rows?, hold?, intervalMs?, asClaude? }  → plays a bursty
  *                                 streaming turn with a growing Edit and live edits into ios-streaming; 409 while
  *                                 one runs. `frames` ends the answer after that many deltas (no Edit), `rows` after
- *                                 that many rows; `hold` leaves the turn open; `intervalMs` paces the deltas (7)
+ *                                 that many rows; `hold` leaves the turn open; `intervalMs` paces the deltas (7);
+ *                                 `asClaude` numbers the blocks as hosts up to 1.0.574 did for Claude: the thought and
+ *                                 the reply in one message, the reply's pieces block 1 and its whole row block 0
  *   POST /video { thread, window? } → a live video source for that thread: `video.open` answers a stream that plays
  *                                 the box engine's recorded frames (fixtures/ios-test-server/box-stream.nsl1) at about
  *                                 120 a second, round and round, each pass a new generation; and `computer.sessions`
@@ -2606,7 +2608,7 @@ const streamAnswer = (length: number, markup = false): string => {
   return text.slice(0, length)
 }
 /** What cuts a stream short: `frames` answer deltas (and no Edit), `rows` rows in all; `hold` leaves the turn open. */
-type StreamLimits = { frames?: number; rows?: number; hold?: boolean; intervalMs?: number }
+type StreamLimits = { frames?: number; rows?: number; hold?: boolean; intervalMs?: number; asClaude?: boolean }
 /** How many streams have played: each takes its own message and call ids, so a second one on a thread folds into nothing of the first. */
 let streamPlays = 0
 async function playStream(sessionId: string, cps: number, seconds: number, seed: number, markup = false, limits: StreamLimits = {}): Promise<void> {
@@ -2615,6 +2617,8 @@ async function playStream(sessionId: string, cps: number, seconds: number, seed:
   const play = ++streamPlays
   const tag = play === 1 ? '' : `-${play}`
   const interval = limits.intervalMs ?? 7
+  const thinkId = limits.asClaude ? `st-message${tag}` : `st-think${tag}`
+  const answerId = limits.asClaude ? thinkId : `st-answer${tag}`
   let frames = 0
   let rows = 0
   const emit = (event: AgentEvent): void => {
@@ -2637,11 +2641,11 @@ async function playStream(sessionId: string, cps: number, seconds: number, seed:
     // 1. thinking for 1.5 s
     const thought = 'Two listeners, one headroom store, and the warm harness in front: describe each, then the routing.'
     for (let i = 0; i < 10 && live(); i++) {
-      emit({ type: 'thinking', text: thought.slice(Math.floor((i * thought.length) / 10), Math.floor(((i + 1) * thought.length) / 10)), delta: true, msgId: `st-think${tag}`, blockIndex: 0 })
+      emit({ type: 'thinking', text: thought.slice(Math.floor((i * thought.length) / 10), Math.floor(((i + 1) * thought.length) / 10)), delta: true, msgId: thinkId, blockIndex: 0 })
       await sleep(150)
     }
     if (!live()) return
-    emit({ type: 'thinking', text: thought, delta: false, msgId: `st-think${tag}`, blockIndex: 0 })
+    emit({ type: 'thinking', text: thought, delta: false, msgId: thinkId, blockIndex: 0 })
     const started = Date.now()
     // 2. the answer, bursty
     const answerLoop = async (): Promise<number> => {
@@ -2661,7 +2665,7 @@ async function playStream(sessionId: string, cps: number, seconds: number, seed:
         owed += (cps * 7) / 1000
         const chars = Math.min(5, Math.max(1, Math.round(owed * (0.5 + rand()))))
         owed -= chars
-        emit({ type: 'assistant-text', text: answer.slice(at, at + chars), delta: true, msgId: `st-answer${tag}`, blockIndex: 0 })
+        emit({ type: 'assistant-text', text: answer.slice(at, at + chars), delta: true, msgId: answerId, blockIndex: limits.asClaude ? 1 : 0 })
         at += chars
         frames++
         await sleep(interval)
@@ -2693,7 +2697,7 @@ async function playStream(sessionId: string, cps: number, seconds: number, seed:
     const [said] = await Promise.all([answerLoop(), editLoop()])
     if (!live() || limits.hold) return
     // 5. the final row (what was said, when the stream was cut short), turn-complete, idle
-    emit({ type: 'assistant-text', text: answer.slice(0, said), delta: false, msgId: `st-answer${tag}`, blockIndex: 0 })
+    emit({ type: 'assistant-text', text: answer.slice(0, said), delta: false, msgId: answerId, blockIndex: 0 })
     emit({ type: 'turn-complete', costUsd: 0.2, inputTokens: 6_000, outputTokens: 1_200 })
     emit({ type: 'status', status: 'idle' })
   } finally {
@@ -3172,7 +3176,7 @@ const control = createServer((req, res) => {
         if (streamRun) return answer(409, { error: `a stream is running on ${streamRun.sessionId}` })
         const sessionId = String(body.sessionId ?? THREAD_STREAM)
         const count = (value: unknown): number | undefined => (value == null ? undefined : Number(value))
-        const limits: StreamLimits = { frames: count(body.frames), rows: count(body.rows), hold: body.hold === true, intervalMs: count(body.intervalMs) }
+        const limits: StreamLimits = { frames: count(body.frames), rows: count(body.rows), hold: body.hold === true, intervalMs: count(body.intervalMs), asClaude: body.asClaude === true }
         void playStream(sessionId, Number(body.cps ?? 300), Number(body.seconds ?? 12), Number(body.seed ?? 1), body.markup === true, limits).catch((err) => console.error('[stream]', err))
         return answer(200, { started: sessionId })
       }
