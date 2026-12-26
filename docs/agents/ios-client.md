@@ -447,7 +447,8 @@
   `HostPushWord`, the `Capability` titles) and `forgetHost` (which sends
   `remote.push.unregister` on the host before removing the key) live in the
   client package's `Shell/HostPresentation.swift` with their tests; the
-  `settings` proof set shoots them with `TC_TEST_OPEN=host` (pushed through
+  `settings` proof set shoots them with `TC_TEST_OPEN=usage|usage-accounts|away|away-history|appearance|new-threads|models`
+  (a page of Settings, `SettingsProofPage`) or `TC_TEST_OPEN=host` (pushed through
   the stack's path) and `TC_TEST_SHEET=pair|pair-error`.
 - iPhone Duo (plan 4, the toolchain and the proof): every iOS script picks
   its Xcode through scripts/ios-xcode.sh (`bun run ios:xcode`: DEVELOPER_DIR

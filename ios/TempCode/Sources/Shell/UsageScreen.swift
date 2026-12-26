@@ -135,7 +135,7 @@ private struct UsageBar: View {
 }
 
 /// One provider's accounts: each one's plan, what it has used of its own week, when that refills, and its other limits.
-private struct UsageAccounts: View {
+struct UsageAccounts: View {
     @Environment(AppModel.self) private var model
     let provider: String
 
