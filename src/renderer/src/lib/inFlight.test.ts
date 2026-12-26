@@ -1,13 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { newTab } from "./layout";
 import {
-  CONTINUE_PROMPT,
-  INTERRUPT_MESSAGE,
-  canAutoContinue,
   hasInFlightSessions,
   inFlightRefs,
   isInFlightSession,
-  markTurnInterrupted,
   quitWhileBusyMessage,
 } from "./inFlight";
 import { newSession, type Session } from "./session";
@@ -68,146 +64,9 @@ describe("inFlightRefs", () => {
   });
 });
 
-describe("markTurnInterrupted", () => {
-  it("seals the stream, cancels open tools, and appends a system note", () => {
-    const interrupted = markTurnInterrupted(
-      chat("/tmp/a", {
-        busy: true,
-        blocks: [
-          { id: "u1", role: "user", text: "hello", startedAt: 1_000 },
-          { id: "a1", role: "assistant", text: "Working", streaming: true },
-          {
-            id: "t1",
-            role: "tool",
-            text: "edit",
-            streaming: true,
-            tool: { status: "running", title: "edit" },
-          },
-          {
-            id: "p1",
-            role: "approval",
-            text: "allow?",
-            approval: { requestId: 7 },
-          },
-        ],
-      }),
-    );
-
-    expect(interrupted.busy).toBe(false);
-    expect(interrupted.blocks).toEqual([
-      expect.objectContaining({
-        id: "u1",
-        durationMs: expect.any(Number),
-      }),
-      expect.objectContaining({
-        id: "a1",
-        streaming: false,
-        text: "Working",
-      }),
-      expect.objectContaining({
-        id: "t1",
-        streaming: false,
-        tool: expect.objectContaining({ status: "cancelled" }),
-      }),
-      expect.objectContaining({
-        role: "system",
-        text: INTERRUPT_MESSAGE,
-      }),
-    ]);
-  });
-
-  it("does not append the interrupt note twice for the same turn", () => {
-    const once = markTurnInterrupted(chat("/tmp/a", { busy: true }));
-    const twice = markTurnInterrupted(once);
-    expect(
-      twice.blocks.filter((block) => block.text === INTERRUPT_MESSAGE),
-    ).toHaveLength(1);
-  });
-
-  it("appends a new note when a later turn is quit after Continue", () => {
-    const first = markTurnInterrupted(
-      chat("/tmp/a", { busy: true, providerSessionId: "p1" }),
-    );
-    const continued: Session = {
-      ...first,
-      blocks: [
-        ...first.blocks,
-        { id: "c1", role: "user", text: CONTINUE_PROMPT },
-        { id: "a2", role: "assistant", text: "resumed" },
-        { id: "u2", role: "user", text: "edit the readme" },
-        {
-          id: "t2",
-          role: "tool",
-          text: "read",
-          tool: { status: "completed", title: "read" },
-        },
-      ],
-      busy: true,
-    };
-    const second = markTurnInterrupted(continued);
-    expect(
-      second.blocks.filter((block) => block.text === INTERRUPT_MESSAGE),
-    ).toHaveLength(2);
-    expect(second.blocks[second.blocks.length - 1]?.text).toBe(INTERRUPT_MESSAGE);
-    expect(canAutoContinue(second)).toBe(true);
-  });
-
-  it("leaves finished tools alone", () => {
-    const interrupted = markTurnInterrupted(
-      chat("/tmp/a", {
-        busy: true,
-        blocks: [
-          { id: "u1", role: "user", text: "hello" },
-          {
-            id: "t1",
-            role: "tool",
-            text: "read",
-            tool: { status: "completed", title: "read" },
-          },
-        ],
-      }),
-    );
-    expect(interrupted.blocks[1]?.tool?.status).toBe("completed");
-  });
-});
-
 describe("quitWhileBusyMessage", () => {
   it("counts threads, names the app and says they resume on reopen", () => {
     expect(quitWhileBusyMessage(1)).toBe("1 thread is still running. Quit anyway? It resumes when you reopen Docket.");
     expect(quitWhileBusyMessage(3)).toBe("3 threads are still running. Quit anyway? They resume when you reopen Docket.");
-  });
-});
-
-describe("canAutoContinue", () => {
-  it("needs a provider thread and an interrupt note as the last block", () => {
-    const interrupted = markTurnInterrupted(
-      chat("/tmp/a", { busy: true, providerSessionId: "p1" }),
-    );
-    expect(canAutoContinue(interrupted)).toBe(true);
-    expect(canAutoContinue(chat("/tmp/a", { providerSessionId: "p1" }))).toBe(
-      false,
-    );
-    expect(canAutoContinue(markTurnInterrupted(chat("/tmp/a", { busy: true })))).toBe(
-      false,
-    );
-    expect(
-      canAutoContinue({
-        ...interrupted,
-        blocks: [
-          ...interrupted.blocks,
-          { id: "c1", role: "user", text: "Continue from where you left off." },
-        ],
-      }),
-    ).toBe(false);
-    expect(canAutoContinue({ ...interrupted, busy: true })).toBe(false);
-  });
-
-  it("still reads a note saved under the app's old name", () => {
-    const interrupted = markTurnInterrupted(
-      chat("/tmp/a", { busy: true, providerSessionId: "p1" }),
-    );
-    const last = interrupted.blocks[interrupted.blocks.length - 1]!;
-    const old = { ...interrupted, blocks: [...interrupted.blocks.slice(0, -1), { ...last, text: "Turn interrupted when MonoCode quit." }] };
-    expect(canAutoContinue(old)).toBe(true);
   });
 });

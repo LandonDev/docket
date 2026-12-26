@@ -401,10 +401,7 @@ import {
   mergeHistorySummary,
   summaryFromSession,
 } from "../lib/sessionHistory";
-import {
-  CONTINUE_PROMPT,
-  canAutoContinue,
-} from "../lib/inFlight";
+import { CONTINUE_PROMPT } from "../lib/inFlight";
 import {
   hasInFlightSessions,
   hideCurrentWindow,
@@ -3151,40 +3148,6 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
     },
     [openSessionBeside],
   );
-
-  // Sessions whose last turn was interrupted resume on their own once the
-  // harness is back. Keyed off the store so App does not render per push.
-  useEffect(() => {
-    let lastKey = "";
-    let timer: number | undefined;
-    const check = () => {
-      const key = sessionStore
-        .getSnapshot()
-        .filter((session) => canAutoContinue(session) && isLiveHarness(session.harness))
-        .map((session) => session.id)
-        .join("\n");
-      if (key === lastKey) return;
-      lastKey = key;
-      window.clearTimeout(timer);
-      if (!key) return;
-      const ids = key.split("\n");
-      // Delay past React StrictMode's dev remount so Continue is not claimed
-      // against a discarded tree (sessionStorage also survives Vite reloads).
-      timer = window.setTimeout(() => {
-        for (const id of ids) {
-          const session = sessionStore.get(id);
-          if (!session || !canAutoContinue(session) || !isLiveHarness(session.harness)) continue;
-          onSubmit(id, CONTINUE_PROMPT);
-        }
-      }, 0);
-    };
-    check();
-    const off = sessionStore.subscribe(check);
-    return () => {
-      off();
-      window.clearTimeout(timer);
-    };
-  }, [onSubmit]);
 
   const onStop = useCallback(
     (sessionId: string) => {

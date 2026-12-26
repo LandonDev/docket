@@ -936,7 +936,7 @@ it("keeps the active composer when filing into another job with its own draft", 
 
     const tabs = workspaceTabsStore.getState().tabs;
     const saved = collectWorkspaceSnapshot(tabs, sessionStore.getSnapshot(), tab.id, job.path);
-    const restored = hydrateWorkspaceSnapshot(saved, new Map(), undefined, { keyOf: s => "loose:" + s.workspaceId })!;
+    const restored = hydrateWorkspaceSnapshot(saved, new Map(), { keyOf: s => "loose:" + s.workspaceId })!;
     stop();
     sessionStore.reset();
     sessionStore.mutate(restored.sessions);

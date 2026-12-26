@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import { dockDraftKey, draftKeyOf, draftPicks, projectDrafts } from "./projectDrafts";
-import { INTERRUPT_MESSAGE } from "./inFlight";
 import {
   leaf,
   splitPane,
@@ -213,32 +212,6 @@ describe("hydrateWorkspaceSnapshot", () => {
     ).toEqual([]);
   });
 
-  it("marks in-flight chats interrupted and adds a tab if they were parked", () => {
-    const open = chat("s1", "/tmp/a");
-    const parked = chat("s2", "/tmp/a");
-    parked.busy = true;
-    const snapshot = collectWorkspaceSnapshot(
-      [{ ...newTab("s1"), id: "t1" }],
-      [open, parked],
-      "t1",
-      "/tmp/a",
-    );
-    const workspace = hydrateWorkspaceSnapshot(
-      snapshot,
-      new Map([
-        ["s1", open],
-        ["s2", parked],
-      ]),
-      new Set(["s2"]),
-    );
-    expect(workspace?.tabs).toHaveLength(2);
-    const resumed = workspace?.sessions.find((session) => session.id === "s2");
-    expect(resumed?.busy).toBe(false);
-    expect(
-      resumed?.blocks.some((block) => block.text === INTERRUPT_MESSAGE),
-    ).toBe(true);
-  });
-
   it("restores one blank tab per project, the newest, and keeps the chat tabs", () => {
     const blank = (id: string): Session => ({ ...newSession("local", "claude", "/tmp/a"), id, title: "New chat" });
     const other = { ...blank("b1"), cwd: "/tmp/b" };
@@ -421,7 +394,7 @@ describe("restoring unsent drafts", () => {
     const keyOf = (s: Session) => draftKeyOf(s, { projects: [] });
     projectDrafts.put(keyOf(global), { ...draftPicks(global), segments: [{ text: "unsent" }], attachments: [] });
     const saved = collectWorkspaceSnapshot(tabs, sessions, active.id, "~", [], id => id === work.id);
-    const restored = hydrateWorkspaceSnapshot(saved, new Map([[work.id, work]]), undefined, { keyOf });
+    const restored = hydrateWorkspaceSnapshot(saved, new Map([[work.id, work]]), { keyOf });
     expect(restored).toMatchObject({ projectCwd: "~", activeTabId: active.id });
     expect(restored?.tabs.find(t => t.id === active.id)?.focusedId).toBe(global.id);
     expect(projectDrafts.get(keyOf(global))?.segments).toEqual([{ text: "unsent" }]);
@@ -447,7 +420,7 @@ describe("restoring unsent drafts", () => {
     }
     const snapshot = collectWorkspaceSnapshot(sessions.map(s => newTab(s.id)), sessions, "", "/job");
     if (mode === "legacy") for (const stub of snapshot.sessions) Reflect.deleteProperty(stub, "scope");
-    const restored = hydrateWorkspaceSnapshot(snapshot, new Map(), undefined, { keyOf });
+    const restored = hydrateWorkspaceSnapshot(snapshot, new Map(), { keyOf });
     expect(restored?.activeTabId).toBe("");
     expect(restored?.tabs.map(t => t.focusedId)).toEqual(["work", "global"]);
     expect(restored?.sessions.find(s => s.id === work.id)?.scope).toBe("work");
@@ -476,7 +449,7 @@ describe("restoring unsent drafts", () => {
       split,
     ];
     const snapshot = collectWorkspaceSnapshot(tabs, [thread, d1, d2, d3, dSplit], "tab-d2", "/repo/p1");
-    const workspace = hydrateWorkspaceSnapshot(snapshot, new Map([["t1", thread]]), undefined, drafts)!;
+    const workspace = hydrateWorkspaceSnapshot(snapshot, new Map([["t1", thread]]), drafts)!;
 
     expect(workspace.tabs.map((t) => t.id)).toEqual(["tab-d2", "tab-split"]);
     expect(workspace.tabs[1]!.layout).toEqual(leaf("t1"));
@@ -493,7 +466,7 @@ describe("restoring unsent drafts", () => {
     projectDrafts.put("p1", { ...draftPicks(saved), master: true, title: "Keep title", segments: [{ text: "Try again" }], attachments: [] });
     const tab = newTab(saved.id);
     const snapshot = collectWorkspaceSnapshot([tab], [saved], tab.id, "/repo/p1");
-    expect(hydrateWorkspaceSnapshot(snapshot, new Map(), undefined, drafts)?.sessions[0])
+    expect(hydrateWorkspaceSnapshot(snapshot, new Map(), drafts)?.sessions[0])
       .toMatchObject({ id: saved.id, draftMaster: true, draftTitle: "Keep title" });
   });
 
@@ -507,7 +480,7 @@ describe("restoring unsent drafts", () => {
     });
     const stale = draft("stale", "p1");
     const snapshot = collectWorkspaceSnapshot([{ ...newTab("stale"), id: "tab" }], [stale], "tab", "/repo/p1");
-    const workspace = hydrateWorkspaceSnapshot(snapshot, new Map(), undefined, drafts)!;
+    const workspace = hydrateWorkspaceSnapshot(snapshot, new Map(), drafts)!;
     expect(workspace.tabs[0]!.focusedId).toBe("remembered");
     expect(workspace.sessions.map((s) => s.id)).toEqual(["remembered"]);
     expect(projectDrafts.get("p1")!.segments).toEqual([{ text: "half a thought" }]);
@@ -519,7 +492,7 @@ describe("restoring unsent drafts", () => {
     projectDrafts.put(dockDraftKey("w1/tab1"), { ...draftPicks(docked), segments: [{ text: "about this file" }], attachments: [] });
     const thread = chat("t1", "/repo/p1");
     const snapshot = collectWorkspaceSnapshot([{ ...newTab("t1"), id: "tab" }], [thread, docked], "tab", "/repo/p1");
-    const workspace = hydrateWorkspaceSnapshot(snapshot, new Map([["t1", thread]]), undefined, drafts)!;
+    const workspace = hydrateWorkspaceSnapshot(snapshot, new Map([["t1", thread]]), drafts)!;
     expect(workspace.sessions.map((s) => s.id)).toEqual(["t1"]);
     expect(projectDrafts.get("p1")).toBeUndefined();
     expect(projectDrafts.get(dockDraftKey("w1/tab1"))!.segments).toEqual([{ text: "about this file" }]);
@@ -531,7 +504,7 @@ describe("restoring unsent drafts", () => {
     projectDrafts.put("p1", { ...draftPicks(active), segments: [], attachments: [] });
     const tab = newTab(active.id);
     const snapshot = collectWorkspaceSnapshot([tab], [active], parked ? "" : tab.id, active.cwd);
-    const restored = hydrateWorkspaceSnapshot(snapshot, new Map(), undefined, drafts);
+    const restored = hydrateWorkspaceSnapshot(snapshot, new Map(), drafts);
     expect(restored?.sessions[0]).toMatchObject({ ...picks, branch: "feature", worktreeCwd: "/checkout" });
   });
 
@@ -540,7 +513,7 @@ describe("restoring unsent drafts", () => {
     // The draft writer (stores/subscriptions.ts) has filed its picks as he made them.
     projectDrafts.put("p1", { ...draftPicks(picked), segments: [], attachments: [] });
     const snapshot = collectWorkspaceSnapshot([{ ...newTab("d"), id: "tab" }], [picked], "tab", "/repo/p1");
-    const workspace = hydrateWorkspaceSnapshot(snapshot, new Map(), undefined, drafts)!;
+    const workspace = hydrateWorkspaceSnapshot(snapshot, new Map(), drafts)!;
     expect(workspace.sessions.find((s) => s.id === "d")).toMatchObject({ runtimeMode: "supervised", accessPicked: true });
   });
 
@@ -556,7 +529,7 @@ describe("restoring unsent drafts", () => {
     snapshot.sessions[0] = { ...snapshot.sessions[0]!, persisted: true };
     const parsed = parseWorkspaceSnapshot(JSON.parse(JSON.stringify(snapshot)))!;
     expect(parsed.sessions[0]!.persisted).toBe(true);
-    const workspace = hydrateWorkspaceSnapshot(parsed, new Map(), undefined, drafts)!;
+    const workspace = hydrateWorkspaceSnapshot(parsed, new Map(), drafts)!;
     expect(workspace.tabs.map((t) => t.id)).toEqual(["a", "b"]);
   });
 });

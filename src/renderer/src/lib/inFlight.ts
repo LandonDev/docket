@@ -1,11 +1,6 @@
-import { leafIds, newTab, type WorkspaceTab } from "./layout";
+import { leafIds, type WorkspaceTab } from "./layout";
 import type { ProjectTerminalDock } from "./projectTerminal";
 import { hasPendingApproval, type Session } from "./session";
-import { stopStreaming } from "./harness/toolBlock";
-
-export const INTERRUPT_MESSAGE = "Turn interrupted when Docket quit.";
-/** The note's words before the app's rename, still in snapshots saved then. */
-const LEGACY_INTERRUPT_MESSAGE = "Turn interrupted when MonoCode quit.";
 
 export const CONTINUE_PROMPT = "Continue from where you left off.";
 
@@ -68,116 +63,9 @@ export function quitWhileBusyMessage(count: number): string {
   return `${count} threads are still running. Quit anyway? They resume when you reopen Docket.`;
 }
 
-/**
- * Seal streams/tools and record that a real quit cut the turn short.
- * Idempotent for the current turn only — a later turn after Continue still
- * gets a fresh note. Matching any interrupt in the transcript would skip
- * resume on the second quit.
- */
-export function markTurnInterrupted(session: Session): Session {
-  const sealed = { ...sealOpenWork(stopStreaming(session)), busy: false };
-  if (lastBlockIsInterrupt(sealed)) return sealed;
-  return {
-    ...sealed,
-    blocks: [
-      ...sealed.blocks,
-      {
-        id: crypto.randomUUID(),
-        role: "system",
-        text: INTERRUPT_MESSAGE,
-      },
-    ],
-  };
-}
-
-export function workspaceFromResumed(
-  sessions: Session[],
-): ResumedWorkspace | null {
-  if (sessions.length === 0) return null;
-  const tabs = sessions.map((session) => newTab(session.id));
-  return {
-    sessions,
-    tabs,
-    activeTabId: tabs[0].id,
-    projectCwd: sessions[0].cwd,
-  };
-}
-
-export function wasTurnInterrupted(session: Session): boolean {
-  return lastBlockIsInterrupt(session);
-}
-
-/**
- * Provider thread exists and the quit note is still the last block.
- * A Continue (or any later user turn) appends after it, so this stays one-shot.
- */
-export function canAutoContinue(session: Session): boolean {
-  return !!session.providerSessionId && !session.busy && lastBlockIsInterrupt(session);
-}
-
-function lastBlockIsInterrupt(session: Session): boolean {
-  const last = session.blocks[session.blocks.length - 1];
-  return (
-    last?.role === "system" &&
-    (last.text === INTERRUPT_MESSAGE || last.text === LEGACY_INTERRUPT_MESSAGE)
-  );
-}
-
-export function inFlightSnapshotKey(refs: InFlightRef[]): string {
-  return refs.map((ref) => ref.sessionId).join("\n");
-}
-
-/**
- * Skip the first idle paint after boot so a restored snapshot is not wiped
- * before the turn is marked busy again. Once this process has seen a live
- * in-flight chat, an empty list is a real "turn finished" and should clear.
- */
-export function shouldWriteInFlightSnapshot(
-  key: string,
-  refs: InFlightRef[],
-  previousKey: string | null,
-  sawInFlight: boolean,
-): boolean {
-  if (previousKey === key) return false;
-  if (refs.length === 0 && !sawInFlight) return false;
-  return true;
-}
-
 function canResumeAfterQuit(session: Session): boolean {
   return (
     session.cwd !== "~" &&
     session.blocks.some((block) => block.role === "user")
-  );
-}
-
-function sealOpenWork(session: Session): Session {
-  return {
-    ...session,
-    busy: false,
-    blocks: session.blocks.flatMap((block) => {
-      if (block.role === "approval" && !block.approval?.decided) return [];
-      if (!shouldCancelTool(block)) return [block];
-      const { approval, ...rest } = block;
-      return [
-        {
-          ...rest,
-          streaming: false,
-          tool: block.tool
-            ? { ...block.tool, status: "cancelled" }
-            : block.tool,
-          ...(approval?.decided ? { approval } : {}),
-        },
-      ];
-    }),
-  };
-}
-
-function shouldCancelTool(block: Session["blocks"][number]): boolean {
-  if (block.approval && !block.approval.decided) return true;
-  if (!block.tool) return false;
-  if (block.streaming) return true;
-  const status = block.tool.status?.toLowerCase() ?? "";
-  return (
-    status === "in_progress" || status === "pending" || status === "running"
   );
 }
