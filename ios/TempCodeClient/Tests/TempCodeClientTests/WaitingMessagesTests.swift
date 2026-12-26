@@ -5,7 +5,7 @@ import TempCodeContract
 
 @Suite struct QueueRulesTests {
     private func item(_ id: String, _ text: String = "go", stored: Bool? = nil, forward: Bool? = nil, order: Bool? = nil, model: String? = nil, files: Int = 0) -> QueuedMessage {
-        QueuedMessage(id: id, text: text, ts: 1, model: model, attachments: files == 0 ? nil : (0..<files).map { Attachment(kind: .file, name: "a\($0)", path: "/a\($0)") }, stored: stored, forward: forward, order: order)
+        QueuedMessage(id: id, text: text, ts: 1, model: model, attachments: files == 0 ? nil : (0..<files).map { Attachment(path: "/a\($0)", name: "a\($0)", kind: .file) }, stored: stored, forward: forward, order: order)
     }
 
     @Test func `a queued thread's stored first message is the transcript's`() {
