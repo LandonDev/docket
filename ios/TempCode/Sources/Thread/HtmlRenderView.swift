@@ -37,7 +37,7 @@ struct HtmlRenderRow: View {
                     Text(render.title).textStep(.title)
                     Text(problem.words).textStep(.meta)
                 }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
                 .contentShape(Rectangle())
             } else {
                 ZStack(alignment: .top) {

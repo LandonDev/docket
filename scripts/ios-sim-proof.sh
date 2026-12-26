@@ -393,8 +393,11 @@ fi
 [ -z "$PAD" ] || pad_turn || exit 1
 
 if [ -n "${TC_PROOF_APP:-}" ]; then
+  # An app built already (TC_PROOF_APP=<path>/TempCode.app): nothing is built, and a set of UI tests runs the runner
+  # `xcodebuild build-for-testing` left in the derived data.
   APP=$TC_PROOF_APP
-  echo "ios-sim-proof: running the kept app $APP"
+  xcodegen generate --quiet
+  echo "ios-sim-proof: shooting the built app $APP"
 elif [ "$SET" = perf ] && [ -n "${TC_PERF_APP:-}" ]; then
   # A kept app (the baseline, measured in turn with a candidate): nothing is built.
   APP=$TC_PERF_APP
@@ -2144,8 +2147,9 @@ work_m46() {
 # a shot beside it. TC_KEYS_PART=shell,back,panel,lists,return,phone picks parts (all when unset). xcodebuild test can
 # stay up after its suite has ended (Xcode 27.1): 20 s after the suite's last line it is stopped by its own pid.
 ui_tests() {
-  local dir=$1 suite=$2 xb waited=0
-  xcodebuild test -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
+  local dir=$1 suite=$2 xb waited=0 act=test
+  [ -n "${TC_PROOF_APP:-}" ] && act=test-without-building
+  xcodebuild "$act" -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
     -derivedDataPath "$DERIVED" -only-testing:"TempCodeUITests/$suite" -resultBundlePath "$dir/result.xcresult" \
     > "$dir/xcodebuild.log" 2>&1 &
   xb=$!
