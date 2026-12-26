@@ -434,6 +434,8 @@ enum Layout {
     /// what a phone's bar leaves beside Back and two trailing buttons, so a long one truncates instead of
     /// pushing them.
     static let barTitleMax: CGFloat = 240
+    /// A usage bar.
+    static let meterHeight: CGFloat = 6
     /// Between a title and the chevron of its menu.
     static let titleChevronGap: CGFloat = 6
     /// A pressed or selected row's wash stands this far in from the screen's edges.

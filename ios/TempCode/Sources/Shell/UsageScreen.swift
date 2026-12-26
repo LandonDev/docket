@@ -128,7 +128,7 @@ private struct UsageBar: View {
                 x += width + gap
             }
         }
-        .frame(height: 6)
+        .frame(height: Layout.meterHeight)
         .clipShape(Capsule())
         .accessibilityHidden(true)
     }

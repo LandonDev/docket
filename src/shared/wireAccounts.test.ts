@@ -52,7 +52,8 @@ describe('AccountsSnapshotSchema', () => {
       windows: [
         { label: '5h', usedPercent: 12, resetsAt: now + 3 * hour, periodMs: 5 * hour },
         { label: 'Weekly', usedPercent: 40, resetsAt: now + 3 * 24 * hour, periodMs: 7 * 24 * hour }
-      ]
+      ],
+      plan: { name: 'Max 20x', monthlyUsd: 200 }
     })
     expect(claude.reports[1]).toEqual({
       profileName: 'spare@example.com',

@@ -164,6 +164,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
     case sessionSend = "session.send"
     case awayGet = "away.get"
     case awaySet = "away.set"
+    case awayHistory = "away.history"
     // LifeOS, mail, capture, money
     case lifeosStatus = "work.lifeos.status"
     case lifeosJwt = "work.lifeos.jwt"
@@ -427,7 +428,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
              .playStart, .routinesRunNow, .templatesMake, .dashboardsRefresh, .formsClose, .msformsClose, .msformsSeen,
              .winvmWake, .winvmSleep:
             KeyRule(.operate)
-        case .outboxList, .outboxGet, .outboxResults, .outboxGrants, .outboxRules,
+        case .awayHistory, .outboxList, .outboxGet, .outboxResults, .outboxGrants, .outboxRules,
              .workGet, .workspaceGet, .lifeosStatus, .captureState, .moneyState, .moneyParse,
              .messagesUnanswered, .messagesSearch, .messagesUnread, .messagesDrafts, .moneyOwed, .prepUpcoming, .reviewReady, .clashesList, .clashesLeave,
              .rulesList, .rulesForDraft, .guestsList, .guestsForItem, .slidesShowState, .digestGet, .digestList, .routinesList,
