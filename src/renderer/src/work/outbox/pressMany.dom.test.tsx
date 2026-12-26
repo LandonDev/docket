@@ -46,6 +46,7 @@ vi.mock("../../lib/connection", async (original) => {
 
 const { TimeoutError } = await import("../../lib/connection");
 const { setWorkOn, workSwitch } = await import("../../lib/workSwitch");
+const toaster = await import("../../components/ui/toaster");
 const store = await import("./store");
 const { pressMany, TickedDetail } = await import("./Ticked");
 type Batch = import("./Ticked").Batch;
@@ -69,6 +70,21 @@ beforeEach(async () => {
   await tick();
 });
 afterEach(() => cleanup());
+
+describe("a press whose thread does not wake", () => {
+  it("is said once in the window that pressed, and not for an item pressed elsewhere", async () => {
+    const said: string[] = [];
+    vi.spyOn(toaster, "loadToast").mockResolvedValue({ error: (line: string) => void said.push(line) } as never);
+    await store.sendItem({ ...world.host.get("h43")!, environmentId: "box" });
+    change(43, { state: "sent" });
+    expect(said).toEqual([]);
+    change(43, { state: "sent", threadError: "the app did not start: ENOENT" });
+    change(43, { state: "sent", threadError: "the app did not start: ENOENT", decidedAt: 2 });
+    change(44, { state: "sent", threadError: "the app did not start: ENOENT" });
+    await tick();
+    expect(said).toEqual(["Its thread did not start. Open it to see why."]);
+  });
+});
 
 describe("a press on many whose answer is lost", () => {
   it("reads every row from the host: 23 sent, 2 failed by their own act, none failed by the link", async () => {

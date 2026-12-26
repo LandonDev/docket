@@ -374,6 +374,8 @@ struct OutboxItemScreen: View {
         }
         // A timed send leads with its time, as a note with its glyph, before what the press does.
         if let scheduled = OutboxModel.scheduledLine(item) { return ("clock", scheduled, false) }
+        // What he pressed is done; its thread did not wake for it, and says why itself.
+        if item.threadError != nil { return (nil, "Its thread did not start. Open it to see why.", true) }
         switch item.state {
         case .sending: return (nil, "Sending…", false)
         case .sent:

@@ -9,7 +9,8 @@ import { sessionStore } from "../../lib/tcserver/store";
 import { setOutboxFailed, setOutboxWaiting, workSwitch } from "../../lib/workSwitch";
 import { applyResult, loadResults as reloadResultsOf, reloadResults, resetResults, resultsHeld, seedResults } from "./results";
 import { workErrorWords } from "../../lib/workErrorWords";
-import { itemFailWords } from "./failWords";
+import { itemFailWords, notWokenWords } from "./failWords";
+import { loadToast } from "../../components/ui/toaster";
 import { subscribeOutboxWant, wantOutbox, wantedOutbox, type OutboxWant } from "../../lib/outboxWant";
 import { loadRequests, resetRequests } from "./requests";
 import { decideWaitMs } from "./press";
@@ -266,6 +267,15 @@ function subscribe(listener: () => void): () => void {
 
 // ── presses: each goes to the host that holds the item ───────────────────
 
+/** What this window pressed whose thread may still fail to wake: the host says so after its answer, and it shows here once. */
+const pressedHere = new Set<string>();
+const pressKey = (environmentId: string, ref: Pick<OutboxItem["ref"], "at" | "id">): string => `${environmentId}:${ref.at}:${ref.id}`;
+function sayNotWoken(environmentId: string, item: OutboxItem): void {
+  if (!item.threadError || !pressedHere.delete(pressKey(environmentId, item.ref))) return;
+  const words = notWokenWords(item.threadError);
+  void loadToast().then((t) => t.error(words));
+}
+
 /** The host's answer to a press says it went (or is going), not that another press or device decided it first. */
 export const wentOut = (after: Pick<OutboxItem, "state">): boolean => after.state === "sent" || after.state === "sending";
 /** Why a press sent nothing, in his words. */
@@ -290,6 +300,7 @@ function putItem(environmentId: string, item: OutboxItem): void {
  * `again`: he chose Send again on a send that may have gone; the host refuses a plain press on one.
  */
 export async function sendItem(item: HostItem, opts: { again?: boolean; via?: PressVia } = {}): Promise<OutboxItem> {
+  pressedHere.add(pressKey(item.environmentId, item.ref));
   try {
     return await registry
       .linkOf(item.environmentId)
@@ -317,6 +328,7 @@ export async function discardItem(item: HostItem, opts: { reason?: string; via?:
 
 /** An item that went out of date, put away, and its thread asked to draft it again from what is true now. */
 export async function askAgain(item: HostItem): Promise<OutboxItem> {
+  pressedHere.add(pressKey(item.environmentId, item.ref));
   try {
     return await registry.linkOf(item.environmentId).request<OutboxItem>("work.outbox.askAgain", { ref: item.ref });
   } finally {
@@ -533,8 +545,9 @@ export async function decideMany(
 ): Promise<Map<string, PressResult>> {
   const byHost = new Map<string, HostItem[]>();
   for (const item of items) byHost.set(item.environmentId, [...(byHost.get(item.environmentId) ?? []), item]);
-  const keyOf = (environmentId: string, ref: Pick<OutboxItem["ref"], "at" | "id">): string => `${environmentId}:${ref.at}:${ref.id}`;
+  const keyOf = pressKey;
   const pressed = new Map(items.map((i) => [keyOf(i.environmentId, i.ref), i]));
+  if (choice.do === "send") for (const key of pressed.keys()) pressedHere.add(key);
   const all = new Map<string, PressResult>();
   let moved = Date.now();
   const nudges = new Set<() => void>();
@@ -756,6 +769,7 @@ registry.onLink((link, event) => {
       // A row that changed has ended its run, or not begun one: what it said of its progress goes.
       if (push.item && push.item.state !== "sending" && push.item.ref.at === "host") dropProgress(link.environmentId, push.item.ref.id);
       if (push.item) for (const fn of [...pushedItems]) fn(link.environmentId, push.item);
+      if (push.item) sayNotWoken(link.environmentId, push.item);
       const state = hosts.get(link.environmentId) ?? emptyHost();
       // The count is the push's own: patched in place, with no ask.
       if (state.count !== push.waiting || state.failed !== (push.failed ?? state.failed)) {

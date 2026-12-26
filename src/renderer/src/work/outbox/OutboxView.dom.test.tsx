@@ -738,6 +738,13 @@ describe("the Outbox", () => {
     expect(screen.getByText("Sent mail cannot be taken back")).toBeTruthy();
   });
 
+  it("says in Done that what he pressed is done and its thread did not start, never the host's path", async () => {
+    world.items.set("box", [...world.items.get("box")!, { ...mail("o9", "Dana Lee", "Budget"), state: "sent", decidedBy: "owner", decidedAt: Date.now(), threadError: "this thread's folder no longer exists: /srv/x/y" } as OutboxItem]);
+    await open();
+    fireEvent.click(screen.getByRole("tab", { name: "Done" }));
+    expect(await screen.findByText("Its thread did not start. Its folder is gone.")).toBeTruthy();
+  });
+
   it("groups Done by day, newest first, each row led by its kind's glyph and ending in its time", async () => {
     const DAY = 86_400_000;
     world.items.set("box", [

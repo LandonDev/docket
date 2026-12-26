@@ -135,6 +135,9 @@ export const PROGRESS_MS = 250
 /** Kinds whose result the thread needs to go on: carrying one out wakes its thread with what came back. The others are told quietly, ahead of the thread's next turn. */
 const WAKES: readonly ActKind[] = ['addon.call', 'computer.act']
 
+/** Whether he pressed the row himself: no grant, no switch of his that lets items go, no schedule he set earlier. */
+const byPress = (row: Pick<HeldRow, 'decidedBy' | 'via'>): boolean => (row.decidedBy === 'owner' || row.decidedBy === 'owner:remote') && row.via !== 'scheduled'
+
 /** What an edit may change, for the outbox's own kinds: the rest of the act is what was held and stays. */
 const KEEPS: Partial<Record<ActKind, (old: unknown, next: unknown) => unknown>> = {
   'addon.call': (old, next) => ({ ...(old as object), arguments: (next as { arguments?: unknown } | null)?.arguments ?? {} })
@@ -436,6 +439,9 @@ export class Outbox {
       return this.wire(now)
     }
     if (opts.many) this.markBatch(claimed.runKey)
+    // His press on what the thread needs to go on: an archived one is back in his list before the act runs, so archiving
+    // it again while the act runs is the later word and stands.
+    if (WAKES.includes(claimed.kind) && byPress(claimed)) this.revive(claimed)
     // A kind that wakes its thread with what came back still does: the thread needs it to go on.
     const quiet = !!opts.quiet?.(claimed) && !WAKES.includes(claimed.kind)
     return this.wire(await this.run(claimed, def, { quiet }))
@@ -504,12 +510,29 @@ export class Outbox {
     if (row.state !== 'stale' || row.dismissedAt !== null) throw new Error(NOT_OUT_OF_DATE)
     const gone = this.store.discard(row.id, by, { reason: OUT_OF_DATE, via: opts.via ?? null })
     if (!gone) return this.wire(this.store.get(row.id)!)
-    if (gone.sessionId) {
-      const sessionId = gone.sessionId
-      const note = askAgainNote(gone)
-      void this.deps.ctx.threads.resume(sessionId, note).catch(() => this.deps.whisper(sessionId, note))
+    this.revive(gone)
+    this.wake(gone, askAgainNote(gone))
+    return this.wire(this.store.get(gone.id) ?? gone)
+  }
+
+  /** His press asks the item's thread for something: an archived one is back in his list. The press stands without it. */
+  private revive(row: HeldRow): void {
+    try {
+      if (row.sessionId) this.deps.ctx.threads.revive(row.sessionId)
+    } catch (err) {
+      this.store.notWoken(row.id, errorText(err))
     }
-    return this.wire(gone)
+  }
+
+  /** The item's thread hears the note in a turn of its own; one that does not start is said on the item, whose act stands. */
+  private wake(row: HeldRow, note: string): void {
+    const sessionId = row.sessionId
+    if (!sessionId) return
+    const failed = (err: unknown): void => void this.store.notWoken(row.id, errorText(err))
+    void this.deps.ctx.threads.resume(sessionId, note, failed).catch((err) => {
+      this.deps.whisper(sessionId, note)
+      failed(err)
+    })
   }
 
   /**
@@ -1478,7 +1501,7 @@ export class Outbox {
         const detail = WAKES.includes(row.kind) ? textOf(result) : undefined
         // A mail or calendar act LifeOS took is queued there, not yet sent: the thread hears that, and that it is his now.
         const note = this.deps.kinds.get(row.kind)?.store === 'lifeos' ? queuedNote(row) : sentNote(row, detail)
-        if (WAKES.includes(row.kind)) void this.deps.ctx.threads.resume(sessionId, note).catch(() => this.deps.whisper(sessionId, note))
+        if (WAKES.includes(row.kind)) this.wake(row, note)
         else this.deps.whisper(sessionId, note)
       } else if (row.state === 'failed') this.deps.whisper(sessionId, failedNote(row))
       else if (row.state === 'discarded') this.deps.whisper(sessionId, discardedNote(row))

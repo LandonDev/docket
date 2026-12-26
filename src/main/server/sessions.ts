@@ -2535,6 +2535,20 @@ export class SessionRegistry {
     return true
   }
 
+  /** An archived thread back in his list by an act of his own that asks it for something (his message, his press on
+   *  what it held in the Outbox), its cancelled start with it. The app's own acts never call it. Null: it was not archived. */
+  revive(sessionId: string): SessionMeta | null {
+    if (!this.store.getSession(sessionId)?.archived) return null
+    this.assertNotMoving(sessionId)
+    if (this.reviveOwed(sessionId)) this.scheduler.schedule()
+    const next = this.store.updateSession(sessionId, { archived: false })
+    if (!next) return null
+    this.notifyMeta(next)
+    // A long thread's cold rows and index rows are cleared behind the flip (cold.ts).
+    this.coldMover?.kick()
+    return next
+  }
+
   /** A cancelled record back to waiting, exactly as it was (his Restore). Answers whether there was one. */
   private reviveOwed(sessionId: string): boolean {
     if (this.store.owedStart(sessionId)?.state !== 'cancelled') return false
@@ -6981,17 +6995,8 @@ export class SessionRegistry {
     if (carry && !opts?.prepared) this.carryReports(sessionId)
     // A completed plan stays complete through a message: it opens again only when a turn changes it (reopenIfPlanEdited).
     meta = this.store.getSession(sessionId) ?? meta
-    // Zeron unarchive-on-send: a message into an archived thread revives it, and its cancelled start with it.
-    if (meta.archived) {
-      this.reviveOwed(sessionId)
-      const next = this.store.updateSession(sessionId, { archived: false })
-      if (next) {
-        meta = next
-        this.notifyMeta(next)
-        // A long thread's cold rows and index rows are cleared behind the flip (cold.ts).
-        this.coldMover?.kick()
-      }
-    }
+    // Zeron unarchive-on-send: a message into an archived thread revives it.
+    meta = this.revive(sessionId) ?? meta
     // Typed goal control: codex parses no slash commands, so `/goal …` on
     // a codex thread routes to the goal RPCs instead of a turn (claude
     // runs /goal natively — it passes through as a normal message). The
@@ -14015,8 +14020,9 @@ export class SessionRegistry {
 
   /** Parks a report for the thread and says whether it is kept (on disk, until the send that carries it is out):
    *  false from a registry that has closed, which keeps nothing. A sender with a record of its own of what it owes
-   *  (a landing's promise, mergeReview.ts) lets that record go only on true. */
-  deliverAgentReport(sessionId: string, report: AgentReport, opts: { hold?: boolean } = {}): boolean {
+   *  (a landing's promise, mergeReview.ts) lets that record go only on true. `failed`: the turn it was to start here
+   *  and now did not start, and why; the report stays parked. */
+  deliverAgentReport(sessionId: string, report: AgentReport, opts: { hold?: boolean; failed?: (err: unknown) => void } = {}): boolean {
     if (this.closed) return false
     if (this.store.getSession(report.agentId) && report.agentId !== sessionId) this.admitThreadWrite(sessionId, report.agentId)
     // A report is a model's next input: a guest link's address in it (a child's reply, a far host's) reads as its chip.
@@ -14037,7 +14043,7 @@ export class SessionRegistry {
       // A master he stopped: the report waits for his next send, which carries it (R2-S3).
       if (this.heldByStop(sessionId)) {
         if ((this.queues.get(sessionId)?.length ?? 0) > 0) this.drainQueue(sessionId)
-      } else this.drainSettled(sessionId)
+      } else this.drainSettled(sessionId, opts.failed)
     }
     return true
   }
@@ -14120,11 +14126,11 @@ export class SessionRegistry {
    *  parked report ahead of it (drainQueue), else the reports alone. The
    *  app's own lines never spend a turn of their own while the person's
    *  text waits, and a report never wakes the thread without it. */
-  private drainSettled(sessionId: string): void {
+  private drainSettled(sessionId: string, failed?: (err: unknown) => void): void {
     if (this.closed) return
     if (this.awaitingReceipt.has(sessionId)) return
     if ((this.queues.get(sessionId)?.length ?? 0) > 0) this.drainQueue(sessionId)
-    else this.drainReports(sessionId)
+    else this.drainReports(sessionId, failed ? { failed } : {})
   }
 
   /** The parked reports, off the list and onto the transcript as their
@@ -14229,13 +14235,22 @@ export class SessionRegistry {
     this.store.putParkedReports(sessionId, [...(this.claimedReports.get(sessionId) ?? []), ...(this.pendingReports.get(sessionId) ?? [])])
   }
 
+  /** Gone, archived or being archived: only an act of his own brings it back to a turn (`revive`). */
+  private shelved(sessionId: string): boolean {
+    const row = this.row(sessionId)
+    return !row || row.archived === true || this.archiving.has(sessionId)
+  }
+
   /** On settle with nothing of the person's waiting: send every parked
    *  report to the harness in ONE turn (one agent-report row each), the
    *  held notices ahead of them — several children settling behind a busy
    *  parent used to cost a wake turn apiece. Returns whether reports took
    *  this settle. */
-  private drainReports(sessionId: string, opts: { wake?: boolean; /** A line of this send's own, after the held lines and the reports: never held, parked or said later (wakeSettled). */ line?: string } = {}): boolean {
+  private drainReports(sessionId: string, opts: { wake?: boolean; failed?: (err: unknown) => void; /** A line of this send's own, after the held lines and the reports: never held, parked or said later (wakeSettled). */ line?: string } = {}): boolean {
     if (this.closed) return false
+    // Archived, being archived or gone: no line of the app's own starts a turn there, whoever sent it. What is parked
+    // stays on disk for the turn his next message starts.
+    if (this.shelved(sessionId)) return false
     if (this.isTreePaused(sessionId)) return false
     if (this.capHolds.has(sessionId)) return false
     // A master he stopped takes its reports with his next send alone (R2-S3).
@@ -14256,7 +14271,7 @@ export class SessionRegistry {
     // before the boot and at both sends, and what was taken goes back on the parked list.
     const asked = this.haltsOf(sessionId)
     const standDown = (): void => {
-      if (this.closed || this.haltsOf(sessionId) !== asked || this.isTreePaused(sessionId) || this.capHolds.has(sessionId) || this.resumer.holds(sessionId)) throw new DrainStood()
+      if (this.closed || this.shelved(sessionId) || this.haltsOf(sessionId) !== asked || this.isTreePaused(sessionId) || this.capHolds.has(sessionId) || this.resumer.holds(sessionId)) throw new DrainStood()
     }
     // Asked again by the driver right before the text enters the harness (`SendOpts.still`).
     const live = (): boolean => {
@@ -14301,10 +14316,12 @@ export class SessionRegistry {
       this.sentReports(sessionId, taken)
       held.heard()
     })()
-      .catch(() => {
+      .catch((err: unknown) => {
         this.parkReports(sessionId, taken)
         // Not woken: its next turn catches up.
         if (opts.wake) this.awayToldAs.delete(sessionId)
+        // Held back or stopped is no failure: the report goes with the next turn.
+        if (!this.closed && !(err instanceof DrainStood) && !(err instanceof BootStopped)) opts.failed?.(err)
       })
       .finally(() => this.draining.delete(sessionId))
     return true
@@ -14319,8 +14336,7 @@ export class SessionRegistry {
     if (this.closed) return
     // Gone, archived or being archived: nothing it holds starts a turn (a send would bring it back), whatever let go
     // of the queue (a Stop's late receipt, a settle).
-    const row = this.row(sessionId)
-    if (!row || row.archived || this.archiving.has(sessionId) || this.tornDown(sessionId)) return
+    if (this.shelved(sessionId) || this.tornDown(sessionId)) return
     // Nothing goes on its own while anything holds the queue (`queueHold`). A release's claim notes the look it held back.
     const hold = this.queueHold(sessionId)
     if (hold === 'release') this.handing.get(sessionId)!.missed = true
