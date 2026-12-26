@@ -30,6 +30,119 @@ no workspace, no thread type, no status, generic chevrons.
 
 ## Information architecture
 
+### The shape: one place
+
+A job and a repo are the same kind of thing: a workspace, with threads in
+it. A repo that is part of a job shows inside the job. The phone follows
+One Docket's identity rules ([one-docket.md](agents/one-docket.md)): the
+same keys, the same owner for each thread, the same counts. The words "work
+thread" and "code thread" are gone, and so is the level of projects under a
+repo.
+
+```
+Home                          Today                 Inbox     Search
+├ Masters                     ├ Today, Outbox,
+├ Chats                       │  Mail, Messages,
+├ the jobs and the repos      │  Tasks, Agenda,
+│  with no job, one list      │  Files, People:
+│  └ its page (pushed):       │  every job at once
+│     its places, then its    └ Review, Digest,
+│     threads                    Computers
+└ Computers, Servers
+Thread (the detail): the strip of its workspace, the thread, the composer
+```
+
+**The tab bar holds four at most: Home, Today, Inbox, Search.** Home is
+every thread there is. Today is the places for every job at once; it opens
+on Today itself on the first visit of a day. The bar is the lowest thing on
+the screen, so it goes to what he opens most with a thumb, and mail and the
+day are a different errand from threads: with both in one tab, every trip
+to the mail would cost him the thread he had open. With Work off on every
+computer the Today tab is not there. Settings stays in Home's bar. A Masters
+tab was the other choice; Masters is one tap on Home and one in the switcher
+(below), and it says nothing on most days.
+
+**One list.** Masters, Chats, then each job and each repo with no job. The
+order is the desktop's (`workspaceOrder`, `insertNewTabs`): the first time,
+by latest activity; after that a row never moves by itself, a new job joins
+under the last job and a new repo at the end. The order is kept on the
+phone, and is the computers' own where a host will say it. A row is the
+mark (a job's sector dot, a repo's icon), the name, and at its end what the
+desktop's tab says: how many threads are unread, then how many are at work.
+A row that waits on him says that instead, since on a phone there is no
+status line under the tabs to say it.
+
+**A job's page.** At the top its own places, four across, a mark over a
+word: Mail, Tasks, Agenda, Files, People, Outbox and the rest under More.
+Then the threads as the desktop's side column has them: Needs you, Running,
+then the job's own threads and each linked repo's under the repo's name, and
+last the finished ones behind one row. A thread in Needs you or Running
+names its repo; under the repo's own heading it does not. Each heading has a
+plus that starts a thread there. A repo's page is the same page without the
+places.
+
+**A thread belongs to one workspace** (`ownerTab`): the job it was started
+from (`linkFrom`), else the oldest job its repo is linked to, else its repo.
+The strip at the top of a thread holds that whole workspace's live threads,
+its repos' too, so a sibling is one tap away wherever it runs.
+
+**Moving about.** From an open thread:
+
+| To | How | Taps |
+| --- | --- | --- |
+| A sibling | its chip in the strip | 1 |
+| Its job | Back | 1 |
+| The last thread | the switcher, first row | 2 |
+| What needs him | the switcher, next rows | 2 |
+| Another job or repo | the switcher, its row | 2 |
+
+The **switcher** is one button low in the composer's row, under the thumb.
+It opens a sheet: the last threads, what needs him, then the list of Home.
+It is there where the list is not (the stack); beside a sidebar it would say
+the list twice.
+
+- **Back** goes up the shape, never through history: a thread to its
+  workspace's page, that page to Home, a mail to the mail list. A thread
+  opened from a notice, a link, a widget, Search's own result or the
+  switcher stands on its workspace's page, as if he had walked there. The
+  edge swipe is the system's and works wherever Back does.
+- **A second press on a tab** goes to the tab's top: its list, at its first
+  row.
+- **Masters** is a list, so it opens in the list's column, and Back from a
+  master he opened there is Masters.
+- **The app comes back where he left it**: the tab, each tab's list and its
+  thread, folded or open.
+
+**From outside.** Everything that names a thread opens it in Home; what
+names a mail, a held item, a meeting or a task opens it in Today over its
+own list. Search keeps its results: a result opens over them.
+
+**Saved places move over.** A save from the older shape is read once the
+lists are known (`NavigationSnapshot`): a project's shell, a Work
+workspace's page and Work Chats become the workspace that holds them now;
+what the Work tab held of threads moves to Home, and its places stay. If
+both tabs had a thread open, the one he was looking at stays open and the
+other is the switcher's last thread.
+
+**The Duo and the iPad.** Open, the list is on the left and the thread on
+the right, and the same two columns hold Home's list and a job's page.
+Folded, they are one stack over the same values, so a fold changes no place
+in either direction. Every pose is in "iPhone Duo" below; the desk is in
+"iPad".
+
+**Speed.** The rows are worked out off the main thread's bodies, from what
+the phone holds, and drawn before any host answers. The lists keep a row
+until what it draws changes (`rendersSame`), so a push touches the rows it
+names. The links between jobs and repos are kept on disk, so the first paint
+folds a repo into its job at once.
+
+This is built in steps, each landing whole: the identity rules, the one list
+and the pages, the tabs and moving about, the Duo and the iPad. Where the
+text below still says Work tab, project card or project shell, it states
+what the app does until that step lands.
+
+### The screens in detail
+
 ```
 Home                      Work                      Inbox       Search
 ├ Masters (every master)  │
