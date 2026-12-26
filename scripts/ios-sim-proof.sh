@@ -642,8 +642,8 @@ pair() {
   return 3
 }
 # The Duo set types into the composer (the keyboard shots, the fold run's draft): it pairs with the key that may act.
-# The perf set's typing runs do too.
-if { [ "$SET" = duo ] || [ "$SET" = perf ]; } && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
+# The perf set's typing runs do too, and the files-anywhere set opens Resources, which asks for one.
+if { [ "$SET" = duo ] || [ "$SET" = perf ] || [ "$SET" = files-anywhere ]; } && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 # The work set presses Send, Edit and Away and reads Settings → Work: it pairs with the admin key. Its fold cycle
 # (TC_WORK_ONLY=fold) presses nothing and pairs as the duo set does, with the key that may act.
 if [ "$SET" = work ] && [ "${TC_WORK_ONLY:-}" = fold ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE
@@ -2155,14 +2155,40 @@ keys_set() {
   [ -s "$dir/keys.log" ] || { echo "ios-sim-proof: the keys set wrote no keys.log" >&2; return 1; }
 }
 
-# The files-anywhere set (TC_PROOF_SET=files-anywhere): ios/TempCode/UITests/FilesAnywhereTests.swift taps every link of
-# the seeded thread on this run's server and on a computer behind it; a line each in files-anywhere/files.log.
+# The files-anywhere set (TC_PROOF_SET=files-anywhere), all on the computer behind this run's server. On a phone:
+# ios/TempCode/UITests/FilesAnywhereTests.swift taps every link of the seeded thread there and on the server itself, a
+# line each in files-anywhere/files.log; then the looks: dark, and the largest text. Under TC_DUO_POSE: a file of each
+# reader opened folded, unfolded over and folded back in one launch.
 files_anywhere_set() {
-  local dir="$OUT/files-anywhere"
+  local dir="$OUT/files-anywhere" far="Studio Mac" guide="Trail guide files" kind failed=0
   mkdir -p "$dir"
-  TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK_OPERATE:-${TC_TEST_PAIR_LINK:-}}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
+  if [ -n "$POSE" ]; then
+    for kind in handbook.pdf site/index.html loader.ts:42 README.md map.png; do
+      local name=${kind%%[.:/]*}
+      fold folded
+      TC_COMPUTER=$far TC_LINK=trail-guide/$kind shot "files-$name-1-folded" thread "$guide" "" "" 14 || failed=1
+      fold unfolded live; sleep 3; snap "files-$name-2-open" || failed=1
+      fold folded live; sleep 3; snap "files-$name-3-folded" || failed=1
+    done
+    fold unfolded
+    TC_COMPUTER=$far TC_SHEET=resources shot files-resources thread "Ship the stats pipeline" "" "" 14 || failed=1
+    TC_COMPUTER=$far shot files-thread thread "$guide" "" "" 12 || failed=1
+    return $failed
+  fi
+  TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
   TEST_RUNNER_TC_TEST_CONTROL_URL="${TC_TEST_CONTROL_URL:-}" TEST_RUNNER_TC_FILES_OUT="$dir" \
     ui_tests "$dir" FilesAnywhereTests
+  for kind in dark a11y; do
+    if [ "$kind" = dark ]; then appearance dark; else appearance light; xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null; fi
+    TC_COMPUTER=$far shot "files-thread-$kind" thread "$guide" "" "" 12
+    TC_COMPUTER=$far TC_LINK=trail-guide/README.md shot "files-readme-$kind" thread "$guide" "" "" 14
+    TC_COMPUTER=$far TC_LINK=trail-guide/loader.ts:42 shot "files-code-$kind" thread "$guide" "" "" 14
+    TC_COMPUTER=$far TC_LINK=trail-guide shot "files-folder-$kind" thread "$guide" "" "" 14
+    TC_COMPUTER=$far TC_LINK=trail-guide/gone.txt shot "files-gone-$kind" thread "$guide" "" "" 14
+    TC_COMPUTER=$far TC_SHEET=resources shot "files-resources-$kind" thread "$guide" "" "" 14
+  done
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
+  appearance light
   [ -s "$dir/files.log" ] && ! /usr/bin/grep -qE "WRONG|NO LINK" "$dir/files.log" || { echo "ios-sim-proof: see $dir/files.log" >&2; return 1; }
 }
 
