@@ -10,7 +10,7 @@ const fake = vi.hoisted(() => ({
 vi.mock("./tcserver/store", () => ({
   sessionStore: {
     metas: () => [...fake.rows.values()],
-    metaOf: (id: string) => fake.rows.get(id) ?? null,
+    listedMetaOf: (id: string) => fake.rows.get(id) ?? null,
     settledEnvironments: () => Promise.resolve(),
     onMetaChange: (l: (changes: MetaChanges) => void) => {
       fake.listeners.add(l);

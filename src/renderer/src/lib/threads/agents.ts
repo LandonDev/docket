@@ -429,8 +429,9 @@ export function loadsTranscript(agent: Pick<SessionMeta, "status" | "failure">):
 /** One session's folded state, loading its transcript on first use. The
  *  caller draws it in front of the person, so while it is mounted its
  *  fetches never wait behind another transcript's on a remote host
- *  (`drawOnScreen`); a row that only quotes from it passes `drawn: false`. */
-export function useSessionById(id: string | null, { drawn = true }: { drawn?: boolean } = {}): Session | undefined {
+ *  (`drawOnScreen`); a row that only quotes from it passes `drawn: false`,
+ *  and a pane he opened on the whole thread `opened` (`ensureLoaded`). */
+export function useSessionById(id: string | null, { drawn = true, opened = false }: { drawn?: boolean; opened?: boolean } = {}): Session | undefined {
   const session = useSyncExternalStore(sessionStore.subscribe, () =>
     id ? sessionStore.get(id) : undefined,
   );
@@ -441,8 +442,8 @@ export function useSessionById(id: string | null, { drawn = true }: { drawn?: bo
   // Before the load below, so its first fetch already goes in front.
   useEffect(() => (id && drawn ? sessionStore.drawOnScreen(id) : undefined), [id, drawn]);
   useEffect(() => {
-    if (id && !loaded) void sessionStore.ensureLoaded(id, "byId").catch(() => undefined);
-  }, [id, loaded, hasMeta]);
+    if (id && (!loaded || opened)) void sessionStore.ensureLoaded(id, opened ? "pane" : "byId").catch(() => undefined);
+  }, [id, loaded, hasMeta, opened]);
   return session;
 }
 

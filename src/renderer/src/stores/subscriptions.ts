@@ -617,7 +617,8 @@ export function installReadMarks(): Teardown {
   };
   const marks = createReadMarks({
     metas: () => sessionStore.metas(),
-    metaOf: (id) => sessionStore.metaOf(id),
+    // Read marks are the lists': a thread here by its name alone moves none, or each name that lands draws every list again.
+    metaOf: (id) => sessionStore.listedMetaOf(id),
     environmentOf: (id) => sessionStore.environmentOf(id),
     onMetaChange: (listener) => sessionStore.onMetaChange((changes) => listener(changes.ids)),
     linkOf: (environmentId) => registry.link(environmentId),

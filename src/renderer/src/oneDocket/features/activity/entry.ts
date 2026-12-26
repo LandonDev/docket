@@ -233,12 +233,13 @@ export function createActivityStore(): ActivityStore {
       now,
       settled
     )
-    if (mayKeep && sameMetas(toldMetas, metas, LINEAGE_FIELDS) && metaEqual(snapshot.hosts, hosts) && sameRows(snapshot.rows, rows)) {
-      toldMetas = metas
+    const lineage = sessionStore.metasNamed()
+    if (mayKeep && sameMetas(toldMetas, lineage, LINEAGE_FIELDS) && metaEqual(snapshot.hosts, hosts) && sameRows(snapshot.rows, rows)) {
+      toldMetas = lineage
       return
     }
     toldAt = now
-    toldMetas = metas
+    toldMetas = lineage
     snapshot = { version: 1, revision: snapshot.revision + 1, hosts, rows }
     for (const listener of listeners) listener()
   }

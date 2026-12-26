@@ -232,7 +232,7 @@ describe("installLaunchMirrorWriter", () => {
     const source: WriterSessionSource = {
       onMetaChange: (l) => named.onMetaChange(l as () => void),
       metas: () => (reads++, sessions.rows),
-      metaOf: (id) => byId().get(id) ?? null,
+      listedMetaOf: (id) => byId().get(id) ?? null,
       cursorOf: () => null,
       listedEnvironmentIds: () => sessions.listed,
     };
@@ -298,7 +298,7 @@ describe("installLaunchMirrorWriter", () => {
     const source: WriterSessionSource = {
       onMetaChange: (l) => ((say = l), () => (say = null)),
       metas: () => [...byId.values()],
-      metaOf: (id) => byId.get(id) ?? null,
+      listedMetaOf: (id) => byId.get(id) ?? null,
       cursorOf: () => null,
       listedEnvironmentIds: () => ["local"],
     };
@@ -339,7 +339,7 @@ describe("installLaunchMirrorWriter", () => {
     const source: WriterSessionSource = {
       onMetaChange: (l) => ((say = l), () => (say = null)),
       metas: () => [...byId.values()],
-      metaOf: (id) => byId.get(id) ?? null,
+      listedMetaOf: (id) => byId.get(id) ?? null,
       cursorOf: () => null,
       listedEnvironmentIds: () => ["local"],
     };

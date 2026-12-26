@@ -150,12 +150,11 @@ export const HELD_ALREADY: Record<string, Record<string, readonly string[]>> = {
     "lib/readMarks.ts": ["createReadMarks.read: metaOf", "createReadMarks: metaOf", "createReadMarks.updatedAtOf: metaOf"],
     "lib/stallRecorder.ts": ["liveStallContext: metaOf"],
     "lib/tcserver/launchMirror.ts": ["installLaunchMirrorWriter.flush.needsFullHost: metaOf"],
-    "lib/tcserver/metaSelect.ts": ["metasWhere.touches: metaOf"],
     "lib/threadBatch.ts": ["ordersOver.titleOf: get metaOf", "ordersOver: titleOf"],
     "oneDocket/features/activity/entry.ts": ["createActivityStore.refresh: metaOf", "createActivityStore: metaOf"],
     "oneDocket/features/doors/Projects.tsx": ["projectRows: metas.find"],
     "oneDocket/features/workspaceMenu/actions.ts": ["workspaceThreads: Map(metas)"],
-    "stores/subscriptions.ts": ["installReadMarks: environmentOf metaOf"],
+    "stores/subscriptions.ts": ["installReadMarks: environmentOf"],
     "surfaces/MastersView.tsx": ["MasterProject: useSessionMeta", "RunAgain.run: get"],
   },
   "agents and children of the thread on screen, which came with it": {
@@ -292,4 +291,21 @@ export const HELD_ALREADY: Record<string, Record<string, readonly string[]>> = {
     "work/prep/PrepView.tsx": ["Head: useSessionMetaValue"],
     "work/tasks/links.ts": ["useLiveLink: metaOf (door)"],
   },
+};
+
+/** Each file that reads threads in no list, those here because something named them: through `metasNamed`, or by the ids a
+ *  change brings. */
+export const PAST_THE_LISTS: Record<string, string> = {
+  "lib/dockBadge.ts": "by a change's ids, each read as the lists hold it (`listedMetaOf`): whether to count again",
+  "lib/tcserver/launchMirror.ts": "by a change's ids, each read as the lists hold it (`listedMetaOf`)",
+  "lib/tcserver/metaSelect.ts": "by a change's ids, each read as the lists hold it (`listedMetaOf`)",
+  "oneDocket/features/activity/entry.ts": "by a change's ids, for one that is not archived; `metasNamed` says whether a writer's chain, read by id, moved",
+  "oneDocket/features/activity/heldSends.ts": "`metasNamed` says whether the chain above a held send's writer, read by id, moved",
+  "oneDocket/features/resources/ResourcesPage.tsx": "`metasNamed`: a row says its master's name, archived or not",
+  "stores/subscriptions.ts": "hands a change's ids to lib/readMarks.ts, which reads each as the lists hold it (`listedMetaOf`)",
+  "surfaces/PrototypesView.tsx": "`metasNamed`: a row says the name of the thread it came from; the rows are the project's own, archived ones read whole",
+  "surfaces/threads/master/useMasterModel.ts": "`metasNamed` says whether a row's plan, read by id, moved; the rows are the lists'",
+  "work/mail/kit.tsx": "by a change's ids: a name a draft waits for has landed",
+  "work/shell/WorkColumnRows.tsx": "by a change's ids: only whether to read the lists again",
+  "work/watch/touches.ts": "by a change's ids: an agent's own mark on a file, read by its id",
 };

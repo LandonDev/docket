@@ -10,7 +10,7 @@ function fakeStore(metas: SessionMeta[]) {
   const listeners = new Set<(c: MetaChanges) => void>();
   const store = {
     metas: () => snapshot,
-    metaOf: (id: string) => rows.find((m) => m.id === id) ?? null,
+    listedMetaOf: (id: string) => rows.find((m) => m.id === id) ?? null,
     childrenOf: (id: string) => rows.filter((m) => m.parentId === id),
     onMetaChange: (l: (c: MetaChanges) => void) => (listeners.add(l), () => listeners.delete(l)),
   };

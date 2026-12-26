@@ -111,6 +111,7 @@ function setup(
   const records = new Map(metas.map((m) => [m.id, m]))
   let changed!: () => void
   vi.spyOn(sessionStore, 'metas').mockImplementation(() => [...records.values()])
+  vi.spyOn(sessionStore, 'metasNamed').mockImplementation(() => [...records.values()])
   vi.spyOn(sessionStore, 'metaOf').mockImplementation((id) => records.get(id) ?? null)
   vi.spyOn(sessionStore, 'onMetaChange').mockImplementation((fn) => {
     changed = () => fn({ ids: new Set(), affected: new Set() })
@@ -394,6 +395,7 @@ it('skips scheduling a refresh when a meta flush touches only archived threads o
   const records = new Map<string, SessionMeta>([['live', meta('live')]])
   let emit!: (changes: { ids: ReadonlySet<string>; affected: ReadonlySet<string> }) => void
   vi.spyOn(sessionStore, 'metas').mockImplementation(() => [...records.values()])
+  vi.spyOn(sessionStore, 'metasNamed').mockImplementation(() => [...records.values()])
   vi.spyOn(sessionStore, 'metaOf').mockImplementation((id) => records.get(id) ?? null)
   vi.spyOn(sessionStore, 'onMetaChange').mockImplementation((fn) => {
     emit = fn

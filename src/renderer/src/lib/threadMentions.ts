@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { sessionStore, useWanted } from "./tcserver/store";
 
 /**
@@ -52,6 +52,25 @@ export function threadMentionsInText(text: string): string[] {
     if (!ids.includes(sessionId)) ids.push(sessionId);
   }
   return ids;
+}
+
+/** The threads these rows mention, past the rows `read` holds, which it then holds too: a long chat's rows are read once. */
+export function threadMentionsInRows(rows: readonly { text: string }[], read: WeakSet<object>): string[] {
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (read.has(row)) continue;
+    read.add(row);
+    if (row.text && hasThreadMention(row.text)) for (const id of threadMentionsInText(row.text)) ids.add(id);
+  }
+  return [...ids];
+}
+
+/** Asks for the threads a chat's loaded rows mention in one go, so a scroll meets their names; a row that mounts asks for its own. */
+export function useRowMentions(rows: readonly { text: string }[]): void {
+  const read = useRef(new WeakSet<object>());
+  useEffect(() => {
+    sessionStore.want(threadMentionsInRows(rows, read.current));
+  }, [rows]);
 }
 
 /** Split text so thread tokens can render as chips, known or not (an unknown one has no title). */

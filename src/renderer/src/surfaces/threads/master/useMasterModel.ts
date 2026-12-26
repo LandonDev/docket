@@ -1191,7 +1191,8 @@ export function useBoardLayout(
   // batch's list, answered before that, must not stand it back up.
   const gone = useRef<{ held: Set<string>; removed: Set<string> }>({ held: new Set(), removed: new Set() });
   const layout = useSyncExternalStore(subscribe, () => {
-    const metas = sessionStore.metas();
+    // A row's plan is read by its id, archived or not.
+    const metas = sessionStore.metasNamed();
     const inputs = [masterId, answer, listed, live, facts, digests?.factsVersion];
     const kept = laid.current;
     if (kept && kept.inputs.every((input, i) => input === inputs[i]) && sameMetas(kept.metas, metas, LAYOUT_FIELDS)) {
@@ -1204,7 +1205,7 @@ export function useBoardLayout(
       if (storeMetaOf(c.sessionId)) seen.held.add(c.sessionId);
       else if (seen.held.has(c.sessionId)) seen.removed.add(c.sessionId);
     }
-    cache.current = boardLayout(masterId, metas, storeMetaOf, answer, listed, cache.current, live, (id) => seen.removed.has(id), facts);
+    cache.current = boardLayout(masterId, sessionStore.metas(), storeMetaOf, answer, listed, cache.current, live, (id) => seen.removed.has(id), facts);
     return cache.current;
   });
   // A build's row takes its plan's title, and the plan is archived once the build starts. The master above, archived

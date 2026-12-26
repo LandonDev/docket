@@ -187,6 +187,9 @@ type Entry = {
   /** A tab opened on the id alone, its meta still being asked for
    *  (`provisional`): never a draft to create, filled whole by the meta. */
   provisional?: boolean;
+  /** An archived thread here only because something named it: read by its id and in no list (`metasNamed`), until its
+   *  archive is listed, its host speaks of it or it is opened. */
+  named?: boolean;
   /** Someone asked for the transcript (a pane, a prefetch): a load that
    *  could not start or failed is retried until it lands or the entry leaves
    *  the mounted set. */
@@ -576,6 +579,7 @@ class SessionStore {
   private pushed = { session: 0, event: 0, liveEdit: 0 };
   /** `metas()` as of the last meta change; the metas hooks' stable snapshot. */
   private metasSnapshot: SessionMeta[] | null = null;
+  private namedSnapshot: SessionMeta[] | null = null;
   private metaPending = false;
   private attached = new Map<string, Attached>();
   private offRegistry: (() => void) | null = null;
@@ -846,6 +850,7 @@ class SessionStore {
     this.entryOrder.clear();
     this.nextEntryOrder = 0;
     this.changedMetaIds.clear();
+    this.namedSnapshot = null;
     this.affectedMetaIds.clear();
     this.metasSnapshot = null;
     this.openOrder = [];
@@ -1007,19 +1012,18 @@ class SessionStore {
     return this.entries.get(id)?.meta ?? null;
   }
 
+  /** The thread as the lists hold it, null for one here by its name alone: what a reader that goes by a change's `ids` reads. */
+  listedMetaOf(id: string): SessionMeta | null {
+    const entry = this.entries.get(id);
+    return entry && !entry.named ? entry.meta : null;
+  }
+
   /** Direct children in store order, including archived parents and agents. */
-  childrenOf = (id: string): SessionMeta[] => {
-    const out: SessionMeta[] = [];
-    for (const child of this.metaChildren.get(id) ?? NO_IDS) {
-      const meta = this.held(child);
-      if (meta) out.push(meta);
-    }
-    return out;
-  };
+  childrenOf = (id: string): SessionMeta[] => (this.metaChildren.get(id) ?? NO_IDS).flatMap((child) => this.listedMetaOf(child) ?? []);
 
   /** A master's batch threads this window holds, none for any other thread. */
   threadsOf(masterId: string): SessionMeta[] {
-    return [...(this.masterThreads.get(masterId) ?? NO_IDS)].flatMap((id) => this.held(id) ?? []);
+    return [...(this.masterThreads.get(masterId) ?? NO_IDS)].flatMap((id) => this.listedMetaOf(id) ?? []);
   }
 
   /** The id itself, then its parent chain; a missing parent still names an ancestor. */
@@ -1035,6 +1039,7 @@ class SessionStore {
 
   private indexMeta(id: string, next: SessionMeta | null): void {
     this.changedMetaIds.add(id);
+    this.namedSnapshot = null;
     for (const ancestor of this.ancestorsOf(id)) this.affectedMetaIds.add(ancestor);
     const was = this.held(id);
     const masterWas = was?.masterId && !was.parentId ? was.masterId : undefined;
@@ -1089,12 +1094,19 @@ class SessionStore {
     if (entry) this.finishLoad(entry);
   }
 
-  /** Every server-known meta (drafts excluded). The same array until a meta changes. */
+  /** Every server-known meta (drafts excluded), less those here by their name alone (`metasNamed`). The same array until
+   *  one of these changes. */
   metas(): SessionMeta[] {
     if (this.metasSnapshot) return this.metasSnapshot;
     const out: SessionMeta[] = [];
-    for (const entry of this.entries.values()) if (entry.meta) out.push(entry.meta);
+    for (const entry of this.entries.values()) if (entry.meta && !entry.named) out.push(entry.meta);
     return (this.metasSnapshot = out);
+  }
+
+  /** `metas()` and the archived threads that something named, a new array whenever one of them all changes: for who looks
+   *  a thread up by its id in it, or keeps by it what was read by id. No count, list or rule over every thread reads it. */
+  metasNamed(): SessionMeta[] {
+    return (this.namedSnapshot ??= [...this.entries.values()].flatMap((entry) => entry.meta ?? []));
   }
 
   isDraft(id: string): boolean {
@@ -1192,13 +1204,15 @@ class SessionStore {
         options,
       );
       if (Array.isArray(result)) return { metas: result.map((meta) => ({ ...meta, environmentId })), paged: false };
+      let changed = false;
       for (const wire of result.sessions ?? []) {
         const meta: SessionMeta = { ...wire, environmentId };
         all.push(meta);
-        if (!heard.has(meta.id)) this.mergeMeta(meta);
+        if (!heard.has(meta.id) && this.mergeMeta(meta, !!params?.ids)) changed = true;
       }
-      if (archived) this.bumpMetaSoon();
-      else this.bumpMeta();
+      if (!archived) this.bumpMeta();
+      // An answer that changes nothing tells nobody.
+      else if (changed) this.bumpMetaSoon();
       cursor = result.cursor;
       if (!cursor) return { metas: all, paged: true };
     }
@@ -1303,9 +1317,8 @@ class SessionStore {
     for (const some of chunksOf(ids, LIST_IDS_MAX)) {
       const answered = !!attached && (await this.readList(attached, async (heard) => {
         const { metas, paged } = await this.fetchList(attached.link, { archived: true, ids: some }, heard, { retry: false });
-        if (!paged) for (const meta of metas) if (!heard.has(meta.id)) this.mergeMeta(meta);
         // The names land together, once a frame: rows on screen never wait for them, nor draw once a thread.
-        if (metas.length) this.bumpMetaSoon();
+        if (!paged) for (const meta of metas) if (!heard.has(meta.id) && this.mergeMeta(meta, true)) this.bumpMetaSoon();
         // One this host had and names no more is gone; an open pane hears that from its own read.
         const named = new Set(metas.map((meta) => meta.id));
         // Its family is answered for with it.
@@ -1314,6 +1327,7 @@ class SessionStore {
           const entry = this.entries.get(id);
           if (entry?.meta?.archived && entry.meta.environmentId === environmentId && !entry.loaded && !named.has(id) && !heard.has(id)) {
             this.drop(id);
+            this.bumpMetaSoon();
             // Another host may have it: none was asked while the row was here.
             if (this.isWanted(id)) this.askEach(id);
           }
@@ -2074,6 +2088,8 @@ class SessionStore {
   ensureLoaded(id: string, why = "unknown"): Promise<void> {
     const entry = this.entries.get(id);
     if (!entry) return Promise.resolve();
+    // A hover, a tab warmed at boot or a row that quotes a thread opens nothing, so it never lists an archive.
+    if (why === "pane" || why === "press") this.listOpened(entry);
     // A tab opened on the id alone keeps the ask: its load starts when the meta fills it (`mergeMeta`).
     if (!entry.meta) {
       if (entry.provisional) entry.wanted = true;
@@ -3299,7 +3315,7 @@ class SessionStore {
       case "session": {
         this.pushed.session += 1;
         this.hear(environmentId, [push.session.id]);
-        const fresh = !this.entries.has(push.session.id);
+        const fresh = this.entries.get(push.session.id)?.named ?? !this.entries.has(push.session.id);
         const meta: SessionMeta = { ...push.session, environmentId };
         // The same facts again tell nobody anything: no flush is scheduled.
         if (!this.mergeMeta(meta)) break;
@@ -3320,7 +3336,7 @@ class SessionStore {
         for (const session of push.sessions) {
           this.pushed.session += 1;
           const meta: SessionMeta = { ...session, environmentId };
-          const isFresh = !this.entries.has(meta.id);
+          const isFresh = this.entries.get(meta.id)?.named ?? !this.entries.has(meta.id);
           if (this.mergeMeta(meta)) changed = true;
           if (isFresh) fresh.push(meta);
         }
@@ -3490,20 +3506,23 @@ class SessionStore {
     return true;
   }
 
-  /** Folds a meta in; false when it changed nothing, so the caller notifies nobody. */
-  private mergeMeta(meta: SessionMeta): boolean {
+  /** Folds a meta in; false when it changed nothing, so the caller notifies nobody. `byName`: the answer to an ask by
+   *  id. Any other word puts the thread in the lists, and none takes it out again. */
+  private mergeMeta(meta: SessionMeta, byName = false): boolean {
     const entry = this.entries.get(meta.id);
+    const named = byName && !!meta.archived && (entry ? !!entry.meta && !!entry.named : !this.archivedScopeLoaded(meta));
     // The same facts again (a list reconcile, a reconnect's replay): the
     // metas array and the view stay the objects they are.
-    if (entry?.meta && !entry.provisional && metaEqual(entry.meta, meta)) return false;
+    if (entry?.meta && !entry.provisional && !!entry.named === named && metaEqual(entry.meta, meta)) return false;
     if (!entry) this.entryOrder.set(meta.id, this.nextEntryOrder++);
     this.indexMeta(meta.id, meta);
-    this.metasSnapshot = null;
+    if (!named) this.metasSnapshot = null;
     if (!entry) {
       const load = loadingState();
       this.entries.set(meta.id, {
         session: { ...sessionFromMeta(meta), load },
         meta,
+        named,
         lastSeq: 0,
         nextId: 1,
         loaded: false,
@@ -3520,6 +3539,7 @@ class SessionStore {
       });
       return true;
     }
+    entry.named = named;
     if (entry.provisional) {
       // A tab opened on the id alone: the meta is the whole of what it knew.
       entry.provisional = false;
@@ -3593,6 +3613,14 @@ class SessionStore {
     return true;
   }
 
+  /** A thread he opens joins the lists at once, and its host's archive is listed behind it, as for any archived one. */
+  private listOpened({ named, meta }: Entry): void {
+    if (!named || !meta) return;
+    this.mergeMeta(meta);
+    this.bumpMetaSoon();
+    void this.ensureArchived(meta.environmentId, undefined, { retry: false });
+  }
+
   /** A server-minted top-level session, first seen after boot. Children
    *  render on their parent's board and archived ones are history. */
   private noteAdded(meta: SessionMeta): void {
@@ -3650,6 +3678,7 @@ class SessionStore {
       const next = { ...entry.meta, environmentId: to };
       this.indexMeta(id, next);
       entry.meta = next;
+      entry.named = false;
     }
     entry.session = { ...entry.session, environmentId: to };
     this.metasSnapshot = null;
@@ -3663,9 +3692,9 @@ class SessionStore {
   }
 
   private drop(id: string, forgetCache = true): void {
-    this.metasSnapshot = null;
     this.draftRules.delete(id);
     const entry = this.entries.get(id);
+    if (!entry?.named) this.metasSnapshot = null;
     if (entry?.meta) {
       if (forgetCache) transcriptTailCache.forgetSession(entry.meta.environmentId, id);
       this.indexMeta(id, null);
@@ -3732,6 +3761,7 @@ class SessionStore {
         // later metas patch only what changed.
         entry.session = entry.meta && view.status === undefined ? applyMeta(view, null, entry.meta) : view;
       }
+      if (entry) this.listOpened(entry);
     }
     this.openOrder = order;
     this.bump();
@@ -4125,6 +4155,9 @@ export function useSessionMetaValue<T extends string | number | boolean | null |
 export function useSessionMetas(): SessionMeta[] {
   return useSyncExternalStore(subscribeMetas, readMetas);
 }
+
+/** `useSessionMetas` with the archived threads something on screen named (`metasNamed`). */
+export const useSessionMetasNamed = (): SessionMeta[] => useSyncExternalStore(subscribeMetas, () => sessionStore.metasNamed());
 
 /**
  * The titles of these sessions as one string (NUL-joined, empty for an id

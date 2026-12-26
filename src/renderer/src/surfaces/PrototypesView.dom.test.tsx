@@ -49,7 +49,7 @@ vi.mock("../lib/linkMay", () => ({ useLinkMay: (_env: string, verb: string) => (
 vi.mock("../lib/connection/degraded", () => ({ useHostHeld: () => null }));
 vi.mock("../lib/tcserver/store", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useSessionMetas: () => store.metas,
+  useSessionMetasNamed: () => store.metas,
   // Every build a pick names is there to open.
   useSessionChrome: (id: string | null | undefined) => (id ? { id, archived: false } : undefined),
 }));

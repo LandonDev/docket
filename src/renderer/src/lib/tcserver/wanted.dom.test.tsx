@@ -7,6 +7,7 @@ import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-libr
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { AwayReviewDialog } from "../../chrome/AwayReviewDialog";
+import { columnHolds } from "../../chrome/WorkspaceSessions";
 import { useThreadMenu } from "../../chrome/useThreadMenu";
 import { TooltipProvider } from "../../components/ui/tooltip";
 import type { Block, Forwarded } from "../session";
@@ -20,6 +21,7 @@ import { useBoardLayout } from "../../surfaces/threads/master/useMasterModel";
 import { FakeMetaLink, wireMeta } from "../../test/fakeMetaLink";
 import { useAgentTitle } from "../agentTitle";
 import { threadMentionsToTitles, useThreadTitles } from "../threadMentions";
+import { useSessionMetasWhere } from "./metaSelect";
 import { sessionStore } from "./store";
 import type { SessionMeta } from "./types";
 
@@ -170,4 +172,22 @@ it("a thread's menu brings the archived master above it here before its dialogs 
   act(() => result.current.onOpenChange("m", true));
   await waitFor(() => expect(sessionStore.metaOf("upper")?.title).toBe("The upper master"));
   expect(link.asks).toEqual([["upper"]]);
+});
+
+it("a thread that is only named is no part of the rail: it draws nothing there and is not counted as archived, until its project's archive is listed", async () => {
+  const projects = [{ id: "p", workspaceId: "w", cwd: "/p" }] as unknown as Parameters<typeof columnHolds>[1];
+  const keep = columnHolds("w", projects, [{ id: "w", path: "/w" }] as unknown as Parameters<typeof columnHolds>[2]);
+  let draws = 0;
+  const { result } = renderHook(() => (draws++, useSessionMetasWhere(keep).filter((m) => m.archived).map((m) => m.id)));
+  const before = draws;
+  let told = 0;
+  const off = sessionStore.onMetaChange(() => void told++);
+  await act(() => sessionStore.namedBy("local", ["oldmaps1"]));
+  await act(() => waitFor(() => expect(told).toBeGreaterThan(0)));
+  off();
+  expect(sessionStore.metaOf("oldmaps1")?.title).toBe("Draw the maps");
+  expect(draws).toBe(before);
+  expect(result.current).toEqual([]);
+  await act(() => sessionStore.ensureArchived("local", "p"));
+  expect(result.current).toContain("oldmaps1");
 });

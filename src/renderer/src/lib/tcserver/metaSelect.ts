@@ -8,7 +8,7 @@ import type { SessionMeta } from "./types";
  * hands out a new array on every meta flush (up to ten a second while threads
  * run), so a component that reads all of them renders for every push of every
  * thread on every host. Each reader here is a small selector over the store's
- * public parts (`metas`, `metaOf`, `onMetaChange`); store.ts is unchanged.
+ * public parts (`metas`, `listedMetaOf`, `onMetaChange`); store.ts is unchanged.
  */
 
 type Selector<T> = { subscribe: (notify: () => void) => () => void; read: () => T };
@@ -48,7 +48,7 @@ export function metasWhere(keep: (meta: SessionMeta) => boolean, store = session
     if (changes.ids.size === 0) return true;
     for (const id of changes.ids) {
       if (held.has(id)) return true;
-      const meta = store.metaOf(id);
+      const meta = store.listedMetaOf(id);
       if (meta && keep(meta)) return true;
     }
     return false;

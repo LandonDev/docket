@@ -17,7 +17,7 @@ import { useLinkMay } from "../lib/linkMay";
 import { buildLook, loadProjectLooks, looksHeld, sendLookNotes, useLooksVersion } from "../lib/looks";
 import { usePageEscape } from "../lib/pageEscape";
 import { IS_MAC } from "../lib/platform";
-import { useSessionMetas, useWanted } from "../lib/tcserver/store";
+import { useSessionMetasNamed, useWanted } from "../lib/tcserver/store";
 import type { SessionMeta } from "../lib/tcserver/types";
 import { useWorkspaceCatalog } from "../lib/tcserver/workspaces";
 import { actionFailed } from "../lib/threadActionToast";
@@ -111,7 +111,7 @@ export function PrototypesView({
   }, [catalog.projects, catalog.workspaces, project, linkId, place.projectId, place.environmentId]);
   const copiesKey = copies.map((each) => `${each.environmentId} ${each.projectId}`).join("\n");
   const projectIds = useMemo(() => new Set(copiesKey.split("\n").map((line) => line.split(" ")[1])), [copiesKey]);
-  const metas = useSessionMetas();
+  const metas = useSessionMetasNamed();
   const [archived, setArchived] = useState<PlaceThread[]>([]);
   const [read, setRead] = useState<Read>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);

@@ -49,7 +49,7 @@ export function withHeldSends(
   lineage: Lineage = storeLineage
 ): HeldResult {
   if (!waiting.length) return { activity, held: EMPTY_HELD }
-  const storeMetas = lineage === storeLineage ? sessionStore.metas() : null
+  const storeMetas = lineage === storeLineage ? sessionStore.metasNamed() : null
   if (
     storeMetas &&
     lastHeld &&

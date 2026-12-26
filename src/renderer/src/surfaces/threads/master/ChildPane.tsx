@@ -55,7 +55,7 @@ export function ChildPane({
   onOpenSession?: (sessionId: string) => void;
 }) {
   const meta = useMetaById(sessionId);
-  const session = useSessionById(sessionId);
+  const session = useSessionById(sessionId, { opened: true });
   const actions = useSessionActions();
   const paneRef = useRef<HTMLDivElement>(null);
 

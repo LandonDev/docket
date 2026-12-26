@@ -214,6 +214,15 @@ the archive, a mention) asks for it by its id, so no name costs a whole archive:
   100 ms between them (`NAMES_REST_MS`), so a scroll through a long list gathers its rows. The host answers in pages to
   every window, so no turn of its loop holds more than a page: each thread with its family and master, and nothing
   the same caller's own list would not hold (sessionListIds.server.test.ts). The names land once a frame, after the rows.
+  An answer that changes no row tells nobody.
+- A chat asks for the threads its loaded rows mention in one go (`useRowMentions`, threadMentions.ts), so a
+  scroll meets the names there already. Rows not loaded are not asked for.
+- A thread that is here by its name alone is read by its id (`metaOf`, `useNamed`) and stands in no list: `metas()` and
+  every hook over it, `childrenOf` and `threadsOf` leave it out, and `metas()` stays the same array when one lands. It
+  joins them at once, and for good, when its archive is listed, its host speaks of it (a push, a list) or he opens it,
+  which also lists that host's archive behind it. A reader that looks a name up in the whole list, or keeps by the
+  list's identity what it read by id, takes `metasNamed()`; one that walks a change's `ids` reads each with `listedMetaOf`. The
+  guard below lists both, a reason each (`PAST_THE_LISTS`).
 - An id no host has is not asked for again until a new host joins or a host lists whole anew. An ask that failed goes
   once more after 3 s.
 - A host that lists whole again (its cursor was too old, or it is another run of its server) is asked once more for the
@@ -221,7 +230,7 @@ the archive, a mention) asks for it by its id, so no name costs a whole archive:
   that is no part (`want`). The other rows it gave by id stay as they are and are asked for once more when something
   names them again: a search of last week costs a reconnect nothing.
 - A host that does not say `list.ids` in its hello is asked for no name; `named` alone falls back to its whole archive.
-- Opening a thread still lists the whole archive (`ensureMeta`).
+- Opening a thread still lists the whole archive (`ensureMeta`, `listOpened`).
 
 `threadReadsGuard.test.ts` (a row of the gate's guards) reads every function of the renderer that reads a thread by its
 id: it asks, or it stands in `threadReadsList.test-support.ts` with a reason. A **door** is a function in another file that

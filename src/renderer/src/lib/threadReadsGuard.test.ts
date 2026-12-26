@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { lineOf, unaskedReads, unaskedReadsIn } from "./threadReads.test-support";
-import { CALLER_ASKS, HELD_ALREADY } from "./threadReadsList.test-support";
+import { lineOf, pastTheLists, pastTheListsIn, unaskedReads, unaskedReadsIn } from "./threadReads.test-support";
+import { CALLER_ASKS, HELD_ALREADY, PAST_THE_LISTS } from "./threadReadsList.test-support";
 
 /*
  * An archived thread is in no list this window holds. A part that names one by its id and asks no host for it shows "A
@@ -10,6 +10,9 @@ import { CALLER_ASKS, HELD_ALREADY } from "./threadReadsList.test-support";
  *
  * What it cannot see: a function that asks for one id and reads another, a read made before the ask and not again
  * after it, and a new caller of a door whose line said its reason holds whoever calls. Those the window counts as it runs (tcserver/unaskedNames.ts).
+ *
+ * The second guard keeps threads that are only named out of the lists. It goes by the words `metasNamed`, `changes.ids`
+ * and `({ ids })`: a reader that takes a change under another name, or hands its ids on, it does not see.
  */
 
 const reads = (code: string, ...parts: string[]): string[] => unaskedReads("a.tsx", code, new Set(parts)).map((one) => lineOf(one).slice(6));
@@ -23,6 +26,12 @@ describe("the thread reads guard", () => {
       `${lineOf(one)}, line ${one.line}: ${one.door ? "its caller gives the id. Ask here with useNamed, or put it in CALLER_ASKS so that each caller is held to it, or list it with a reason that is true whoever calls" : "ask with useNamed, or give it a line and a reason"}`;
     expect(found.filter((_, i) => !listed.has(keys[i]!)).map(say)).toEqual([]);
     expect([...listed].filter((line) => !keys.includes(line)), "lines of the list that nothing in the code answers to any more").toEqual([]);
+  });
+
+  it("finds no file that reads threads past the lists (`metas()` leaves out one that is only named) and does not say why", () => {
+    expect(pastTheListsIn(join(__dirname, ".."))).toEqual(Object.keys(PAST_THE_LISTS).sort());
+    for (const code of ["const all = useSessionMetasNamed();", "sessionStore.metasNamed()", "for (const id of changes.ids) add(id);", "sessionStore.onMetaChange(({ ids }) => draw(ids));"]) expect(pastTheLists(code)).toBe(true);
+    expect(pastTheLists("const all = useSessionMetas(); const ids = all.map((m) => m.id);")).toBe(false);
   });
 
   it("sees a read by the store, by a hook, by a reader handed on, and in the whole list", () => {

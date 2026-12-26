@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { X } from "../../../chrome/icons";
 import { IconButton } from "../../../chrome/TitleBar";
 import { coverFrame } from "../../../lib/paneCover";
-import { useSessionMetas } from "../../../lib/tcserver/store";
+import { useSessionMetasNamed } from "../../../lib/tcserver/store";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
 import type { FramePorts } from "../../ports";
 import { shownProject } from "../project/shown";
@@ -48,7 +48,7 @@ export function ResourcesPage({ ports }: { ports: FramePorts }) {
 }
 
 function Page({ ports, place }: { ports: FramePorts; place: NonNullable<ReturnType<typeof placeNow>> }) {
-  const metas = useSessionMetas();
+  const metas = useSessionMetasNamed();
   const { projects } = useWorkspaceCatalog();
   const asks = useMemo(() => placeAsks(ports.identity, place), [ports.identity, place]);
   // A push redraws no row unless a master's or a project's name changed: the key is a string, equal across pushes.

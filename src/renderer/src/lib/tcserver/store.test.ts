@@ -1030,7 +1030,8 @@ describe("a thread the live lists lack", () => {
       await flush();
       expect(idsAsked(link)).toEqual([["x"], ["y", "w", "z"]]);
       expect(archivedAsks(older)).toHaveLength(0);
-      expect(sessionStore.metas().map((m) => m.id).sort()).toEqual(["live", "x", "y", "z"]);
+      expect(sessionStore.metasNamed().map((m) => m.id).sort()).toEqual(["live", "x", "y", "z"]);
+      expect(sessionStore.metas().map((m) => m.id)).toEqual(["live"]);
     });
 
     it("one nothing asked for is told from one held, on its way or asked for and not there (unaskedNames.ts)", async () => {

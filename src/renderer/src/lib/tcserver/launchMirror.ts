@@ -105,8 +105,8 @@ export type WriterSessionSource = {
   /** A flush's changed ids, when the source names them: the writer then visits those alone. */
   onMetaChange(listener: (changes?: { ids: ReadonlySet<string> }) => void): () => void;
   metas(): SessionMeta[];
-  /** One meta by id; a source without it is diffed whole at each write. */
-  metaOf?(id: string): SessionMeta | null;
+  /** One meta of `metas()` by id; a source without it is diffed whole at each write. */
+  listedMetaOf?(id: string): SessionMeta | null;
   cursorOf(environmentId: string): MirrorCursor | null;
   listedEnvironmentIds(): string[];
 };
@@ -168,7 +168,7 @@ export function installLaunchMirrorWriter(deps: WriterDeps): () => void {
     if (listed.size === 0) return;
     const ids = changed;
     changed = new Set();
-    const metaOf = deps.sessions.metaOf ? (id: string) => deps.sessions.metaOf!(id) : null;
+    const metaOf = deps.sessions.listedMetaOf ? (id: string) => deps.sessions.listedMetaOf!(id) : null;
     // A host's first write, a change that named no ids or a source that cannot
     // look one up diffs every row; otherwise only the changed ids are visited.
     let byHost: Map<string, Map<string, SessionMeta>> | null = null;

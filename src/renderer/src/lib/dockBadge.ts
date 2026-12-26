@@ -107,8 +107,8 @@ export function syncDockBadge(): void {
   });
 }
 
-/** Whether a meta flush moved a fact the count reads; a flush that names no ids may have. */
-export function movesCount(changes: MetaChanges, metaOf: (id: string) => SessionMeta | null = (id) => sessionStore.metaOf(id)): boolean {
+/** Whether a meta flush moved a fact the count reads, each thread as the lists hold it; a flush that names no ids may have. */
+export function movesCount(changes: MetaChanges, metaOf: (id: string) => SessionMeta | null = (id) => sessionStore.listedMetaOf(id)): boolean {
   if (changes.ids.size === 0) return true;
   for (const id of changes.ids) {
     const meta = metaOf(id);

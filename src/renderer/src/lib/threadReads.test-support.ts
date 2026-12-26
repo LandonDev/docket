@@ -129,6 +129,13 @@ export function unaskedReads(file: string, text: string, parts: ReadonlySet<stri
   });
 }
 
+/** Whether a file reads threads past the lists: all of them with those only named, or by the ids a change brings. */
+export const pastTheLists = (code: string): boolean => /\b(?:m|useSessionM)etasNamed\b|\bchanges\.ids\b|\bonMetaChange\(\(\{ ids\b/.test(code);
+
+/** The files that do, the store itself aside. */
+export const pastTheListsIn = (root: string): string[] =>
+  files(root).filter((file) => file !== "lib/tcserver/store.ts" && pastTheLists(readFileSync(join(root, file), "utf8"))).sort();
+
 /** Every one of a renderer's source tree, the store itself aside: it is what they read. */
 export function unaskedReadsIn(root: string, parts: ReadonlySet<string>): UnaskedRead[] {
   return files(root)

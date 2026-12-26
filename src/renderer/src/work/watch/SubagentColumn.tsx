@@ -36,7 +36,7 @@ export function SubagentColumn({
 }) {
   const { id, environmentId, byKey } = child;
   const meta = useMetaById(id);
-  const session = useSessionById(id);
+  const session = useSessionById(id, { opened: true });
   const actions = useSessionActions();
   const rootRef = useRef<HTMLDivElement>(null);
   const answered = session?.loaded === true || session?.load?.phase === "loaded";

@@ -44,6 +44,7 @@ import { useReducedMotion } from "../lib/motion";
 import { cubicBezier, DUR, EASE_DRAWER, EASE_OUT } from "../lib/ease";
 import { type Block, type HarnessId } from "../lib/session";
 import { sessionStore, useSessionMetaValue } from "../lib/tcserver/store";
+import { useRowMentions } from "../lib/threadMentions";
 import { getEditOpen, setEditOpen } from "./editOpenState";
 import { ReportFold, ReportFoldContext } from "./transcript/ReportFold";
 import { ParkPendingContext, TurnStateProvider, type TurnSession } from "./turnState";
@@ -784,6 +785,7 @@ export const AgentTranscript = memo(function AgentTranscript({
     previousTurns.current = { blocks, turns: next };
     return next;
   }, [blocks]);
+  useRowMentions(blocks);
   const lastUserId = lastUserBlockId(turns);
   // Remote profile: the next page of history comes from the server and
   // lands above; the reader's anchor row keeps them where they were.
