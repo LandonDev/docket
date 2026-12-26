@@ -34,14 +34,15 @@ public struct WorkspaceThreads: Sendable, Equatable {
         public var unread = 0
         /// Threads at work, a master's batch counted thread by thread.
         public var working = 0
-        /// The newest activity, for a row's first place in the order.
-        public var latest = 0
 
-        public init(needs: Int = 0, unread: Int = 0, working: Int = 0, latest: Int = 0) {
+        public init(needs: Int = 0, unread: Int = 0, working: Int = 0) {
             self.needs = needs
             self.unread = unread
             self.working = working
-            self.latest = latest
+        }
+
+        static func + (a: Counts, b: Counts) -> Counts {
+            Counts(needs: a.needs + b.needs, unread: a.unread + b.unread, working: a.working + b.working)
         }
     }
 
@@ -49,6 +50,8 @@ public struct WorkspaceThreads: Sendable, Equatable {
     public private(set) var counts: [String: Counts] = [:]
     /// Which row each root is in, by `TabThread.id`.
     public private(set) var tabOf: [String: String] = [:]
+    /// The newest activity in each job's own threads and each repo's.
+    private var newest: [String: Int] = [:]
 
     public static let empty = WorkspaceThreads(hosts: [], identity: .empty)
 
@@ -125,9 +128,14 @@ public struct WorkspaceThreads: Sendable, Equatable {
             if thread.unread { count.unread += 1 }
             count.working += Self.work(thread)
             if Self.shows(thread) { count.needs += Self.needs(thread).count }
-            count.latest = max(count.latest, meta.updatedAt)
             counts[tab] = count
+            if let place = thread.place { newest[place] = max(newest[place] ?? 0, meta.updatedAt) }
         }
+    }
+
+    /// Each row's newest activity, a repo's counted in every job that holds it: a new row's first place in the order.
+    public func latest(_ identity: WorkspaceIdentity) -> [String: Int] {
+        Dictionary(uniqueKeysWithValues: identity.tabs.map { tab in (tab.id, tab.places.compactMap { newest[$0.id] }.max() ?? 0) })
     }
 
     // MARK: The rules, one thread at a time
@@ -150,7 +158,8 @@ public struct WorkspaceThreads: Sendable, Equatable {
     static func unreadCanShow(_ meta: SessionMeta) -> Bool {
         let state = CardState.row(meta)
         if meta.isMaster == true, state == .watching { return true }
-        return (meta.status == .idle || meta.status == .done || meta.status == .watching) && !state.marksAtRest
+        // A plan ready to build is at rest too.
+        return (meta.status == .idle || meta.status == .done) && (!state.marksAtRest || state == .planReady)
     }
 
     /// `ownWork`: its own turn or a watch, never a queue; a master rests over its batch, whose threads are the count.
@@ -190,7 +199,7 @@ public struct WorkspaceThreads: Sendable, Equatable {
         if meta.serverAsks == true || limited(meta) || meta.status == .queued || meta.treeHasPaused == true { return true }
         if meta.status == .error || meta.status == .stopped { return thread.unseen || meta.treeHasLiveWork == true }
         if thread.needsYou || thread.cleared || thread.unread || meta.treeHasLiveWork == true { return true }
-        return CardState.row(meta) != .idle && CardState.row(meta) != .done
+        return meta.status != .idle && meta.status != .done
     }
 
     /// Where a family stands in its place's order: a need, at work, unread, waiting, then the rest.
