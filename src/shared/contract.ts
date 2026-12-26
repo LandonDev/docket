@@ -1153,7 +1153,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   // the rest with `cursor`; a local one gets the whole array, as before.
   // `ids` (a host that says `list.ids`): these threads, each with its tree and
   // the masters above, archived or not, and nothing for one no list names; the
-  // other narrowings are not read then.
+  // other narrowings are not read then, and every connection gets it in pages.
   z.object({
     id: z.string(),
     method: z.literal('session.list'),

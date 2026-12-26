@@ -1116,25 +1116,25 @@ describe("a thread the live lists lack", () => {
         sessionStore.attach(link);
         await vi.advanceTimersByTimeAsync(0);
         for (let i = 0; i < 50; i++) {
-          sessionStore.want(["nobody"]);
+          sessionStore.want(["nobody", "nowhere"]);
           await vi.advanceTimersByTimeAsync(1_000);
         }
-        expect(idsAsked(link)).toEqual([["nobody"]]);
+        expect(idsAsked(link)).toEqual([["nobody", "nowhere"]]);
         const later = new FakeLink();
         later.environmentId = "later";
         later.features = ["list.ids"];
         later.archivedMetas = archive("nobody");
         sessionStore.attach(later);
         await vi.advanceTimersByTimeAsync(1_000);
-        expect(idsAsked(later)).toEqual([["nobody"]]);
+        expect(idsAsked(later)).toEqual([["nobody", "nowhere"]]);
         expect(sessionStore.metaOf("nobody")?.environmentId).toBe("later");
         expect(idsAsked(link)).toHaveLength(1);
-        // The same host on a new link lists whole, and what was asked of it is asked again.
+        // The same host on a new link lists whole, and what is still not here is asked again.
         const again = new FakeLink();
         again.features = ["list.ids"];
         sessionStore.attach(again);
         await vi.advanceTimersByTimeAsync(1_000);
-        expect(idsAsked(again)).toEqual([["nobody"]]);
+        expect(idsAsked(again)).toEqual([["nowhere"]]);
       } finally {
         vi.useRealTimers();
       }
@@ -1166,17 +1166,94 @@ describe("a thread the live lists lack", () => {
       }
     });
 
-    it("are asked for again in one go by a whole list, and one its host names no more goes", async () => {
+    it("on screen are asked for again after a whole list: a new title lands, one its host names no more goes, and nothing off screen is asked for", async () => {
       link.features = ["list.ids"];
-      link.archivedMetas = archive("a", "b");
+      link.archivedMetas = archive("a", "b", "off", ...Array.from({ length: 2_000 }, (_, i) => `hit${i}`));
       await boot(link);
-      sessionStore.want(["a", "b", "nobody"]);
+      const release = sessionStore.hold(["off"]);
+      sessionStore.hold(["a", "local:b", "nobody"]);
       await vi.waitFor(() => expect(sessionStore.metaOf("b")).not.toBeNull());
+      release();
+      // A search's archived hits, however many.
+      await sessionStore.namedBy("local", Array.from({ length: 2_000 }, (_, i) => `hit${i}`));
+      const before = archivedAsks(link).length;
       link.archivedMetas = [wireMeta({ id: "a", title: "Renamed", archived: true })];
       await sessionStore.resync(link);
-      expect(idsAsked(link)).toEqual([["a", "b", "nobody"], ["a", "b", "nobody"]]);
-      expect(sessionStore.metaOf("a")?.title).toBe("Renamed");
-      expect(sessionStore.metaOf("b")).toBeNull();
+      expect(sessionStore.metaOf("b")).not.toBeNull();
+      await vi.waitFor(() => expect(sessionStore.metaOf("a")?.title).toBe("Renamed"));
+      expect(idsAsked(link).slice(before).map((ids) => [...ids!].sort())).toEqual([["a", "b", "nobody"]]);
+      await vi.waitFor(() => expect(sessionStore.metaOf("b")).toBeNull());
+      // No word came of these: their rows stay.
+      expect(sessionStore.metaOf("off")).not.toBeNull();
+      expect(sessionStore.metaOf("hit1999")).not.toBeNull();
+    });
+
+    it("off screen while its host listed whole again, a thread is asked for once more when it is named again, and then no more", async () => {
+      link.features = ["list.ids"];
+      link.archivedMetas = archive("a");
+      await boot(link);
+      sessionStore.hold(["a"])();
+      await vi.waitFor(() => expect(sessionStore.metaOf("a")?.title).toBe("Title of a"));
+      link.archivedMetas = [wireMeta({ id: "a", title: "Renamed", archived: true }), ...archive("pushed")];
+      // An archived row that came by a push: nothing asked for it by its id, so nothing does now.
+      link.push({ push: "session", session: link.archivedMetas[1]! });
+      const before = archivedAsks(link).length;
+      await sessionStore.resync(link);
+      await flush();
+      expect(archivedAsks(link)).toHaveLength(before);
+      sessionStore.hold(["a", "pushed"])();
+      await vi.waitFor(() => expect(sessionStore.metaOf("a")?.title).toBe("Renamed"));
+      sessionStore.hold(["a", "pushed"]);
+      await flush();
+      expect(idsAsked(link).slice(before)).toEqual([["a"]]);
+    });
+
+    it("one on screen that its host names no more is asked of the other hosts, which were not asked while it was here", async () => {
+      link.features = ["list.ids"];
+      link.archivedMetas = archive("a");
+      const other = new FakeLink();
+      other.environmentId = "other";
+      other.features = ["list.ids"];
+      await boot(link);
+      sessionStore.hold(["a"]);
+      await vi.waitFor(() => expect(sessionStore.metaOf("a")).not.toBeNull());
+      sessionStore.attach(other);
+      await sessionStore.ready();
+      await flush();
+      expect(archivedAsks(other)).toHaveLength(0);
+      other.archivedMetas = archive("a");
+      link.archivedMetas = [];
+      await sessionStore.resync(link);
+      await vi.waitFor(() => expect(sessionStore.metaOf("a")?.environmentId).toBe("other"));
+      expect(idsAsked(other)).toEqual([["a"]]);
+    });
+
+    it("on screen by the hundred go one ask after another when a host lists whole again, and an open one never goes for it", async () => {
+      link.features = ["list.ids"];
+      const all = Array.from({ length: 450 }, (_, i) => `t${i}`);
+      link.archivedMetas = archive(...all);
+      await boot(link);
+      sessionStore.hold(all);
+      await vi.waitFor(() => expect(sessionStore.metaOf("t449")).not.toBeNull());
+      await sessionStore.ensureLoaded("t7");
+      const before = archivedAsks(link).length;
+      let under = 0;
+      let most = 0;
+      const answer = link.request.bind(link);
+      link.request = async <T>(method: string, params?: unknown, options?: { retry?: boolean }): Promise<T> => {
+        const byId = !!(params as { ids?: string[] } | undefined)?.ids;
+        if (byId) most = Math.max(most, (under += 1));
+        await flush();
+        if (byId) under -= 1;
+        return answer<T>(method, params, options);
+      };
+      link.archivedMetas = archive(...all.slice(8));
+      await sessionStore.resync(link);
+      await vi.waitFor(() => expect(sessionStore.metaOf("t6")).toBeNull());
+      await vi.waitFor(() => expect(idsAsked(link).slice(before).map((ids) => ids!.length)).toEqual([200, 200, 50]));
+      expect(most).toBe(1);
+      expect(sessionStore.metaOf("t7")).not.toBeNull();
+      expect(sessionStore.metaOf("t8")).not.toBeNull();
     });
 
     it("stay when the whole list's ask for them fails, and when their host was put back to an older build", async () => {
@@ -1188,7 +1265,9 @@ describe("a thread the live lists lack", () => {
       const answer = link.request.bind(link);
       link.request = <T>(method: string, params?: unknown, options?: { retry?: boolean }): Promise<T> =>
         (params as { ids?: string[] } | undefined)?.ids ? Promise.reject(new Error("no answer")) : answer<T>(method, params, options);
+      sessionStore.hold(["a"]);
       await sessionStore.resync(link);
+      await flush();
       expect(sessionStore.metaOf("a")).not.toBeNull();
       link.request = answer;
       link.features = undefined;

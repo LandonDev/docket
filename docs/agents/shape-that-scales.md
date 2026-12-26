@@ -211,11 +211,15 @@ the archive, a mention) asks for it by its id, so no name costs a whole archive:
 - `useNamed(id)` reads and asks in one; `useWanted(ids)` asks beside a read done elsewhere; `sessionStore.named(id)`
   waits for the answer, for code that must decide on it; `namedBy(environmentId, ids)` asks one host (Search's hits).
 - The ask is `session.list { archived: true, ids }`, 200 ids at most (`LIST_IDS_MAX`), one at a time per host with
-  100 ms between them (`NAMES_REST_MS`), so a scroll through a long list gathers its rows. The host answers each
-  thread with its family and master, and nothing the same caller's own list would not hold
-  (sessionListIds.server.test.ts). The names land once a frame, after the rows.
-- An id no host has is not asked for again until a new host joins or a host lists anew (a new link). An ask that
-  failed goes once more after 3 s.
+  100 ms between them (`NAMES_REST_MS`), so a scroll through a long list gathers its rows. The host answers in pages to
+  every window, so no turn of its loop holds more than a page: each thread with its family and master, and nothing
+  the same caller's own list would not hold (sessionListIds.server.test.ts). The names land once a frame, after the rows.
+- An id no host has is not asked for again until a new host joins or a host lists whole anew. An ask that failed goes
+  once more after 3 s.
+- A host that lists whole again (its cursor was too old, or it is another run of its server) is asked once more for the
+  threads that parts on screen name (`hold`, by `useWanted`), held or not, and for the newest 200 named by a caller
+  that is no part (`want`). The other rows it gave by id stay as they are and are asked for once more when something
+  names them again: a search of last week costs a reconnect nothing.
 - A host that does not say `list.ids` in its hello is asked for no name; `named` alone falls back to its whole archive.
 - Opening a thread still lists the whole archive (`ensureMeta`).
 

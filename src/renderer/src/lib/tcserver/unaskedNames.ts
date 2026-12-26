@@ -8,8 +8,8 @@
 const HOUR_MS = 3_600_000;
 /** The first look waits this long after a miss: an ask leaves after the draw that needed it, and answers in its time. */
 const SETTLE_MS = 60_000;
-/** Ids one page looks at, and places one line names, at most. */
-const IDS_MAX = 500;
+/** Ids one page looks at, and places one line names, at most. A stack taken costs 6 µs, so all of a page's 1.2 ms. */
+const IDS_MAX = 200;
 const PLACES_MAX = 3;
 /** From the read out to the component: the hook and React's own frames lie between. */
 const FRAMES = 8;
@@ -40,7 +40,8 @@ const lastLine = (): number => {
 };
 
 export class UnaskedNames {
-  private readonly missed = new Map<string, string>();
+  /** The stack is made into words only for those the line names (`stack` is read then): taking one is some µs. */
+  private readonly missed = new Map<string, { stack?: string }>();
   private readonly seen = new Set<string>();
   private ports: UnaskedNamesPorts | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -51,8 +52,13 @@ export class UnaskedNames {
     this.seen.add(id);
     const at: { stack?: string } = {};
     Error.captureStackTrace?.(at, from);
-    this.missed.set(id, at.stack ?? "");
+    this.missed.set(id, at);
     this.arm();
+  }
+
+  /** A host is asked for this one: no miss, whatever comes of it. */
+  asked(id: string): void {
+    this.missed.delete(id);
   }
 
   install(ports: UnaskedNamesPorts): () => void {
@@ -78,7 +84,7 @@ export class UnaskedNames {
     if (!ports.listed()) return this.arm();
     const places = new Map<string, number>();
     let n = 0;
-    for (const [id, stack] of this.missed) {
+    for (const [id, { stack }] of this.missed) {
       if (ports.settled(id)) continue;
       const place = framesOf(stack);
       places.set(place, (places.get(place) ?? 0) + 1);

@@ -263,7 +263,7 @@ describe("PrototypesView", () => {
 
   it("lists an archived prototype the window does not hold, walking every page of the list, once each", async () => {
     store.metas = [meta("menu", { title: "Menu looks", masterId: "m-old" })];
-    const want = vi.spyOn(sessionStore, "want");
+    const hold = vi.spyOn(sessionStore, "hold");
     const OLD: ThreadLooks = { sessionId: "old", looks: [look("e", "Old head", { at: NOW - 600_000 })], picks: [] };
     const LATER: ThreadLooks = { sessionId: "later", looks: [look("f", "Later", { at: NOW - 900_000 })], picks: [] };
     store.docs = new Map([
@@ -287,8 +287,8 @@ describe("PrototypesView", () => {
     expect(section("menu").getByRole("button", { name: "Menu looks" })).toBeTruthy();
     expect(document.querySelector('[data-prototype="old"] [data-slot="facts"]')!.textContent).toContain("archived");
     // A row says which thread it came from: one that is archived is asked for.
-    expect(want.mock.calls.flat(2)).toContain("m-old");
-    want.mockRestore();
+    expect(hold.mock.calls.flat(2)).toContain("m-old");
+    hold.mockRestore();
   });
 
   it("Edit… opens the design system's dialog in place; Escape does not close the page while it is open", async () => {

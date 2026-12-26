@@ -80,9 +80,9 @@ it("groups by folder and takes the newest plan thread of a folder", () => {
 });
 
 it("takes the newest plan by its thread though that thread is archived, and asks for both at once", async () => {
-  const want = vi.spyOn(sessionStore, "want").mockImplementation(() => {});
+  const hold = vi.spyOn(sessionStore, "hold").mockImplementation(() => () => {});
   const { open } = mount([project("alpha", "/src", 1), project("beta", "/src", 2)], { alpha: plan("alpha", "old"), beta: plan("beta", "new") });
   fireEvent.click(await screen.findByRole("button", { name: "Open the plan" }));
-  expect(want).toHaveBeenCalledWith(["old", "new"]);
+  expect(hold).toHaveBeenCalledWith(["old", "new"]);
   expect(open).toHaveBeenCalledWith("new");
 });

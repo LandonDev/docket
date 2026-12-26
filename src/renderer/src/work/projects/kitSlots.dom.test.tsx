@@ -120,11 +120,11 @@ describe("the kit's thread slots", () => {
   it("taskMark draws nothing for a task no thread works on, nor for a thread this window does not hold", () => {
     seam.links = ["t-gone"];
     const Mark = projectsKitFor("env_box", "ws-marks").taskMark!;
-    const want = vi.spyOn(sessionStore, "want");
+    const hold = vi.spyOn(sessionStore, "hold");
     render(<Mark task={{ id: "t1", title: "Chairs" } as ProjectTask} />);
     expect(document.querySelector("[data-task-thread]")).toBeNull();
     // It may only be archived: the hosts are asked for it, and its mark comes with it.
-    expect(want).toHaveBeenCalledWith(["t-gone"]);
+    expect(hold).toHaveBeenCalledWith(["t-gone"]);
   });
 
   it("log lists the project's threads newest first with what each left him, each opening its thread", () => {

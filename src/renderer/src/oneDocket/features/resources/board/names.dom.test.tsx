@@ -26,12 +26,12 @@ it("asks for the threads its notes and its bar name, and not for him or a writer
   const note = (id: string, by: string) => ({ id, x: 0, y: 0, text: id, by, at: 1 });
   const board = { format: 1, title: "Plan", rev: 1, boxes: [{ id: "x1", x: 0, y: 0, w: 1, h: 1, name: "", by: "t-box", at: Date.now() }], arrows: [], notes: [note("n1", "t-old"), note("n2", ""), note("n3", "~")] };
   vi.spyOn(registry, "linkOf").mockReturnValue({ request: async () => ({ board, readOnly: "", refused: [], log: [] }), onPush: () => () => {}, onOpen: () => () => {}, onClose: () => () => {} } as never);
-  const want = vi.spyOn(sessionStore, "want").mockImplementation(() => {});
+  const hold = vi.spyOn(sessionStore, "hold").mockImplementation(() => () => {});
   render(
     <TooltipProvider>
       <Board board={{ environmentId: "box", id: "b1", title: "Plan" } as never} layout={"full" as never} narrow={false} chat={null} onClose={() => {}} />
     </TooltipProvider>,
   );
   await waitFor(() => expect(screen.getByText("Someone")).toBeTruthy());
-  expect(want.mock.calls.flat(2).sort()).toEqual(["t-box", "t-old"]);
+  expect(hold.mock.calls.flat(2).sort()).toEqual(["t-box", "t-old"]);
 });

@@ -142,6 +142,9 @@ export type { Link };
 /** `env|*`, `env|work` or `env|proj:<id>`: which environment an archived scope belongs to. */
 const chunksOf = <T>(all: readonly T[], most: number): T[][] => Array.from({ length: Math.ceil(all.length / most) }, (_, i) => all.slice(i * most, (i + 1) * most));
 
+/** The id of a thread's reference: one of another computer is named `<host>:<id>`. */
+const threadIdOf = (ref: string): string => ref.slice(ref.lastIndexOf(":") + 1);
+
 function scopeEnvironment(scope: string): string {
   return scope.slice(0, scope.indexOf("|"));
 }
@@ -863,8 +866,10 @@ class SessionStore {
     this.idTurns.clear();
     this.idLoads.clear();
     this.idsAnswered.clear();
+    this.idsOld.clear();
     this.askedAgain.clear();
     this.wanted.clear();
+    this.wantedOnce.clear();
     this.mounted = null;
     this.apart.clear();
     this.apartOwners.clear();
@@ -1254,13 +1259,16 @@ class SessionStore {
     return load;
   }
 
-  /** Threads something on screen named that no list had (`want`): each new host, and each new list, is asked for those
-   *  not here. */
-  private wanted = new Set<string>();
+  /** Threads a part on screen names, with how many parts do (`hold`), and the newest named by a caller that is none
+   *  (`want`): each new host, and each new list, is asked for these alone. */
+  private wanted = new Map<string, number>();
+  private wantedOnce = new Set<string>();
   /** `<env>|<id>`: asked and not answered yet; answered (the thread is here, or that host has none); asked for a second
    *  time after a failed ask (`askNamesAgain`). */
   private idLoads = new Map<string, Promise<void>>();
   private idsAnswered = new Set<string>();
+  /** `<env>|<id>`: rows here by an answer given before that host last listed whole (`forgetAnswered`). */
+  private idsOld = new Set<string>();
   private askedAgain = new Set<string>();
   /** By host, the ids that go in its next ask, and that ask; when its last one has ended and rested (NAMES_REST_MS). */
   private idBatches = new Map<string, { ids: Set<string>; load: Promise<void> }>();
@@ -1298,19 +1306,36 @@ class SessionStore {
         if (!paged) for (const meta of metas) if (!heard.has(meta.id)) this.mergeMeta(meta);
         // The names land together, once a frame: rows on screen never wait for them, nor draw once a thread.
         if (metas.length) this.bumpMetaSoon();
+        // One this host had and names no more is gone; an open pane hears that from its own read.
+        const named = new Set(metas.map((meta) => meta.id));
+        // Its family is answered for with it.
+        for (const { id, archived } of metas) if (archived) this.answered(environmentId, id);
+        for (const id of some) {
+          const entry = this.entries.get(id);
+          if (entry?.meta?.archived && entry.meta.environmentId === environmentId && !entry.loaded && !named.has(id) && !heard.has(id)) {
+            this.drop(id);
+            // Another host may have it: none was asked while the row was here.
+            if (this.isWanted(id)) this.askEach(id);
+          }
+        }
       }).then(() => true, () => false));
       for (const id of some) {
         this.idLoads.delete(`${environmentId}|${id}`);
-        if (answered) this.idsAnswered.add(`${environmentId}|${id}`);
+        if (answered) this.answered(environmentId, id);
       }
       if (!answered) this.askNamesAgain(environmentId, some);
     }
   }
 
+  private answered(environmentId: string, id: string): void {
+    this.idsAnswered.add(`${environmentId}|${id}`);
+    this.idsOld.delete(`${environmentId}|${id}`);
+  }
+
   /** Names whose ask failed are asked for once more a little later: a late answer leaves the socket up, and no list
    *  comes to ask again (`settleDrafts`). */
   private askNamesAgain(environmentId: string, ids: readonly string[]): void {
-    const names = ids.filter((id) => this.wanted.has(id) && !this.askedAgain.has(`${environmentId}|${id}`));
+    const names = ids.filter((id) => this.isWanted(id) && !this.askedAgain.has(`${environmentId}|${id}`));
     if (!names.length) return;
     for (const id of names) this.askedAgain.add(`${environmentId}|${id}`);
     setTimeout(() => {
@@ -1318,20 +1343,17 @@ class SessionStore {
     }, NAMES_AGAIN_MS);
   }
 
-  /** What a whole list asks of a host's archive again: each scope it answered, and every thread asked by id. */
-  private askedArchived(environmentId: string): Record<string, unknown>[] {
-    const scopes = [...this.archivedScopes].filter((scope) => scopeEnvironment(scope) === environmentId).map((scope) => this.archivedParams(scope));
+  /** A host lists whole again: what it answered by id is forgotten. A row of it stays, with no word that it is gone, but
+   *  it is old: the host is asked once more when it is named, at once for those on screen (`settleDrafts`). */
+  private forgetAnswered(environmentId: string): void {
     const env = `${environmentId}|`;
-    // Every archived thread is in the first of them already.
-    const ids = this.archivedScopes.has(`${env}*`) ? [] : [...this.idsAnswered].filter((key) => key.startsWith(env)).map((key) => key.slice(env.length));
-    // A host put back to an older build would read the ask as one for every archived thread.
-    if (!this.takesIds(environmentId)) this.unanswered(environmentId, { ids: ids.splice(0) });
-    return [...scopes, ...chunksOf(ids, LIST_IDS_MAX).map((some) => ({ archived: true, ids: some }))];
-  }
-
-  /** A list's ask by id failed: its host has not answered for those, so a name still missing is asked for again. */
-  private unanswered(environmentId: string, params: Record<string, unknown>): void {
-    for (const id of (params.ids as string[] | undefined) ?? []) this.idsAnswered.delete(`${environmentId}|${id}`);
+    for (const key of this.idsAnswered) {
+      if (!key.startsWith(env)) continue;
+      this.idsAnswered.delete(key);
+      const meta = this.held(key.slice(env.length));
+      if (meta?.archived && meta.environmentId === environmentId) this.idsOld.add(key);
+    }
+    for (const key of this.askedAgain) if (key.startsWith(env)) this.askedAgain.delete(key);
   }
 
   /** Whether the host reads `session.list`'s `ids`. */
@@ -1345,29 +1367,56 @@ class SessionStore {
   }
 
   /**
-   * Something on screen names these threads (a mention, a plan's link, a task's mark): one this window has no meta for,
-   * an archived one mostly, is asked of every host that takes an id, once each. A name is never worth a whole archive,
-   * so an older host is not asked, and a host still listing is asked once it has listed (`settleDrafts`).
+   * Something names these threads (a mention, a plan's link, a task's mark): one this window has no meta for, an
+   * archived one mostly, is asked of every host that takes an id, once each. A name is never worth a whole archive, so
+   * an older host is not asked, and a host still listing is asked once it has listed (`settleDrafts`): for the newest
+   * LIST_IDS_MAX of these, and for all a part on screen holds (`hold`).
    */
   want(ids: readonly string[]): void {
-    for (const ref of ids) {
-      // A thread of another computer is named `<host>:<id>`.
-      const id = ref.slice(ref.lastIndexOf(":") + 1);
+    for (const id of ids.map(threadIdOf)) {
       if (!id || this.entries.has(id)) continue;
-      this.wanted.add(id);
-      for (const environmentId of this.listedOk) void this.askWanted(environmentId, id);
+      this.wantedOnce.delete(id);
+      this.wantedOnce.add(id);
+      if (this.wantedOnce.size > LIST_IDS_MAX) this.wantedOnce.delete(this.wantedOnce.values().next().value!);
+      this.askEach(id);
     }
+  }
+
+  /** `want` for a part on screen, until the call it answers. A row from before its host last listed whole is asked for
+   *  too, so a name changed or gone meanwhile is put right. */
+  hold(refs: readonly string[]): () => void {
+    const ids = refs.map(threadIdOf).filter(Boolean);
+    for (const id of ids) {
+      this.wanted.set(id, (this.wanted.get(id) ?? 0) + 1);
+      this.askEach(id);
+    }
+    return () => {
+      for (const id of ids.splice(0)) {
+        const left = (this.wanted.get(id) ?? 1) - 1;
+        if (left) this.wanted.set(id, left);
+        else this.wanted.delete(id);
+      }
+    };
+  }
+
+  private isWanted(id: string): boolean {
+    return this.wanted.has(id) || this.wantedOnce.has(id);
+  }
+
+  private askEach(id: string): void {
+    unaskedNames.asked(id);
+    for (const environmentId of this.listedOk) void this.askWanted(environmentId, id);
   }
 
   /** The hosts of this window that have not listed their threads, and how many of them it reaches. */
   unlisted(): { reached: number; off: number } {
-    const missing = [...this.attached].filter(([environmentId]) => !this.listedOk.has(environmentId));
-    const reached = missing.filter(([, host]) => host.link.connected).length;
-    return { reached, off: missing.length - reached };
+    const out = { reached: 0, off: 0 };
+    for (const [environmentId, { link }] of this.attached) if (!this.listedOk.has(environmentId)) out[link.connected ? "reached" : "off"] += 1;
+    return out;
   }
 
   private askWanted(environmentId: string, id: string): Promise<void> | undefined {
-    if (this.entries.has(id) || !this.takesIds(environmentId) || !this.attached.get(environmentId)?.link.connected) return undefined;
+    if ((this.entries.has(id) && !this.idsOld.has(`${environmentId}|${id}`)) || !this.takesIds(environmentId) || !this.attached.get(environmentId)?.link.connected) return undefined;
     return this.askIds(environmentId, id);
   }
 
@@ -1385,14 +1434,15 @@ class SessionStore {
 
   /** The threads a host's own answer named by their ids (a search's hits), asked of that host alone. */
   async namedBy(environmentId: string, ids: readonly string[]): Promise<void> {
+    for (const id of ids) unaskedNames.asked(id);
     await Promise.all(ids.map((id) => this.askWanted(environmentId, id)));
   }
 
   /** Whether a thread read by its id is here, or some host was asked for it, by the id or with its whole archive
    *  (unaskedNames.ts). */
   heldOrAskedFor(ref: string): boolean {
-    const id = ref.slice(ref.lastIndexOf(":") + 1);
-    return this.entries.has(id) || this.wanted.has(id) || [...this.attached.keys()].some((environmentId) => this.answeredFor(environmentId, id) || this.idLoads.has(`${environmentId}|${id}`));
+    const id = threadIdOf(ref);
+    return this.entries.has(id) || this.isWanted(id) || [...this.attached.keys()].some((environmentId) => this.answeredFor(environmentId, id) || this.idLoads.has(`${environmentId}|${id}`));
   }
 
   /**
@@ -1527,7 +1577,7 @@ class SessionStore {
 
   private archivedScopeLoaded(meta: SessionMeta): boolean {
     return (
-      this.answeredFor(meta.environmentId, meta.id) ||
+      this.archivedScopes.has(`${meta.environmentId}|*`) ||
       (meta.scope === "work" && this.archivedScopes.has(`${meta.environmentId}|work`)) ||
       (!!meta.projectId && this.archivedScopes.has(`${meta.environmentId}|proj:${meta.projectId}`))
     );
@@ -1670,15 +1720,17 @@ class SessionStore {
       await this.replayMounted(environmentId, early);
       return;
     }
+    this.forgetAnswered(environmentId);
     await this.readList(attached, async (heard) => {
       let missed = false;
       const lists = await Promise.all([
         this.fetchList(link, undefined, heard),
-        ...this.askedArchived(environmentId).map((params) => this.fetchList(link, params, heard).catch(() => {
-          missed = true;
-          this.unanswered(environmentId, params);
-          return { metas: [] as SessionMeta[], paged: false };
-        })),
+        ...[...this.archivedScopes]
+          .filter((scope) => scopeEnvironment(scope) === environmentId)
+          .map((scope) => this.fetchList(link, this.archivedParams(scope), heard).catch(() => {
+            missed = true;
+            return { metas: [] as SessionMeta[], paged: false };
+          })),
       ]);
       const seen = new Set<string>(heard);
       for (const { metas, paged } of lists) {
@@ -2324,7 +2376,7 @@ class SessionStore {
    *  somewhere (archived, moved, deleted), never a draft: it is asked after. */
   private settleDrafts(environmentId: string): void {
     this.listedOk.add(environmentId);
-    for (const id of this.wanted) void this.askWanted(environmentId, id);
+    for (const id of [...this.wanted.keys(), ...this.wantedOnce]) void this.askWanted(environmentId, id);
     let changed = false;
     for (const [id, entry] of this.entries) {
       if (entry.provisional) {
@@ -4095,12 +4147,12 @@ export function useSessionMeta(id: string | null | undefined): SessionMeta | nul
   return useSyncExternalStore(subscribeMetas, () => (id ? sessionStore.metaOf(id) : null));
 }
 
-/** Asks the hosts for the threads drawn here that this window has no meta for (`SessionStore.want`): an archived one is
+/** Asks the hosts for the threads drawn here that this window has no meta for (`SessionStore.hold`): an archived one is
  *  in no live list, so a component that names a thread it did not open calls this beside its read of the meta. */
 export function useWanted(ids: readonly (string | null | undefined)[]): void {
   const key = ids.filter(Boolean).join("\n");
   useEffect(() => {
-    if (key) sessionStore.want(key.split("\n"));
+    if (key) return sessionStore.hold(key.split("\n"));
   }, [key]);
 }
 
