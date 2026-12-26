@@ -434,7 +434,7 @@ prototypes; no test holds it.
   class before the stylesheet, and `GuestApp` follows a later change.
 - The published form, the pairing page, the add-on OAuth page: a media query.
 - The Mac's computer-use banner: `nativeTheme`.
-- The phone: its own System, Light, Dark setting.
+- The phone: its own System, Light, Dark setting, and one a workspace (below).
 - The full editor (ONLYOFFICE) opens light from a light window, and follows
   the browser's system otherwise: from the phone, and from a dark window
   while dark is held (docs/agents/work-sheets.md).
@@ -455,10 +455,11 @@ so Full on a computer that asks for reduced motion still draws still bones.
 
 ## The phone
 
-The phone keeps its own Code and Work themes (appearance-phone.md): the
-desktop no longer writes them, so they stay at the desktop's last value. A
-phone follow-up should read each workspace's `scheme` from the layout record
-by key, with the same rule (Purdue light, else dark).
+The phone keeps a look for itself and one for each workspace, chosen on it
+under Settings → Appearance (`WorkspaceLooks` by workspace key,
+appearance-phone.md). It does not read the desktop's `scheme`: the layout
+record refuses a phone's key on purpose. A workspace with no choice wears
+the phone's look.
 
 Checked in light, not redesigned. One value was fixed (the light
 `warningText` and `destructiveText` tints); the rest, 21 rows that come from

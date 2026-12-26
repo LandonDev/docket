@@ -96,9 +96,7 @@ belong to the phone and the desk must not change them for it:
   (`sidebarFootPinned`), so a push slides the rows and never the tabs. A
   root that leaves the detail column stays drawn for `ShellNavigator.listSettle`
   while the column slides, never a blank one (`leaving`).
-- `Shell/InboxScreen.swift` (on an iPad one adaptive split at every width,
-  `padSplit`, its list in a `NavigationStack` of its own with the foot, its
-  empty detail on the page's ground), `Shell/InboxView.swift` (its keys and hover),
+- `Shell/InboxView.swift` (GitHub's page: its keys and hover),
   `Shell/InboxItemView.swift` (its measure), `Shell/FleetSwitches.swift` (the toast over the detail column),
   `Shell/SearchView.swift` (⌘K's focus), `Shell/ThreadStrip.swift` (its
   chips for the keys).
