@@ -58,6 +58,17 @@ struct SettingsView: View {
                 .accessibilityIdentifier("hosts-row")
                 .tcRow(.ruled)
 
+                if !clients.isEmpty {
+                    NavigationLink {
+                        UsageScreen().sidebarButtonPage()
+                    } label: {
+                        PageRow("Usage", value: Usage.summary(Usage.rows(clients.compactMap(\.accounts.snapshot), now: Int(Date.now.timeIntervalSince1970 * 1000))))
+                    }
+                    .monospacedDigit()
+                    .accessibilityIdentifier("usage-row")
+                    .tcRow(.ruled)
+                }
+
                 // Work (milestone 46): each computer's switch, LifeOS, grants and tool rules. It holds its place, in the
                 // row's shape, until a computer has answered.
                 if !clients.isEmpty {
@@ -151,6 +162,7 @@ struct SettingsView: View {
         .pageMeasure(.page)
         .navigationTitle("Settings")
         .tcTitle("Settings")
+        .task { for client in clients { await client.loadAccounts() } }
         .navigationDestination(isPresented: $showsDiagnostics) { DiagnosticsScreen().sidebarButtonPage() }
         #if DEBUG
         // The proof's `diagnostics` route: Settings opens straight onto Diagnostics and its Work Checks.

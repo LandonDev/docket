@@ -272,8 +272,8 @@ export const AccountPinsSchema = z.partialRecord(AccountProviderSchema, z.string
 
 // ── accounts on the wire (the phone's subset of accounts.ts) ────────────
 // The desktop's ProfileView and UsageReport carry more; the phone reads the
-// fields the chip, the menu's rows and the headroom bar need and ignores
-// the rest (createdAt, syncedAt, plan, …).
+// fields the chip, the menu's rows, the headroom bar and the Usage page need
+// and ignores the rest (createdAt, syncedAt, …).
 
 /** The account fields the phone reads; the desktop's ProfileView carries more. */
 export const AccountProfileSchema = z.object({
@@ -291,7 +291,9 @@ export const AccountProfileSchema = z.object({
    * stays on the computer that signed in, docs/agents/antigravity.md); absent for an
    * account any host may use.
    */
-  host: z.string().optional()
+  host: z.string().optional(),
+  /** The account's own id, the same on every host that holds it: Usage counts it once. */
+  accountId: z.string().optional()
 })
 export const UsageWindowSchema = z.object({
   label: z.string(),
@@ -304,7 +306,9 @@ export const UsageReportSchema = z.object({
   windows: z.array(UsageWindowSchema),
   note: z.string().optional(),
   expired: z.boolean().optional(),
-  rateLimit: z.object({ provider: z.string(), until: z.number().int().optional() }).optional()
+  rateLimit: z.object({ provider: z.string(), until: z.number().int().optional() }).optional(),
+  /** The plan and its price: how much the account counts in Usage's sums. */
+  plan: z.object({ name: z.string(), monthlyUsd: z.number().optional() }).optional()
 })
 export const AccountHeadroomSchema = z.object({
   room: z.number().nullable(),
