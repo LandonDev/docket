@@ -157,7 +157,10 @@ export class HostRelay {
     this.log = deps.log ?? ((line) => console.log(`[relay] ${line}`))
     this.load()
     for (const id of deps.calls.registeredIds(RELAY_OFFER)) this.registered(id)
+    // A register comes on a new link only, and the newest wins with no drop said for the one it replaces: the lanes
+    // opened over that one are dead on the host, so their clients are closed here to dial again.
     this.offRegister = deps.calls.onRegister((id, offers) => {
+      this.replaced(id)
       if (offers.has(RELAY_OFFER)) this.registered(id)
     })
     this.offDrop = deps.calls.onDrop((id, offers) => {
@@ -309,6 +312,10 @@ export class HostRelay {
     this.log(`${row.name} (${envId}): link up (${row.screen}, ${row.power})`)
     this.persistLater()
     if (changed) this.broadcast()
+  }
+
+  private replaced(envId: string): void {
+    for (const lane of [...this.lanes.values()]) if (lane.envId === envId) this.unreachable(lane, this.presenceOf(envId), new Error('the Mac linked again'))
   }
 
   private dropped(envId: string): void {

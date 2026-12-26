@@ -152,7 +152,8 @@ The fleet perf review's window findings (2, 7, 10 and the window's part of 9; .t
   The box saying the computer is back dials it at once, a miss met by the fast waits; his Retry dials it anyway.
   Before: every visible window dialled each one every 2 s, a ticket and a 503 each, and drew its status twice.
 - **A relayed lane beats no heartbeat.** It is a socket to the box beside the box's own: the box's heartbeat speaks for
-  the path, and the box closes every lane to a computer that leaves (remote/relay.ts). When the box's own socket goes,
+  the path, and the box closes every lane to a computer that leaves, or that links again with no drop said
+  (remote/relay.ts). When the box's own socket goes,
   each open lane it carries is probed once (`probe("carrier")`). Before: an `away.get` every 10 s per computer per
   window, which the box refused (it is not in `RELAY_METHODS`).
 - **A method a relayed lane does not carry is asked once.** The box's refusal (`relayForbidden`, or the host's

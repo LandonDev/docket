@@ -758,6 +758,30 @@ describe('HostRelay lanes', () => {
     expect(transport.closes).toEqual([])
   })
 
+  it('a host that links again with no drop said closes the lanes of its old link, and a new one opens', async () => {
+    const { ws, calls, relay, transport } = lane()
+    calls.register('env_pc')
+    const pc = new FakeWs()
+    relay.attachRelayed(pc, principal(), 'env_pc')
+    await tick()
+    ws.request('1', 'session.list', {})
+    await tick()
+    calls.register('env_mac')
+    expect(ws.answers()).toEqual([{ id: '1', ok: false, error: 'linkDown: the Mac linked again' }])
+    expect(ws.closed).toEqual({ code: 4010, reason: 'host unreachable' })
+    // another host's lane stands
+    expect(pc.closed).toBeNull()
+    expect(relay.presenceOf('env_mac')).toMatchObject({ link: 'up' })
+    const again = new FakeWs()
+    relay.attachRelayed(again, principal(), 'env_mac')
+    await tick()
+    expect(transport.opens.filter((o) => o.envId === 'env_mac')).toHaveLength(2)
+    const socketId = transport.opens[transport.opens.length - 1].socketId
+    relay.onFrames('env_mac', socketId, [{ push: 'sessions' }])
+    expect(again.closed).toBeNull()
+    expect(again.sent[again.sent.length - 1]).toEqual({ push: 'sessions' })
+  })
+
   it('a lane to a host that is down closes 4010 at once; the Mac closing its end closes 4011; the phone hanging up closes the Mac side', async () => {
     const down = make()
     down.calls.register('env_mac')
