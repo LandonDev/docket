@@ -5,6 +5,9 @@ import TempCodeContract
 /// desktop's `src/renderer/src/work/outbox/model.ts` (docs/agents/work-outbox.md,
 /// "The screens"). The views draw what these answer; the tests read them.
 public enum OutboxModel {
+    /// The place of a held act from a chat outside every job, as his screens name it.
+    public nonisolated static let chatsName = "Chats"
+
     /// Work Chats' grant scope and held rows' workspace (`WORK_HOME`).
     public nonisolated static let workChatsKey = "~work"
 

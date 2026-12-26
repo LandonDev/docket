@@ -80,6 +80,7 @@ export const IOS_ICONS: Record<string, Drawing> = {
   'bubble.left.and.bubble.right': 'MessageMultiple01Icon',
   'bubble.left.and.text.bubble.right': 'Message01Icon',
   'message': 'Message01Icon',
+  'phone': 'CallIcon',
   'plus.bubble': 'CommentAdd01Icon',
   'questionmark.bubble': 'BubbleChatQuestionIcon',
   'text.bubble': 'BubbleChatIcon',

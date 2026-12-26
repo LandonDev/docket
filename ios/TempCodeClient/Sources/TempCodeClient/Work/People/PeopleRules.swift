@@ -129,6 +129,16 @@ public nonisolated struct PersonPage: Codable, Hashable, Sendable {
 }
 
 public enum PeopleRules {
+    /// A number as the phone's own apps take it ("+1 (765) 555-0142, ext. 3" is +17655550142): its digits up to an
+    /// extension, a leading plus kept. Nil for words that hold no number to dial.
+    public static func dial(_ number: String, scheme: String) -> URL? {
+        let main = number.lowercased().prefix { $0 != "x" && $0 != "e" && $0 != "," && $0 != ";" && $0 != "#" }
+        let digits = main.filter { $0.isASCII && $0.isNumber }
+        guard digits.count >= 3 else { return nil }
+        let plus = main.first { !$0.isWhitespace && $0 != "(" } == "+" ? "+" : ""
+        return URL(string: "\(scheme):\(plus)\(digits)")
+    }
+
     /// A read that failed over a page on screen: the kept page stays under this line with Try Again, gone once a
     /// fresh read lands. Nil with no page (the page's own failed state says it) or no failure.
     public static func refreshLine(kept: Bool, failing: Bool) -> String? {

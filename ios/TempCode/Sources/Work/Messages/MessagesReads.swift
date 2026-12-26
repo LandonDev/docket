@@ -62,6 +62,17 @@ enum MessagesReads {
         _ = try await store.mutate("chats:requestFiles", ["messageId": json(messageId)])
     }
 
+    /// A conversation as the thing a new thread is about, the desktop's chip (messages/MessagesView.tsx).
+    static func chip(_ chat: ChatRow) -> ContextChip {
+        ChipWords.lifeos(.chat, table: .chats, id: chat.id, label: "\(chat.name) in \(MessagesRules.name(chat.source))")
+    }
+
+    /// Pages asked again, until each has answered or failed: a pull to refresh ends when the rows are in.
+    static func again<Row>(_ pages: [PagedQuery<Row>]) async {
+        for page in pages { page.retryNow() }
+        for page in pages { await page.query.pendingSeed?.value }
+    }
+
     /// A string argument as LifeKit's mutate takes it: JSON text.
     private static func json(_ value: String) -> String {
         (try? String(data: JSONEncoder().encode(value), encoding: .utf8)) ?? "\"\(value)\""

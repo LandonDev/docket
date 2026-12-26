@@ -92,6 +92,7 @@ private struct ChatConversation: View {
                 }
             }
             .holdingChats(store, keys: [detailQuery?.key, pageQuery?.query.key].compactMap { $0 })
+            .lifeSheets(host)
             .task(id: ObjectIdentifier(host)) { await host.prepare() } // a fresh session from a parent redraw is asked for too
             .task(id: client.work.messagesRev[workspaceId] ?? 0) { await readCopies() }
             .onChange(of: detail?.chat, initial: true) { _, chat in markRead(chat, store: store) }
@@ -220,6 +221,10 @@ private struct ChatConversation: View {
 
     private func menu(_ detail: ChatDetail, store: LifeStore?) -> some View {
         Menu {
+            if host.startsThreads {
+                Button("New Thread", icon: .plusBubble) { host.startThread(about: MessagesReads.chip(detail.chat), sector: host.sector) }
+                    .accessibilityIdentifier("chat-thread")
+            }
             if let store {
                 Button("Mark Unread", icon: .envelopeBadge) {
                     Task { await MessagesReads.mark(store, chatId: chatId, unread: true, host: client.environment.name) }

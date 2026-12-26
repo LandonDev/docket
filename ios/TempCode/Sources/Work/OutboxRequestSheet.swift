@@ -152,7 +152,7 @@ struct OutboxRequestSheet: View {
                             .tcButton(.secondary, size: .small)
                     }
                 } else {
-                    ProgressView()
+                    PageBones(label: "Loading the request")
                 }
             }
             .toolbar {

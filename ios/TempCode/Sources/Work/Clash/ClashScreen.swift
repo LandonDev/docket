@@ -53,6 +53,7 @@ private struct ClashPage: View {
 
     var body: some View {
         content
+            .tcGround()
             // Inside the screen's sheets, which never read at its measure.
             .pageMeasure(.page)
             .navigationTitle(clash.map(ClashRules.title) ?? "Clash")
@@ -111,7 +112,7 @@ private struct ClashPage: View {
         } else if let failure = readError {
             // The first read failed: nothing is known of the clash, so it is never said to be gone.
             EmptyState("Can’t Read This Clash", icon: .calendarBadgeExclamationmark, detail: failure) {
-                // The spinner in the failure's place while it reads, then the clash or the new reason.
+                // The bones in the failure's place while it reads, then the clash or the new reason.
                 Button("Try Again") {
                     self.readError = nil
                     read = false
@@ -122,7 +123,7 @@ private struct ClashPage: View {
         } else if read {
             EmptyState("No Longer a Clash", icon: .checkmarkCircle)
         } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            PageBones(label: "Loading the clash", rows: 3)
         }
     }
 

@@ -192,8 +192,8 @@ import TempCodeContract
     }
 
     @Test func `a row is spoken with its job first, which the dot says to the eye alone`() {
-        #expect(DigestModel.spoken(row("r", sector: "cosmic", title: "Morning summary", at: ms(23, 9)), when: "9:00 AM") == "Cosmic, Morning summary, 9:00 AM")
-        #expect(DigestModel.spoken(row("r", sector: nil, title: "4 captures to sort", at: ms(23, 9)), when: "9:00 AM") == "4 captures to sort, 9:00 AM")
+        #expect(DigestModel.spoken(row("r", sector: "cosmic", title: "Morning summary", at: ms(23, 9)), job: "Cosmic Games", when: "9:00 AM") == "Cosmic Games, Morning summary, 9:00 AM")
+        #expect(DigestModel.spoken(row("r", sector: nil, title: "4 captures to sort", at: ms(23, 9)), job: nil, when: "9:00 AM") == "4 captures to sort, 9:00 AM")
     }
 
     @Test func `an answer for an earlier edit is not the latest once another began`() {

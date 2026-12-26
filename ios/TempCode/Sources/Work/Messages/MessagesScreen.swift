@@ -5,7 +5,7 @@ import enum TempCodeClient.ChatSource
 import TempCodeContract
 
 /// Messages for every job: a place of the Work tab (docs/IOS-DESIGN.md "Work on the phone", ### Messages). One row a
-/// conversation, unread first, then the newest: the job's dot, the route's glyph, who, the last words and the time.
+/// conversation, unread first, then the newest: the route's glyph, who, the last words, the time and the job.
 /// LifeOS's chat on LifeKit's live `chats:list`, one query a sector, on the whole LifeOS session (`LifeReach`), else
 /// the picked job's own session; held only while the list is on screen. A row opens its conversation in the detail
 /// (`Route.chat`); on the open Duo the first unread fills an empty detail.
@@ -44,6 +44,7 @@ struct MessagesScreen: View {
                         host: WorkLifeHost.every(client),
                         sectors: LifeReach.sectors(pick: shown, offered: offered),
                         jobs: offered,
+                        seats: .init(jobs: jobs, hosts: hosts),
                         showsJob: shown == nil,
                         job: job,
                         filter: filter,
@@ -62,6 +63,7 @@ struct MessagesScreen: View {
                         host: WorkLifeHost.of(client, workspace: workspace),
                         sectors: [picked.sector],
                         jobs: [picked],
+                        seats: .init(jobs: [picked], hosts: hosts),
                         showsJob: false,
                         job: job,
                         filter: filter,
@@ -80,10 +82,13 @@ struct MessagesScreen: View {
 /// The list on one LifeOS session: each sector's live page, joined and ordered.
 private struct MessagesList: View {
     @Environment(ShellNavigator.self) private var navigator
+    @Environment(AppModel.self) private var model
     let host: WorkLifeHost
     let sectors: [String]
     let jobs: [LifeReach.Job]
-    /// All Jobs: each row leads with its job's dot.
+    /// Every computer's jobs, for where a thread about a conversation starts.
+    let seats: WorkLifeHost.Seating
+    /// All Jobs: each row names its job.
     let showsJob: Bool
     let job: String?
     let filter: [PlaceJob]
@@ -114,7 +119,7 @@ private struct MessagesList: View {
             waits: failed.waits,
             jobs: filter,
             filter: filter.isEmpty ? nil : pick,
-            refresh: { pages.forEach { $0.retryNow() } },
+            refresh: { await MessagesReads.again(pages) },
             pick: PlacePick(first: rows.filter(\.unread).map(\.id), rowOf: rowId) { id in
                 if let route = route(rows.first { $0.id == id }) { navigator.open(route) }
             }
@@ -124,14 +129,12 @@ private struct MessagesList: View {
                     if let route = route(row) { navigator.open(route) }
                 }
                 .onAppear { if row.id == rows.last?.id { pages.forEach { $0.loadMore() } } }
-                .swipeActions(edge: .leading) {
-                    if let store {
-                        Button(row.unread ? "Mark Read" : "Mark Unread", icon: row.unread ? .envelopeOpen : .envelopeBadge) {
-                            let unread = row.unread
-                            Task { await MessagesReads.mark(store, chatId: row.id, unread: !unread, host: host.client.environment.name) }
-                        }
-                        .tcSwipe()
-                    }
+                .swipeActions(edge: .leading) { markButton(row, store: store).tcSwipe() }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) { threadButton(row).tcSwipe() }
+                // The long press holds what the swipes do, so the two never disagree.
+                .contextMenu {
+                    markButton(row, store: store)
+                    threadButton(row)
                 }
             }
             // The foot as it pages on: a next page that failed says so, and Try Again asks each failed page again; a
@@ -147,7 +150,24 @@ private struct MessagesList: View {
             }
         }
         .holdingChats(store, keys: pages.map(\.query.key))
+        .lifeSheets(host)
+        .onChange(of: seats, initial: true) { host.seat(seats, in: model.registry) }
         .task(id: ObjectIdentifier(host)) { await host.prepare() } // a fresh session from a parent redraw is asked for too
+    }
+
+    @ViewBuilder private func markButton(_ row: ChatRow, store: LifeStore?) -> some View {
+        if let store {
+            Button(row.unread ? "Mark Read" : "Mark Unread", icon: row.unread ? .envelopeOpen : .envelopeBadge) {
+                let unread = row.unread
+                Task { await MessagesReads.mark(store, chatId: row.id, unread: !unread, host: host.client.environment.name) }
+            }
+        }
+    }
+
+    @ViewBuilder private func threadButton(_ row: ChatRow) -> some View {
+        if host.startsThreads {
+            Button("New Thread", icon: .plusBubble) { host.startThread(about: MessagesReads.chip(row), sector: Sector(rawValue: row.sector)) }
+        }
     }
 
     /// Where a conversation opens: on the host of the job that holds its sector, the signer's own first.
@@ -206,8 +226,8 @@ private struct MessagesList: View {
 
 /// One conversation's row, bare on the ground, the desktop's (work/messages/ChatList.tsx `ChatRowView`): the 6 pt
 /// `foreground` unread dot in the mark column, the route's glyph in muted, both on the name's first line; who (medium
-/// while unread, regular at rest) with the time trailing on that line as a muted stamp and, on All Jobs, the job's dot
-/// before it; the last words under them in muted. The job's dot is identity, never a mark.
+/// while unread, regular at rest) with the time trailing on that line as a muted stamp and, on All Jobs, the job under
+/// it; the last words under the name in muted.
 struct ChatRowView: View {
     /// The route glyph's column grows with the glyph it holds, so at the largest sizes it never runs into the name.
     @ScaledMetric(relativeTo: .footnote) private var glyph = Layout.glyphWidth
@@ -220,7 +240,7 @@ struct ChatRowView: View {
     let row: ChatRow
     /// The job's sector, when the list holds every job's rows.
     let job: String?
-    /// The job's name on All Jobs, said first to VoiceOver as Today and Review say it (the dot is hidden from it).
+    /// The job's name on All Jobs, under the time; VoiceOver hears it first.
     var jobName: String? = nil
     let selected: Bool
     let open: () -> Void
@@ -247,19 +267,17 @@ struct ChatRowView: View {
                     .centredOnFirstLine(side: glyphSide, base: GlyphMetrics.small)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-                        Text(row.name)
-                            .textStep(.title, weight: row.unread ? .medium : .regular)
-                            .lineLimit(large ? 3 : 1)
-                        if !large {
-                            Spacer(minLength: Layout.rowGap)
-                            trail
-                        }
-                    }
+                    Text(row.name)
+                        .textStep(.title, weight: row.unread ? .medium : .regular)
+                        .lineLimit(large ? 3 : 1)
                     Text(MessagesRules.rowLine(row))
                         .textStep(.meta)
                         .lineLimit(large ? 4 : 2)
-                    if large { trail }
+                    if large { trail(.leading) }
+                }
+                if !large {
+                    Spacer(minLength: 0)
+                    trail(.trailing).fixedSize()
                 }
             }
             .padding(.vertical, Layout.rowVertical)
@@ -275,13 +293,13 @@ struct ChatRowView: View {
         .accessibilityIdentifier("chat-row")
     }
 
-    /// On All Jobs the job's dot, then the time: one order on every page (the dot before the time, as Today has it).
-    private var trail: some View {
-        HStack(spacing: Layout.tagGap) {
-            if let job { SectorDot(sector: job) }
+    /// The time, and on All Jobs the job under it: one order on every page, as Today has it.
+    private func trail(_ alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
             Text(TimeFormat.stamp(Int(row.lastAt)))
                 .textStep(.stamp)
                 .lineLimit(1)
+            if let job, let jobName { JobMark(name: jobName, sector: job) }
         }
     }
 

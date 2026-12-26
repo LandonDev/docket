@@ -3893,11 +3893,12 @@ milestone 46 built, where it lives now:
   failed send leads with the failure mark, its kind glyph never red, and its
   reason in `Tint.destructiveText` under the title.
   Swipe trailing (Send in the neutral fill, Discard with its role) and the context menu offer Send (Send Again) and Discard
-  on what waits on a plain press, for a key that may press them. On the
+  on what waits on a plain press, for a key that may press them; the menu leads with Open Thread, and an item's
+  page opens it from its "from <thread>" line, while this phone holds that thread. On the
   open Duo the first held item fills an empty detail, in the order the
   sections draw (a request is never picked). Empty: the `EmptyState`
   "Nothing Held" with the Outbox mark, once
-  both first reads ended: an empty list keeps the spinner through the first
+  both first reads ended: an empty list keeps its bones through the first
   requests read (`OutboxModel.stillReading`; a key that may not list
   requests, or a host from before them, ends that read at once). Every
   Outbox count on the phone (the Work list's Outbox row, Today's line) is
@@ -4097,8 +4098,8 @@ milestone 46 built, where it lives now:
   "Since the digest", "Today, 8:00 AM", "Yesterday", then dates. A row has
   no mark column: the title in medium at the text edge, the detail in meta
   under it (both whole, never cut: the list is the record), the time as a
-  muted stamp with the job's dot beside it; the dot
-  and the time trail on the title's first line, the line under it at the row's full width, as the Inbox's rows do ("by
+  muted stamp on the title's first line with the job under it (`JobMark`,
+  only while the page holds several jobs' rows) ("by
   2:00 PM" for a row whose clock was ahead when it was told and its words do
   not already say, a day that is not today named; else when it was told, its
   day named only when it is not the day of the row's heading). The dot is the only colour but for a
@@ -4262,8 +4263,16 @@ What milestone 47 added (approved pages `phone-life.html` and
   guest links, the projects plan's milestone 7) is the desktop's alone for
   now.
 - **Start Thread** opens a form sheet, "New Thread": the item as a chip
-  (28 pt, radius 8, the fill, the kind's glyph and its label) above his
-  words, Cancel and Start. Nothing runs until Start; the thread opens.
+  (28 pt, radius 8, the fill, the kind's glyph and its label) over the
+  name of the job it starts in, then his words, Cancel and Start. Nothing
+  runs until Start; the thread opens. The job may be on any computer he
+  has: the thread starts there (`LifeReach.seats`). Under the field,
+  "Threads about this": the threads LifeOS holds for the item, the
+  open ones first, then the newest, each opening on a press; a deleted
+  one, and one on a computer not paired here, is left out, and with none
+  the section is not there.
+  Messages, a conversation, a person and a meeting's page open the same
+  sheet.
 - **Item | Chat**: a Work thread with an open item is two segments, the
   item's name (cut to fit) and Chat. Under the bar one row holds the
   item's More (Share… for a document or sheet, Close); with
@@ -4671,8 +4680,9 @@ own row says one row down (`TodayModel.workListLine`), and where the tab opens a
 - **The row** is the house row, bare, under the kit's headings with no rules: the mark column holds the
   thing's kind in muted (a held act's kind, a chat bubble, the Outbox mark for a request), the failure mark for a
   held send whose reason is a fault, the ring for a task, else nothing; then the title and one line under it, the
-  trailing fact with its live line under it ("2:00 PM" over "in 25 min", "Leave 5:10 PM", "Now"), and the job's dot
-  beside the time only where more than one job has a row on the page (`TodayScreen.jobsMix`). The lead and the time
+  trailing fact with its live line under it ("2:00 PM" over "in 25 min", "Leave 5:10 PM", "Now"), and the job under
+  the time (`JobMark`: its dot, then its name) only where more than one job has a row on the page
+  (`TodayScreen.jobsMix`). The lead and the time
   sit on the title's first line in every shape (`FirstLineMark`); the title wraps beside the time and a reason
   under the title alone; at accessibility sizes the time goes under them. The fact is muted, the live line medium
   in `foreground`. Late is said in the destructive ink, as on the desktop (amber is for what needs him), and so is
@@ -4725,11 +4735,12 @@ Teams) as LifeOS holds it, the desktop's Messages view on the phone (docs/agents
   column (`number` for Slack, `gamecontroller` Discord, `message` iMessage, `person.3` Teams; no brand marks) in
   muted, led while unread by the 6 pt `foreground` dot (both on the name's first line), the name (medium while
   unread, regular at rest), the last words under it ("You:" for his own, a group's writer by first name) and the
-  time trailing on the name's line as a muted stamp, the job's dot before it (All Jobs only); at accessibility
-  sizes the time takes its own line. No count, no badge: unread is the weight and the dot. Rows are
+  time trailing on the name's line as a muted stamp, the job under it (`JobMark`, All Jobs only); at accessibility
+  sizes both take their own line. No count, no badge: unread is the weight and the dot. Rows are
   bare (`tcRow`), with no rule between them. A leading swipe marks it read or unread (LifeOS's own mark); a
   refusal keeps the mark and says so in the house toast with why ("Not marked read: …", `MessagesRules.markFailed`),
-  as More's Mark Unread in a conversation does.
+  as More's Mark Unread in a conversation does. New Thread is the trailing swipe; the context menu holds both. A pull
+  ends when the lists have answered.
   Empty: "No Messages". The foot reads the next page under a spinner; one that fails is "More conversations did not
   load" with Try Again, which asks each failed page again. The reads are LifeKit's live `chats:list`, one a sector, on the whole LifeOS session
   (`LifeReach`), else the picked job's; held only while the list is on screen.
@@ -4737,7 +4748,7 @@ Teams) as LifeOS holds it, the desktop's Messages view on the phone (docs/agents
   from a notice's conversation is the list). On the open Duo the list picks its first unread for an empty detail.
   The title is the conversation's name in the title recipe over its fact in the muted stamp ("Slack,
   CosmicGames"), at the bar's leading edge in a `topBarLeading` item up to `Layout.barTitleMax`; at
-  accessibility sizes the fact breaks at its comma. More holds Mark Unread and
+  accessibility sizes the fact breaks at its comma. More holds New Thread, Mark Unread and
   Open in <app>. The messages run oldest to newest and open at the foot; a run (one writer, under five minutes'
   gap) shows its writer and time once. A Slack reply shows what it answers in one muted line. Opening it marks
   it read when someone wrote since he last saw it. A failed first read is "Can’t Read This Conversation", LifeOS
@@ -4773,11 +4784,11 @@ People is a place of the Work tab, after Agenda in the Work list (docs/agents/wo
 
 - **The list** (Work/People/PeopleScreen.swift) sits in the sidebar on `WorkPlaceScreen` with the job filter and
   search. One row a person, each once across jobs, newest contact first, then by name, with no mark column: the
-  name at the text edge with the job's dot trailing on its line (All Jobs only), their first address under it.
+  name at the text edge with the job trailing on its line (`JobMark`, All Jobs only), their first address under it.
   LifeOS's directory has no role, so the row says none. Search keeps the
   people every typed word is in, by name or address. Empty: "No People".
-- **A person's page** (`Route.person`, PersonScreen.swift) in the detail: the name as the title, their addresses
-  and numbers as one line, their notes, then a section only for what has something, its heading in sentence case:
+- **A person's page** (`Route.person`, PersonScreen.swift) in the detail: the name as the title, a row an address and a number
+  (an address writes, a number calls, with a message button at its end; a long press adds Copy), their notes, then a section only for what has something, its heading in sentence case:
   Mail, Coming up, Asked for by them, Waiting on them, Shared with them, Past meetings, Answered: a plain list under the kit's headings, bare
   rows with no rules, an unread mail's subject medium. While the page is on its way its rows show as bones. A mail opens in the job's Mail on that thread,
   a meeting opens its page, a task its sheet, a form the job's forms. A shared item says what the link lets them
@@ -4805,7 +4816,9 @@ no event.
   in that line, with no Try Again that would only read the page.
 - **The verb** in the bar is the one where the meeting stands (`PrepRules.verb`, the desktop's `headVerb`):
   Prepare, Preparing (a spinner, which opens the thread), Add Notes, Follow Up, Following Up, or none. More holds
-  Open Thread, Prepare Again and Add Notes.
+  New Thread, Open Thread, Prepare Again and Add Notes.
+- **Join** is a row under the head while the event's place is a link and it is not over. A task opens its sheet, and
+  the follow-up draft its own Outbox item.
 - **The body**: before the meeting the brief leads (its bones while its thread writes), then Agreed, Last time,
   People, Tasks, Files and Links. After it the outcome leads: the summary, Notes, Decided, To Do, Open Questions,
   Mail (the follow-up draft, which waits in the Outbox), then the brief under "Brief" and the rest.
@@ -4815,7 +4828,8 @@ no event.
 - **To Do**: suggested tasks start unticked. Tick All, and "Add 3 Tasks" while any is ticked, sit at the section's
   foot. A task LifeOS did not take keeps why on its own row, said there alone; Try Again, in Tick All's place, files
   those again, and Add counts and files only tasks ticked since (`PrepTicks.toFile`). A first read that fails: "Can’t
-  Read This Meeting" with the host's words and Try Again, which puts the spinner in their place while it reads.
+  Read This Meeting" with the host's words and Try Again, which puts the bones in their place while it reads. A page
+  that lost its computer reads again when it is back.
 
 ### A clash
 
@@ -4887,9 +4901,9 @@ desktop's weekly review on the phone (docs/agents/work-review.md "The phone"). O
   source says its figure once, "about 15 min at the desk", with no total beside it), "Threads ran 2 hr", the week before where
   it says something, and Money's line ("Money $2,400.00 in, $312.50 out"). The footer says once that calendar
   time is measured and desk time an estimate.
-- **Shipped**: each job's rows (the thing's own title, what it was: "Sent to Dana Lee", the job's dot at the
-  trailing edge), five a job, then "3 more". A row opens its task, mail or held item.
-- **Slipped**: each job's open rows (title, the detail the desktop says, the job's dot at the trailing edge, the
+- **Shipped**: each job's rows (the thing's own title, what it was: "Sent to Dana Lee", the job at the
+  trailing edge, `JobMark`), five a job, then "3 more". A row opens its task, mail or held item.
+- **Slipped**: each job's open rows (title, the detail the desktop says, the job at the trailing edge, the
   settle spinner in its place while a press works), tasks due before the week behind "12
   older", rows a kept week saw dealt with since behind their own fold, muted and with no presses. The three
   presses are the desktop's, named for the kind (Done, Nudge, Open, Follow up; Next week; Drop, Stop waiting,
@@ -4912,8 +4926,8 @@ from that row, Today's Owed rows and a waiting receipt's tell (Work/Money/MoneyS
 - **To Confirm** leads while anything waits: the receipt glyph, who it is from (else the file's name), its day,
   its amount; "Reading" with a spinner while the host reads it, with no press. A press opens the accept sheet
   (`tcSheet(.editor)`): the picture, then Amount, Date, In or Out, Who, For and Category as read, his to change;
-  Accept stays off until an amount and a day are there. Discard is the trailing swipe and the context menu, with
-  Undo in the capsule.
+  Accept stays off until an amount and a day are there. Discard is the trailing swipe, the context menu and an
+  accessibility action, with Undo in the capsule.
 - **Owed to You** and **You Owe**: who (or what a cost to be paid back was for), the rest and how long it has been
   open under it, the amount trailing. Paid is the leading swipe, the context menu and an accessibility action; a
   row with money both ways has none (it is settled in the sheet on the desktop).
@@ -4924,12 +4938,13 @@ from that row, Today's Owed rows and a waiting receipt's tell (Work/Money/MoneyS
 - **States**: the span's state comes first (`MoneyPage.pageState`). A fault of the books is one red line at the top
   in the desktop's words; a job that never had money is one empty state, said only of a span that was read ("Can’t
   Read Money" for a first read, or a newly picked span, that failed); a read that failed keeps what showed with
-  Try Again (`PillButton`). A host's error is said in Work's words (`WorkErrorWords.readFailure`), never its raw text. A receipt's picture that does not come drops its slot; the fields stand alone.
+  Try Again (`PillButton`). A phone whose key may not read money says so, with no Try Again. A computer that comes
+  back is read again. A host's error is said in Work's words (`WorkErrorWords.readFailure`), never its raw text. A receipt's picture that does not come drops its slot; the fields stand alone.
 
 ### A job's small places
 
 A job's page holds the small places below the views (M5b): Plays and Routines after Files, then Forms. Each is one
-plain list of bare house rows (the name at the title step, one meta line, one muted trailing stamp), its first read a spinner,
+plain list of bare house rows (the name at the title step, one meta line, one muted trailing stamp), its first read bones (`PageBones`),
 empty its `EmptyState`, a failed read with Try Again; pull reads again. Its presses are the system's
 swipes, context menu and accessibility actions; a press answers with a light impact and one toast line. None is a
 card. Connections and Computers sit in the Work list's foot: Connections while a row does not work, an end is
@@ -4943,7 +4958,8 @@ near, or a health or ending-soon check failed (its Try Again is inside; a comput
 - **Routines**: a tap unfolds the last five runs under the routine (the system's disclosure): a check, a spinner
   while it works, the destructive dot and the cause in its ink when it failed; the outcome and when it fired. A run
   that started a thread opens it; runs that did not load are the failed-read row with Try Again, which reads that
-  routine's runs again, above the runs it last read. Run Now is the leading swipe and the context menu; Pause and Resume stay trailing.
+  routine's runs again, above the runs it last read. Run Now is the leading swipe, Pause and
+  Resume the trailing one; the context menu holds both.
 - **Forms**: TempCode's forms, then Microsoft's, each section headed only when both are there ("TempCode",
   "Microsoft"). The stamp is how it stands ("Open", "Closed, 3 responses", "3 responses, 2 new"). Close is the
   trailing swipe on a form that takes answers; Reopen on a closed one, only for a key that may, after the owner's
@@ -5827,8 +5843,9 @@ The same rules hold for every mark column, a thread's or not:
   `foreground` beside its red ring, and an action line's trailing error
   count.
 - A job's sector dot is identity, not state: it never sits in a mark
-  column or on a glyph's corner. It sits beside the job's name, or trails
-  beside the time, and only where jobs mix on the page. The one exception
+  column or on a glyph's corner. It never stands alone for a job in a list:
+  `JobMark` draws it beside the job's name, trailing under the time, and
+  only where jobs mix on the page. The one exception
   is a job's own row (the Work list's Jobs, Home), where the dot is the
   job's mark, as a repository's icon is a workspace's.
 
