@@ -151,12 +151,12 @@ final class KeysTests: XCTestCase {
         app.terminate()
     }
 
-    /// ↑ ↓ Return in the Inbox, Search and the panel: the mark moves, Return opens, nothing slides.
+    /// ↑ ↓ Return in GitHub's list, Search and the panel: the mark moves, Return opens, nothing slides.
     @MainActor
     func testListKeys() {
         guard wants("lists") else { return }
         XCUIDevice.shared.orientation = .landscapeLeft
-        var app = launch(["TC_TEST_ROUTE": "inbox"])
+        var app = launch(["TC_TEST_ROUTE": "inbox", "TC_TEST_OPEN": "github"])
         note("inbox start \(says(app))")
         for (k, name) in [(XCUIKeyboardKey.downArrow.rawValue, "down"), (XCUIKeyboardKey.downArrow.rawValue, "down-2"),
                           (XCUIKeyboardKey.upArrow.rawValue, "up"), (XCUIKeyboardKey.return.rawValue, "return")] {
