@@ -172,7 +172,7 @@ extension EnvironmentClient {
     }
 
     /// What a failed read says. The link's own state comes first: a read cut by a computer going to sleep says that.
-    func problem(_ error: any Error) -> HostFileProblem {
+    public func problem(_ error: any Error) -> HostFileProblem {
         if let known = error as? HostFileProblem { return known }
         if case .decoding? = error as? TransportError { return .needsNewest(environment.name) }
         guard case .server(_, let message)? = error as? TransportError else {
