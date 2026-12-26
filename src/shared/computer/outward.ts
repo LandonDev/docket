@@ -1321,8 +1321,11 @@ function nearOf(screen: Screen, index: number): HeldNear {
   return { ...near, count: apart ? 1 : here.length }
 }
 
-/** Whether something in the words round a control was read cut: a name, or a value. */
-export const cutBeside = (screen: Screen, index: number): boolean => around(screen, index).scope.some(isCut)
+/** Why the confirm of a question at `index` cannot be bound to the screen as read, so he presses it himself; null when it can. */
+export function unbound(screen: Screen, index: number, targets: readonly HeldTarget[] | null): string | null {
+  if (targets && (cutFields(screen, targets).length || (targets.some((t) => t.near) && around(screen, index).scope.some(isCut)))) return 'is too long to be read whole'
+  return !targets || targets.some((t) => t.near && t.near.count !== 1) ? 'could not be told from what stands beside it' : null
+}
 
 const saysSame = (screen: Screen, index: number, near: Pick<HeldNear, 'in' | 'mark'>): boolean => {
   const now = around(screen, index)

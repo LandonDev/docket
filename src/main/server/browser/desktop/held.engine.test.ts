@@ -235,6 +235,17 @@ d("a job's thread at a page of the pane", () => {
     expect(await posted()).toEqual(['/removed-Lee', '/removed-Sam'])
   }, 60_000)
 
+  it('a question too long to be read whole is left open for him to press, and his item says so; nothing else is held', async () => {
+    const page = await open('/people')
+    await act({ do: 'click', ref: ref(page, /button "Lengthen"/) })
+    await act({ do: 'click', ref: ref(page, /button "Remove"/) })
+    const out = await held[0]!.carryOut()
+    expect(out).toMatchObject({ isError: false, left: 'The question it opened is too long to be read whole. Press it yourself in the window.' })
+    expect(out.body).toContain('The question it opened was left open, its button "Remove" unpressed: it is too long to be read whole. The owner is told to press it in the window.')
+    expect(held).toHaveLength(1)
+    expect(await posted()).toEqual([])
+  }, 60_000)
+
   it('runs an upload at once, with nothing held; one that posts as it is chosen waits, bound to what the file held', async () => {
     const page = await open('/upload')
     const file = join(root, 'cv.txt')

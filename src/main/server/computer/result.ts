@@ -43,6 +43,15 @@ export interface ComputerToolOutcome {
   left?: string
 }
 
+/** A question a press opened that was left open for him to press: why, for its thread and for his own item in the Outbox. */
+export const leftOpen = (said: string, why: string): ComputerToolOutcome => ({
+  steps: [`The question it opened was left open, its ${said} unpressed: it ${why}. The owner is told to press it in the window.`],
+  shots: [],
+  body: '',
+  isError: false,
+  left: `The question it opened ${why}. Press it yourself in the window.`
+})
+
 export interface StepsResult {
   steps: StepResult[]
   observation?: Observation
