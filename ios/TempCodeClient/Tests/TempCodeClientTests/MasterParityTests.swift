@@ -60,7 +60,7 @@ private func rows(_ briefs: MasterBrief...) -> [MastersPage.PageRow] {
     }
 
     @Test("no finish stands beside a failure or a thread that blocks the batch") func finish() {
-        let eta = Eta(at: now + 60 * minute, low: now, high: now + 90 * minute, asOf: now, basis: .unknown("test"))
+        let eta = Eta(at: now + 60 * minute, low: now, high: now + 90 * minute, asOf: now, basis: EtaBasis(from: .measured, samples: 12))
         #expect(rows(brief(threads: [out("a", "running")], eta: eta)).first?.eta == eta)
         #expect(rows(brief(threads: [out("a", "running")], failure: .init(summary: "Usage cap", cap: true), eta: eta)).first?.eta == nil)
         #expect(rows(brief(threads: [out("a", "paused")], eta: eta, blocked: .init(id: "a", title: "Thread a", why: "failed"))).first?.eta == nil)
