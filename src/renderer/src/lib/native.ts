@@ -572,6 +572,11 @@ export function windowSlot(): string {
   return api().win.slot;
 }
 
+/** What this page says of itself with each pulse to main's window watch (src/main/windowRescue.ts). A browser has no such watch. */
+export function pulseWords(say: () => string): void {
+  if (typeof window !== "undefined") window.api?.win?.pulseWords?.(say);
+}
+
 /** Tell main this window's snapshot is on disk (after `persist_requested`). */
 export function windowPersisted(): void {
   api().win.persisted();

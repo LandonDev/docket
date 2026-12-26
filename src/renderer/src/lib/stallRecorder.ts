@@ -19,6 +19,7 @@ import { onPerfMark } from "./perfMarks";
 import { registry } from "./connection";
 import { frameRing } from "./connection/frameRing";
 import { FIRST_PAINT_HIST_MS, firstPaintHistogram } from "./firstPaint";
+import { pulseWords } from "./native";
 import { sessionStore } from "./tcserver/store";
 import { workspaceTabsStore } from "../stores/workspace";
 
@@ -159,7 +160,7 @@ export function installStallRecorder(): () => void {
     if (SWITCH_MARKS.has(name)) recorder.switched(name, id);
   });
   // Main's window watch asks this with each pulse (src/main/windowRescue.ts): a page that then stops answering has said where it was.
-  if (typeof window !== "undefined") window.api?.win?.pulseWords?.(() => recorder.words());
+  pulseWords(() => recorder.words());
   // How each link came through a wake (connection/wake.ts), told over this machine's own link.
   const offWake = registry.onWakeLine(report);
   const timer = setInterval(() => recorder.tick(), 1000);
