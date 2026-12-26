@@ -745,6 +745,17 @@ struct MasterView: View, Equatable {
         }
     }
 
+    /// One computer's part of Pause all or Resume all: what did not go there, each with why.
+    private static func switched(_ action: Methods.SessionBatch.Params.Action, _ rows: [MasterBoard.Row], on there: EnvironmentClient) async -> [(title: String, error: String)] {
+        do {
+            let result = try await there.sessionBatch(action, ids: rows.map(\.sessionId))
+            return result.failed.map { one in (rows.first { $0.sessionId == one.sessionId }?.title ?? "A thread", one.error) }
+        } catch {
+            let words = ActionError.wrap(error).message
+            return rows.map { ($0.title, words) }
+        }
+    }
+
     /// Pause all or Resume all: `session.batch` over the qualifying rows on each one's own host, together, never the
     /// master's own pause (that would pause its turn too). One alert says what did not go, whichever host said it.
     private func switchRows(_ action: Methods.SessionBatch.Params.Action, _ rows: [MasterBoard.Row]) {
@@ -758,15 +769,8 @@ struct MasterView: View, Equatable {
             var failed: [(title: String, error: String)] = []
             await withTaskGroup(of: [(title: String, error: String)].self) { group in
                 for host in hosts {
-                    group.addTask { @MainActor in
-                        do {
-                            let result = try await host.client.sessionBatch(action, ids: host.rows.map(\.sessionId))
-                            return result.failed.map { one in (host.rows.first { $0.sessionId == one.sessionId }?.title ?? "A thread", one.error) }
-                        } catch {
-                            let words = ActionError.wrap(error).message
-                            return host.rows.map { ($0.title, words) }
-                        }
-                    }
+                    let (there, rows) = (host.client, host.rows)
+                    group.addTask { await Self.switched(action, rows, on: there) }
                 }
                 for await one in group { failed += one }
             }
