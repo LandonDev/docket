@@ -68,7 +68,7 @@ struct HomeView: View {
                                 .launchRow(entry, registry: model.registry)
                         }
                         // A host whose only workspaces are Work's lists nothing here and is not empty.
-                        if home.entries.isEmpty && home.work.isEmpty {
+                        if workspaces.isEmpty && home.work.isEmpty {
                             ForEach(home.hosts.filter(\.nothing)) { host in
                                 NothingRow(host: host)
                             }
@@ -313,6 +313,8 @@ struct WorkspaceEntryRow: View {
             .contextMenu {
                 if let lead {
                     Button("New Thread", icon: .squareAndPencil) { presenter.compose(lead.client, lead.workspace, nil) }
+                } else if entry.id == HomeSections.chatsKey || entry.id == HomeSections.workChatsKey {
+                    Button("New Thread", icon: .squareAndPencil) { presenter.start(in: entry.id) }
                 }
             }
             .accessibilityElement(children: .combine)

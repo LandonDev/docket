@@ -192,7 +192,8 @@
   `ProjectDraftStore`, one draft per link key or `loose:<workspace>`, 64
   keys for 30 days in UserDefaults `project.drafts.v1` written after 500 ms
   of quiet (`flush` when the draft leaves the screen or the app the
-  foreground), photos in memory; the first send waits for the host's
+  foreground), photos in memory, Chats and Work Chats one each under their own
+  keys, sent with `workspaceId: null` to the computer `ChatSeat` answers; the first send waits for the host's
   catalog (`DraftSend.canSend`; a host switch reloads it, `CatalogLoad`) and
   is `session.create { firstMessage }`, or create, upload, send and
   `session.archive` on a failed send, `sendDraft`, carrying the model and
@@ -208,12 +209,13 @@
   lands); the box empties at the click (`ProjectDraftStore.take`: what was
   sent rides the chip, what is typed meanwhile is the next draft) and only a
   failed create gives the sent text, name and photos back (`restore`); it
-  opens the thread in the shell; every New thread focuses the draft,
-  `NewThreadPresenter.compose`); `key` is the strip scope's
+  opens the thread in the shell; every New thread focuses the draft through
+  one call, `NewThreadPresenter.start(in:type:)`, a scope's key in); `key` is the strip scope's
   key (a project's `ProjectPairs.key`, `loose:…` for a workspace's loose
   chats), `thread` the chip id `<env>:<sid>`. `ShellPaths.place` puts every
   root of a project or of a workspace's loose chats in its shell, a
-  subagent pushed over its root's, a chat outside every workspace bare;
+  subagent pushed over its root's, a chat outside every workspace in Chats'
+  (Work Chats') own, `chats` and `work-chats`;
   `ShellPaths.land` (a card's tap, `ShellNavigator.openProject`) picks
   `ProjectLanding`'s active thread, else the last one on screen there
   (`ShellLandingStore`, `shell.landing.v1`, per scope key), else the draft,
@@ -1523,8 +1525,9 @@ threads (a run by hand on the box).
   menu; `OutboxModel.heldOf` reads the host's "Held as item N: …" answer
   off a tool row (Thread/ActionGroup.swift hangs `HeldInline` under it);
   `WorkHost.results(sessionId:)` and `resultsRev` (the `work.outbox.result`
-  push) feed a thread's Results sheet; `createWorkspace` and `newWorkChat`
-  back the band's + and Work Chats' compose. `workspace.create` relays on
+  push) feed a thread's Results sheet; `createWorkspace`
+  backs the band's +. Work Chats' New Thread is the draft every list has
+  (`ThreadDraft.outside`). `workspace.create` relays on
   the link.
 - **House rules and guest links** (milestones 39 and 31's wire): the
   `work.rules` and `work.guests` pushes are in `RemotePushSchema`;

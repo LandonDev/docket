@@ -260,7 +260,7 @@ final class ShellNavigator {
     /// A sidebar route pushes; a detail route replaces the detail's root and
     /// clears what was pushed over the old one. A thread of a project (or of
     /// a workspace's loose chats) opens in its shell, a subagent pushed over
-    /// its root's; a chat outside every workspace opens bare.
+    /// its root's; a chat outside every workspace opens in Chats' (Work Chats').
     func open(_ route: Route) {
         switch ShellPaths.column(of: route) {
         case .sidebar:
