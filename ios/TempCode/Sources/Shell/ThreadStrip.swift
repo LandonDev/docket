@@ -54,7 +54,7 @@ struct ThreadStripView: View {
                         chipRow(strip.live, onShelf: false, scopeKey: summary.key)
                             .padding(.trailing, Layout.textEdge / 2)
                     }
-                    newThread(words: strip.leadsWithNewThread, lead: summary.lead)
+                    newThread(words: strip.leadsWithNewThread, scopeKey: summary.key)
                     // Split, the shelf is its own row, so the menu holds the archive alone; it stays, or the
                     // project's archived threads would have no way in on the open Duo.
                     let prototypes = prototypesRoute(summary.lead, registry: registry)
@@ -76,7 +76,7 @@ struct ThreadStripView: View {
             // The drawn order is the order kept; the outside chip never is.
             .onChange(of: model.saveIds, initial: true) { ThreadStripStore.shared.save(summary.key, model: model) }
             // The iPad's Next, Previous and Thread 1 to 8 move through these chips as a tap does (Desk/DeskCommands.swift).
-            .deskStripKeys(stripKeys(model, scopeKey: summary.key, lead: summary.lead))
+            .deskStripKeys(stripKeys(model, scopeKey: summary.key))
         }
     }
 
@@ -134,44 +134,33 @@ struct ThreadStripView: View {
 
     /// New Thread after the live row, outside its scroll: the glyph, or the
     /// words while the row holds no chip.
-    @ViewBuilder
-    private func newThread(words: Bool, lead: StripScope.Lead?) -> some View {
-        if let lead, let client = model.registry.client(lead.environmentId),
-           let workspace = client.workspaces.first(where: { $0.id == lead.workspaceId }) {
-            let project = lead.projectId.flatMap { id in client.projects.first { $0.id == id } }
-            Button { presenter.compose(client, workspace, project) } label: {
-                if words {
-                    Label("New Thread", icon: .squareAndPencil)
-                        .labelStyle(.titleAndIcon)
-                        .transcriptType(TranscriptType.line, weight: .medium)
-                        .padding(.horizontal, StripMetrics.chipPadding)
-                } else {
-                    Glyph(.squareAndPencil, size: .small)
-                        .frame(width: TranscriptMetrics.hitArea)
-                        .accessibilityLabel("New Thread")
-                }
+    private func newThread(words: Bool, scopeKey: String) -> some View {
+        Button { presenter.start(in: scopeKey) } label: {
+            if words {
+                Label("New Thread", icon: .squareAndPencil)
+                    .labelStyle(.titleAndIcon)
+                    .transcriptType(TranscriptType.line, weight: .medium)
+                    .padding(.horizontal, StripMetrics.chipPadding)
+            } else {
+                Glyph(.squareAndPencil, size: .small)
+                    .frame(width: TranscriptMetrics.hitArea)
+                    .accessibilityLabel("New Thread")
             }
-            .frame(minHeight: TranscriptMetrics.hitArea)
-            .contentShape(Rectangle())
-            .buttonStyle(.pressableControl)
-            .foregroundStyle(.secondary)
-            // In words it leads the row where the first chip would sit.
-            .padding(.leading, words ? Layout.textEdge / 2 : 0)
-            .frame(maxWidth: words ? .infinity : nil, alignment: .leading)
         }
+        .frame(minHeight: TranscriptMetrics.hitArea)
+        .contentShape(Rectangle())
+        .buttonStyle(.pressableControl)
+        .foregroundStyle(.secondary)
+        // In words it leads the row where the first chip would sit.
+        .padding(.leading, words ? Layout.textEdge / 2 : 0)
+        .frame(maxWidth: words ? .infinity : nil, alignment: .leading)
     }
 
     /// The strip as the keys walk it: its chips in the drawn order, live then shelf, a send in flight left out; its own
     /// New Thread for ⌘N.
-    private func stripKeys(_ model: StripModel, scopeKey: String, lead: StripScope.Lead?) -> StripKeys {
+    private func stripKeys(_ model: StripModel, scopeKey: String) -> StripKeys {
         let chips = (model.live + model.shelf).filter { !$0.sending }
-        let compose: (() -> Void)? = lead.flatMap { lead in
-            guard let client = self.model.registry.client(lead.environmentId),
-                  let workspace = client.workspaces.first(where: { $0.id == lead.workspaceId }) else { return nil }
-            let project = lead.projectId.flatMap { id in client.projects.first { $0.id == id } }
-            return { presenter.compose(client, workspace, project) }
-        }
-        return StripKeys(ids: chips.map(\.id), selected: chips.first(where: \.selected)?.id, open: { navigator.open(.project(key: scopeKey, thread: $0)) }, newThread: compose)
+        return StripKeys(ids: chips.map(\.id), selected: chips.first(where: \.selected)?.id, open: { navigator.open(.project(key: scopeKey, thread: $0)) }, newThread: { presenter.start(in: scopeKey) })
     }
 
     private func open(_ chip: StripChip, scopeKey: String) {

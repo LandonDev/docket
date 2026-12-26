@@ -256,8 +256,18 @@ public struct ThreadDraft: Sendable, Hashable {
     public var firstMessage: String?
     /// Born a master (a chat draft's Master pick; operate, like any create).
     public var master: Bool?
+    /// In no workspace, said outright (`session.create { workspaceId: null }`): the host files it in Chats, never by
+    /// its folder, and runs it at the home folder. `workChats` makes it a Work Chat.
+    public var outside: Outside?
 
-    public init(threadType: ThreadType, provider: ProviderId, model: String, reasoning: Reasoning? = nil, projectId: String? = nil, workspaceId: String? = nil, cwd: String? = nil, permission: PermissionPolicy? = nil, planPath: String? = nil, goal: String? = nil, title: String? = nil, brief: String? = nil, masterId: String? = nil, after: String? = nil, startedBy: String? = nil, context1m: Bool? = nil, firstMessage: String? = nil, master: Bool? = nil) {
+    public enum Outside: Sendable, Hashable { case chats, workChats }
+
+    /// The job a thread in its repo was started from: a Work thread, stamped by the job's home (approve).
+    public var fromJob: WorkspaceRef?
+    /// He picked no model: the host's settings for new threads name the provider, the model and the effort.
+    public var hostPicks = false
+
+    public init(threadType: ThreadType, provider: ProviderId, model: String, reasoning: Reasoning? = nil, projectId: String? = nil, workspaceId: String? = nil, cwd: String? = nil, permission: PermissionPolicy? = nil, planPath: String? = nil, goal: String? = nil, title: String? = nil, brief: String? = nil, masterId: String? = nil, after: String? = nil, startedBy: String? = nil, context1m: Bool? = nil, firstMessage: String? = nil, master: Bool? = nil, outside: Outside? = nil) {
         self.threadType = threadType
         self.provider = provider
         self.model = model
@@ -276,6 +286,7 @@ public struct ThreadDraft: Sendable, Hashable {
         self.context1m = context1m
         self.firstMessage = firstMessage
         self.master = master
+        self.outside = outside
     }
 
     /// The desktop's `agentTypeFor`: an orchestration thread is run by an orchestrator.
@@ -286,19 +297,19 @@ public struct ThreadDraft: Sendable, Hashable {
     /// The capability the create needs: a full-access thread skips every
     /// prompt, so it takes `approve`; anything else, a master too, `operate`.
     public var needs: Capability {
-        permission == .auto ? .approve : .operate
+        permission == .auto || fromJob != nil ? .approve : .operate
     }
 
     public var params: Methods.SessionCreate.Params {
         .init(
-            provider: provider,
-            model: model,
-            reasoning: reasoning,
+            provider: hostPicks ? nil : provider,
+            model: hostPicks ? nil : model,
+            reasoning: hostPicks ? nil : reasoning,
             agentType: Self.agentType(for: threadType),
             cwd: cwd,
             title: title,
             projectId: projectId.map { .set($0) },
-            workspaceId: workspaceId.map { .set($0) },
+            workspaceId: outside != nil ? .clear : workspaceId.map { .set($0) },
             threadType: .set(threadType),
             planPath: planPath,
             permission: permission,
@@ -308,7 +319,9 @@ public struct ThreadDraft: Sendable, Hashable {
             masterId: masterId,
             after: after,
             master: master == true ? true : nil,
-            firstMessage: firstMessage
+            firstMessage: firstMessage,
+            scope: outside == .workChats || fromJob != nil ? .work : nil,
+            fromJob: fromJob.map { .init(host: $0.host, workspaceId: $0.workspaceId) }
         )
     }
 
@@ -369,7 +382,7 @@ public struct ThreadDraft: Sendable, Hashable {
     /// the sheet was opened prefilled (the Inbox's "Start a thread from an
     /// issue"): then `title` names the thread and `brief` is sent as its
     /// first message right after the create.
-    public static func thread(type: ThreadType, workspaceId: String, projectId: String?, provider: ProviderId, model: String, reasoning: Reasoning?, permission: PermissionPolicy?, title: String? = nil, brief: String? = nil) -> ThreadDraft {
+    public static func thread(type: ThreadType, workspaceId: String?, projectId: String?, provider: ProviderId, model: String, reasoning: Reasoning?, permission: PermissionPolicy?, title: String? = nil, brief: String? = nil) -> ThreadDraft {
         let title = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         let brief = brief?.trimmingCharacters(in: .whitespacesAndNewlines)
         return ThreadDraft(

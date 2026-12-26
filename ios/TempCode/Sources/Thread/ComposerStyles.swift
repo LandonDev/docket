@@ -125,6 +125,14 @@ final class CatalogChoice {
         settle()
     }
 
+    /// The host's settings for new threads, on a draft with no pick: shown, never sent as one.
+    func show(provider: ProviderId, model: String, reasoning: Reasoning?) {
+        key = ModelKey(provider: provider, model: model)
+        self.reasoning = reasoning
+        picked = false
+        settle()
+    }
+
     func pick(_ level: Reasoning) {
         reasoning = level
         picked = true

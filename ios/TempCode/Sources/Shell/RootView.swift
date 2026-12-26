@@ -68,7 +68,7 @@ struct RootView: View {
     }
     /// Project settings present from the root: a sheet on a menu item never shows.
     @State private var projectSettings = ProjectSettingsPresenter()
-    /// The new-thread sheet, opened from any screen of the Home stack.
+    /// New thread, from any screen.
     @State private var newThread = NewThreadPresenter()
 
     /// The rule reads the size classes alone (`ShellPose.of` takes a size it does not read), so the root keeps no size.
@@ -140,9 +140,6 @@ struct RootView: View {
         .modifier(VisibilityReporter(tab: tab))
         .modifier(ListedWatcher(navigators: navigators))
         .modifier(ShareOpenWatcher(work: work))
-        // The new-thread sheet the last run had up (return flow, thread 14); the cached shell is painted by `ready`.
-        .onChange(of: router.restoredSheet, initial: true) { restoreSheet() }
-        .onChange(of: model.ready) { restoreSheet() }
         .onChange(of: scenePhase) {
             // A Send waiting its five seconds is cancelled and its item put back: nothing goes while the app is away.
             // A request's Send too; a reply's goes back by MessagesPresses' own ear.
@@ -306,16 +303,17 @@ struct RootView: View {
                     return BesideLedger.shared.isOpen(navigator: navigator, environmentId: thread.environmentId, sessionId: thread.sessionId)
                 } }
             }
-            // New thread opens the project's shell with its draft focused: in the Work tab for a
-            // Work workspace, on Home for any other.
-            newThread.openDraft = { client, workspace, project, type in
-                let environmentId = client.environment.id
-                let key = project.map { ProjectPairs.key(environmentId, $0) }
-                    ?? ThreadStrip.scope(workspace: environmentId, workspaceId: workspace.id, hosts: HomeRows.inputs(registry.ordered, current: true))?.key
-                guard let key else { return }
-                ProjectDraftStore.shared.focus(key, type: type)
-                show(workspace.kind == .work ? .work : .home).open(.project(key: key, thread: nil, seq: nil))
+            // New thread opens its scope's shell with the draft focused: in the Work tab for Work's, on Home for any other.
+            newThread.hosts = { HomeRows.inputs(registry.ordered, current: true) }
+            newThread.openShell = { scope in
+                let route = Route.project(key: scope, thread: nil, seq: nil)
+                show(ShellPaths.isWork(route, hosts: HomeRows.inputs(registry.ordered, current: true)) ? .work : .home).open(route)
             }
+            newThread.openDraft = { scope, type, filed in
+                ProjectDraftStore.shared.focus(scope, type: type, filed: filed)
+                newThread.show(scope)
+            }
+            newThread.shellOf = { tab, place in DraftWhere.shellKey(tab: tab, place: place, clients: registry.ordered) }
         }
         // The tab on screen writes the proofs' layout notes, and entering Work may open the day's first place.
         .onChange(of: tab, initial: true) {
@@ -335,9 +333,7 @@ struct RootView: View {
         .environment(projectSettings)
         // A thread's request for his press, over every tab: from the Outbox, its notice and the thread's card (Outbox 2).
         .modifier(OutboxRequestSheetHost())
-        .modifier(NewThreadSheetHost(presenter: newThread) { created, workspace in
-            show(workspace.kind == .work ? .work : .home).open(created)
-        })
+        .environment(newThread)
         // Capture over every tab: the Work list's and Today's plus, and the App Shortcuts (Work/Capture).
         // A thread his Save started opens in the Work tab.
         .modifier(CaptureSheetHost { environmentId, sessionId in
@@ -459,14 +455,6 @@ struct RootView: View {
             UserDefaults.standard.set(WorkTab.day(Date()), forKey: WorkTab.dayKey)
             tab = .work
         }
-    }
-
-    /// The new-thread sheet the last run had up (return flow, thread 14).
-    private func restoreSheet() {
-        guard case .newThread(let environmentId, let workspaceId, let projectId)? = router.restoredSheet,
-              let client = model.registry.client(environmentId), let workspace = client.workspaces.first(where: { $0.id == workspaceId }) else { return }
-        router.restoredSheet = nil
-        newThread.compose(client, workspace, projectId.flatMap { id in client.projects.first { $0.id == id } })
     }
 
     /// How deep the selected tab is: the sidebar's routes, the detail's root and its stack
@@ -701,6 +689,14 @@ struct RootView: View {
                 client.work.canvas.warmTicket(pick)
                 home.open(.file(environmentId: environmentId, item: pick, sessionId: session.id))
             }
+        case "draft":
+            // New Thread in a place, as its plus starts one: `TC_TEST_THREAD=<job>/<place>` by their names on the list.
+            for _ in 0..<100 {
+                if let names = model.launchThread, let found = DraftWhere.named(names, clients: model.registry.ordered) { return newThread.start(tab: found.tab.id, place: found.place.id) }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        case "chats":
+            home.open(.workspace(key: HomeSections.chatsKey))
         case "work-chats":
             home.open(.workspace(key: HomeSections.workChatsKey))
         case "work-settings":
@@ -934,23 +930,3 @@ private struct DeskRootPublish: ViewModifier {
     }
 }
 
-/// The new-thread sheet over every tab, opened from any screen of a shell
-/// through `NewThreadPresenter`; a created thread opens in its workspace's tab.
-private struct NewThreadSheetHost: ViewModifier {
-    @Bindable var presenter: NewThreadPresenter
-    let open: (Route, WorkspaceMeta) -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .environment(presenter)
-            .sheet(item: $presenter.target) { target in
-                NewThreadSheet(client: target.client, workspace: target.workspace, project: target.project) { created in
-                    open(Route.thread(environmentId: target.client.environment.id, sessionId: created.id, seq: nil), target.workspace)
-                }
-            }
-            // Return flow (thread 14): the sheet survives a kill; HomeView reopens it.
-            .onChange(of: presenter.target?.id) {
-                NavigationMemory.rememberSheet(presenter.target.map { .newThread(environmentId: $0.client.environment.id, workspaceId: $0.workspace.id, projectId: $0.project?.id) })
-            }
-    }
-}

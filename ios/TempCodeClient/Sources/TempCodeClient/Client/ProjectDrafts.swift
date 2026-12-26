@@ -4,9 +4,10 @@ import TempCodeContract
 
 /// One remembered draft per project, the desktop's lib/projectDrafts.ts:
 /// what the person was writing in a project before its thread existed.
-/// Nothing reaches the host until the first send. Keyed by the project's
-/// link key (`ProjectPairs.key`, so linked copies share it) or
-/// `loose:<workspace key>` for a workspace's chats.
+/// Nothing reaches the host until the first send. Keyed by the shell's scope
+/// key (`StripScope.key`): the project's link key (`ProjectPairs.key`, so
+/// linked copies share it), `loose:<workspace key>` for a workspace's chats,
+/// or Chats' and Work Chats' own (`HomeSections.chatsKey`, `workChatsKey`).
 public struct ProjectDraft: Codable, Sendable, Hashable {
     public var text: String
     public var threadType: ThreadType
@@ -21,8 +22,22 @@ public struct ProjectDraft: Codable, Sendable, Hashable {
     /// The name typed in the draft row ("Name this thread"), at most
     /// `titleMax` characters; the first send makes it the thread's title.
     public var title: String?
+    /// Where he filed it, when that is not the shell's own place (`DraftPlaces.standing`).
+    public var filed: Filed?
     /// When the draft last changed, ms.
     public var updatedAt: Int
+
+    /// A place by its keys: the row of the one list (`WorkspaceTab.id`), and the place in it (`DraftPlace.id`).
+    /// The row matters by itself: a repo in two jobs is the one's he filed it from.
+    public struct Filed: Codable, Sendable, Hashable {
+        public var tab: String
+        public var place: String
+
+        public init(tab: String, place: String) {
+            self.tab = tab
+            self.place = place
+        }
+    }
 
     /// The desktop's `DRAFT_TITLE_MAX`.
     public static let titleMax = 80
@@ -42,6 +57,14 @@ public struct ProjectDraft: Codable, Sendable, Hashable {
 
     /// The Master pick is a chat's alone.
     public var bornMaster: Bool { master && threadType == .chat }
+
+    /// Filed somewhere else: the computer he picked was that place's.
+    public func filing(_ filed: Filed?) -> ProjectDraft {
+        var moved = self
+        if moved.filed != filed { moved.environmentId = nil }
+        moved.filed = filed
+        return moved
+    }
 
     /// A name as the field keeps it: cut at `titleMax` characters, nil when empty.
     public static func cleanTitle(_ title: String) -> String? {
@@ -108,15 +131,33 @@ public struct ProjectDrafts: Codable, Sendable, Hashable {
     }
 
     /// New thread of a type: the draft takes the type and keeps its text.
-    /// A type other than chat drops the Master pick.
-    public mutating func focus(_ key: String, type: ThreadType?, now: Int) -> ProjectDraft {
+    /// A type other than chat drops the Master pick. `filed` is the place
+    /// whose plus was pressed; with none, a draft that holds words keeps the
+    /// place he gave it, and an empty one starts in the shell's own.
+    public mutating func focus(_ key: String, type: ThreadType?, filed: ProjectDraft.Filed? = nil, hasPhotos: Bool = false, now: Int) -> ProjectDraft {
         var draft = draft(key, now: now) ?? ProjectDraft()
+        let empty = draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !hasPhotos
+        if filed != nil || empty { draft = draft.filing(filed) }
         if let type {
             draft.threadType = type
             if type != .chat { draft.master = false }
         }
         set(key, draft, now: now)
         return draft
+    }
+
+    /// The draft moves whole to another shell's key. What was being written
+    /// there takes the place it left, so no words are lost and moving back
+    /// is the same step again.
+    public mutating func move(from: String, to: String, filed: ProjectDraft.Filed?, now: Int) {
+        guard from != to, let moved = draft(from, now: now) else { return }
+        let other = draft(to, now: now)
+        set(to, moved.filing(filed), now: now)
+        if let other, !other.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            set(from, other, now: now)
+        } else {
+            entries[from] = nil
+        }
     }
 
     /// The first send went out: the draft is done.
@@ -130,8 +171,13 @@ public struct ProjectDrafts: Codable, Sendable, Hashable {
     /// effort the picker shows. The picker is the one source of the model:
     /// the draft's saved pick only seeds it, and after a host switch the
     /// picker settles on what that host runs, which is what goes out.
-    public static func threadDraft(_ draft: ProjectDraft, workspaceId: String, projectId: String?, provider: ProviderId, model: String, reasoning: Reasoning?) -> ThreadDraft {
+    /// `outside` is a draft of Chats or Work Chats: no workspace, said outright.
+    /// `hostPicks`: he picked no model, so the host's own settings for new threads name it.
+    public static func threadDraft(_ draft: ProjectDraft, workspaceId: String?, projectId: String?, outside: ThreadDraft.Outside? = nil, fromJob: WorkspaceRef? = nil, hostPicks: Bool = false, provider: ProviderId, model: String, reasoning: Reasoning?) -> ThreadDraft {
         var thread = ThreadDraft.thread(type: draft.threadType, workspaceId: workspaceId, projectId: projectId, provider: provider, model: model, reasoning: reasoning, permission: draft.permission, title: draft.title)
+        thread.outside = outside
+        thread.fromJob = fromJob
+        thread.hostPicks = hostPicks
         thread.master = draft.bornMaster ? true : nil
         return thread
     }
@@ -139,9 +185,31 @@ public struct ProjectDrafts: Codable, Sendable, Hashable {
     /// What `project.ensureLinked` needs from the caller's copy, the
     /// desktop's `ensureLinkedArgs`; nil while the project or its workspace
     /// carries no link id yet (the linker has not run).
-    public static func ensureLinkedParams(project: ProjectMeta, workspace: WorkspaceMeta) -> Methods.ProjectEnsureLinked.Params? {
+    /// With `github` the computer may fetch the repo (`fetchArgs`).
+    public static func ensureLinkedParams(project: ProjectMeta, workspace: WorkspaceMeta, github: String? = nil) -> Methods.ProjectEnsureLinked.Params? {
         guard let projectLink = project.linkId, !projectLink.isEmpty, let workspaceLink = workspace.linkId, !workspaceLink.isEmpty else { return nil }
-        return .init(projectLinkId: projectLink, workspaceLinkId: workspaceLink, name: project.name, branch: project.branch, mode: project.mode, callerWorkspacePath: workspace.path, callerProjectCwd: project.cwd)
+        return .init(projectLinkId: projectLink, workspaceLinkId: workspaceLink, name: project.name, branch: project.branch, mode: project.mode, callerWorkspacePath: workspace.path, callerProjectCwd: project.cwd, workspaceGithubRepo: github, clone: github == nil ? nil : true)
+    }
+}
+
+/// The computer a chat outside every workspace starts on: his pick, else the
+/// first that can take it now. What a draft settled on stays while it is on
+/// screen, so a computer that comes up under his words moves nothing.
+public enum ChatSeat {
+    public struct Host: Sendable, Hashable {
+        public var id: String
+        /// Its link is up and its key may start a thread.
+        public var takes: Bool
+
+        public init(id: String, takes: Bool) {
+            self.id = id
+            self.takes = takes
+        }
+    }
+
+    public static func host(picked: String?, settled: String?, among hosts: [Host]) -> String? {
+        for id in [picked, settled] { if let id, hosts.contains(where: { $0.id == id }) { return id } }
+        return (hosts.first(where: \.takes) ?? hosts.first)?.id
     }
 }
 
@@ -194,8 +262,8 @@ public struct DraftPhoto: Sendable, Hashable {
 /// lands (`ThreadStrip.model`). `sessionId` arrives with the create's answer.
 public struct DraftSending: Sendable, Hashable {
     public var environmentId: String
-    /// The scope's lead workspace and project, for the stand-in meta.
-    public var workspaceId: String
+    /// The scope's lead workspace and project, for the stand-in meta; neither for Chats.
+    public var workspaceId: String?
     public var projectId: String?
     /// The draft's title, else the message's first line.
     public var title: String
@@ -206,7 +274,7 @@ public struct DraftSending: Sendable, Hashable {
     /// When the send began, ms.
     public var startedAt: Int
 
-    public init(environmentId: String, workspaceId: String, projectId: String?, title: String, threadType: ThreadType, provider: ProviderId, model: String, sessionId: String? = nil, startedAt: Int) {
+    public init(environmentId: String, workspaceId: String?, projectId: String?, title: String, threadType: ThreadType, provider: ProviderId, model: String, sessionId: String? = nil, startedAt: Int) {
         self.environmentId = environmentId
         self.workspaceId = workspaceId
         self.projectId = projectId
@@ -271,12 +339,26 @@ public final class ProjectDraftStore {
 
     /// New thread: the draft takes the type asked for, keeps its text, and its composer takes the keyboard.
     @discardableResult
-    public func focus(_ key: String, type: ThreadType?) -> ProjectDraft {
-        let draft = drafts.focus(key, type: type, now: Self.now())
+    public func focus(_ key: String, type: ThreadType?, filed: ProjectDraft.Filed? = nil) -> ProjectDraft {
+        let draft = drafts.focus(key, type: type, filed: filed, hasPhotos: photos[key]?.isEmpty == false, now: Self.now())
         save()
         focusRequest = key
         return draft
     }
+
+    /// The draft goes to another shell's key with its photos (`ProjectDrafts.move`), and its composer there takes the
+    /// keyboard over.
+    public func move(from: String, to: String, filed: ProjectDraft.Filed?) {
+        guard from != to else { return }
+        drafts.move(from: from, to: to, filed: filed, now: Self.now())
+        (photos[from], photos[to]) = (photos[to], photos[from])
+        save()
+        focusRequest = to
+        moved = to
+    }
+
+    /// The key a draft just moved to: its composer takes the keyboard at once, no push to wait for.
+    @ObservationIgnored public var moved: String?
 
     public func addPhoto(_ key: String, _ photo: DraftPhoto) { photos[key, default: []].append(photo) }
     public func removePhoto(_ key: String, at index: Int) {

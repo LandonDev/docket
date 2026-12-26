@@ -5310,6 +5310,106 @@ public enum Methods {
         public typealias Output = EnsureLinkedResult
     }
 
+    public enum ProjectCreate: ContractMethod {
+        public static let name = "project.create"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let workspaceId: String
+            public let name: String
+            public let mode: ProjectMode
+            public let branch: String?
+            public let baseRef: String?
+
+            public init(workspaceId: String, name: String, mode: ProjectMode, branch: String? = nil, baseRef: String? = nil) {
+                self.workspaceId = workspaceId
+                self.name = name
+                self.mode = mode
+                self.branch = branch
+                self.baseRef = baseRef
+            }
+        }
+
+        public typealias Output = ProjectMeta
+    }
+
+    public enum WorkProjectsOverview: ContractMethod {
+        public static let name = "work.projects.overview"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let workspaceIds: [String]?
+
+            public init(workspaceIds: [String]? = nil) {
+                self.workspaceIds = workspaceIds
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public struct Job: Codable, Hashable, Sendable {
+                public struct Project: Codable, Hashable, Sendable {
+                    public let id: String
+                    public let name: String
+                    public let targetDate: Int?
+                    public let mirrorId: String?
+
+                    public init(id: String, name: String, targetDate: Int?, mirrorId: String?) {
+                        self.id = id
+                        self.name = name
+                        self.targetDate = targetDate
+                        self.mirrorId = mirrorId
+                    }
+
+                    private enum CodingKeys: String, CodingKey {
+                        case id, name, targetDate, mirrorId
+                    }
+
+                    public func encode(to encoder: any Encoder) throws {
+                        var container = encoder.container(keyedBy: CodingKeys.self)
+                        try container.encode(id, forKey: .id)
+                        try container.encode(name, forKey: .name)
+                        try container.encode(targetDate, forKey: .targetDate)
+                        try container.encode(mirrorId, forKey: .mirrorId)
+                    }
+                }
+
+                public let workspaceId: String
+                public let projects: [Project]
+                public let down: String?
+
+                public init(workspaceId: String, projects: [Project], down: String? = nil) {
+                    self.workspaceId = workspaceId
+                    self.projects = projects
+                    self.down = down
+                }
+            }
+
+            public let jobs: [Job]
+
+            public init(jobs: [Job]) {
+                self.jobs = jobs
+            }
+        }
+    }
+
+    public enum WorkProjectOpen: ContractMethod {
+        public static let name = "work.project.open"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let workspaceId: String
+            public let lifeosProjectId: String
+            public let name: String?
+            public let forSettings: Bool?
+
+            public init(workspaceId: String, lifeosProjectId: String, name: String? = nil, forSettings: Bool? = nil) {
+                self.workspaceId = workspaceId
+                self.lifeosProjectId = lifeosProjectId
+                self.name = name
+                self.forSettings = forSettings
+            }
+        }
+
+        public typealias Output = ProjectMeta
+    }
+
     public enum RulesGet: ContractMethod {
         public static let name = "rules.get"
 
@@ -5504,6 +5604,28 @@ public enum Methods {
         }
 
         public typealias Output = WorkSettings
+    }
+
+    public enum WorkLinksList: ContractMethod {
+        public static let name = "work.links.list"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let refresh: Bool?
+            public let proposalId: String?
+
+            public init(refresh: Bool? = nil, proposalId: String? = nil) {
+                self.refresh = refresh
+                self.proposalId = proposalId
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let links: [WorkspaceLink]
+
+            public init(links: [WorkspaceLink]) {
+                self.links = links
+            }
+        }
     }
 
     public enum WorkOutboxList: ContractMethod {

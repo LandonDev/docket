@@ -186,12 +186,19 @@
   empty body and Shell/DraftComposer.swift: the A10 box as `ComposerBox`,
   the A11 row with the draft's own mode, and the draft row with the type,
   "Name this thread" (80 characters, `ProjectDraft.title`, sent as
-  `session.create { title }`), Master for a chat (operate) and the host of a
-  linked project with New copy through `project.ensureLinked`; the client's
+  `session.create { title }`) and Master for a chat (operate); over the box
+  Shell/DraftWhere.swift, where it files and the computer it runs on
+  (`DraftPlaces`, `DraftSeat`, `DraftDestination` in Client/DraftPlaces.swift,
+  pure; the calls in Client/DraftHost.swift). A repo's draft in a job sends
+  `scope: work` with `fromJob`, which asks approve of the key; a pick in the
+  same shell sets `ProjectDraft.filed`, one in another moves the draft to
+  that shell's key (`ProjectDrafts.move`). `NewThreadPresenter.start(tab:place:)`
+  starts one from a page's heading; the client's
   `ProjectDraftStore`, one draft per link key or `loose:<workspace>`, 64
   keys for 30 days in UserDefaults `project.drafts.v1` written after 500 ms
   of quiet (`flush` when the draft leaves the screen or the app the
-  foreground), photos in memory; the first send waits for the host's
+  foreground), photos in memory, Chats and Work Chats one each under their own
+  keys, sent with `workspaceId: null` to the computer `ChatSeat` answers; the first send waits for the host's
   catalog (`DraftSend.canSend`; a host switch reloads it, `CatalogLoad`) and
   is `session.create { firstMessage }`, or create, upload, send and
   `session.archive` on a failed send, `sendDraft`, carrying the model and
@@ -207,12 +214,13 @@
   lands); the box empties at the click (`ProjectDraftStore.take`: what was
   sent rides the chip, what is typed meanwhile is the next draft) and only a
   failed create gives the sent text, name and photos back (`restore`); it
-  opens the thread in the shell; every New thread focuses the draft,
-  `NewThreadPresenter.compose`); `key` is the strip scope's
+  opens the thread in the shell; every New thread focuses the draft through
+  one call, `NewThreadPresenter.start(in:type:)`, a scope's key in); `key` is the strip scope's
   key (a project's `ProjectPairs.key`, `loose:…` for a workspace's loose
   chats), `thread` the chip id `<env>:<sid>`. `ShellPaths.place` puts every
   root of a project or of a workspace's loose chats in its shell, a
-  subagent pushed over its root's, a chat outside every workspace bare;
+  subagent pushed over its root's, a chat outside every workspace in Chats'
+  (Work Chats') own, `chats` and `work-chats`;
   `ShellPaths.land` (a card's tap, `ShellNavigator.openProject`) picks
   `ProjectLanding`'s active thread, else the last one on screen there
   (`ShellLandingStore`, `shell.landing.v1`, per scope key), else the draft,
@@ -222,8 +230,7 @@
   `masters`/`batchHome`), pure over `HomeHostInput` values (ProjectCardTests
   holds the card); the app's `HomeRows` adapts the clients,
   Shell/ShellRows.swift holds the shared rows and `NewThreadPresenter` (New
-  thread focuses the project's draft; the new-thread sheet, kept for a
-  prefilled brief, presents from the root), and `HomeSlots`
+  thread focuses the place's draft), and `HomeSlots`
   (Shell/HomeSlots.swift) is where sibling features plug in (host notes,
   host and project menus, project settings, the plan chip and the menu's
   Project Plan row, the host's trailing mark). On the iPhone Duo (plan 1) Home and Search are each one
@@ -860,9 +867,8 @@
   threadTypes.ts: `startable`, the draft's `first` and `others`, `Pick`, a
   type with its pin, `addTypes(work:)`), read by the draft row's one type
   menu (Shell/DraftComposer.swift: Chat, Master, Prototype, then the
-  others; Master is a chat born pinned, `ProjectDraft.master`), the New
-  thread sheet and the add sheet (Shell/ThreadSheets.swift
-  `ThreadTypeRow(pick:)`, Thread/Master/AddThreadSheet.swift). No picker
+  others; Master is a chat born pinned, `ProjectDraft.master`) and the add
+  sheet (Shell/ThreadSheets.swift `ThreadTypeRow(type:)`, Thread/Master/AddThreadSheet.swift). No picker
   offers Orchestration: the plan's Start builds an implementation thread,
   and a milestone's second start is `ThreadDraft.MilestoneKind.build`
   ("Build milestone N", `ProjectPlan.buildBrief`, no `planPath`). An old
@@ -915,7 +921,7 @@
   kept by the fold) turns a card his message answered into one line
   (`answeredByMessage`). The phone's composer has no Ask switch and sends
   no `ask`.
-  DEBUG hooks: `TC_TEST_OPEN=select`, `TC_TEST_SHEET=new-thread`,
+  DEBUG hooks: `TC_TEST_OPEN=select`,
   `TC_TEST_ACTION=draft-type:<chat|master|prototype|planning|…>`. The test
   server seeds a second master, `ios-orders` "Run the billing batch" (two
   threads in a review, two stopped on Fable with Opus free, one on a Sol
@@ -1522,8 +1528,9 @@ threads (a run by hand on the box).
   menu; `OutboxModel.heldOf` reads the host's "Held as item N: …" answer
   off a tool row (Thread/ActionGroup.swift hangs `HeldInline` under it);
   `WorkHost.results(sessionId:)` and `resultsRev` (the `work.outbox.result`
-  push) feed a thread's Results sheet; `createWorkspace` and `newWorkChat`
-  back the band's + and Work Chats' compose. `workspace.create` relays on
+  push) feed a thread's Results sheet; `createWorkspace`
+  backs the band's +. Work Chats' New Thread is the draft every list has
+  (`ThreadDraft.outside`). `workspace.create` relays on
   the link.
 - **House rules and guest links** (milestones 39 and 31's wire): the
   `work.rules` and `work.guests` pushes are in `RemotePushSchema`;
@@ -2733,8 +2740,7 @@ and the iPad.
   NewMasterDialog cases in MasterSuccessorTests), `EnvironmentClient.successorPlan` and `.createSuccessor`
   (Actions.swift), the sheet Thread/Master/NewMasterSheet.swift, the row in Frame/ThreadToolbar.swift under the
   pin. The new thread opens as a notification tap does (`router.pending`), never pushed over the old master. The
-  desktop's dialog has no first-message field (its first line goes into a draft); the phone's sheet takes it, as
-  its New thread sheet does.
+  desktop's dialog has no first-message field (its first line goes into a draft); the phone's sheet takes it.
 - **Work: screen use and the batch Undo.** Work/Shell/ScreenUse.swift says what one open sends and to which host
   (docs/agents/work.md "Screen use"); WorkListView.swift and RootView.swift send it. Work/Outbox/ResultRules.swift
   reads a Result's word ("Undone", "Partly undone" where the summary holds ". Not undone: ", "Not undone" where `ref.went` is false) and `WorkHost.undo`

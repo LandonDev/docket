@@ -68,7 +68,7 @@ struct HomeView: View {
                                 .launchRow(entry, registry: model.registry)
                         }
                         // A host whose only workspaces are Work's lists nothing here and is not empty.
-                        if home.entries.isEmpty && home.work.isEmpty {
+                        if workspaces.isEmpty && home.work.isEmpty {
                             ForEach(home.hosts.filter(\.nothing)) { host in
                                 NothingRow(host: host)
                             }
@@ -223,10 +223,6 @@ struct HomeView: View {
             // New thread: the workspace's chat draft in its shell.
             launched = true
             presenter.compose(client, workspace, nil)
-        } else if TestHooks.sheet == "new-thread", !launched {
-            // The New thread sheet itself (a prefilled brief opens it): its list of what a thread can be.
-            launched = true
-            presenter.target = NewThreadTarget(client: client, workspace: workspace, project: nil)
         } else if let sheet = TestHooks.sheet, sheet.hasPrefix("fleet:"), let action = TestHooks.batchAction(String(sheet.dropFirst(6))), !launched {
             // The fleet confirm for the shot, host scope (thread iOS 20).
             launched = true
@@ -313,6 +309,8 @@ struct WorkspaceEntryRow: View {
             .contextMenu {
                 if let lead {
                     Button("New Thread", icon: .squareAndPencil) { presenter.compose(lead.client, lead.workspace, nil) }
+                } else if entry.id == HomeSections.chatsKey || entry.id == HomeSections.workChatsKey {
+                    Button("New Thread", icon: .squareAndPencil) { presenter.start(in: entry.id) }
                 }
             }
             .accessibilityElement(children: .combine)

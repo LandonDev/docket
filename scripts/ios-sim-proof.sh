@@ -20,7 +20,7 @@
 #           pairs with the admin key): Home with the Outbox row and the Work band, the Outbox,
 #           a held mail, its Edit sheet, the mail edited and sent from the phone (the undo
 #           capsule, then the list), a held notice opening its item, the held call opened in
-#           place in its thread, the thread's Results, New Workspace and New Work Chat sheets, a
+#           place in its thread, the thread's Results, New Workspace sheet and a new Work Chat, a
 #           grant made from the post's Send menu, Away cycled from the phone with its note and
 #           review, Settings → Work with the grant; Home and the Outbox once more in dark.
 #           Then milestone 47 (w21 on): the Work workspace's screen with Mail, Tasks, Agenda and
@@ -170,8 +170,8 @@
 #   orders  What lane P1 of the Docket Philosophy batch added to a master's board and the pickers, on the test
 #           server's second master ("Run the billing batch"): its board with the limit rows in the limits
 #           strip's words and their presses, the board while he selects (TC_TEST_OPEN=select), the add
-#           sheet, Home with the limits strip, a draft set to Master (TC_TEST_ACTION=draft-type:master), the
-#           New thread sheet (TC_TEST_SHEET=new-thread), and a set of questions with Take all recommended
+#           sheet, Home with the limits strip, a draft set to Master (TC_TEST_ACTION=draft-type:master),
+#           and a set of questions with Take all recommended
 #           under a card his message answered; light and dark, then the board and the questions at the
 #           accessibility size.
 #   masters The Masters page (docs/IOS-DESIGN.md "Masters") on its own seeds (TC_TEST_MASTERS_SEEDS, no relayed
@@ -183,7 +183,7 @@
 #           keyboard down (read key) and up (re-paired with the acting key,
 #           TC_TEST_OPEN=composer), a running, a paused, a queued and a stopped thread,
 #           Home, Search, Hosts, an implementation board, a master's board,
-#           the subagent list and the New thread sheet, light and dark, then
+#           the subagent list and a new thread's draft, light and dark, then
 #           the chat and Home at the accessibility size. The bottom dock's
 #           height lands in dock-*.json (tenths of a point).
 #   return  A thread's transcript always comes back at its bottom: the
@@ -1225,13 +1225,10 @@ orders_shots() {
   shot "orders-board-$mode" thread "Run the billing batch" board
   shot "orders-select-$mode" thread "Run the billing batch" board select
   shot "orders-add-thread-$mode" thread "Run the billing batch" board add-thread
-  # Before the Home shots: after the draft and New thread shots the questions launch came up under the New thread
-  # sheet (both themes, phone and pad), which neither shot alone reproduced.
   # Opened on the card his message answered (seq 3): its quiet line, his message, then the open card under it.
   TC_TARGET_SEQ=3 shot "orders-questions-$mode" thread "Pick the export options" chat
   shot "orders-home-$mode" home
   TC_SHEET=new TC_ACTION=draft-type:master shot "orders-draft-master-$mode" home
-  TC_SHEET=new-thread shot "orders-new-thread-$mode" home
 }
 orders_set() {
   for mode in light dark; do
@@ -2116,7 +2113,7 @@ work_m46() {
   shot w15-held-inline-light thread "Venue for the spring LAN" "" held
   TC_SHEET=results shot w16-results-light thread "Venue for the spring LAN"
   TC_SHEET=new-work shot w17-new-work-workspace-light home
-  TC_SHEET=new-work-chat shot w18-new-work-chat-light work-chats
+  TC_SHEET=new-thread-here shot w18-new-work-chat-light work-chats
   shot w20-house-rules-light house-rules
   TC_ACTION=outbox-grant-send launch_app outbox-item
   sleep 6; snap w19-grant-capsule-light
