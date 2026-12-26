@@ -108,6 +108,14 @@ public enum ComposerRow {
         return short(Double(count) / 1_000_000, "M")
     }
 
+    /// Compact runs as a turn, so only a thread with none in flight offers it (the desktop's `canCompact`).
+    public static func canCompact(_ status: SessionStatus?) -> Bool {
+        switch status {
+        case .idle?, .done?, .error?, .watching?: true
+        case .running?, .starting?, .waiting?, .paused?, .stopped?, .queued?, .unknown?, nil: false
+        }
+    }
+
     // MARK: who may use what
 
     /// What a control is for this key: a menu, a value it can only read, or
