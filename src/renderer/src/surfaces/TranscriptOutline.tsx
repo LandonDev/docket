@@ -1,6 +1,6 @@
 import { LoadEarlierButton } from "./transcript/LoadEarlier";
 import { keyHint } from "../lib/keys";
-import { memo, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "../components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { ChevronLeft, ChevronRight } from "../chrome/icons";
@@ -13,6 +13,15 @@ import { messageListChunk } from "./chunks";
 import type { ReaderStore } from "./transcriptOutlineModel";
 
 const List = messageListChunk.surface("TranscriptOutlineList");
+
+/** One function for good that calls the newest `fn` and gives back its answer. */
+function useNewest<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+  const newest = useRef(fn);
+  useLayoutEffect(() => {
+    newest.current = fn;
+  });
+  return useCallback((...args: A) => newest.current(...args), []);
+}
 
 /**
  * The transcript's left side: the person's own messages, one line each with
@@ -70,6 +79,27 @@ export const TranscriptOutline = memo(function TranscriptOutline({
     const list = document.getElementById(listId);
     if (folded && list?.contains(document.activeElement)) chevron.current?.focus();
   }, [folded, listId]);
+  // The transcript hands both handlers over new at every streamed word; the rows take ones that never change.
+  const jump = useNewest(onJump);
+  const loadEarlier = useNewest(() => onLoadEarlier?.());
+  const older = hasOlder && !!onLoadEarlier;
+  const head = useMemo(
+    () =>
+      older ? (
+        <LoadEarlierButton
+          variant="ghost"
+          size="sm"
+          // Its words on the rows' text edge: the busy label keeps the spinner's slot in its width, so its
+          // words sit at the start and the spinner, while it loads, follows them (never pushes them).
+          className="w-full justify-start font-normal text-muted-foreground [&_[data-slot=busy-label]>span]:flex-row-reverse [&_[data-slot=busy-label]>span]:justify-end"
+          onLoad={loadEarlier}
+          label="Earlier messages"
+          // The list's heading already says what: a failed read is "Couldn't load" with Retry, on the same edge.
+          failedLabel="Couldn't load"
+        />
+      ) : undefined,
+    [older, loadEarlier],
+  );
   const verb = folded ? "Show message list" : "Hide message list";
   return (
     // The box catches no pointer itself: folded, the room under the chevron
@@ -103,26 +133,12 @@ export const TranscriptOutline = memo(function TranscriptOutline({
           turns={turns}
           reader={reader}
           readerTurn={readerTurn}
-          onJump={onJump}
+          onJump={jump}
           now={now}
           locale={locale}
           folded={folded}
           enter={mounted === "by-unfold"}
-          head={
-            hasOlder && onLoadEarlier ? (
-              <LoadEarlierButton
-                variant="ghost"
-                size="sm"
-                // Its words on the rows' text edge: the busy label keeps the spinner's slot in its width, so its
-                // words sit at the start and the spinner, while it loads, follows them (never pushes them).
-                className="w-full justify-start font-normal text-muted-foreground [&_[data-slot=busy-label]>span]:flex-row-reverse [&_[data-slot=busy-label]>span]:justify-end"
-                onLoad={onLoadEarlier}
-                label="Earlier messages"
-                // The list's heading already says what: a failed read is "Couldn't load" with Retry, on the same edge.
-                failedLabel="Couldn't load"
-              />
-            ) : undefined
-          }
+          head={head}
         />
       ) : null}
     </div>

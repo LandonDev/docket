@@ -2,6 +2,7 @@ import { memo, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { JumpList, type JumpGroup, type JumpHow } from "../chrome/JumpList";
 import { cn } from "../lib/cn";
 import { clockTime } from "../lib/duration";
+import { sameData, useKept } from "../lib/keptValue";
 import type { Block } from "../lib/session";
 import { threadMentionsInText, useThreadTitles } from "../lib/threadMentions";
 import {
@@ -12,6 +13,9 @@ import {
   outlineEntries,
   type ReaderStore,
 } from "./transcriptOutlineModel";
+
+/** The rows, drawn again only when what they are given changes: a streamed word gives new `turns` with the same messages. */
+const Rows = memo(JumpList);
 
 const NO_STORE = (): (() => void) => () => {};
 
@@ -36,6 +40,7 @@ export const TranscriptOutlineList = memo(function TranscriptOutlineList({
   turns: Block[][];
   reader?: ReaderStore;
   readerTurn: number;
+  /** The same function and the same head at every word, or the rows draw again. */
   onJump: (blockId: string, how: JumpHow) => void;
   head?: ReactNode;
   now?: number;
@@ -44,7 +49,8 @@ export const TranscriptOutlineList = memo(function TranscriptOutlineList({
   /** Mounted by an unfold: the rows come in as they do after a fold. */
   enter: boolean;
 }) {
-  const entries = useMemo(() => outlineEntries(turns), [turns]);
+  const read = useMemo(() => outlineEntries(turns), [turns]);
+  const entries = useKept(read, sameData);
   const turn = useSyncExternalStore(
     reader?.subscribe ?? NO_STORE,
     reader ? reader.get : () => readerTurn,
@@ -78,7 +84,7 @@ export const TranscriptOutlineList = memo(function TranscriptOutlineList({
     [entries, now, locale, titles],
   );
   return (
-    <JumpList
+    <Rows
       id={id}
       label="Your messages"
       // Folding is an exit: the rows go out past the pane's left edge,

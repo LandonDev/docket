@@ -11,6 +11,17 @@ vi.mock("../lib/tcserver/store", () => ({
   },
 }));
 
+const drawn = vi.hoisted(() => ({ times: 0 }));
+vi.mock("../chrome/JumpList", async (real) => {
+  const { JumpList } = await real<typeof import("../chrome/JumpList")>();
+  return {
+    JumpList: (props: Parameters<typeof JumpList>[0]) => {
+      drawn.times++;
+      return JumpList(props);
+    },
+  };
+});
+
 import { MESSAGE_LIST_FOLDED_KEY, messageListFold } from "../lib/messageListFold";
 import { messageListChunk } from "./chunks";
 import { TranscriptOutline } from "./TranscriptOutline";
@@ -42,6 +53,9 @@ const oneDay = [
   turn(user("u2", "Try it with the panel closed", at(1, 14, 32))),
   turn(user("u3", "Ship it", at(1, 16, 8))),
 ];
+
+/** The day with its last answer one word further on: new turns, the same messages. */
+const word = (text: string) => [...oneDay.slice(0, 2), [oneDay[2][0], { ...oneDay[2][1], text }]];
 
 const base = { onJump: () => {}, now: NOW, locale: "en-US" };
 const rows = () => [...document.querySelectorAll<HTMLElement>("[data-jump-key]")];
@@ -106,6 +120,46 @@ describe("TranscriptOutline", () => {
       ["u3", "pointer"],
       ["u2", "key"],
     ]);
+  });
+
+  it("draws no row again as an answer streams, and still jumps with the newest handler", () => {
+    const old = vi.fn();
+    const onJump = vi.fn();
+    const { rerender } = render(<TranscriptOutline {...base} turns={oneDay} onJump={old} />);
+    const before = drawn.times;
+    rerender(<TranscriptOutline {...base} turns={word("ok so")} onJump={vi.fn()} />);
+    rerender(<TranscriptOutline {...base} turns={word("ok so far")} onJump={onJump} />);
+    expect(drawn.times).toBe(before);
+    fireEvent.click(rows()[2]);
+    expect([old.mock.calls, onJump.mock.calls]).toEqual([[], [["u3", "pointer"]]]);
+    rerender(<TranscriptOutline {...base} turns={[...oneDay, turn(user("u4", "One more", at(1, 17, 0)))]} onJump={onJump} />);
+    expect(rows()).toHaveLength(4);
+  });
+
+  it("draws no row again as an answer streams with older history there, and asks for it through the newest handler", async () => {
+    const at = (text: string, onLoadEarlier: () => Promise<unknown>) => (
+      <TranscriptOutline {...base} turns={word(text)} onJump={vi.fn()} hasOlder onLoadEarlier={onLoadEarlier} />
+    );
+    const stale = vi.fn(() => Promise.resolve());
+    const fails = vi.fn(() => Promise.reject(new Error("no answer")));
+    const works = vi.fn(() => Promise.resolve());
+    const { rerender } = render(at("ok", stale));
+    const before = drawn.times;
+    rerender(at("ok so", vi.fn(stale)));
+    rerender(at("ok so far", vi.fn(stale)));
+    rerender(at("ok so far so", fails));
+    expect(drawn.times).toBe(before);
+    const button = screen.getByRole("button", { name: "Earlier messages" });
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    rerender(at("ok so far so good", works));
+    expect(await screen.findByText("Couldn't load")).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Retry" })));
+    expect(screen.queryByText("Couldn't load")).toBeNull();
+    expect([stale, fails, works].map((fn) => fn.mock.calls.length)).toEqual([0, 1, 1]);
+    expect(drawn.times).toBe(before);
+    rerender(<TranscriptOutline {...base} turns={oneDay} onLoadEarlier={works} />);
+    expect(screen.queryByRole("button", { name: "Earlier messages" })).toBeNull();
   });
 
   it("offers Earlier messages only while older history remains", () => {
