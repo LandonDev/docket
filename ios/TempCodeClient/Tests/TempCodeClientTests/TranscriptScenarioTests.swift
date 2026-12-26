@@ -389,7 +389,7 @@ private func expectClean(_ scenario: TranscriptScenario) -> ScenarioReport {
     }
 
     @Test func `every check is built`() {
-        #expect(TranscriptScenario.Check.built == [.keys, .endRow, .follow, .reveal, .fade, .hold, .morph, .drain, .steer])
+        #expect(TranscriptScenario.Check.built == [.keys, .endRow, .follow, .reveal, .fade, .hold, .morph, .drain, .steer, .once])
     }
 }
 

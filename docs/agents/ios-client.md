@@ -155,10 +155,9 @@
   `EnvironmentClient` is what SwiftUI observes; it reconciles its session
   list with `session.changes` from the cursor the cache kept and lists
   whole on `reset`, with no cursor or on an older host (the return flow:
-  docs/IOS-DESIGN.md "Background"). A thread's transcript always opens and
-  returns at its bottom: no scroll memory, a snap with no motion when the app
-  goes to the background, and a cold launch's restored thread at the bottom
-  too (`TranscriptLanding` in the client package, `LaunchRestore` in
+  docs/IOS-DESIGN.md "Background"). A thread's transcript always opens at its
+  bottom, a cold launch's restored thread too, and the app coming back finds
+  the reader where they were (`TranscriptLanding` in the client package, `LaunchRestore` in
   Shell/Navigation.swift); only a route that names a row (a search hit, a
   notification) lands on it. Its README has the state
   table and the L3/L4 extension points. `ios/TempCode` is the read-only
@@ -2382,13 +2381,25 @@ most easily breaks:
   for a thread with nothing held. `shown: true` for the thread on screen
   (`visibleThread`), which a host that has the field serves on its
   interactive lane; it changes a lane, never a right.
+- **Each reply and message once.** A streamed block's pieces and the whole
+  row that ends it meet by message, kind and block number; a whole row that
+  names no block still streaming ends the oldest one that is (`ThreadFold.place`).
+  Claude's CLI sends every block as a message of its own, so hosts up to
+  1.0.574 gave each whole row number 0, and a reply after a thought stood
+  twice; the driver now gives it its stream's number (`openProse`). A sent
+  message meets its echo only in a row past the newest one held when it left
+  (`PendingTurn.after`), so the same words sent twice are two messages. A send
+  or a steer whose answer the link lost stands as sending until the thread's
+  next page says whether the host has it, 20 s at most (`landed`).
 - **The link-up.** On a new socket the thread on screen asks first, before
   the focus, the read marks, the shell's lists and the other kept threads
   (EnvironmentClient `handle(.opened)`); `resumeAll` joins that ask and
   resumes the rest four at a time.
 - **Holds.** Pushes that land while the ask is out are held and folded after
   the page, each seq once and in order, a row the page already holds
-  dropped; a `reset` throws the fold away first. An answer from a socket
+  dropped; a `reset` throws the fold away first, unless the reader is up in
+  the thread: then its rows join under the ones held, and `mend` fetches the
+  hole between (`readerPlace`). An answer from a socket
   that has since dropped folds nothing. A failed ask that subscribes (its
   answer lost, or its owner gone while it was out) is followed by
   `session.unsubscribe` when the socket is up, unless a newer resume owns

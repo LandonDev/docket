@@ -5876,13 +5876,11 @@ keyboard action. Every animated change has a static cue as well.
 - **Background.** Leaving: the socket closes after a 10 s grace (iOS usually
   freezes the process first, so the grace rarely runs). Coming back: the
   screen the person left is still there, painted from what the app already
-  held, and a thread's transcript is at its bottom, pinned there as if the
-  person had never scrolled up (the user's rule: leaving a thread and coming
-  back shows the newest rows). The transcript snaps there with no motion when
-  the app goes to the background (`TranscriptLanding.snapsToBottom`, on the
-  scene phase), before the system takes its snapshot, so neither the app
-  switcher nor the return shows the old position or a scroll; the cached
-  tail paints and the catch-up below fills it. Home, Search, the board, the
+  held, and a thread's transcript is where the reader left it: at its bottom
+  with the newest rows under them, or on the row they were reading, with
+  what came since below. The app coming and going writes no offset. A thread
+  closed and opened again lands on its newest row (`TranscriptLanding`).
+  Home, Search, the board, the
   plan page and the other lists keep their positions. Within the
   grace the live socket is probed and kept; past it the stale socket is
   replaced at once, never probed for five seconds. On the new session the
@@ -5894,7 +5892,11 @@ keyboard action. Every animated change has a static cue as well.
   only on `reset`, with no cursor, or on a host that predates the method).
   Every catch-up lands as a diff with no reload, no empty flash and no
   duplicate rows; a tail the host replaced whole (`reset`) is a fresh paint
-  with no motion even on screen. A change that lands where nobody is
+  with no motion even on screen. For a reader who is up in the thread that
+  tail joins under the rows they have and what lies between is fetched after
+  it (3,000 rows at most; past that they land on the newest row), since a
+  busy thread passes the host's replay of 128 rows within minutes
+  (`EnvironmentClient.readerPlace`). A change that lands where nobody is
   looking (another thread, Home while a thread is up, the shell while the
   app re-lists) is published with animations off, so nothing that was
   already true moves; rows that arrived while away get the enter motion
@@ -5949,6 +5951,14 @@ keyboard action. Every animated change has a static cue as well.
   the thread's state. The list anchors its bottom edge on size changes.
   Budget: no frame over 8 ms at 120 Hz on the 2,000-row chat while a turn
   streams.
+- **The replies proof** (`TC_PROOF_SET=replies`) leaves the app while a
+  reply streams and comes back after 5 s and after a minute with the link
+  dropped or the host gone, at the bottom and up reading; it also changes the
+  text size, puts the keyboard up and, on a Duo, folds and turns it. The app
+  notes what the list draws twenty times a second (`TC_TEST_DRAWN_ROWS`,
+  `Thread/DrawnRows.swift`), and scripts/lib/drawn_rows_check.py fails on a
+  row over the next, content past its cell, a cell left behind, a reply that
+  stands twice or a reader whose row moved.
 - **The transcript proof** (`TC_PROOF_SET=transcript`, `stream` and
   `scroll` in scripts/ios-sim-proof.sh, run through
   `bun scripts/ios-sim-proof-local.ts`). `transcript` plays the no-jerk

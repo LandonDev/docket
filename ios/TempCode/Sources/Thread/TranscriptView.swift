@@ -243,16 +243,15 @@ struct TranscriptView: View {
                 pinTail(proxy: proxy)
                 if hold != nil { noteHold(nil) }
             }
-            // Leaving the app scrolled up puts the transcript back at the bottom before the
-            // system takes its snapshot, so the return shows the newest rows with no scroll.
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .background, FollowRule.write(for: .enteringBackground, atBottom: scrollState.atBottom) == .snap {
-                    snapToBottom(proxy: proxy)
-                }
-                #if DEBUG
-                if phase == .active { TestHooks.recordTranscript(sessionId: sessionId, state: scrollState) }
-                #endif
+            // A fresh tail after a long time away asks where the reader is: up in the thread they keep their row.
+            .onAppear {
+                client.readerPlace(sessionId) { readerRow } lost: { snapToBottom(proxy: proxy) }
             }
+            #if DEBUG
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { TestHooks.recordTranscript(sessionId: sessionId, state: scrollState) }
+            }
+            #endif
             .onChange(of: count, initial: true) {
                 if !empty, !initializedScroll, FollowRule.write(for: .opened, atBottom: true, landing: targetSeq != nil) == .snap {
                     initializedScroll = true
@@ -354,6 +353,12 @@ struct TranscriptView: View {
     @State private var reflowTask: Task<Void, Never>?
     /// An `extend` in flight: no reflow runs over it.
     @State private var extending = false
+
+    /// The seq of the row at the top edge for a reader up in the thread; nil at the bottom.
+    private var readerRow: Int? {
+        guard !scrollState.atBottom, let top = scrollState.topRow, let at = model.index(of: top) else { return nil }
+        return model.rows[at].anchorSeq
+    }
 
     /// The rows on screen, by their appear and disappear (no geometry, nothing
     /// per frame); the earliest in list order is the top row, the reflow's
