@@ -3956,6 +3956,526 @@ public enum Methods {
         }
     }
 
+    public enum SessionStopTask: ContractMethod {
+        public static let name = "session.stopTask"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let taskId: String
+
+            public init(sessionId: String, taskId: String) {
+                self.sessionId = sessionId
+                self.taskId = taskId
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
+    public enum SessionCompact: ContractMethod {
+        public static let name = "session.compact"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+
+            public init(sessionId: String) {
+                self.sessionId = sessionId
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
+    public enum RunningGet: ContractMethod {
+        public static let name = "running.get"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let scope: RunningScope?
+
+            public init(scope: RunningScope? = nil) {
+                self.scope = scope
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public struct Host: Codable, Hashable, Sendable {
+                public let id: String
+                public let name: String
+                public let platform: String
+
+                public init(id: String, name: String, platform: String) {
+                    self.id = id
+                    self.name = name
+                    self.platform = platform
+                }
+            }
+
+            public let at: Double
+            public let host: Host
+            public let things: [RunningThing]
+
+            public init(at: Double, host: Host, things: [RunningThing]) {
+                self.at = at
+                self.host = host
+                self.things = things
+            }
+        }
+    }
+
+    public enum RunningStop: ContractMethod {
+        public static let name = "running.stop"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let thing: String
+            public let scope: RunningScope?
+
+            public init(thing: String, scope: RunningScope? = nil) {
+                self.thing = thing
+                self.scope = scope
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let stopped: Bool
+            public let why: String?
+
+            public init(stopped: Bool, why: String? = nil) {
+                self.stopped = stopped
+                self.why = why
+            }
+        }
+    }
+
+    public enum ReviewsView: ContractMethod {
+        public static let name = "reviews.view"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+
+            public init(sessionId: String) {
+                self.sessionId = sessionId
+            }
+        }
+
+        public struct Value: Codable, Hashable, Sendable {
+            public enum Source: RawRepresentable, Codable, Hashable, Sendable {
+                case review
+                case rounds
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "review": self = .review
+                    case "rounds": self = .rounds
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .review: "review"
+                    case .rounds: "rounds"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+            public enum State: RawRepresentable, Codable, Hashable, Sendable {
+                case reading
+                case fixing
+                case waiting
+                case passed
+                case ended
+                case stopped
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "reading": self = .reading
+                    case "fixing": self = .fixing
+                    case "waiting": self = .waiting
+                    case "passed": self = .passed
+                    case "ended": self = .ended
+                    case "stopped": self = .stopped
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .reading: "reading"
+                    case .fixing: "fixing"
+                    case .waiting: "waiting"
+                    case .passed: "passed"
+                    case .ended: "ended"
+                    case .stopped: "stopped"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+            public enum By: RawRepresentable, Codable, Hashable, Sendable {
+                case thread
+                case master
+                case person
+                case rest
+                case merge
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "thread": self = .thread
+                    case "master": self = .master
+                    case "person": self = .person
+                    case "rest": self = .rest
+                    case "merge": self = .merge
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .thread: "thread"
+                    case .master: "master"
+                    case .person: "person"
+                    case .rest: "rest"
+                    case .merge: "merge"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+            public enum WaitsOn: RawRepresentable, Codable, Hashable, Sendable {
+                case master
+                case limit
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "master": self = .master
+                    case "limit": self = .limit
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .master: "master"
+                    case .limit: "limit"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+            public struct Open: Codable, Hashable, Sendable {
+                public let must: Int
+                public let should: Int
+
+                public init(must: Int, should: Int) {
+                    self.must = must
+                    self.should = should
+                }
+            }
+            public enum Verdict: RawRepresentable, Codable, Hashable, Sendable {
+                case pass
+                case notYet
+                case noneRan
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "pass": self = .pass
+                    case "not-yet": self = .notYet
+                    case "none-ran": self = .noneRan
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .pass: "pass"
+                    case .notYet: "not-yet"
+                    case .noneRan: "none-ran"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+            public struct Round: Codable, Hashable, Sendable {
+                public enum By: RawRepresentable, Codable, Hashable, Sendable {
+                    case thread
+                    case master
+                    case person
+                    case rest
+                    case merge
+                    /// A value this build does not know; `rawValue` keeps it.
+                    case unknown(String)
+
+                    public init(rawValue: String) {
+                        switch rawValue {
+                        case "thread": self = .thread
+                        case "master": self = .master
+                        case "person": self = .person
+                        case "rest": self = .rest
+                        case "merge": self = .merge
+                        default: self = .unknown(rawValue)
+                        }
+                    }
+
+                    public var rawValue: String {
+                        switch self {
+                        case .thread: "thread"
+                        case .master: "master"
+                        case .person: "person"
+                        case .rest: "rest"
+                        case .merge: "merge"
+                        case .unknown(let value): value
+                        }
+                    }
+                }
+                public enum Verdict: RawRepresentable, Codable, Hashable, Sendable {
+                    case pass
+                    case notYet
+                    case noneRan
+                    /// A value this build does not know; `rawValue` keeps it.
+                    case unknown(String)
+
+                    public init(rawValue: String) {
+                        switch rawValue {
+                        case "pass": self = .pass
+                        case "not-yet": self = .notYet
+                        case "none-ran": self = .noneRan
+                        default: self = .unknown(rawValue)
+                        }
+                    }
+
+                    public var rawValue: String {
+                        switch self {
+                        case .pass: "pass"
+                        case .notYet: "not-yet"
+                        case .noneRan: "none-ran"
+                        case .unknown(let value): value
+                        }
+                    }
+                }
+
+                public let n: Int
+                public let by: By
+                public let recipe: String
+                public let beganAt: Int
+                public let readEndedAt: Int?
+                public let fixedAt: Int?
+                public let readMs: Int?
+                public let fixMs: Int?
+                public let verdict: Verdict?
+                public let seats: [ReviewSeatView]
+                public let findings: Int?
+
+                public init(n: Int, by: By, recipe: String, beganAt: Int, readEndedAt: Int?, fixedAt: Int?, readMs: Int?, fixMs: Int?, verdict: Verdict?, seats: [ReviewSeatView], findings: Int?) {
+                    self.n = n
+                    self.by = by
+                    self.recipe = recipe
+                    self.beganAt = beganAt
+                    self.readEndedAt = readEndedAt
+                    self.fixedAt = fixedAt
+                    self.readMs = readMs
+                    self.fixMs = fixMs
+                    self.verdict = verdict
+                    self.seats = seats
+                    self.findings = findings
+                }
+
+                private enum CodingKeys: String, CodingKey {
+                    case n, by, recipe, beganAt, readEndedAt, fixedAt, readMs, fixMs, verdict, seats, findings
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(n, forKey: .n)
+                    try container.encode(by, forKey: .by)
+                    try container.encode(recipe, forKey: .recipe)
+                    try container.encode(beganAt, forKey: .beganAt)
+                    try container.encode(readEndedAt, forKey: .readEndedAt)
+                    try container.encode(fixedAt, forKey: .fixedAt)
+                    try container.encode(readMs, forKey: .readMs)
+                    try container.encode(fixMs, forKey: .fixMs)
+                    try container.encode(verdict, forKey: .verdict)
+                    try container.encode(seats, forKey: .seats)
+                    try container.encode(findings, forKey: .findings)
+                }
+            }
+
+            public let id: String
+            public let sessionId: String
+            public let source: Source?
+            public let recipe: String
+            public let state: State
+            public let by: By?
+            public let waitsOn: WaitsOn?
+            public let round: Int
+            public let usual: Double?
+            public let cap: Int?
+            public let seats: [ReviewSeatView]
+            public let open: Open?
+            public let findings: Int?
+            public let verdict: Verdict?
+            public let since: Int
+            public let until: Int?
+            public let rounds: [Round]
+
+            public init(id: String, sessionId: String, source: Source? = nil, recipe: String, state: State, by: By? = nil, waitsOn: WaitsOn? = nil, round: Int, usual: Double? = nil, cap: Int? = nil, seats: [ReviewSeatView], open: Open? = nil, findings: Int? = nil, verdict: Verdict? = nil, since: Int, until: Int? = nil, rounds: [Round]) {
+                self.id = id
+                self.sessionId = sessionId
+                self.source = source
+                self.recipe = recipe
+                self.state = state
+                self.by = by
+                self.waitsOn = waitsOn
+                self.round = round
+                self.usual = usual
+                self.cap = cap
+                self.seats = seats
+                self.open = open
+                self.findings = findings
+                self.verdict = verdict
+                self.since = since
+                self.until = until
+                self.rounds = rounds
+            }
+        }
+        public typealias Output = Value?
+    }
+
+    public enum CheckpointStatus: ContractMethod {
+        public static let name = "checkpoint.status"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let repos: Bool?
+
+            public init(sessionId: String, repos: Bool? = nil) {
+                self.sessionId = sessionId
+                self.repos = repos
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public struct File: Codable, Hashable, Sendable {
+                public let path: String
+                public let relative: String
+                public let status: String
+                public let additions: Int
+                public let deletions: Int
+
+                public init(path: String, relative: String, status: String, additions: Int, deletions: Int) {
+                    self.path = path
+                    self.relative = relative
+                    self.status = status
+                    self.additions = additions
+                    self.deletions = deletions
+                }
+            }
+
+            public let files: [File]
+            public let left: Int?
+            public let kept: String?
+
+            public init(files: [File], left: Int? = nil, kept: String? = nil) {
+                self.files = files
+                self.left = left
+                self.kept = kept
+            }
+        }
+    }
+
+    public enum CheckpointUndo: ContractMethod {
+        public static let name = "checkpoint.undo"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let repos: Bool?
+            public let relative: Patch<String>?
+
+            public init(sessionId: String, repos: Bool? = nil, relative: Patch<String>? = nil) {
+                self.sessionId = sessionId
+                self.repos = repos
+                self.relative = relative
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public struct File: Codable, Hashable, Sendable {
+                public let path: String
+                public let relative: String
+                public let status: String
+                public let additions: Int
+                public let deletions: Int
+
+                public init(path: String, relative: String, status: String, additions: Int, deletions: Int) {
+                    self.path = path
+                    self.relative = relative
+                    self.status = status
+                    self.additions = additions
+                    self.deletions = deletions
+                }
+            }
+
+            public let files: [File]
+            public let left: Int?
+            public let kept: String?
+
+            public init(files: [File], left: Int? = nil, kept: String? = nil) {
+                self.files = files
+                self.left = left
+                self.kept = kept
+            }
+        }
+    }
+
+    public enum CheckpointKeep: ContractMethod {
+        public static let name = "checkpoint.keep"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let repos: Bool?
+            public let relative: Patch<String>?
+
+            public init(sessionId: String, repos: Bool? = nil, relative: Patch<String>? = nil) {
+                self.sessionId = sessionId
+                self.repos = repos
+                self.relative = relative
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public struct File: Codable, Hashable, Sendable {
+                public let path: String
+                public let relative: String
+                public let status: String
+                public let additions: Int
+                public let deletions: Int
+
+                public init(path: String, relative: String, status: String, additions: Int, deletions: Int) {
+                    self.path = path
+                    self.relative = relative
+                    self.status = status
+                    self.additions = additions
+                    self.deletions = deletions
+                }
+            }
+
+            public let files: [File]
+            public let left: Int?
+            public let kept: String?
+
+            public init(files: [File], left: Int? = nil, kept: String? = nil) {
+                self.files = files
+                self.left = left
+                self.kept = kept
+            }
+        }
+    }
+
     public enum SessionNotesGet: ContractMethod {
         public static let name = "session.notes.get"
 
