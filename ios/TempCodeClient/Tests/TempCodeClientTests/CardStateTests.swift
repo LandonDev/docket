@@ -8,7 +8,7 @@ import TempCodeContract
             id: "a", parentId: nil, projectId: nil, workspaceId: nil, threadType: .chat, planPath: nil, provider: .claude,
             model: "claude-sonnet-5-5", reasoning: .low, agentType: .implementer, title: "a", cwd: "/repo", status: status,
             pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false,
-            pausedAt: nil, nativeId: nil, statusDetail: nil,
+            busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, statusDetail: nil,
             background: agents.isEmpty ? nil : SessionMeta.Background(tasks: [], agents: agents, batch: nil, watchingSince: nil),
             treeCanContinue: canContinue, treeHasLiveWork: liveWork, treeHasPaused: paused, createdAt: 1, updatedAt: 1
         )
