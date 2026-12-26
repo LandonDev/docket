@@ -3,7 +3,7 @@ import TempCodeContract
 import Testing
 @testable import TempCodeClient
 
-private func meta(_ id: String, _ status: SessionStatus, parentId: String? = nil, archived: Bool = false, failure: SessionMeta.Failure? = nil, agentAsks: Bool? = nil, serverAsks: Bool? = nil, isMaster: Bool? = nil, masterId: String? = nil, cleared: SessionMeta.ClearedNeed? = nil, at: Int = 100) -> SessionMeta {
+private func meta(_ id: String, _ status: SessionStatus, parentId: String? = nil, archived: Bool = false, failure: Failure? = nil, agentAsks: Bool? = nil, serverAsks: Bool? = nil, isMaster: Bool? = nil, masterId: String? = nil, cleared: SessionMeta.ClearedNeed? = nil, at: Int = 100) -> SessionMeta {
     SessionMeta(id: id, parentId: parentId, projectId: nil, workspaceId: nil, threadType: .chat, planPath: nil, provider: .claude, model: "m", reasoning: .low, agentType: .implementer, title: id, cwd: "/repo", status: status, pinned: false, archived: archived, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, failure: failure, agentAsks: agentAsks, serverAsks: serverAsks, isMaster: isMaster, masterId: masterId, clearedNeed: cleared, createdAt: 1, updatedAt: at)
 }
 
