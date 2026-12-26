@@ -17,7 +17,7 @@ public enum ShellPaths {
         switch route {
         case .place(let place, _):
             return lifePlaces.contains(place) ? .detail : .sidebar
-        case .workspace, .masters, .archivedThreads, .archivedProjects, .outbox, .digest, .computers, .folder, .servers, .github:
+        case .workspace, .masters, .archived, .archivedThreads, .archivedProjects, .outbox, .digest, .computers, .folder, .servers, .github:
             return .sidebar
         case .project, .thread, .prototypes, .look, .settings, .masterPage, .hosts, .server, .serverTerminal, .serverFolder, .serverFile, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeTask, .lifeProject, .prep, .clash, .filesFile, .msformAnswers, .githubItem:
             return .detail
@@ -30,7 +30,7 @@ public enum ShellPaths {
         switch route {
         case .place, .outbox, .digest, .computers, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeTask, .lifeProject, .prep, .clash, .folder, .filesFile, .msformAnswers:
             return .work
-        case .thread, .project, .workspace, .archivedThreads, .archivedProjects, .prototypes, .look, .settings, .masters, .masterPage, .hosts, .servers, .server, .serverTerminal, .serverFolder, .serverFile:
+        case .thread, .project, .workspace, .archived, .archivedThreads, .archivedProjects, .prototypes, .look, .settings, .masters, .masterPage, .hosts, .servers, .server, .serverTerminal, .serverFolder, .serverFile:
             return .home
         case .github, .githubItem:
             return .inbox
@@ -267,6 +267,7 @@ public struct NavigationSnapshot: Codable, Hashable, Sendable {
         func renamed(_ route: Route) -> Route {
             switch route.current {
             case .workspace(let key): return .workspace(key: resolve(key) ?? key)
+            case .archivedThreads(let env, let id), .archivedProjects(let env, let id): return .archived(key: resolve("\(env):\(id)") ?? "\(env):\(id)")
             // A thread's shell takes its row's key; a draft keeps its own, which its words are saved under.
             case .project(let key, let thread?, let seq): return .project(key: resolve(key) ?? key, thread: thread, seq: seq)
             case let route: return route

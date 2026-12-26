@@ -2,331 +2,266 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// One workspace, the way the desktop's middle sidebar shows it: each
-/// project as its card (ProjectCardView.swift: the name, the branch line and
-/// the lines of what needs saying), which opens the project's every thread
-/// (ProjectScreen.swift) or, from a line, that thread; then the workspace's
-/// chats (threads with no project) 16 pt under the cards, then the archived
-/// projects in one dim row per host. The Chats entry of Home is the same
-/// screen with chats alone. Every linked copy reads as one.
+/// A job's page, a repo's or Chats', the desktop's side column for that tab: a job's places at the top (`JobPlaces`),
+/// what needs him, what runs, then each place's other threads (the job's own, then each repo's under its name), the
+/// finished ones he has read behind one row and the archived ones behind another. The rules are the client package's
+/// `WorkspacePage`. Every computer's copy of a repo is one repo.
 struct WorkspaceScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(NewThreadPresenter.self) private var presenter
     @Environment(ShellNavigator.self) private var navigator
-    @Environment(\.shellPose) private var pose
+    /// A row's id, a job's or a repo's from an older save too (`WorkspaceIdentity.resolve`).
     let key: String
-    var slots = HomeSlots()
     @State private var cues: [String: HomeModel.Cue] = [:]
-    /// The screen last worked out, for a body that runs again on the same hosts and the same thread on screen.
-    @State private var made = LastAnswer<Made, HomeSections.WorkspaceScreen?>()
-    /// The screen, its lead copy and the title's entries, followed off the body (`follow`) and kept only when they
-    /// changed: a push to another workspace, or one that moves nothing here, runs no body.
+    /// The page, followed off the body and kept only when it changed: a push to another workspace runs no body here.
     @State private var feed: Feed?
-    @ScaledMetric(relativeTo: .caption) private var cardGap = CardMetrics.gap
-    @ScaledMetric(relativeTo: .caption) private var foldGap = CardMetrics.foldGap
+    /// The places whose finished threads he asked for.
+    @State private var whole: Set<String> = []
 
     var body: some View {
         // The first body reads the hosts itself, so the cache paints at once; from then on the feed holds them.
         let current = feed.flatMap { $0.key == key ? $0 : nil } ?? read()
-        let screen = current.screen
-        // Once a body: the workspace's first copy, and what hangs off it.
-        let lead: Lead? = current.lead.flatMap { held in model.registry.client(held.environmentId).map { (client: $0, workspace: held.workspace) } }
-        let lifeosNote = self.lifeosNote(lead)
-        let workRows = self.workRows(lead)
-        let newThread = self.newThread(lead)
-        // The needs-you and failed lines read their cue ("Approve: run bun test") as the rows did.
-        let rows = (screen?.projects ?? []).flatMap(cueRows) + (screen?.chats ?? [])
-        List {
-            // A Work computer that answers but could not list: named with Try Again above the chats already here.
-            if key == HomeSections.workChatsKey, let failed = HomeSections.workChatsFailed(workChatsHosts) {
-                Section {
-                    FailedRead(words: failed, retry: { await relistWorkChats() }, identifier: "work-chats-failed", tint: Tint.destructiveText)
-                        .frame(minHeight: Layout.rowHeight)
+        let page = current.page
+        let job = job(page)
+        ScrollViewReader { proxy in
+            List {
+                if let words = failedLists {
+                    FailedRead(words: words, retry: { await relist() }, identifier: "chats-failed", tint: Tint.destructiveText)
                 }
-            }
-            if let note = lifeosNote {
-                QuietNote(text: note)
-                    .frame(minHeight: Layout.rowHeight)
-                    .tcRow()
-            }
-            // A Work workspace's Mail, Tasks, Agenda, Projects and Routines (milestone 47), then its house rules.
-            if let lead, lead.workspace.kind == .work {
-                WorkViewRows(client: lead.client, workspace: lead.workspace, dimmed: lifeosNote != nil)
-            }
-            // A Work workspace's house rules: one row that opens the page (milestone 39's wire).
-            if let lead, lead.workspace.kind == .work {
-                WorkViewRow(title: "House Rules", icon: .listBulletRectangle,
-                            route: .houseRules(environmentId: lead.client.environment.id, workspaceId: lead.workspace.id), id: "house-rules-row")
-                    .frame(minHeight: Layout.rowHeight)
-            }
-            if let screen {
-                // Each card is its pieces' rows (ProjectCardView.swift), which set their own insets and gaps.
-                ForEach(screen.projects) { card in
-                    ProjectCardView(
-                        card: card, selected: pose.isSplit && card.holdsShown, cues: ProjectCardView.cues(card, from: cues), slots: slots,
-                        showsBranch: lead?.workspace.kind != .work, newThread: presenter.compose
-                    )
-                }
-                if !screen.chats.isEmpty {
-                    // Under cards or a Work workspace's view rows; the Chats entry is chats alone.
-                    if screen.showsChatsFold {
-                        // The desktop's group heading: 13 medium, muted, sentence case.
-                        // A card carries half the gap below it; a plain row carries none. The row keeps the list's
-                        // minimum height under its inset, as it did before card pieces took the minimum away.
-                        let above = screen.projects.isEmpty ? foldGap : foldGap - cardGap / 2
-                        Text("Chats")
-                            .textStep(.heading)
-                            .accessibilityAddTraits(.isHeader)
-                            .frame(minHeight: Layout.rowHeight - above)
-                            .listRowInsets(EdgeInsets(top: above, leading: Layout.textEdge, bottom: 0, trailing: Layout.textEdge))
+                if let job {
+                    let note = lifeosNote(job.client)
+                    if let note {
+                        QuietNote(text: note)
+                            .frame(minHeight: Layout.rowHeight)
                             .tcRow()
                     }
-                    ForEach(screen.chats) { row in
-                        ShellRowView(row: row, cue: ShellCues.cue(for: row, in: cues))
-                    }
+                    JobPlaces(client: job.client, workspace: job.workspace, dimmed: note != nil)
+                        .id(Self.top)
                 }
-                if !screen.archivedProjects.isEmpty {
-                    ForEach(screen.archivedProjects) { archived in
-                        Button { navigator.open(.archivedProjects(environmentId: archived.environmentId, workspaceId: archived.workspace.id)) } label: {
-                            HStack(spacing: 6) {
-                                DimRow(archived.count == 1 ? "1 archived project" : "\(archived.count) archived projects")
-                                HostGlyph(environmentId: archived.environmentId)
-                            }
-                        }
-                        .buttonStyle(.pressable)
-                        .frame(minHeight: Layout.rowHeight)
-                        // Straight after the cards it starts a new group, as the Chats fold does.
-                        .padding(.top, screen.chats.isEmpty && !screen.projects.isEmpty && archived.id == screen.archivedProjects.first?.id ? foldGap - cardGap / 2 : 0)
-                        .tcRow()
-                    }
-                }
+                if let page { threads(page) }
             }
-            // Under a Work workspace's view rows the note is the list's last row, where its chats would start.
-            if let newThread, screen?.emptyNoteIsRow == true {
-                QuietNote(text: "No threads here yet.", action: ("New thread", newThread))
-                    .frame(minHeight: Layout.rowHeight - foldGap)
-                    .listRowInsets(EdgeInsets(top: foldGap, leading: Layout.textEdge, bottom: 0, trailing: Layout.textEdge))
-                    .tcRow()
-            }
+            .tcList()
+            .listKeys(page.map(keyed) ?? [], takesFocus: true) { id in openKey(id, page) }
+            .listTop(navigator, of: .workspace(key: key), id: job == nil ? page.flatMap(keyed)?.first : Self.top, proxy)
         }
-        // A card's pieces are as short as their lines; every other row keeps `Layout.rowHeight` itself.
-        .tcList(minRowHeight: .zero)
-        // ↑, ↓ and Return with a keyboard (Desk/ListKeys.swift): a Work workspace's view rows and its house rules, the
-        // project cards, then the chats, as a tap opens each.
-        .listKeys(workRows.map(\.id) + (screen?.projects.map { "card:\($0.id)" } ?? []) + (screen?.chats.map(\.id) ?? []), takesFocus: true) { openKey($0, chats: screen?.chats ?? [], workRows: workRows) }
-        .overlay {
-            if screen?.isEmpty ?? true, screen?.emptyNoteIsRow != true {
-                if lead != nil || key == HomeSections.chatsKey {
-                    QuietNote(text: "No threads here yet.", action: newThread.map { ("New thread", $0) })
-                        .padding(.horizontal, Layout.textEdge)
-                } else if key == HomeSections.workChatsKey {
-                    // A Work computer still connecting or listing is waited for; then the same note, or the system's
-                    // empty state naming the computers that cannot answer.
-                    switch HomeSections.workChatsEmpty(workChatsHosts) {
-                    case .reading:
-                        ProgressView()
-                    case .failed:
-                        // The failed row is all there is to say.
-                        EmptyView()
-                    case .empty(let away):
-                        if away.isEmpty {
-                            QuietNote(text: "No threads here yet.", action: newThread.map { ("New thread", $0) })
-                                .padding(.horizontal, Layout.textEdge)
-                        } else {
-                            EmptyState("No Work Chats", icon: .bubbleLeftAndBubbleRight,
-                                       detail: "\(awayWords(away, of: model.registry.ordered)).")
-                        }
-                    }
-                } else if screen == nil {
-                    EmptyState("Workspace Not Found", icon: .folder)
-                }
-            }
-        }
-        .needsYouCues(rows, into: $cues)
-        .navigationTitle(title(screen))
-        // The desktop's breadcrumb popover: the title is a menu of every workspace and the Chats
-        // entry, the current one checked, in both shapes (one tap to switch a workspace folded too).
-        // Omitted with one entry: a menu of one is a dead chevron.
-        .modifier(WorkspaceTitle(key: key, title: title(screen), entries: current.titleEntries))
+        .overlay { if page?.isEmpty ?? true { empty(page, listed: current.listed) } }
+        .needsYouCues(page.map { ($0.needs + $0.places.flatMap(\.rows)).map(\.shellRow) } ?? [], into: $cues)
+        .navigationTitle(page?.label ?? "")
+        .modifier(WorkspaceTitle(key: page?.key ?? key, title: page?.label ?? "", entries: current.entries))
         .toolbar {
-            if let newThread {
+            if let page, let start = start(page) {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("New Thread", icon: .squareAndPencil, action: newThread)
+                    Button("New Thread", icon: .squareAndPencil, action: start)
                         .accessibilityIdentifier("new-thread")
                 }
                 .highVisibility()
             }
         }
-        .task(id: key) { await follow() }
+        .task(id: key) {
+            await Shapes.follow(model.registry, from: feed) { [key] in Feed(key: key, input: $0, shape: $1, order: $2) } keep: { feed = $0 }
+        }
+        .onChange(of: key) { whole = [] }
         #if DEBUG
         .task { if key == HomeSections.chatsKey || key == HomeSections.workChatsKey, TestHooks.sheet == "new-thread-here" { try? await Task.sleep(for: .seconds(1)); presenter.start(in: key) } }
         #endif
         .listOnScreen("workspace:\(key)")
     }
 
-    /// What the screen draws from the hosts' lists: the screen, its lead copy, the title's entries.
-    private struct Feed {
-        let key: String
-        let screen: HomeSections.WorkspaceScreen?
-        let lead: LeadKey?
-        let titleEntries: [HomeSections.Entry]
+    private static let top = "places"
 
-        /// Draws the same: the title's menu reads each entry's name alone, so a status moving there changes nothing.
-        func same(_ other: Feed) -> Bool {
-            key == other.key && screen == other.screen && lead == other.lead
-                && titleEntries.map(\.id) == other.titleEntries.map(\.id) && titleEntries.map(\.kind) == other.titleEntries.map(\.kind)
+    // MARK: The threads
+
+    @ViewBuilder
+    private func threads(_ page: WorkspacePage) -> some View {
+        if !page.needs.isEmpty {
+            Section { rows(page.needs) } header: { SectionHeader("Needs you") }
+        }
+        if !page.running.isEmpty {
+            Section { rows(page.running) } header: { SectionHeader("Running") }
+        }
+        // One place's threads need a heading only to stand apart from those above it.
+        let headed = page.headed || !page.needs.isEmpty || !page.running.isEmpty
+        ForEach(page.places) { place in
+            if page.headed || !place.rows.isEmpty || !place.rest.isEmpty {
+                Section {
+                    rows(place.rows)
+                    if !place.rest.isEmpty {
+                        // Nothing else to show: the finished ones are the list.
+                        if whole.contains(place.id) || (place.rows.isEmpty && page.places.count == 1 && page.needs.isEmpty && page.running.isEmpty) {
+                            rows(place.rest)
+                        } else {
+                            Button { whole.insert(place.id) } label: { DimRow("\(place.rest.count) finished") }
+                                .buttonStyle(.pressable)
+                                .tcRow()
+                                .accessibilityIdentifier("finished-\(place.id)")
+                        }
+                    }
+                } header: {
+                    if headed {
+                        SectionHeader(page.headed ? place.label : "Threads") {
+                            if page.headed, let scope = scope(place) {
+                                HeadingPlus(label: "New Thread in \(place.label)") { presenter.start(in: scope) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if page.archived > 0 {
+            Section {
+                Button { navigator.open(.archived(key: page.key)) } label: { DimRow("\(page.archived) archived") }
+                    .buttonStyle(.pressable)
+                    .tcRow()
+                    .accessibilityIdentifier("archived")
+            }
         }
     }
 
-    /// The lead copy by its host's id: the client is the registry's, looked up in the body.
-    struct LeadKey: Equatable {
-        let environmentId: String
-        let workspace: WorkspaceMeta
+    private func rows(_ rows: [WorkspacePage.Row]) -> some View {
+        ForEach(rows) { row in PageRow(row: row, cue: cues[row.id]) }
     }
 
-    /// The hosts' lists as this screen reads them, once: the screen, the lead copy, the title's entries.
+    /// The rows as the list's keys walk them, in the drawn order.
+    private func keyed(_ page: WorkspacePage) -> [String] {
+        (page.needs + page.running + page.places.flatMap { $0.rows + (whole.contains($0.id) ? $0.rest : []) }).map(\.id)
+    }
+
+    private func openKey(_ id: String, _ page: WorkspacePage?) {
+        guard let thread = ShellPaths.split(id) else { return }
+        navigator.open(.thread(environmentId: thread.environmentId, sessionId: thread.sessionId, seq: cues[id]?.seq))
+    }
+
+    // MARK: Where a new thread starts
+
+    /// Null while no computer may take one.
+    private func start(_ page: WorkspacePage) -> (() -> Void)? {
+        guard let scope = page.places.lazy.compactMap(scope).first else { return nil }
+        return { presenter.start(in: scope) }
+    }
+
+    /// A place's draft scope: the job itself, the repo, or one half of Chats.
+    private func scope(_ place: WorkspacePage.Place) -> String? {
+        guard place.lead == nil else { return place.id }
+        return DraftComposer.chatHosts(work: place.id == HomeSections.workChatsKey, model.registry).isEmpty ? nil : place.id
+    }
+
+    // MARK: What it reads
+
+    /// What the page draws from the hosts' lists.
+    private struct Feed: Equatable, Sendable {
+        let key: String
+        let page: WorkspacePage?
+        /// The title's menu: every row of the one list, as Home has them.
+        let entries: [WorkspaceTitle.Entry]
+        /// Every computer that answers has listed: a row that is missing is not there.
+        let listed: Bool
+
+        nonisolated init(key: String, input: Shapes.Input, shape: WorkspaceShape, order: [String]) {
+            self.key = key
+            page = shape.identity.resolve(key, hosts: input.hosts).flatMap(shape.page)
+            entries = ([shape.chats] + shape.rows(saved: order).rows).map { .init(id: $0.id, name: $0.label) }
+            listed = input.hosts.allSatisfy { $0.hasShell || $0.troubled }
+        }
+    }
+
     private func read() -> Feed {
-        let hosts = HomeRows.inputs(model.registry.ordered)
-        let screen = made.value(Made(key: key, hosts: hosts, shown: self.shown)) { made in
-            HomeSections.workspace(made.key, hosts: made.hosts, shown: made.shown.map { (environmentId: $0.environmentId, sessionId: $0.sessionId) })
-        }
-        return Feed(key: key, screen: screen, lead: lead(hosts), titleEntries: titleEntries)
+        let input = Shapes.input(model.registry)
+        return Feed(key: key, input: input, shape: Shapes.shape(input), order: WorkspaceOrderStore.shared.order)
     }
 
-    /// The screen's inputs, read under Observation off the body and kept only when what it draws changed; pushes that
-    /// land together are read once.
-    private func follow() async {
-        while !Task.isCancelled {
-            await withCheckedContinuation { (moved: CheckedContinuation<Void, Never>) in
-                let next = withObservationTracking { read() } onChange: { moved.resume() }
-                if feed.map({ !$0.same(next) }) ?? true { feed = next }
-            }
-            await Task.yield()
-        }
+    /// The job's copy that serves its places, while that computer is paired.
+    private func job(_ page: WorkspacePage?) -> (client: EnvironmentClient, workspace: WorkspaceMeta)? {
+        guard let lead = page?.tab?.job?.lead, let client = model.registry.client(lead.environmentId) else { return nil }
+        return (client, lead.workspace)
     }
 
-    /// What the screen is worked out from.
-    struct Made: Equatable {
-        let key: String
-        let hosts: [HomeHostInput]
-        let shown: Shown?
-    }
-
-    struct Shown: Equatable {
-        let environmentId: String
-        let sessionId: String
-    }
-
-    /// The thread on screen, which no card reads as unread.
-    private var shown: Shown? {
-        for client in model.registry.ordered {
-            if let id = client.visibleThread { return Shown(environmentId: client.environment.id, sessionId: id) }
-        }
-        return nil
-    }
-
-    /// A card's needs-you and failed lines as the rows `needsYouCues` reads.
-    private func cueRows(_ card: ProjectCard) -> [ShellRow] {
-        card.lines.compactMap { line in
-            switch line {
-            case .needsYou(let t), .failed(let t): .thread(environmentId: t.environmentId, ThreadItem(meta: t.meta), depth: 0)
-            default: nil
-            }
+    /// A job whose computer cannot reach LifeOS says so once, above its places.
+    private func lifeosNote(_ client: EnvironmentClient) -> String? {
+        switch client.work.lifeos?.lifeos {
+        case .signedOut?, .refused?: "Sign in to LifeOS on \(client.environment.name)."
+        case .unreachable?: "Can’t reach LifeOS. Retrying…"
+        default: nil
         }
     }
 
-    /// The Work computers as Work Chats waits on them: listed once its first thread list landed, failed while its
-    /// last list did not finish, away while it cannot answer (Home's trouble rule, or a relayed computer asleep or
-    /// offline).
-    private var workChatsHosts: [HomeSections.WorkChatsHost] {
-        let now = Date()
-        return model.registry.ordered.filter { $0.work.isOn }.map { client in
+    // MARK: Nothing to show
+
+    @ViewBuilder
+    private func empty(_ page: WorkspacePage?, listed: Bool) -> some View {
+        if let page, page.tab?.job != nil {
+            // The places are there, so the page is not blank; its first thread starts from the bar.
+            EmptyView()
+        } else if !listed, failedLists == nil {
+            ProgressView()
+        } else if let page {
+            QuietNote(text: "No threads here yet.", action: start(page).map { ("New thread", $0) })
+                .padding(.horizontal, Layout.textEdge)
+        } else {
+            EmptyState("Not on Any Computer", icon: .folder)
+        }
+    }
+
+    /// On Chats, the computers that answer but could not list, named with Try Again above the chats already here.
+    private var failedLists: String? {
+        guard key == HomeSections.chatsKey || key == HomeSections.workChatsKey else { return nil }
+        return HomeSections.chatsFailed(model.registry.ordered.map { client in
             let relay = client.environment.isRelayed ? client.relayState : nil
-            let troubled = HomeSections.troubled(client.status, awayMs: now.timeIntervalSince(client.transportSince) * 1000, relay: relay)
-            return (name: client.environment.name, listed: client.hasShell, failed: client.shellListFailed,
-                    away: troubled || relay == .asleep || relay == .unreachable)
-        }
+            let troubled = HomeSections.troubled(client.status, awayMs: Date().timeIntervalSince(client.transportSince) * 1000, relay: relay)
+            return (name: client.environment.name, failed: client.hasShell && client.shellListFailed, away: troubled || relay == .asleep || relay == .unreachable)
+        })
     }
 
-    /// Try Again: each Work computer whose list did not finish lists again.
-    private func relistWorkChats() async {
-        for client in model.registry.ordered where client.work.isOn && client.shellListFailed {
-            await client.relistShell()
-        }
-    }
-
-    /// New Thread here: the workspace's, or Chats' and Work Chats' while some computer may take one.
-    private func newThread(_ lead: Lead?) -> (() -> Void)? {
-        if let lead { return { presenter.compose(lead.client, lead.workspace, nil) } }
-        guard key == HomeSections.chatsKey || key == HomeSections.workChatsKey,
-              !DraftComposer.chatHosts(work: key == HomeSections.workChatsKey, model.registry).isEmpty else { return nil }
-        return { presenter.start(in: key) }
-    }
-
-    /// The copy a new thread starts on: the first host in registry order.
-    /// A Work workspace's view rows and its house rules, as the list's keys walk them; none for a code workspace.
-    private func workRows(_ lead: Lead?) -> [(id: String, route: Route)] {
-        guard let lead, lead.workspace.kind == .work else { return [] }
-        return WorkViewRows.keyed(client: lead.client, workspace: lead.workspace)
-            + [("house-rules-row", .houseRules(environmentId: lead.client.environment.id, workspaceId: lead.workspace.id))]
-    }
-
-    /// Return on a marked row: what its tap opens.
-    private func openKey(_ key: String, chats: [ShellRow], workRows: [(id: String, route: Route)]) {
-        if let route = workRows.first(where: { $0.id == key })?.route { return navigator.open(route) }
-        if key.hasPrefix("card:") { return navigator.openProject(String(key.dropFirst("card:".count))) }
-        guard let row = chats.first(where: { $0.id == key }) else { return }
-        switch row {
-        case .thread(let env, let item, _): navigator.open(.thread(environmentId: env, sessionId: item.id, seq: ShellCues.cue(for: row, in: cues)?.seq))
-        case .more(let env, let root, _): navigator.open(.thread(environmentId: env, sessionId: root.id, seq: nil))
-        }
-    }
-
-    typealias Lead = (client: EnvironmentClient, workspace: WorkspaceMeta)
-
-    private func lead(_ hosts: [HomeHostInput]) -> LeadKey? {
-        guard key != HomeSections.chatsKey, key != HomeSections.workChatsKey,
-              let workspace = HomeSections.workspaces(of: hosts).first(where: { $0.id == key }),
-              let first = workspace.members.first else { return nil }
-        return LeadKey(environmentId: first.environmentId, workspace: first.workspace)
-    }
-
-    /// What the title's menu switches between: Home's entries on one of Home's (IOS-DESIGN "the sidebar is Home's two
-    /// levels"). A page of the Work tab (Work Chats, a job's threads) has none, as no other Work place has: Back is
-    /// its way to the Work list.
-    private var titleEntries: [HomeSections.Entry] {
-        let home = HomeRows.home(model.registry.ordered, notes: slots.hostNotes)
-        guard home.work.contains(where: { $0.id == key }) else { return home.entries }
-        return []
-    }
-
-    /// A Work workspace whose host cannot reach LifeOS says so once, above its threads.
-    private func lifeosNote(_ lead: Lead?) -> String? {
-        guard let lead, lead.workspace.kind == .work, let status = lead.client.work.lifeos else { return nil }
-        switch status.lifeos {
-        case .signedOut, .refused: return "Sign in to LifeOS on \(lead.client.environment.name)."
-        case .unreachable: return "Can’t reach LifeOS. Retrying…"
-        default: return nil
-        }
-    }
-
-    private func title(_ screen: HomeSections.WorkspaceScreen?) -> String {
-        if key == HomeSections.chatsKey { return "Chats" }
-        if key == HomeSections.workChatsKey { return "Work Chats" }
-        return screen?.workspace?.name ?? ""
+    private func relist() async {
+        for client in model.registry.ordered where client.shellListFailed { await client.relistShell() }
     }
 }
 
-/// The title in the title recipe and, with two or more entries, the kit's
+/// One thread on a page. Drawn again only when what it says changed: a push to another thread runs no row.
+private struct PageRow: View {
+    let row: WorkspacePage.Row
+    let cue: HomeModel.Cue?
+
+    var body: some View {
+        ShellRowView(row: row.shellRow, cue: cue, place: row.repo, batch: row.batch)
+    }
+}
+
+extension WorkspacePage.Row {
+    var shellRow: ShellRow { .thread(environmentId: environmentId, ThreadItem(meta: meta, unseen: unread), depth: 0) }
+}
+
+/// A heading's plus: 44 pt, in the heading's ink.
+struct HeadingPlus: View {
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(label, icon: .plus, action: action)
+            .labelStyle(.iconOnly)
+            // An explicit ink, as the heading's title: the hierarchical secondary nests a step dimmer inside a section
+            // header and drew this near 1.9:1.
+            .foregroundStyle(Ink.muted)
+            .frame(minWidth: Layout.rowHeight, minHeight: Layout.rowHeight)
+            .contentShape(Rectangle())
+            .buttonStyle(.pressable)
+    }
+}
+
+/// The title in the title recipe and, with two or more rows, the kit's
 /// title menu (`tcTitle(_:menu:)`: the chevron beside the words, the whole
-/// title its hit area) listing the tab's entries; a pick replaces the
-/// sidebar's path with that workspace and leaves the detail alone: the open
-/// thread stays, and the strip follows the thread, not the sidebar.
-private struct WorkspaceTitle: ViewModifier {
+/// title its hit area) listing Home's rows, the current one checked; a pick
+/// puts that row's page here and leaves the detail alone: the open thread
+/// stays, and its strip follows the thread, not the list.
+struct WorkspaceTitle: ViewModifier {
+    struct Entry: Hashable, Sendable, Identifiable {
+        let id: String
+        let name: String
+    }
+
     @Environment(ShellNavigator.self) private var navigator
     let key: String
     let title: String
-    let entries: [HomeSections.Entry]
+    let entries: [Entry]
 
     func body(content: Content) -> some View {
         if entries.count > 1 {
@@ -337,23 +272,15 @@ private struct WorkspaceTitle: ViewModifier {
                             navigator.sidebarPath = [.workspace(key: entry.id)]
                         } label: {
                             if entry.id == key {
-                                Label(name(entry), icon: .checkmark)
+                                Label(entry.name, icon: .checkmark)
                             } else {
-                                Text(name(entry))
+                                Text(entry.name)
                             }
                         }
                     }
                 }
         } else {
             content.tcTitle(title)
-        }
-    }
-
-    private func name(_ entry: HomeSections.Entry) -> String {
-        switch entry.kind {
-        case .workspace(let workspace): workspace.name
-        case .chats: "Chats"
-        case .workChats: "Work Chats"
         }
     }
 }

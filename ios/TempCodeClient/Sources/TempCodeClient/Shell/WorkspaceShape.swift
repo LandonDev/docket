@@ -31,6 +31,18 @@ extension WorkspaceIdentity {
         )
     }
 
+    /// The threads he archived in a row, newest first.
+    public func archived(_ key: String, hosts: [HomeHostInput]) -> [HostedSession] {
+        guard let row = resolve(key, hosts: hosts) else { return [] }
+        return hosts.flatMap { host in
+            host.sessions.lazy.filter { meta in
+                guard meta.archived, meta.parentId == nil, let tab = tab(of: meta, on: host) else { return false }
+                return tab == row || (row == HomeSections.chatsKey && tab == HomeSections.workChatsKey && host.workOn)
+            }.map { HostedSession(environmentId: host.environmentId, meta: $0) }
+        }
+        .sorted { ($0.meta.updatedAt, $0.id) > ($1.meta.updatedAt, $1.id) }
+    }
+
     /// The row a key names, whoever saved it: a row's own, a repo's inside a job, Chats' two, a workspace's
     /// (`ProjectPairs.key`), its loose chats' (`loose:…`) or a project's under it. Nil while no list holds it.
     public func resolve(_ key: String, hosts: [HomeHostInput]) -> String? {

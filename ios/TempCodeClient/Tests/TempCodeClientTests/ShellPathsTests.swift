@@ -11,9 +11,11 @@ private let everyRoute: [Route] = [
     .thread(environmentId: "e", sessionId: "s", seq: nil),
     .workspace(key: "w"),
     .project(key: "p", thread: nil, seq: nil),
+    .archived(key: "w"),
     .archivedThreads(environmentId: "e", projectId: "p"),
     .archivedProjects(environmentId: "e", workspaceId: "w"),
     .settings,
+    .masters,
     .hosts,
     .place(.outbox),
     .place(.mail, job: "link:w"),
@@ -44,11 +46,11 @@ private let serverRoutes: [Route] = [
 
 @Suite struct ShellPathsTests {
     @Test func `every route has a column: the lists in the sidebar, the project's shell and the screens in the detail`() {
-        #expect(everyRoute.count == 24)
+        #expect(everyRoute.count == 26)
         let sidebar = everyRoute.filter { ShellPaths.column(of: $0) == .sidebar }
         let detail = everyRoute.filter { ShellPaths.column(of: $0) == .detail }
         #expect(sidebar.count + detail.count == everyRoute.count)
-        #expect(sidebar == [.workspace(key: "w"), .archivedThreads(environmentId: "e", projectId: "p"), .archivedProjects(environmentId: "e", workspaceId: "w"), .place(.outbox), .outbox, .digest, .computers, everyRoute[21]])
+        #expect(sidebar == [.workspace(key: "w"), .archived(key: "w"), .archivedThreads(environmentId: "e", projectId: "p"), .archivedProjects(environmentId: "e", workspaceId: "w"), .masters, .place(.outbox), .outbox, .digest, .computers, everyRoute[23]])
         // LifeOS's places carry their own lists, so they take the detail (`ShellPaths.lifePlaces`).
         #expect(detail.count == 16)
         #expect(detail.contains(.place(.mail, job: "link:w")))
@@ -56,7 +58,7 @@ private let serverRoutes: [Route] = [
         #expect(ShellPaths.column(of: .chat(environmentId: "e", workspaceId: "w", chatId: "c")) == .detail)
         #expect(ShellPaths.column(of: .place(.messages)) == .sidebar)
         #expect(ShellPaths.list(under: .chat(environmentId: "e", workspaceId: "w", chatId: "c")) == .place(.messages))
-        #expect(ShellPaths.tab(of: .chat(environmentId: "e", workspaceId: "w", chatId: "c"), isWork: { _ in false }) == .work)
+        #expect(ShellPaths.tab(of: .chat(environmentId: "e", workspaceId: "w", chatId: "c")) == .work)
         // A person over People's list; a meeting's page and a clash, reached from Today, stand on Today from outside.
         #expect(ShellPaths.list(under: .person(environmentId: "e", workspaceId: "w", personId: "p")) == .place(.people))
         #expect(ShellPaths.list(under: .prep(environmentId: "e", workspaceId: "w", eventId: "ev")) == .place(.today))
@@ -64,11 +66,11 @@ private let serverRoutes: [Route] = [
         // A Microsoft form's answers (M5b) are a Work screen in the detail, kept through a relaunch.
         let answers = Route.msformAnswers(environmentId: "e", workspaceId: "w", formId: "f")
         #expect(ShellPaths.column(of: answers) == .detail)
-        #expect(ShellPaths.tab(of: answers, isWork: { _ in false }) == .work)
+        #expect(ShellPaths.tab(of: answers) == .work)
         #expect(try! JSONDecoder().decode(Route.self, from: JSONEncoder().encode(answers)) == answers)
         for route in everyRoute.dropLast(3).suffix(3) {
             #expect(ShellPaths.column(of: route) == .detail)
-            #expect(ShellPaths.tab(of: route, isWork: { _ in false }) == .work)
+            #expect(ShellPaths.tab(of: route) == .work)
             #expect(try! JSONDecoder().decode(Route.self, from: JSONEncoder().encode(route)) == route)
         }
         #expect(ShellPaths.column(of: .file(environmentId: "e", item: openFile, sessionId: "s1")) == .detail)
@@ -79,11 +81,11 @@ private let serverRoutes: [Route] = [
     }
 
     @Test func `a Files folder is a sidebar route a launch restores, and a file picked in it takes the detail`() throws {
-        let folder = everyRoute[21]
-        let file = everyRoute[22]
+        let folder = everyRoute[23]
+        let file = everyRoute[24]
         #expect(ShellPaths.column(of: folder) == .sidebar)
         #expect(ShellPaths.column(of: file) == .detail)
-        #expect(ShellPaths.tab(of: folder, isWork: { _ in false }) == .work)
+        #expect(ShellPaths.tab(of: folder) == .work)
         #expect(ShellPaths.list(under: file) == .place(.files))
         let far = Route.folder(environmentId: "e", workspaceId: "w", placeId: "pc1", at: .file(.init(host: "pc", path: "J:\\Esports")), title: "Esports", through: "pc")
         var snapshot = NavigationSnapshot(tab: .work)
@@ -98,7 +100,7 @@ private let serverRoutes: [Route] = [
 
     @Test func `Servers is a list in the sidebar of Home; a server, its terminals and its files take the detail and come back after a launch`() throws {
         #expect(serverRoutes.map(ShellPaths.column) == [.sidebar, .detail, .detail, .detail, .detail])
-        #expect(serverRoutes.allSatisfy { ShellPaths.tab(of: $0, isWork: { _ in false }) == .home })
+        #expect(serverRoutes.allSatisfy { ShellPaths.tab(of: $0) == .home })
         #expect(serverRoutes.dropFirst().allSatisfy { ShellPaths.list(under: $0) == .servers })
         #expect(try JSONDecoder().decode([Route].self, from: JSONEncoder().encode(serverRoutes)) == serverRoutes)
     }
@@ -106,7 +108,7 @@ private let serverRoutes: [Route] = [
     @Test func `a LifeOS project's page from Today is a Work detail route a launch restores, standing on Today`() throws {
         let route = Route.lifeProject(environmentId: "e", workspaceId: "w", projectId: "proj-1")
         #expect(ShellPaths.column(of: route) == .detail)
-        #expect(ShellPaths.tab(of: route, isWork: { _ in false }) == .work)
+        #expect(ShellPaths.tab(of: route) == .work)
         #expect(ShellPaths.list(under: route) == .place(.today))
         #expect(try JSONDecoder().decode(Route.self, from: JSONEncoder().encode(route)) == route)
         var snapshot = NavigationSnapshot(tab: .work)
@@ -173,13 +175,13 @@ private let serverRoutes: [Route] = [
         #expect(ShellPaths.shown(open("e", "a"))! == ("e", "a"))
     }
 
-    @Test func `a project's root opens in its shell, a subagent pushes over its root's, a loose chat in its workspace's`() {
+    @Test func `every root opens in its repo's or job's shell, whatever project it is filed in; a subagent pushes over its root's`() {
         let hosts = [fixture()]
         // A card's line, a notification and a search hit all name a thread; each places it the same way.
-        #expect(ShellPaths.place(open("e", "a", seq: 7), hosts: hosts) == .init(root: .project(key: "e:p1", thread: "e:a", seq: 7), push: nil))
-        #expect(ShellPaths.place(open("e", "kid", seq: 3), hosts: hosts) == .init(root: .project(key: "e:p1", thread: "e:a"), push: open("e", "kid", seq: 3)))
+        #expect(ShellPaths.place(open("e", "a", seq: 7), hosts: hosts) == .init(root: .project(key: "code:e:wa", thread: "e:a", seq: 7), push: nil))
+        #expect(ShellPaths.place(open("e", "kid", seq: 3), hosts: hosts) == .init(root: .project(key: "code:e:wa", thread: "e:a"), push: open("e", "kid", seq: 3)))
         let loose = ShellPaths.place(open("e", "loose"), hosts: hosts)
-        #expect(loose.root == .project(key: "loose:e:wa", thread: "e:loose"))
+        #expect(loose.root == .project(key: "code:e:wa", thread: "e:loose"))
         #expect(ThreadStrip.scope(key: "loose:e:wa", hosts: hosts)?.roots.map(\.item.meta.id) == ["loose"])
         // A chat outside every workspace opens in Chats' shell; a thread no host lists opens bare.
         #expect(ShellPaths.place(open("e", "stray"), hosts: hosts).root == .project(key: HomeSections.chatsKey, thread: "e:stray"))
@@ -235,7 +237,7 @@ private let serverRoutes: [Route] = [
         #expect(built == 2)
         // Its push lands: looked at again, and placed in its shell.
         #expect(awaits(lists: 1, hosts: listed))
-        #expect(ShellPaths.relisted(open("e", "a"), hosts: [listed])?.root == .project(key: "e:p1", thread: "e:a"))
+        #expect(ShellPaths.relisted(open("e", "a"), hosts: [listed])?.root == .project(key: "code:e:wa", thread: "e:a"))
         #expect(built == 3)
     }
 
@@ -263,7 +265,7 @@ private let serverRoutes: [Route] = [
         let tapped = open("e", "a", seq: 7)
         #expect(ShellPaths.place(tapped, hosts: [empty]).root == tapped)
         #expect(ShellPaths.relisted(tapped, hosts: [empty]) == nil)
-        #expect(ShellPaths.relisted(tapped, hosts: [listed]) == .init(root: .project(key: "e:p1", thread: "e:a", seq: 7), push: nil))
+        #expect(ShellPaths.relisted(tapped, hosts: [listed]) == .init(root: .project(key: "code:e:wa", thread: "e:a", seq: 7), push: nil))
         // A subagent lands over its root's shell; a chat outside every workspace over Chats; a shell is no bare thread.
         #expect(ShellPaths.relisted(open("e", "kid"), hosts: [listed])?.push == open("e", "kid"))
         #expect(ShellPaths.relisted(open("e", "stray"), hosts: [listed])?.root == .project(key: HomeSections.chatsKey, thread: "e:stray"))
@@ -280,22 +282,22 @@ private let serverRoutes: [Route] = [
         snapshot[.search] = ColumnMemory(detailRoot: ShellPaths.place(open("e", "a", seq: 9), hosts: hosts).root)
         let back = try #require(NavigationSnapshot.restore(v3: JSONEncoder().encode(snapshot), v2: nil))
         #expect(back == snapshot)
-        #expect(back[.home].detailRoot == .project(key: "e:p1", thread: "e:a"))
+        #expect(back[.home].detailRoot == .project(key: "code:e:wa", thread: "e:a"))
         // Search keeps its own place: the same shell in its detail, its hit's row named.
-        #expect(back[.search].detailRoot == .project(key: "e:p1", thread: "e:a", seq: 9))
+        #expect(back[.search].detailRoot == .project(key: "code:e:wa", thread: "e:a", seq: 9))
     }
 
-    @Test func `a card's tap lands on the active thread, else the remembered one, else the draft; already there, nothing moves`() {
-        let hosts = [fixture()]
-        #expect(ShellPaths.land(key: "e:p1", current: nil, hosts: hosts, remembered: nil) == .project(key: "e:p1"))
-        #expect(ShellPaths.land(key: "e:p1", current: nil, hosts: hosts, remembered: .thread("e:b")) == .project(key: "e:p1", thread: "e:b"))
-        #expect(ShellPaths.land(key: "e:p1", current: nil, hosts: hosts, remembered: .draft) == .project(key: "e:p1"))
-        // A remembered thread since archived or gone falls back to the draft.
-        #expect(ShellPaths.land(key: "e:p1", current: nil, hosts: hosts, remembered: .thread("e:gone")) == .project(key: "e:p1"))
-        let busy = [fixture(running: "b")]
-        #expect(ShellPaths.land(key: "e:p1", current: nil, hosts: busy, remembered: .draft) == .project(key: "e:p1", thread: "e:b"))
-        let here = Route.project(key: "e:p1", thread: "e:a")
-        #expect(ShellPaths.land(key: "e:p1", current: here, hosts: busy, remembered: nil) == here)
+    @Test func `a thread from outside stands on the page of the job it was started from, else its repo's, or Chats'`() {
+        var host = fixture()
+        host.workOn = true
+        host.workspaces.append(WorkspaceMeta(id: "job", name: "Bakery", path: "/work/bakery", git: false, kind: .work, sector: "bakery", createdAt: 1))
+        #expect(ShellPaths.page(under: open("e", "kid"), hosts: [host]) == .workspace(key: "code:e:wa"))
+        #expect(ShellPaths.page(under: open("e", "stray"), hosts: [host]) == .workspace(key: HomeSections.chatsKey))
+        #expect(ShellPaths.page(under: open("e", "unknown"), hosts: [host]) == nil)
+        #expect(ShellPaths.page(under: .settings, hosts: [host]) == nil)
+        // The repo joins the job: its threads stand on the job's page.
+        host.links = [WorkspaceLink(id: "l1", workHost: "e", workWorkspaceId: "job", workName: "Bakery", workSector: "bakery", codeHost: "e", codeWorkspaceId: "wa", codeLinkId: nil, codeName: "wa", madeAt: 1)]
+        #expect(ShellPaths.page(under: open("e", "a"), hosts: [host]) == .workspace(key: "job:bakery"))
     }
 }
 
@@ -312,11 +314,11 @@ private let serverRoutes: [Route] = [
 
 private func open(_ env: String, _ sid: String, seq: Int? = nil) -> Route { .thread(environmentId: env, sessionId: sid, seq: seq) }
 
-private func fixture(running: String? = nil) -> HomeHostInput {
+private func fixture() -> HomeHostInput {
     let workspaces = [WorkspaceMeta(id: "wa", name: "wa", path: "/repo/a", git: true, createdAt: 1)]
     let projects = [ProjectMeta(id: "p1", workspaceId: "wa", name: "p1", mode: .worktree, branch: "tc/p1", cwd: "/wt/p1", archived: false, createdAt: 1)]
     func meta(_ id: String, parentId: String? = nil, projectId: String? = nil, workspaceId: String? = nil, cwd: String = "/repo/a", archived: Bool = false) -> SessionMeta {
-        SessionMeta(id: id, parentId: parentId, projectId: projectId, workspaceId: workspaceId, threadType: .chat, planPath: nil, provider: .claude, model: "m", reasoning: .low, agentType: .implementer, title: id, cwd: cwd, status: id == running ? .running : .idle, pinned: false, archived: archived, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, createdAt: 1, updatedAt: 100)
+        SessionMeta(id: id, parentId: parentId, projectId: projectId, workspaceId: workspaceId, threadType: .chat, planPath: nil, provider: .claude, model: "m", reasoning: .low, agentType: .implementer, title: id, cwd: cwd, status: .idle, pinned: false, archived: archived, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, createdAt: 1, updatedAt: 100)
     }
     let sessions = [
         meta("a", projectId: "p1"),

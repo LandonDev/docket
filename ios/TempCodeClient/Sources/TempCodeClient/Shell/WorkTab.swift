@@ -1,16 +1,11 @@
 import Foundation
 
-/// The Work tab's own rules: when the bar has it, what a second press does, and where it opens.
+/// The Today tab's own rules (`AppTab.work`): when the bar has it and where it opens.
 public enum WorkTab {
     /// The bar has the Work tab while any host has Work on. A launch on the tab keeps it until the
     /// hosts are read, so the place he left is not lost to a first frame that knows no host.
     public static func shows(anyOn: Bool, ready: Bool, selected: AppTab) -> Bool {
         anyOn || (!ready && selected == .work)
-    }
-
-    /// A press on the tab he is already on goes back to the Work list, as the system's tabs do.
-    public static func popsToList(selected: AppTab, pressed: AppTab) -> Bool {
-        selected == .work && pressed == .work
     }
 
     /// The place the tab opens on: Today, and the Outbox until Today ships.
@@ -111,31 +106,25 @@ public final class UnsentThreads {
     }
 }
 
-/// The Work list: the Work tab's root, and the left column on the open Duo.
+/// The Today tab's list: the places for every job at once.
 public enum WorkList {
     public struct Sections: Sendable, Hashable {
-        /// The places for every job at once, Today first.
+        /// Today first.
         public var places: [WorkPlace]
-        /// A row a Work workspace.
-        public var jobs: [HomeSections.Entry]
-        public var chats: HomeSections.Entry?
         /// Review and the Digest, Computers while something is driven, Connections while one is broken.
         public var foot: [WorkPlace]
 
-        public var isEmpty: Bool { places.isEmpty && jobs.isEmpty && chats == nil && foot.isEmpty }
+        public var isEmpty: Bool { places.isEmpty && foot.isEmpty }
     }
 
     static let places: [WorkPlace] = [.today, .outbox, .mail, .messages, .tasks, .agenda, .files, .people]
     static let foot: [WorkPlace] = [.review, .digest, .computers, .connections]
 
-    /// `work` is Home's Work band (`HomeSections.Home.work`): empty while every host has Work off,
-    /// and then the list is empty too.
-    public static func sections(work: [HomeSections.Entry], shipped: Set<WorkPlace> = WorkPlace.shipped, driving: Bool, broken: Bool) -> Sections {
-        guard !work.isEmpty else { return Sections(places: [], jobs: [], chats: nil, foot: []) }
+    /// Empty while every host has Work off.
+    public static func sections(workOn: Bool, shipped: Set<WorkPlace> = WorkPlace.shipped, driving: Bool, broken: Bool) -> Sections {
+        guard workOn else { return Sections(places: [], foot: []) }
         return Sections(
             places: places.filter(shipped.contains),
-            jobs: work.filter { $0.kind != .workChats },
-            chats: work.first { $0.kind == .workChats },
             foot: foot.filter { place in
                 guard shipped.contains(place) else { return false }
                 switch place {

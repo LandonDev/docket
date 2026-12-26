@@ -40,14 +40,6 @@ public struct StripScope: Sendable, Hashable {
     /// linked project's copies share their link id.
     public var key: String
 
-    /// Each host copy's archived roots, for the Recent menu's foot; none for loose chats.
-    public var archived: [HomeSections.ArchivedThreads] {
-        guard case .project(let project) = kind else { return [] }
-        return project.members.filter { $0.group.archivedCount > 0 }.map {
-            HomeSections.ArchivedThreads(environmentId: $0.environmentId, projectId: $0.group.id, count: $0.group.archivedCount)
-        }
-    }
-
     /// What the shell's bar says: the project's name, or the workspace's for its loose chats.
     public var name: String {
         switch kind {
@@ -455,14 +447,8 @@ public struct TabStrip: Sendable, Equatable {
         ThreadStrip.model(roots: roots, shown: shown, order: order, hosts: hosts, sending: sending)
     }
 
-    /// Each project's finished threads he archived, for the Recent menu's foot: one row a repo and computer that has any.
-    public var archived: [HomeSections.ArchivedThreads] {
-        hosts.flatMap { host in
-            Dictionary(grouping: host.sessions.lazy.filter { $0.archived && $0.parentId == nil }.compactMap(\.projectId)) { $0 }
-                .map { HomeSections.ArchivedThreads(environmentId: host.environmentId, projectId: $0.key, count: $0.value.count) }
-                .sorted { ($0.count, $0.projectId) > ($1.count, $1.projectId) }
-        }
-    }
+    /// Some thread of the row is archived: the Recent menu's foot opens their page.
+    public var hasArchived: Bool { hosts.contains { $0.sessions.contains { $0.archived && $0.parentId == nil } } }
 }
 
 /// The live row's order per scope key, the desktop's saved strip order: the
@@ -516,59 +502,6 @@ public final class ThreadStripStore {
         if orders.order(key) == ids, let seen = orders.entries[key]?.seenAt, now - seen < 24 * 3_600 * 1_000 { return }
         guard orders.save(key, ids: ids, now: now), let data = try? JSONEncoder().encode(orders) else { return }
         defaults.set(data, forKey: Self.defaultsKey)
-    }
-}
-
-/// The desktop's `activeLanding` (lib/projectLanding.ts): the thread a
-/// scope comes back to over its remembered one, the most recent active root
-/// of the scope on any linked copy (working, waiting, paused, queued or
-/// watching) by its last event, else when it went busy, else when it was
-/// made. A batch thread stands in for its master, whose board is where the
-/// person watches it; a subagent never counts. Nil when nothing is active,
-/// or when the thread on screen is already in the scope: a thread turning
-/// active never takes the person's place.
-public enum ProjectLanding {
-    public struct Landing: Sendable, Hashable {
-        public var environmentId: String
-        public var meta: SessionMeta
-    }
-
-    public nonisolated static func active(scope: StripScope, hosts: [HomeHostInput], shown: (environmentId: String, sessionId: String)? = nil) -> Landing? {
-        let inScope = Set(scope.roots.map(\.id))
-        if let shown, let host = hosts.first(where: { $0.environmentId == shown.environmentId }),
-           let root = ThreadStrip.root(of: shown.sessionId, in: host.sessions), inScope.contains("\(shown.environmentId):\(root.id)") {
-            return nil
-        }
-        var best: Landing?
-        var bestAt = Int.min
-        for root in scope.roots {
-            let candidates = [root.item] + root.item.children.filter { $0.meta.masterId == root.item.meta.id }
-            for item in candidates where !item.meta.archived && isActive(item.meta) {
-                // A batch thread lands on its master.
-                let lands = item.meta.masterId == root.item.meta.id ? root.item.meta : item.meta
-                let at = item.meta.lastEventAt ?? item.meta.busySince ?? item.meta.createdAt
-                if at > bestAt {
-                    best = Landing(environmentId: root.environmentId, meta: lands)
-                    bestAt = at
-                }
-            }
-        }
-        return best
-    }
-
-    /// `rowState` is working, waiting, paused, queued or watching.
-    public nonisolated static func isActive(_ meta: SessionMeta) -> Bool {
-        if meta.status == .paused || meta.treeHasPaused == true { return true }
-        if meta.status == .waiting, meta.treeCanContinue != true { return true }
-        if meta.treeHasLiveWork != true, meta.status == .error || meta.treeCanContinue == true { return false }
-        if ThreadStrip.planReady(meta) { return false }
-        let settled = meta.status == .idle || meta.status == .done
-        if settled, !(meta.background?.agents ?? []).isEmpty { return true }
-        if settled, meta.treeHasLiveWork == true { return true }
-        switch meta.status {
-        case .running, .starting, .waiting, .paused, .queued, .watching: return true
-        default: return false
-        }
     }
 }
 

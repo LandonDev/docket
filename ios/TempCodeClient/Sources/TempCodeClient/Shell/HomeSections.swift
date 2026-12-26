@@ -695,4 +695,10 @@ public final class LastAnswer<Input: Equatable, Output> {
         last = (input, output)
         return output
     }
+
+    /// The answer held for this input, when it is the last one.
+    public func held(_ input: Input) -> Output? { last.flatMap { $0.input == input ? $0.output : nil } }
+
+    /// An answer worked out elsewhere (off the main thread).
+    public func keep(_ input: Input, _ output: Output) { last = (input, output) }
 }

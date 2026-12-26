@@ -2,10 +2,8 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// The rows the three Home levels share: the rail's status mark, the
-/// working line, a thread row at its depth, and the project menu (the
-/// workspace screen's project card is ProjectCardView.swift). The rules behind them are the client package's
-/// `HomeSections`; nothing here decides what shows.
+/// The rows Home and a workspace's page share: the status mark, a thread's row and the project menu. The rules behind
+/// them are the client package's; nothing here decides what shows.
 
 /// The desktop rail's one mark per workspace, from its status table: the
 /// pause bars in muted ink, the needs-you ring in warning (the one loud
@@ -49,30 +47,6 @@ struct RailMark: View {
     }
 }
 
-/// What a busy workspace is doing, under its name: the spinner, the newest
-/// working thread's title, and how many more work beside it.
-struct WorkingLine: View {
-    let running: [HostedSession]
-
-    var body: some View {
-        if let first = running.first {
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.mini)
-                Text(first.meta.title.isEmpty ? "Untitled" : first.meta.title)
-                    .textStep(.meta)
-                    .lineLimit(1)
-                if running.count > 1 {
-                    // A count is a fact: muted, never faint.
-                    CountText("+\(running.count - 1)", step: .meta)
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
-                }
-            }
-            .accessibilityElement(children: .combine)
-        }
-    }
-}
-
 /// One thread row of a level, or the dim row for the settled children left
 /// out. A thread that needs the user reads its cue as the second line
 /// ("Approve: run bun test") and its mark is the one loud thing on the row;
@@ -84,6 +58,10 @@ struct ShellRowView: View {
     @Environment(\.shellPose) private var pose
     let row: ShellRow
     let cue: HomeModel.Cue?
+    /// The repo it runs in, where the row stands apart from that repo's heading: said in the model's place.
+    var place: String?
+    /// A master's threads at work.
+    var batch = 0
 
     var body: some View {
         if let client = model.registry.client(row.environmentId) {
@@ -130,6 +108,12 @@ struct ShellRowView: View {
             out = ThreadRowModel(session: item.meta, unseen: item.unseen)
         }
         out.depth = depth
+        if let place { out.model = place }
+        if batch > 0, cue == nil {
+            out.running = true
+            out.word = nil
+            out.detail = batch == 1 ? "1 thread at work" : "\(batch) threads at work"
+        }
         return out
     }
 }

@@ -3,50 +3,7 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// The head of a Work workspace's screen (milestone 47): Mail, Tasks,
-/// Agenda and Projects (the projects plan's milestone 8) on the Home row
-/// grid, then Money (All of Work on the iPhone's M5a), then Files (the files pillar's F9), then Plays and Routines (M5b), then its forms, each opening its
-/// screen. While LifeOS is out of reach the four LifeOS rows read muted.
-struct WorkViewRows: View {
-    let client: EnvironmentClient
-    let workspace: WorkspaceMeta
-    /// LifeOS on this host is signed out or out of reach.
-    let dimmed: Bool
-
-    var body: some View {
-        ForEach(LifeViewScreen.Kind.allCases) { view in
-            WorkViewRow(title: view.title, icon: view.icon, route: route(view.rawValue), id: "work-view-\(view.rawValue)", quiet: dimmed)
-        }
-        // Money beside Projects: this job's ledger, a page of its own (Work/Money), never a place for every job.
-        WorkViewRow(title: "Money", icon: .dollarsignCircle, route: route("money"), id: "work-view-money")
-        // Files narrowed to this job: the Work tab's place, so its folders push in the sidebar column.
-        WorkViewRow(title: "Files", icon: .folder, route: .place(.files, job: ProjectPairs.key(client.environment.id, workspace)), id: "work-view-files")
-        // The job's repeated work, started with one press (M5b): his plays, then the routines that run on their own.
-        WorkViewRow(title: "Plays", icon: .playSquareStack, route: route("plays"), id: "work-view-plays")
-        WorkViewRow(title: "Routines", icon: .clock, route: route("routines"), id: "work-view-routines")
-        WorkViewRow(title: "Forms", icon: .listClipboard, route: route("forms"), id: "work-view-forms")
-    }
-
-    private func route(_ view: String) -> Route {
-        .workView(environmentId: client.environment.id, workspaceId: workspace.id, view: view)
-    }
-
-    /// The rows above, in their order, as the iPad's list keys walk them (Desk/ListKeys.swift): each row's id and the
-    /// route its tap opens. Kept beside `body`, which draws the same rows: a row added there is added here.
-    static func keyed(client: EnvironmentClient, workspace: WorkspaceMeta) -> [(id: String, route: Route)] {
-        func route(_ view: String, client: EnvironmentClient, workspace: WorkspaceMeta) -> Route {
-            .workView(environmentId: client.environment.id, workspaceId: workspace.id, view: view)
-        }
-        return LifeViewScreen.Kind.allCases.map { ("work-view-\($0.rawValue)", route($0.rawValue, client: client, workspace: workspace)) }
-            + [("work-view-money", route("money", client: client, workspace: workspace)),
-               ("work-view-files", .place(.files, job: ProjectPairs.key(client.environment.id, workspace))),
-               ("work-view-plays", route("plays", client: client, workspace: workspace)),
-               ("work-view-routines", route("routines", client: client, workspace: workspace)),
-               ("work-view-forms", route("forms", client: client, workspace: workspace))]
-    }
-}
-
-/// One row of a Work workspace's head, on the Home row grid (WorkspaceEntryRow): the glyph in muted in the 20 pt
+/// One of a job's places as a row (`JobPlaces` at accessibility sizes), on Home's row grid: the glyph in muted in the 20 pt
 /// mark column, the name in the row step at rest weight (muted while `quiet`), no chevron, no rule; every row pushes.
 struct WorkViewRow: View {
     @Environment(ShellNavigator.self) private var navigator
