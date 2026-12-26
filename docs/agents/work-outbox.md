@@ -1315,6 +1315,22 @@ Docket on another computer): `lacksNear`, asked before the computer is. A
 Send, a Pay and the like bind the window as above; a Reply or a Forward
 binds no words beside it.
 
+**What is selected.** A step of that kind with no row of its own (a menu
+pick, a key, a button in a toolbar or a group) acts on what is selected, so
+its mark keeps that too (`heldMark`, outward.ts): the words of every
+selected row of a table, an outline or a list, and that none was, if so. On
+his press the same rows must be selected, wherever they stand now; rows that
+are not may come and go. `stale`: other rows, one more or one less, a row
+that says nothing, was read cut or says what a row not selected says too,
+and rows out of view that may be selected (`mayReachOn`): none is seen
+selected in a list that has some, or the selection reaches the edge they lie
+beyond. The Mac's reader says on which side they lie; Windows' does not, nor
+does a read cut to its budget, so there either edge counts. Single rows
+picked out of view, away from the edge, cannot be seen, so the item says
+after what the step acts on (the On row, `unread`) "Rows out of view were
+not read." A row held with nothing kept of the selection never runs
+(`lacksSelected`).
+
 **A click and the confirm it opens are one act.** When his press runs a held
 step that the screen read as outward ("Remove"), and the steps open a dialog
 that was not on the screen before asking the same act, the host presses that

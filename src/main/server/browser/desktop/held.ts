@@ -1,6 +1,6 @@
 import type { ComputerAction, ElementBrief } from '@shared/computer/protocol'
 import { formatLine } from '@shared/computer/observation'
-import { heldTargets, readOutward, restage, screenMark, uploadSends, type HeldTarget, type OutwardRead, type Screen } from '@shared/computer/outward'
+import { heldMark, heldTargets, readOutward, restage, uploadSends, type HeldTarget, type OutwardRead, type Screen } from '@shared/computer/outward'
 import { computerHeldTitle } from '@shared/computer/words'
 import type { HeldComputerCall } from '../../computer/run'
 import { withChrome, type IndexBook, type ReadTree } from '../box/ax'
@@ -114,7 +114,7 @@ export function heldStep(o: { by: JobCaller; page: string; screen: Screen; read:
     label: read.label,
     title: o.step.do === 'upload' ? `${read.label}: ${read.on} in ${PAGE_APP.name}`.slice(0, 200) : computerHeldTitle('computer_act', args, { appName: PAGE_APP.name, window, element }, read.label),
     read,
-    mark: screenMark(screen),
+    mark: heldMark([action], targets, read.label, screen),
     targets,
     via: 'page'
   }

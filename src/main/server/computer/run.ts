@@ -34,7 +34,7 @@ import { clipboardHeldLine } from '@shared/computer/scheduleRules'
 import { fallsToFront, frontFallLine, withFront } from '@shared/computer/frontFall'
 import { LOCAL_CARD_WORDS, READER_WAIT_WORDS, UNREAD_WORDS } from '@shared/computer/heldCalls'
 import { awayVerdict } from '@shared/away'
-import { asksOther, RUN_BOX_EXES, clicksBlind, confirmOf, cutFields, elementAt, formsPageHost, heldTargets, isBrowserApp, isMirrorUrl, mirrorPage, isCutValue, withValues, namedKeysUnplaced, needsFreshRead, pointerAfter, readOutward, restage, screenMark, screenOfBook, screenOfObservation, unbound, uploadSends, type HeldTarget, type OutwardRead, type PointerAt, type Screen } from '@shared/computer/outward'
+import { asksOther, RUN_BOX_EXES, clicksBlind, confirmOf, cutFields, elementAt, formsPageHost, heldMark, heldTargets, isBrowserApp, isMirrorUrl, mirrorPage, isCutValue, withValues, namedKeysUnplaced, needsFreshRead, pointerAfter, readOutward, restage, screenMark, screenOfBook, screenOfObservation, unbound, uploadSends, type HeldTarget, type OutwardRead, type PointerAt, type Screen } from '@shared/computer/outward'
 import type { PermissionPolicy, SessionMeta } from '@shared/events'
 import type { ApprovalRequest } from '../drivers/types'
 import { computerAxWaits, planBatch, stoppedBefore, type AxWaitRows } from './batchPlan'
@@ -1227,7 +1227,7 @@ async function runChecked(
           if (obs) picture = await keptPicture(host, t, obs)
           const gaveUp = abortedLine(signal)
           if (gaveUp) return refusal(gaveUp)
-          const mark = screenMark(shown)
+          const mark = heldMark(steps, targets, label, shown)
           let line: string
           try {
             line = keep({
@@ -1600,7 +1600,7 @@ async function confirmOpened(
     const [keep, rerun] = [keeperOf(ctx), ctx.rerun]
     if (!keep || !rerun) return { ...left, body: '' }
     const shown = await call('state.get', { session: t.serviceSession, app: { pid: app.pid }, ...(window ? { window } : {}), launch: false, tabs: 'background', mode: 'full', geometry: true, screenshot: 'always', wait: COMPUTER_WAIT.observe }).catch(() => obs)
-    const mark = screenMark(now)
+    const mark = heldMark([confirmArgs as ComputerAction], targets, label, now)
     const line = keep({
       threadId: t.threadId,
       tool: 'computer_act',

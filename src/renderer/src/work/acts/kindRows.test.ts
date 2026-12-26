@@ -67,6 +67,12 @@ describe("a kind's rows", () => {
       { label: "Clicks", value: 'button "Submit booking"' },
     ]);
     expect(noise(rows)).not.toMatch(/left_click|Element|14|Submit booking in/);
+    // what the read left out of it stands in the same row, in the host's words, and alone where the thread's flag held the step
+    const on = (o: object) => kindRows("computer.act", { ...act, ...o })!.fields.find((f) => f.label === "On")?.value;
+    const unread = "Rows out of view were not read.";
+    expect(on({ unread })).toBe("button “Submit booking”. Rows out of view were not read.");
+    expect(on({ unread, read: null })).toBe(unread);
+    expect(on({ read: null })).toBeUndefined();
   });
 
   it("reads a batch as every step in order, each typed text whole however long", () => {

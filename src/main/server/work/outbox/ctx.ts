@@ -1,5 +1,6 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
-import { lacksNear } from '@shared/computer/outward'
+import { lacksNear, lacksSelected, rowsUnread } from '@shared/computer/outward'
+import type { ComputerAction } from '@shared/computer/protocol'
 import { ROUTINE_UNKNOWN, routineRunUp } from '../provenance'
 import type { AddonRow } from '@shared/contract-addons'
 import type { SessionMeta } from '@shared/events'
@@ -76,6 +77,8 @@ export const TELL_SYNC_MS = 250
 /** The run a thread acts for when this host cannot follow its line to the end: no routine has it, so no grant fits it. */
 export { ROUTINE_UNKNOWN }
 
+/** Said in the item, after what the step acts on, where the window had rows the read did not hold. */
+export const ROWS_UNREAD = 'Rows out of view were not read.'
 /** A held act's thread was deleted or archived since: nothing is carried out for it. */
 export const THREAD_GONE = 'Its thread was deleted or archived. Nothing was sent.'
 /** A held act rebuilt after a restart whose row names no window: nothing says which window he was shown. */
@@ -405,7 +408,8 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       const why = computer?.unavailable(p.mac) ?? null
       if (why) throw new ActNotSent(why)
       // Read with no word of what stood beside its button (before that was kept, or by an older Docket on that computer).
-      if (lacksNear(p.label, p.targets)) throw new ActStale(`${HELD_STALE}. Nothing was sent.`)
+      const steps = p.tool === 'computer_apps' ? [] : ((p.args.actions ?? [p.args]) as ComputerAction[])
+      if (lacksNear(p.label, p.targets) || lacksSelected(steps, p.targets, p.label, p.mark)) throw new ActStale(`${HELD_STALE}. Nothing was sent.`)
       let carry = carries.get(id)
       if (!carry) {
         // Nothing of the call is left in memory (a restart): it is made again from the row, through its thread's
@@ -445,6 +449,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
         read: call.read,
         picture: call.picture,
         mark: call.mark,
+        ...(rowsUnread(call.mark) ? { unread: ROWS_UNREAD } : {}),
         targets: call.targets,
         ...(call.via ? { via: call.via } : {}),
         ...(call.mac ? { mac: call.mac } : {}),

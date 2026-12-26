@@ -8,7 +8,7 @@ import { outbox as outboxModule, NOT_A_PERSON } from './index'
 import { adminKey, approveKey, cast, FAKE_SPEC, fakeSpec, LIFEOS_MCP, makeRig, person, readKey, until, type Rig } from './rig'
 import { ActNotSent } from './kinds'
 import { NO_COMPUTER, NO_WINDOW, ROUTINE_UNKNOWN, THREAD_GONE } from './ctx'
-import { configureHeldComputer, HELD_STALE, type HeldComputer } from '../../computer/run'
+import { configureHeldComputer, HELD_STALE, holdForPress, type HeldComputer } from '../../computer/run'
 import { refusal } from '../../computer/result'
 import { VM_ASLEEP } from '../winvm/vm'
 import { CHANGED_SINCE, MAY_HAVE_GONE, NO_GRANT_FROM_FORM_LINK } from './outbox'
@@ -1059,6 +1059,34 @@ describe('a held computer act after a restart', () => {
     const row = holdLive('window')
     configureHeldComputer('host', computer(() => ({ steps: ['clicked Remove'], shots: [], body: null, isError: false, left })))
     expect(await rig.rpc<OutboxItem>('work.outbox.send', { ref: { at: 'host', id: row.id } })).toMatchObject({ state: 'sent', result: { ref: { text: 'clicked Remove', left } } })
+  })
+
+  it('reads stale, the computer not asked, when it acts on what is selected and the row keeps no word of that', async () => {
+    configureHeldComputer('host', computer(() => ({ steps: ['picked Edit > Delete'], shots: [], body: null, isError: false })))
+    const pick = { action: 'left_click', menu: 'Edit > Delete' }
+    const press = async (mark: string, o: object = {}) => {
+      const { row } = rig.host.outbox.hold({ kind: 'computer.act', sessionId: 't-work', state: 'live', payload: { ...payload(), window: 'Team', label: 'Delete', args: { app: 'Mail', ...pick }, targets: [], mark, ...o } })
+      return (await rig.rpc<OutboxItem>('work.outbox.send', { ref: { at: 'host', id: row.id } })).state
+    }
+    expect(await press('["mail",[]]')).toBe('stale')
+    expect(await press('["mail",[]]', { tool: 'computer_batch', args: { app: 'Mail', actions: [{ action: 'wait' }, pick] } })).toBe('stale')
+    expect(runs).toEqual([])
+    const kept = JSON.stringify({ window: '["mail",[]]', selected: '=[]' })
+    expect(await press(kept)).toBe('sent')
+    expect(runs.map((r) => r[3])).toEqual([expect.objectContaining({ mark: kept })])
+    // an open of items into an app acts in no window
+    expect(await press('', { tool: 'computer_apps', args: { launch: 'Mail' }, label: 'Delete' })).toBe('sent')
+  })
+
+  it('says in the item that rows out of view were not read, where the window had some, and says nothing of it elsewhere', async () => {
+    const item = async (mark: object) => {
+      const line = holdForPress({ threadId: 't-work', tool: 'computer_act', args: { app: 'Mail', action: 'left_click', menu: 'File > Remove' }, app: { name: 'Mail', bundleId: null }, window: 'Team', why: 'screen', label: 'Remove', title: 'File > Remove in Mail', read: { step: 0, why: 'menu', label: 'Remove', on: 'menu item "File > Remove"' }, picture: null, mark: JSON.stringify(mark), targets: [], carryOut: async () => ({ steps: [], shots: [], body: null, isError: false }) })
+      expect(line).toMatch(/^Held as item \d+: /)
+      const n = Number(/\d+/.exec(line!)![0])
+      return (await rig.rpc<{ items: OutboxItem[] }>('work.outbox.list', {})).items.find((x) => x.n === n)?.payload
+    }
+    expect(await item({ window: '[]', selected: '=[]', unread: true })).toMatchObject({ unread: 'Rows out of view were not read.', read: { on: 'menu item "File > Remove"' } })
+    expect(await item({ window: '[]', selected: '=[]' })).not.toHaveProperty('unread')
   })
 
   it('goes to the computer that held it, and fails as not sent while it cannot run, so a plain press tries again', async () => {

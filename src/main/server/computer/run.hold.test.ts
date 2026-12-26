@@ -757,6 +757,47 @@ describe('the words beside a control are part of what he presses', () => {
   })
 })
 
+describe('what is selected is part of what he presses, where a step acts on that', () => {
+  /** A toolbar whose button is numbered 37, and a table of people, a `*` before each selected one. */
+  const team = (names: string[], more = ''): string =>
+    ['  [60] toolbar', '    [61] text "Members"', '    [37] button "Remove"', '  [70] table "People"', ...names.map((n, i) => `    [${71 + i}] row "${n.replace('*', '')}"${n.startsWith('*') ? ' selected' : ''}`), ...(more ? [`    … ${more}`] : [])].join('\n')
+  const flag = { confirm: { kind: 'delete', what: 'Delete Dana' } }
+  const STEPS: [string, Record<string, unknown>][] = [
+    ['a menu pick the screen names', { action: 'left_click', menu: 'File > Remove' }],
+    ['a menu pick held by its flag', { action: 'left_click', menu: 'Edit > Delete', ...flag }],
+    ['a key held by its flag', { action: 'key', text: 'super+BackSpace', ...flag }],
+    ['a button in a toolbar', { action: 'left_click', element: 37 }]
+  ]
+  for (const [name, step] of STEPS)
+    for (const restarted of [false, true])
+      it(`${name}, ${restarted ? 'after a restart' : 'no restart'}: it runs on the rows he was shown selected, and on no others`, async () => {
+        for (const [now, runs] of [
+          [team(['*Dana', 'Sam', 'Lee']), true],
+          // (the focus is in a text area here: a key binds everything read, as before)
+          [team(['Lee', 'Ann', '*Dana', 'Sam'], '9 more below'), step.action !== 'key'],
+          [team(['Dana', '*Sam', 'Lee']), false],
+          [team(['*Dana', '*Sam', 'Lee']), false],
+          [team(['Dana', 'Sam', 'Lee']), false],
+          [team(['Ann', '*Dana'], '9 more below'), false]
+        ] as [string, boolean][]) {
+          useHold()
+          const { h, shown } = await thread('work', 'auto', { beside: team(['*Dana', 'Sam', 'Lee']) })
+          expect(await h.run('computer_act', { app: 'TextEdit', ...step })).toMatchObject({ body: 'Held as item 1' })
+          shown.beside = now
+          const out = await press(h, restarted)
+          expect([now, !!out.stale, acts(h)]).toEqual([now, !runs, runs ? 1 : 0])
+        }
+      })
+
+  it('Select all in a list longer than the window: out of date with nothing changed', async () => {
+    useHold()
+    const { h } = await thread('work', 'auto', { beside: team(['*Dana', '*Sam', '*Lee'], '90 more below') })
+    await h.run('computer_act', { app: 'TextEdit', ...STEPS[0]![1] })
+    expect(await press(h, false)).toMatchObject({ stale: true, body: HELD_STALE })
+    expect(acts(h)).toBe(0)
+  })
+})
+
 describe('long words beside a control', () => {
   it('are read whole before they are bound: a change past the cut is out of date, and words that cannot be read whole hold nothing', async () => {
     useHold()

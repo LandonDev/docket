@@ -284,6 +284,17 @@ import TempCodeContract
         #expect(act.fields.map(\.value) == ["Chromium", "Arena booking", "https://arena.example/book", "button \"Submit booking\"", "element 14"])
     }
 
+    @Test func `what a computer act's read left out stands in its On row`() {
+        let on = JSONValue.object(["on": .string("menu item \"File > Remove\"")])
+        func row(_ o: [String: JSONValue]) -> [String] {
+            OutboxModel.actView(item("c3", kind: .computerAct, payload: .object(o))).fields.filter { $0.label == "On" }.map(\.value)
+        }
+        let unread = JSONValue.string("Rows out of view were not read.")
+        #expect(row(["read": on, "unread": unread]) == ["menu item \"File > Remove\". Rows out of view were not read."])
+        #expect(row(["read": .null, "unread": unread]) == ["Rows out of view were not read."])
+        #expect(row(["read": on]) == ["menu item \"File > Remove\""])
+    }
+
     /// The desktop's list (model.test.ts), word for word, then the same words as the undo capsule's progressive.
     @Test(arguments: [("Make link", "Made link"), ("Reply", "Replied"), ("Pay", "Paid"), ("Answer maybe", "Answered maybe"), ("Move or rename files", "Moved or renamed files"),
                       ("Send invite", "Sent invite"), ("Upload", "Uploaded"), ("Drop class", "Dropped class"), ("Transfer", "Transferred"), ("Ship order", "Shipped order"),
