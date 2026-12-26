@@ -53,7 +53,8 @@ export const PRESS_AFTER_ALL = 'It needs his press: '
 
 /** An act that can no longer be carried out as it was shown: the screen moved on, the draft is gone. Thrown by a kind's `execute`; the row reads `stale`, not `failed`. */
 export class ActStale extends Error {
-  constructor(message: string) {
+  /** `waits`: his Ask again still stands, so a kind that puts itself away once stale (store.ts) stays with him. */
+  constructor(message: string, readonly waits = false) {
     super(message)
     this.name = 'ActStale'
   }

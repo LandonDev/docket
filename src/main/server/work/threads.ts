@@ -245,14 +245,15 @@ export const threadsPart: CtxPart<'threads'> = (ctx, deps) => {
           throw new Error(`thread ${thread.id} was not made in this job`)
         return thread.id
       },
-      async resume(sessionId, notice) {
+      async resume(sessionId, notice, failed) {
         const thread = registry.get(sessionId)
         if (!thread) throw new Error(`unknown thread: ${sessionId}`)
         // A job's thread in a repo is woken as the job's own threads are; one whose link he removed no longer is.
         await confirmJob(registry, thread)
         // The app's own line, delivered as a report is: never a row that reads as the owner's message.
-        registry.deliverAgentReport(sessionId, { agentId: 'work', title: 'Work', status: 'notice', text: maskGuestAddresses(notice) })
+        registry.deliverAgentReport(sessionId, { agentId: 'work', title: 'Work', status: 'notice', text: maskGuestAddresses(notice) }, failed ? { failed } : {})
       },
+      revive: (sessionId) => void registry.revive(sessionId),
       ownerSaid: (sessionId, quote, about, only) => ownerSaid(words, sessionId, quote, about, only),
       // His own rows by author (events.ts `writtenByOwner`); a row with no author, an app's or a thread's never counts.
       ownerRecent: (sessionId, count) =>

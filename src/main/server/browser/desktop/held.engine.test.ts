@@ -202,6 +202,50 @@ d("a job's thread at a page of the pane", () => {
     expect(await posted()).toEqual(['/deleted', '/removed'])
   }, 60_000)
 
+  it("goes to the row he was shown wherever it stands now, never to another's; a question that names somebody else waits as an item of its own", async () => {
+    const page = await open('/people')
+    const removes = [...page.matchAll(/\[(\d+)\] button "Remove"/g)].map((m) => Number(m[1]))
+    expect(removes, page).toHaveLength(2)
+    for (const at of removes) await act({ do: 'click', ref: at })
+    expect(held.map((c) => c.label)).toEqual(['Remove', 'Remove'])
+    await act({ do: 'click', ref: ref(page, /button "Turn"/) })
+    const lee = await held[1]!.carryOut()
+    expect(lee.body).toContain('Confirmed in the dialog it opened: button "Remove".')
+    expect(await posted()).toEqual(['/removed-Lee'])
+    engine.closeThread('t-job')
+
+    held = []
+    const again = await open('/people')
+    await act({ do: 'click', ref: ref(again, /button "Remove"/) })
+    const dana = await held[0]!.carryOut()
+    expect(dana.isError).toBe(false)
+    expect(dana.body).toContain('The question it opened was left unpressed. It asks for something the card did not say: "Remove Sam?')
+    expect(dana.body).toContain('Held as item 2')
+    expect(await posted()).toEqual(['/removed-Lee'])
+    expect(held[1]).toMatchObject({ label: 'Remove', via: 'page', read: { on: expect.stringContaining('Remove Sam?'), grantable: false }, picture: { mimeType: 'image/jpeg' } })
+    expect(await held[1]!.carryOut()).toMatchObject({ isError: false })
+    expect(await posted()).toEqual(['/removed-Lee', '/removed-Sam'])
+    engine.closeThread('t-job')
+
+    held = []
+    const third = await open('/people')
+    await act({ do: 'click', ref: ref(third, /button "Remove"/) })
+    await act({ do: 'click', ref: ref(third, /button "Rename"/) })
+    expect(await held[0]!.carryOut()).toMatchObject({ stale: true, body: PAGE_HOLD.stale })
+    expect(await posted()).toEqual(['/removed-Lee', '/removed-Sam'])
+  }, 60_000)
+
+  it('a question too long to be read whole is left open for him to press, and his item says so; nothing else is held', async () => {
+    const page = await open('/people')
+    await act({ do: 'click', ref: ref(page, /button "Lengthen"/) })
+    await act({ do: 'click', ref: ref(page, /button "Remove"/) })
+    const out = await held[0]!.carryOut()
+    expect(out).toMatchObject({ isError: false, left: 'The question it opened is too long to be read whole. Press it yourself in the window.' })
+    expect(out.body).toContain('The question it opened was left open, its button "Remove" unpressed: it is too long to be read whole. The owner is told to press it in the window.')
+    expect(held).toHaveLength(1)
+    expect(await posted()).toEqual([])
+  }, 60_000)
+
   it('runs an upload at once, with nothing held; one that posts as it is chosen waits, bound to what the file held', async () => {
     const page = await open('/upload')
     const file = join(root, 'cv.txt')

@@ -5615,7 +5615,11 @@ export async function startServer(
         list: () => registry.listRaw({ archived: undefined }),
         queueList: (id) => registry.queueList(id),
         setArchived: (id, archived) => registry.setArchived(id, archived),
-        checkpoints: repoCheckpoints
+        checkpoints: repoCheckpoints,
+        outboxWaits: async () => {
+          const ctx = await Promise.resolve(work ?? workUp).then((mounted) => mounted.ctx, () => null)
+          return (await import('./work/outbox/awaited')).outboxWaits(db, ctx)
+        }
       })
       bootMark('archive-sweep done', `${ids.length} archived`)
       await coldMover.kick()

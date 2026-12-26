@@ -355,7 +355,13 @@ export interface WorkCtx {
      * loose in the job, and `onLoose` hears why (work/projects/mirrors.ts `fileUnder`).
      */
     start(o: { workspaceId: string; projectId?: string; lifeosProjectId?: string; text: string; model?: string; reasoning?: Reasoning; routineRunId?: string; about?: ContextChip; title?: string; by?: Caller; onLoose?: (why: string) => void }): Promise<string>
-    resume(sessionId: string, notice: string): Promise<void>
+    /**
+     * The app's own line to a thread, which starts a turn when the thread is at rest; an archived one keeps it for its
+     * next turn. `failed` hears why the turn it was to start did not.
+     */
+    resume(sessionId: string, notice: string, failed?: (err: unknown) => void): Promise<void>
+    /** An archived thread back in his list, as his message into it brings it back: called for a press of his alone. */
+    revive(sessionId: string): void
     /**
      * whether the owner typed this quote in the thread; with `about`, in a message that also names one of those, and with
      * `only`, a message that points at no other file (work/threads.ts)

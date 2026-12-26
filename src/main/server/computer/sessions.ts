@@ -141,8 +141,8 @@ export class ComputerSessions {
       try {
         if (t.ended) return refusal(hostErrorLine('cancelled', 'the thread ended'))
         // A call the hold keeps for the owner's press (run.ts, a Work thread) comes back through this queue as its own call.
-        const rerun = (pressed: NonNullable<ComputerToolContext['pressed']>): Promise<ComputerToolOutcome> =>
-          this.run({ threadId: ctx.threadId, ...(ctx.rootId ? { rootId: ctx.rootId } : {}), ...(ctx.work ? { work: true } : {}), pressed }, tool, args)
+        const rerun: ComputerToolContext['rerun'] = (pressed, other) =>
+          this.run({ threadId: ctx.threadId, ...(ctx.rootId ? { rootId: ctx.rootId } : {}), ...(ctx.work ? { work: true } : {}), pressed }, other ? 'computer_act' : tool, other ?? args)
         return await runComputerTool(this.host, t, { ...ctx, ...(timing ? { timing } : {}), rerun }, tool, args, signal, (entry, target) => (journaled = { entry, target }))
       } finally {
         if (timing && !ctx.timing) {

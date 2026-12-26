@@ -11,7 +11,7 @@ import { DetailFacts } from "./HeldDetail";
 import { lifeosWords, timeOf } from "./model";
 import { OfferLine } from "./OfferLine";
 import { DetailColumn, itemTitle, KeptPicture, splitSummary, usePicture, VerbBar } from "./parts";
-import { pressFailWords } from "./failWords";
+import { leftWords, notWokenWords, pressFailWords } from "./failWords";
 import { loadResults, undoResult, useResults } from "./results";
 import { readDetailResults, type HostItem, type HostOffer } from "./store";
 import { decidedAt, whoWords } from "./waiting";
@@ -97,6 +97,16 @@ export function DoneDetail({
               <span>Out of date. {workErrorWords(item.error ?? "") || "It changed after it was made."}</span>
             </p>
           ) : null}
+          {[leftWords(item), item.threadError ? notWokenWords(item.threadError) : null].map((words) =>
+            words ? (
+              <p key={words} className="flex max-w-[60ch] items-start gap-2 text-[13px] leading-5 text-muted-foreground">
+                <span className="flex h-5 w-3.5 shrink-0 items-center justify-center">
+                  <StatusMark state="failed" word={false} />
+                </span>
+                <span>{words}</span>
+              </p>
+            ) : null,
+          )}
         </div>
         <div className="mt-5 flex flex-col gap-4">
           <ActView item={item} env={item.environmentId} />

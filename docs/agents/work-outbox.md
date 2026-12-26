@@ -1100,6 +1100,28 @@ device. Ask the thread again wakes the thread: "The owner asks you to redo
 held item N (…): it went out of date because <why>. Draft it again from
 what is true now."
 
+**An archived thread's items.** They wait in his Outbox as before, and his
+press carries them out, all but a computer step, which is out of date in an
+archived thread before and after a restart: it stays with him, and Ask again
+brings the thread back to look anew (ctx.ts, `ActStale.waits`). A press that asks the
+thread for something (Send on an add-on call, Ask again)
+first brings the thread back, as his message into it does (`revive`), and the
+result then starts its turn. Everything else leaves it archived: Discard, a
+kind told quietly, an item that goes out of date, a send he timed, a grant,
+"Approve everything automatically". A line that would start a turn there is
+parked on disk for the thread's next one (sessions.ts `shelved`). Restore
+alone starts none: where such a line waits, the thread says so in one row
+(`sayKept`). Archived again while the act runs, it stays archived. A
+thread that does not wake (its folder is gone) never undoes or repeats the
+act: the item reads "Its thread did not start" (`threadError`), said where he
+pressed and in Done. Its open request ends as before.
+
+The archive the app does by itself (cold.ts `sweepArchive`) leaves a thread
+while an item of its waits, failed, is timed or on its way, or a request of
+its is open (`outboxWaits`, awaited.ts); one sent, discarded or out of date
+holds nothing. While LifeOS has yet to say what it holds, a job's threads are
+left for that pass.
+
 **A grant** is made only from a held item (`work.outbox.grant({from,
 matcher})`), and its matcher must fit that item. It fits later acts of the
 same workspace and kind, made after it. A grant made from a routine's act
@@ -1279,6 +1301,20 @@ whole by itself (`state.get` with `element`) at the hold and at the press,
 and bound by its digest; a field that cannot be read whole refuses the hold
 (`HELD_PARTIAL`) and makes the press stale. A deleted thread and a closed workspace make it stale.
 
+**Whose button it is.** Share, Order, Accept, Approve, Decline, Reject,
+Delete, Remove, Invite and Unsubscribe say nothing of whose they are, so a
+step on one keeps the words beside it too (`HeldTarget.near`, outward.ts):
+its row with that row's names, values and ticks; with no row, or one that
+says nothing, the nearest group that says something; with none, everything
+the read holds. On his press a row is found again by its words, wherever it
+stands now; a group must stand where it stood and say the same. The words
+must fit one place at the hold and one at the press: two rows alike, a
+window that says nothing, or words that cannot be read whole read `stale`.
+So does a row with no such words (held before they were kept, or by an older
+Docket on another computer): `lacksNear`, asked before the computer is. A
+Send, a Pay and the like bind the window as above; a Reply or a Forward
+binds no words beside it.
+
 **A click and the confirm it opens are one act.** When his press runs a held
 step that the screen read as outward ("Remove"), and the steps open a dialog
 that was not on the screen before asking the same act, the host presses that
@@ -1292,6 +1328,22 @@ dialog asks something else, offers two such controls, holds a field with
 text, or was open before; the thread then meets the dialog as before. One bot
 removal in the Discord rebuild took five cards, the click and its confirm
 each needing one.
+
+A question that names something his card did not is another act (`asksOther`):
+the dialog stays open and unpressed, its button waits as an item of its own
+with the question's words and a new picture, and the thread reads both. The
+host looks for no names. Every word off a short plain list, every number and
+every "all" or "others" must stand in the control he pressed, in the words
+beside it, or in a heading or a title; and at least one beside the control.
+So "Remove Dana from Moderators?" goes with a press on Dana's row under
+Moderators, "Are you sure?" goes as before, and "Remove Sam?" or "Remove all
+members?" waits. A question in another language waits too, and one the read
+cut (a name past 100 characters, a text past 160) is left open for him to press
+in the window. The act he pressed ran, so its item reads as done; under its
+title it says "The question it opened is too long to be read whole. Press it
+yourself in the window." (`left`, run.ts `leftOpen`), once more as a notice
+where he pressed, and its thread hears the same. So does a question that
+changed as it was pressed, or whose words could not be told apart.
 
 **Many like acts, one card.** A held computer act's answer tells its thread
 to make every like act the job still has (more removals, more invites) at

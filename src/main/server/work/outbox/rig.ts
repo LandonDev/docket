@@ -276,6 +276,8 @@ export interface Rig {
   /** lines the app whispered to a thread, and the notices that woke one */
   whispers: { sessionId: string; text: string }[]
   woke: { sessionId: string; text: string }[]
+  /** threads a press of his brought back from the archive */
+  revived: string[]
   notices: { sessionId: string; body: string; ref: unknown }[]
   /** what the Outbox told through `ctx.tell`, and the keys it said are done */
   tells: Tell[]
@@ -340,6 +342,7 @@ export async function makeRig(opts: { homeRoute?: WorkDeps['homeRoute']; modules
   store.setWorkspaceWorkSettings = (id, json) => (workspaces.has(id) ? (workSettings.set(id, json), true) : false)
   const whispers: Rig['whispers'] = []
   const woke: Rig['woke'] = []
+  const revived: string[] = []
   const notices: Rig['notices'] = []
   const tells: Tell[] = []
   const told: Rig['told'] = { done: [] }
@@ -362,6 +365,10 @@ export async function makeRig(opts: { homeRoute?: WorkDeps['homeRoute']; modules
     recentUserTexts: (id: string, limit: number) => [...(said.get(id) ?? [])].reverse().slice(0, limit),
     whisper: (sessionId: string, text: string) => void whispers.push({ sessionId, text }),
     deliverAgentReport: (sessionId: string, report: { text: string }) => void woke.push({ sessionId, text: report.text }),
+    revive: (id: string) => {
+      const row = sessions.get(id)
+      if (row?.archived) (sessions.set(id, { ...row, archived: false }), revived.push(id))
+    },
     onRemoved: (fn: (ids: string[]) => void) => (removed.push(fn), () => {}),
     onWorkspaceDeleted: (fn: (id: string) => void) => (gone.push(fn), () => {}),
     onCatalog: () => () => {},
@@ -442,6 +449,7 @@ export async function makeRig(opts: { homeRoute?: WorkDeps['homeRoute']; modules
       return row.seq
     },
     woke,
+    revived,
     notices,
     tells,
     told,

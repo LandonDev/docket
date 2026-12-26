@@ -40,7 +40,8 @@ export const WAITING: readonly HeldState[] = ['held', 'live', 'failed', 'sending
 /**
  * The kinds whose out-of-date row needs nothing from him: a computer act is the screen as it was, which no press can
  * bring back. It is put away by the host the moment it goes stale, and its thread is told to stage it again
- * (words.ts `staleNote`). Any other kind's stale row waits for his Discard or his Ask the thread again.
+ * (words.ts `staleNote`), unless its thread is archived: then his Ask again brings the thread back (`ActStale.waits`).
+ * Any other kind's stale row waits for his Discard or his Ask the thread again.
  */
 export const STALE_PUTS_ITSELF_AWAY: readonly string[] = ['computer.act']
 /** The columns a stale row of such a kind takes as it goes stale, in an UPDATE whose `?` is the time. */
@@ -92,6 +93,7 @@ export function ensureOutboxTables(db: DatabaseSync): void {
   }
   // A removed thread's mail LifeOS was to send at his time: taken back from LifeOS before it is put away here.
   if (!columns.includes('cancel_wanted') && columns.includes('id')) db.exec(`ALTER TABLE ${HELD_TABLE} ADD COLUMN cancel_wanted INTEGER NOT NULL DEFAULT 0`)
+  if (!columns.includes('thread_error') && columns.includes('id')) db.exec(`ALTER TABLE ${HELD_TABLE} ADD COLUMN thread_error TEXT`)
   if (!columns.includes('dismissed_at')) {
     db.exec(`ALTER TABLE ${HELD_TABLE} ADD COLUMN reason TEXT`)
     db.exec(`ALTER TABLE ${HELD_TABLE} ADD COLUMN via TEXT`)
@@ -205,6 +207,7 @@ function ensureTables(db: DatabaseSync): void {
       schedule_gen   INTEGER NOT NULL DEFAULT 0,
       cancel_wanted  INTEGER NOT NULL DEFAULT 0,
       press_only     INTEGER NOT NULL DEFAULT 0,
+      thread_error   TEXT,
       created_at     INTEGER NOT NULL,
       updated_at     INTEGER NOT NULL
     );
@@ -279,6 +282,7 @@ type Row = {
   schedule_gen: number
   cancel_wanted?: number
   press_only?: number
+  thread_error?: string | null
   created_at: number
   updated_at: number
 }
@@ -325,6 +329,8 @@ export interface HeldRow {
   cancelWanted: boolean
   /** only his own press on it lets it go: no grant, no asked thread, no "Approve everything automatically" */
   pressOnly: boolean
+  /** why its thread did not wake for his press on it (`notWoken`) */
+  threadError: string | null
   createdAt: number
   updatedAt: number
 }
@@ -403,6 +409,7 @@ const decode = (r: Row): HeldRow => ({
   scheduleGen: Number(r.schedule_gen ?? 0),
   cancelWanted: Number(r.cancel_wanted ?? 0) === 1,
   pressOnly: Number(r.press_only ?? 0) === 1,
+  threadError: r.thread_error ?? null,
   createdAt: Number(r.created_at),
   updatedAt: Number(r.updated_at)
 })
@@ -441,6 +448,7 @@ export const itemOfRow = (row: HeldRow): OutboxItem => ({
   ...(row.dismissedAt != null ? { dismissedAt: row.dismissedAt } : {}),
   ...(row.state === 'scheduled' && row.scheduleAt != null ? { scheduledFor: row.scheduleAt, ...(row.scheduleZone ? { scheduledZone: row.scheduleZone } : {}) } : {}),
   ...(row.pressOnly ? { pressOnly: true as const } : {}),
+  ...(row.threadError ? { threadError: row.threadError } : {}),
   updatedAt: row.updatedAt
 })
 
@@ -503,6 +511,12 @@ export class HeldStore {
     return bump
   }
 
+
+  /** His press stands, and its thread did not wake for it: why, said on the item. Changes nothing else of the row. */
+  notWoken(id: string, why: string): void {
+    const done = this.db.prepare(`UPDATE ${HELD_TABLE} SET thread_error = ?, updated_at = MAX(updated_at + 1, ?) WHERE id = ?`).run(why, this.now(), id)
+    if (Number(done.changes) === 1) this.told(id)
+  }
 
   /** Marks a row for his own press alone (`pressOnly`): a change with no card its disk refused in place. */
   markPressOnly(id: string): HeldRow | null {
@@ -592,7 +606,7 @@ export class HeldStore {
     const at = this.now()
     const done = this.db
       .prepare(
-        `UPDATE ${HELD_TABLE} SET state = 'sending', decided_by = ?, decided_at = ?, grant_id = ?, via = ?, error = NULL, outcome_unknown = 0, attempts = attempts + 1, updated_at = MAX(updated_at + 1, ?)
+        `UPDATE ${HELD_TABLE} SET state = 'sending', decided_by = ?, decided_at = ?, grant_id = ?, via = ?, error = NULL, thread_error = NULL, outcome_unknown = 0, attempts = attempts + 1, updated_at = MAX(updated_at + 1, ?)
          WHERE id = ? AND state IN (${marks(PRESSABLE)}) AND (outcome_unknown = 0 OR ? = 1) AND (? IS NULL OR updated_at = ?)`
       )
       .run(decidedBy, at, grantId, opts.via ?? null, at, id, ...PRESSABLE, opts.again ? 1 : 0, opts.rev ?? null, opts.rev ?? null)
@@ -600,11 +614,11 @@ export class HeldStore {
   }
 
   /** How a claimed send ended. Only a row that is `sending` is settled. */
-  settle(id: string, state: 'sent' | 'failed' | 'stale', out: { result?: ActResult | null; error?: string | null; unknown?: boolean } = {}): HeldRow | null {
+  settle(id: string, state: 'sent' | 'failed' | 'stale', out: { result?: ActResult | null; error?: string | null; unknown?: boolean; waits?: boolean } = {}): HeldRow | null {
     const done = this.db
       .prepare(`UPDATE ${HELD_TABLE} SET state = ?, result = ?, error = ?, outcome_unknown = ?, updated_at = MAX(updated_at + 1, ?) WHERE id = ? AND state = 'sending'`)
       .run(state, out.result ? JSON.stringify(out.result) : null, out.error ?? null, state === 'failed' && out.unknown ? 1 : 0, this.now(), id)
-    if (Number(done.changes) === 1 && state === 'stale') this.putAwayStale(id)
+    if (Number(done.changes) === 1 && state === 'stale' && !out.waits) this.putAwayStale(id)
     return Number(done.changes) === 1 ? this.told(id) : null
   }
 

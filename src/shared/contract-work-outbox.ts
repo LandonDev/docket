@@ -69,6 +69,8 @@ export interface OutboxItem extends HeldItem {
   deletes?: Deletes
   /** only his own press on this item lets it go: no grant, no asked thread, no "Approve everything automatically" (what a change with no card could not do in place, shared/work/leaves.ts `goesWithAuto`) */
   pressOnly?: true
+  /** what he pressed is done, and its thread did not wake for it (its folder is gone, its app did not start): why */
+  threadError?: string
   updatedAt: number
 }
 export interface OutboxChanged {
@@ -104,6 +106,7 @@ export const OutboxItemSchema = HeldItemSchema.extend({
   later: z.literal(true).optional(),
   deletes: z.object({ count: z.number().int(), forGood: z.number().int(), how: z.enum(['delete', 'move', 'cancel']), noun: z.enum(['file', 'folder', 'item', 'event']), off: z.string().optional(), across: z.literal(true).optional() }).optional(),
   pressOnly: z.literal(true).optional(),
+  threadError: z.string().optional(),
   updatedAt: z.number().int()
 })
 

@@ -612,6 +612,8 @@ export class OutboxRequests {
   // ── inside ────────────────────────────────────────────────────────────
 
   private settleIfDone(row: Row): OutboxRequest {
+    // A press at work on it ends it itself: its thread, archived meanwhile, hears how the items ended, never that they wait.
+    if (this.isRunning(row.id)) return this.view(row)
     if (row.expires_at <= this.now()) return this.view(this.void(row, 'It ran out.'))
     if (!this.placed(row, [])) return this.view(this.void(row, 'Its thread moved to another job, or was archived.'))
     const asked = json<Asked[]>(row.items, [])

@@ -251,6 +251,32 @@ describe('sweepArchive', () => {
     expect(registry.list({ archived: true }).map((s) => s.id).sort()).toEqual(['old', 'old-kid'])
   })
 
+  it('leaves a thread the Outbox still holds something for, until it holds nothing', async () => {
+    seed('waits', 1)
+    seed('waits-kid', 1, { parentId: 'waits' })
+    seed('root', 1)
+    seed('kid-waits', 1, { parentId: 'root' })
+    const registry = new SessionRegistry(store)
+    const held = new Set(['waits', 'kid-waits'])
+    const pass = (now = NOW) =>
+      sweepArchive(
+        {
+          store,
+          list: () => registry.list({ archived: undefined }),
+          queueList: () => [],
+          setArchived: (id, archived) => registry.setArchived(id, archived),
+          checkpoints: null,
+          outboxWaits: async () => (s) => held.has(s.id)
+        },
+        { now, yieldNow: noYield }
+      )
+    // the item's thread and what stands above it stay; a settled child beside it goes as under any root that stays
+    expect(await pass()).toEqual(['waits-kid'])
+    held.clear()
+    // (the child archived just now counts as a touch of its tree, so the clock goes on)
+    expect((await pass(Date.now() + 8 * DAY)).sort()).toEqual(['kid-waits', 'root', 'waits'])
+  })
+
   it('reads the window from the settings table', async () => {
     seed('r', 1, { updatedAt: NOW - 8 * DAY })
     store.setSetting(ARCHIVE_IDLE_DAYS_KEY, '30')

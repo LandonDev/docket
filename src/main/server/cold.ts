@@ -109,15 +109,17 @@ export interface SweepInput {
   queued: ReadonlySet<string>
   /** sessions in a saved workspace snapshot's open tabs */
   open: ReadonlySet<string>
+  /** threads the Outbox still holds something for (work/outbox/awaited.ts) */
+  waits?: (session: SessionMeta) => boolean
 }
 
 /**
  * The sessions to archive: every unarchived member of a tree whose root
- * is idle past the window, where no member is pinned, live, queued or on
- * screen. A tree is judged whole — a subagent touched yesterday keeps its
- * week-old root, and a live root keeps all its descendants. Under a root
- * that stays, a subagent subtree settled past the shorter subagent window
- * (nothing in it pinned, live, queued or on screen) archives on its own.
+ * is idle past the window, where no member is pinned, live, queued, on
+ * screen or waiting on his press in the Outbox. A tree is judged whole —
+ * a subagent touched yesterday keeps its week-old root, and a live root
+ * keeps all its descendants. Under a root that stays, a subagent subtree settled past the shorter subagent window
+ * (nothing in it held in any of those ways) archives on its own.
  */
 export function archivable(input: SweepInput): string[] {
   const cutoff = input.now - input.idleDays * 86_400_000
@@ -140,7 +142,8 @@ export function archivable(input: SweepInput): string[] {
   }
   const holds = (s: SessionMeta): boolean =>
     s.pinned || LIVE.has(s.status) || input.queued.has(s.id) || input.open.has(s.id)
-  const heldBy = (tree: SessionMeta[]): boolean => tree.some(holds)
+  // An item that waits keeps its thread and the ones above it, never the settled children beside it.
+  const heldBy = (tree: SessionMeta[]): boolean => tree.some((s) => holds(s) || !!input.waits?.(s))
   const touched = (tree: SessionMeta[]): number => Math.max(...tree.map((s) => s.updatedAt))
   const out: string[] = []
   for (const root of kids.get(null) ?? []) {
@@ -204,6 +207,8 @@ export interface SweepHost {
   queueList(id: string): { length: number }
   setArchived(id: string, archived: boolean): Promise<void>
   checkpoints: { discard(id: string): Promise<void> } | null
+  /** which threads the Outbox still holds something for, read at the pass */
+  outboxWaits?(): Promise<(session: SessionMeta) => boolean>
 }
 
 export function archiveIdleDays(store: Store): number {
@@ -218,8 +223,10 @@ export async function sweepArchive(
   opts: { now?: number; yieldNow?: () => Promise<void> } = {}
 ): Promise<string[]> {
   const yieldNow = opts.yieldNow ?? (() => yieldUntilIdle())
+  const waits = await host.outboxWaits?.()
   const sessions = host.list()
   const ids = archivable({
+    ...(waits ? { waits } : {}),
     sessions,
     now: opts.now ?? Date.now(),
     idleDays: archiveIdleDays(host.store),

@@ -96,7 +96,7 @@ export function readStep(step: Step, action: ComputerAction, screen: Screen, acc
 /** What a held step keeps, or null when its target cannot be placed on the page. */
 export function heldStep(o: { by: JobCaller; page: string; screen: Screen; read: OutwardRead; action: ComputerAction; step: Step }): Omit<HeldComputerCall, 'carryOut' | 'picture'> | null {
   const { screen, read, action } = o
-  const targets = heldTargets([action], screen)
+  const targets = heldTargets([action], screen, null, read.label)
   if (!targets) return null
   const window = screen.title?.trim() || null
   const element = (index: number): ElementBrief | null => {

@@ -482,7 +482,7 @@ export class MacComputer {
         shotsMs: span(shotsFrom, shotsTo),
         shotChars: images.reduce((n, i) => n + i.data.length, 0)
       }
-      return { steps: outcome.steps, body: outcome.body, isError: outcome.isError, ...(own.away ? { away: true as const } : {}), ...(held ? { held } : {}), ...(outcome.stale ? { stale: true as const } : {}), images, row, timing }
+      return { steps: outcome.steps, body: outcome.body, isError: outcome.isError, ...(own.away ? { away: true as const } : {}), ...(held ? { held } : {}), ...(outcome.stale ? { stale: true as const } : {}), ...(outcome.left ? { left: outcome.left } : {}), images, row, timing }
     } finally {
       this.clock.clearTimeout(deadline)
       rowsOff?.()
@@ -811,6 +811,7 @@ export class MacComputer {
       read: c.read,
       mark: c.mark,
       targets: c.targets,
+      ...(c.anew ? { args: c.args } : {}),
       picture: p && data !== null ? { label: 'held', data, mimeType: p.mimeType, width: p.width, height: p.height } : null
     }
   }
