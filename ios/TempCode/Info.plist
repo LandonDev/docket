@@ -47,7 +47,7 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Docket uses the camera to scan a receipt you choose to file.</string>
+	<string>Docket uses the camera to scan a sign-in code, or a receipt you choose to file.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Docket checks it is you before anything you send leaves this device.</string>
 	<key>NSMicrophoneUsageDescription</key>

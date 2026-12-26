@@ -132,6 +132,7 @@ struct RelayedHostDetailView: View {
         }
         .tcList()
         .task { await client.extras.run(.apps) }
+        .task { await client.extras.run(.running) }
     }
 
     /// The presence row's build first (the carrier's view of the host), else the lane's own hello.

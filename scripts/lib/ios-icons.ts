@@ -263,6 +263,7 @@ export const IOS_ICONS: Record<string, Drawing> = {
   'server.rack': 'ServerStack01Icon',
   'cpu': 'CpuIcon',
   'network': 'ElectricPlugsIcon',
+  'qrcode': 'QrCodeIcon',
   'terminal': 'ComputerTerminal01Icon',
   'cursorarrow.rays': 'CursorInWindowIcon',
   'gauge.with.dots.needle.33percent': 'DashboardSpeed01Icon',

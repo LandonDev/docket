@@ -52,7 +52,7 @@ import TempCodeContract
             #expect(say(.locked) == HostWords(word: "Locked", sentence: "Mac mini is locked", detail: nil, tone: .quiet))
             #expect(say(.refused) == HostWords(word: "Signed out", sentence: "Mac mini no longer lets this phone in", detail: nil, tone: .red))
             #expect(say(.offline(since: nil, why: .wrongHost)).sentence == "Mac mini is not the host this phone paired with")
-            #expect(say(.offline(since: nil, why: .needsUpdate(hostNewer: false))) == HostWords(word: "Needs an update", sentence: "Mac mini is older than this app", detail: nil, tone: .amber))
+            #expect(say(.offline(since: nil, why: .needsUpdate(hostNewer: false))) == HostWords(word: "Needs an update", sentence: "Mac mini needs an update", detail: nil, tone: .amber))
         }
         ThisDevice.$forced.withValue(.pad) {
             #expect(HostState(name: "The box", link: .refused).words().sentence == "The box no longer lets this iPad in")

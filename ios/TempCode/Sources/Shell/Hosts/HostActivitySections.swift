@@ -53,6 +53,7 @@ struct ActivityPollers: View {
             .task { await extras.run(.deviceHosts) }
             .task(id: deploys) { if deploys { await extras.run(.deploy) } }
             .task { await extras.run(.apps) }
+            .task { await extras.run(.running) }
             .task(id: answers) { if answers { await extras.run(.farAsks) } }
             .background {
                 ForEach(extras.deviceHosts ?? [], id: \.environmentId) { host in

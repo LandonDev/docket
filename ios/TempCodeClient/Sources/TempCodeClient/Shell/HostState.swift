@@ -86,7 +86,7 @@ public struct HostState: Sendable, Hashable {
             case .wrongHost?:
                 return HostWords(word: "Offline", sentence: "\(start) is not the host \(ThisDevice.thisPhone) paired with", detail: nil, tone: .faint)
             case .needsUpdate(let hostNewer)?:
-                return HostWords(word: "Needs an update", sentence: hostNewer ? "\(start) is newer than this app" : "\(start) is older than this app", detail: nil, tone: .amber)
+                return HostWords(word: "Needs an update", sentence: hostNewer ? "This app needs an update" : "\(start) needs an update", detail: nil, tone: .amber)
             case nil:
                 let detail = since.flatMap { at in time.map { "Offline since \($0(at))" } }
                 return HostWords(word: "Offline", sentence: "\(start) is offline", detail: detail, tone: .faint)

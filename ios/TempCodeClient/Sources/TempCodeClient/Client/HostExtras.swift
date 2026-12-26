@@ -33,6 +33,8 @@ public final class HostExtras {
         case apps
         /// `macBridge.far.list`: asks on his other computers this key may answer (a box's client; lane D1a).
         case farAsks
+        /// `running.get`: what runs on this computer, thread by thread.
+        case running
     }
 
     public nonisolated static let deviceHostsEveryMs: Double = 15_000
@@ -51,6 +53,8 @@ public final class HostExtras {
     public nonisolated static let appsEveryMs: Double = 60_000
     /// The box pushes each change; the list is asked again this often in case a push was lost.
     public nonisolated static let farAsksEveryMs: Double = 30_000
+    /// A look costs the computer about 20 ms; what runs moves by the minute.
+    public nonisolated static let runningEveryMs: Double = 10_000
     /// While the socket is not open a loop looks again this often and sends nothing.
     public nonisolated static let waitForOpenMs: Double = 1_000
     /// The deploy log kept in memory; the sheet shows the last `LogTail.lines`.
@@ -121,6 +125,9 @@ public final class HostExtras {
     /// Asks waiting on his other computers that this key may answer, oldest first; nil before the first answer.
     public private(set) var farAsks: [FarAsk]?
     public private(set) var farAsksForbidden = false
+    /// `running.get`'s last answer; nil before the first. A computer from before the call says so once (`runningUnknown`).
+    public private(set) var running: RunningReport?
+    public private(set) var runningUnknown = false
     /// The asks an answer is out for, by id.
     public private(set) var answering: Set<String> = []
 
@@ -238,6 +245,7 @@ public final class HostExtras {
         case .fleet: fleetEveryMs
         case .apps: appsEveryMs
         case .farAsks: farAsksEveryMs
+        case .running: runningEveryMs
         }
     }
 
@@ -274,6 +282,9 @@ public final class HostExtras {
         case .farAsks:
             await refreshFarAsks()
             return !farAsksForbidden
+        case .running:
+            await refreshRunning()
+            return !runningUnknown
         }
     }
 
@@ -340,6 +351,16 @@ public final class HostExtras {
         } catch {
             if Task.isCancelled { return }
             if error.isForbidden { farAsksForbidden = true }
+        }
+    }
+
+    /// `running.get`: a read that fails keeps the last one.
+    public func refreshRunning() async {
+        do {
+            let next = try await socket.request(Methods.RunningGet.self, .init())
+            if next != running { running = next }
+        } catch {
+            if HostCan.saysUnknown(error) { runningUnknown = true }
         }
     }
 
