@@ -170,6 +170,20 @@ d("a submit on another computer's screen, held where the thread runs", () => {
     expect(site.posts).toEqual([])
   }, 60_000)
 
+  it('a question his press opened there that names somebody else waits here as an item of its own, with its own step', async () => {
+    await run('computer_apps', { launch: 'Chromium', open: [`${site.url}/people`] })
+    const text = (await run('computer_observe', { app: 'Chromium', window: 'Team' })).body!
+    expect((await run('computer_act', { app: 'Chromium', window: 'Team', action: 'left_click', element: refOf(text, /button "Remove"/) })).body).toMatch(/^Held as item/)
+    const first = (await rig.waiting()).at(-1)!
+    expect(await send(first)).toMatchObject({ state: 'sent' })
+    expect(site.posts).toEqual([])
+    const next = (await rig.waiting()).at(-1)!
+    expect(next.n).toBeGreaterThan(first.n)
+    expect(next.payload).toMatchObject({ via: 'mac', label: 'Remove', title: expect.stringContaining('Remove Sam?'), args: { action: 'left_click' }, picture: { mimeType: expect.any(String) } })
+    expect(await send(next)).toMatchObject({ state: 'sent' })
+    expect(site.posts).toEqual(['/removed-Sam'])
+  }, 60_000)
+
   it('says so when that computer is not awake, and the same press goes once it is', async () => {
     await submit('9')
     const item = (await rig.waiting()).at(-1)!

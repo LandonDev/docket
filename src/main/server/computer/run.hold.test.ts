@@ -1,7 +1,7 @@
 import { ComputerRpcError } from './connection'
 import { existsSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cutValue } from '@shared/computer/observation'
+import { cutName, cutValue } from '@shared/computer/observation'
 import { AWAY_PASSWORD, configureComputerHold, configureOwnerDrives, FORMS_OPEN_REFUSED, FORMS_STEP_REFUSED, HELD_PARTIAL, HELD_STALE, HELD_UNAVAILABLE, HELD_UNPLACED, HELD_UNREAD, type HeldComputerCall } from './run'
 import type { ComputerToolOutcome } from './result'
 import { computerHarness, type ComputerHarness } from './runHarness'
@@ -74,6 +74,10 @@ interface Showing {
   console?: boolean
   /** [37] button "close" reads as button "Remove" */
   remove?: boolean
+  /** these lines stand where [37] button "close" does, its number on the button that acts */
+  beside?: string
+  /** the first person of `beside` by this long text, [39]: a whole read prints it cut, its own element read whole */
+  longRow?: string
   /** once an act ran, every read shows this dialog in place of [38]–[40] (its lines at depth 1 and 2, numbered 38 to 40) */
   dialog?: string
   /** set by the fake once an act ran */
@@ -95,6 +99,11 @@ const showing = (h: ComputerHarness, show: Showing): Showing => {
     if (own && show.unseen && /^\[1\] window/m.test(out)) out = `${out}\n  ${show.unseen}`
     if (own && show.renamed) out = out.replace(/button "close"/g, 'button "Send"')
     if (show.send) out = out.replace(/button "close"/g, 'button "Send"')
+    if (show.beside !== undefined && /^\[1\] window/m.test(out)) out = out.replace('  [37] button "close"', show.beside)
+    if (show.longRow !== undefined) {
+      const line = (whole: boolean) => `[39] text = ${JSON.stringify(whole ? show.longRow! : cutValue(show.longRow!))}`
+      out = sub ? out.replace('[39] group "Part"', line(!show.cutWhole)) : out.replace('  [39] button "minimize"\n', '').replace('[61] text "Dana"', line(false))
+    }
     if (show.remove) out = out.replace(/button "close"/g, 'button "Remove"')
     if (show.dialog && show.acted && /^\[1\] window/m.test(out)) out = out.replace(/ {2}\[38\] button "full screen"[^\n]*\n {2}\[39\] button "minimize"\n {2}\[40\] menu button "document actions"/, show.dialog)
     if (show.menuSend) out = out.replace(/menu button "list style"/g, 'menu button "Send"')
@@ -541,6 +550,24 @@ describe('a held call made again from its row alone, as after a restart', () => 
     expect(acts(h)).toBe(1)
   })
 
+  it.each<[string, Showing]>([
+    ['the button he was shown is gone', { send: false }],
+    ['the button is there and the window holds something else', { value: 'Another letter' }]
+  ])('made again by the Outbox in the right window, it is out of date where %s', async (_what, now) => {
+    useHold()
+    const { h, shown } = await thread('work', 'auto', { send: true })
+    expect(await click(h, SEND)).toMatchObject({ body: 'Held as item 1' })
+    const { mark, targets, tool, args, window } = held[0]
+    await h.sessions.end(['t1'])
+    Object.assign(shown, now)
+    expect(await h.sessions.run({ threadId: 't1', pressed: { mark, targets, rebuilt: true } }, tool, { ...args, window })).toMatchObject({ stale: true, body: HELD_STALE })
+    expect(acts(h)).toBe(0)
+    // as he was shown it, it runs: the title and the call were right
+    Object.assign(shown, { send: true, value: undefined })
+    expect((await h.sessions.run({ threadId: 't1', pressed: { mark, targets, rebuilt: true } }, tool, { ...args, window })).isError).toBe(false)
+    expect(acts(h)).toBe(1)
+  })
+
   it('made again by the Outbox in a browser, it is out of date: two tabs of the one window may show the same screen, and no tab is known across a restart', async () => {
     useHold()
     const { h, app } = await thread('work', 'auto', { send: true, address: 'outlook.office.com/mail/compose' })
@@ -683,23 +710,85 @@ describe('the press finds its targets again', () => {
   })
 })
 
+/** A list of people, the button that acts on the first one numbered 37. */
+const people = (names: string[], verb = 'Remove'): string => names.map((n, i) => `  [${60 + i * 3}] row\n    [${61 + i * 3}] text "${n}"\n    [${i ? 62 + i * 3 : 37}] button "${verb}"`).join('\n')
+const elements = (h: ComputerHarness): unknown[] => h.requests().filter((r) => r.method === 'action.run' || r.method === 'action.batch').map((r) => (r.params.action as { element?: number }).element)
+/** His press, or the press the Outbox makes from the row after a restart. */
+const press = (h: ComputerHarness, restarted: boolean, call = held.at(-1)!) =>
+  restarted ? h.sessions.run({ threadId: 't1', pressed: { mark: call.mark, targets: call.targets, rebuilt: true, confirm: call.label } }, call.tool, { ...call.args, window: call.window }) : call.carryOut()
+const PLACES = [
+  ['an app window', {}],
+  ['a browser', { address: 'example.com/team' }]
+] as const
+
+describe('the words beside a control are part of what he presses', () => {
+  for (const [place, at] of PLACES)
+    for (const restarted of [false, true]) {
+      // No tab is known across a restart: a browser's item is out of date there whatever the page says.
+      const runs = !(restarted && 'address' in at)
+      const where = `${place}, ${restarted ? 'after a restart' : 'no restart'}`
+      it(`${where}: Remove beside Dana goes to Dana's row, ${runs ? 'one that moved too' : 'never after a restart'}, and not to Sam's`, async () => {
+        for (const [now, element] of [
+          [['Dana', 'Sam'], 37],
+          [['Sam', 'Dana'], 65],
+          [['Lee', 'Dana', 'Sam'], 65],
+          [['Sam', 'Lee'], null],
+          [['Dana', 'Dana'], null],
+          [['Dana Lee', 'Sam'], null]
+        ] as [string[], number | null][]) {
+          useHold()
+          const { h, shown, app } = await thread('work', 'auto', { ...at, beside: people(['Dana', 'Sam']) })
+          expect((await click(h, 37, {}, app)).body).toBe('Held as item 1')
+          shown.beside = people(now)
+          const out = await press(h, restarted)
+          if (element === null || !runs) expect([now, out.stale, out.body]).toEqual([now, true, HELD_STALE])
+          expect([now, elements(h)]).toEqual([now, element === null || !runs ? [] : [element]])
+        }
+      })
+    }
+
+  it('two rows alike when he was shown the card, one of them gone since: out of date', async () => {
+    useHold()
+    const { h, shown } = await thread('work', 'auto', { beside: people(['Dana', 'Dana']) })
+    await click(h, 37)
+    shown.beside = people(['Dana'])
+    expect(await press(h, false)).toMatchObject({ stale: true, body: HELD_STALE })
+    expect(acts(h)).toBe(0)
+  })
+})
+
+describe('long words beside a control', () => {
+  it('are read whole before they are bound: a change past the cut is out of date, and words that cannot be read whole hold nothing', async () => {
+    useHold()
+    const text = `Dana ${'x'.repeat(300)}`
+    const { h, shown } = await thread('work', 'auto', { beside: people(['Dana', 'Sam']), longRow: `${text} one` })
+    expect((await click(h, 37)).body).toBe('Held as item 1')
+    shown.longRow = `${text} two`
+    expect(await press(h, false)).toMatchObject({ stale: true, body: HELD_STALE })
+    shown.longRow = `${text} one`
+    expect((await press(h, false)).isError).toBe(false)
+    expect(elements(h)).toEqual([37])
+    shown.cutWhole = true
+    expect(await click(h, 37)).toMatchObject({ isError: true, body: HELD_PARTIAL })
+    expect(acts(h)).toBe(1)
+  })
+})
+
 describe('a click and the confirm dialog it opens are one act', () => {
   const REMOVE = 37
-  const asks = `  [38] dialog "Remove Dana from Moderators?"
-    [39] button "Cancel"
-    [40] button "Remove"`
+  const dana = `  [59] heading "Moderators"\n${people(['Dana', 'Sam'])}`
+  const asks = (question: string, button = 'Remove'): string => `  [38] dialog ${JSON.stringify(question)}\n    [39] button "Cancel"\n    [40] button "${button}"`
 
   it('his one press clicks Remove, then the Remove of the dialog it opened, with no second hold and no card', async () => {
     useHold()
-    const { h } = await thread('work', 'auto', { remove: true, dialog: asks })
+    const { h } = await thread('work', 'auto', { beside: dana, dialog: asks('Remove Dana from Moderators?') })
     await click(h, REMOVE)
     expect(held).toHaveLength(1)
     expect(held[0]).toMatchObject({ why: 'screen', label: 'Remove' })
     const out = await held[0].carryOut()
     expect(out.isError).toBe(false)
     expect(out.stale).toBeUndefined()
-    const sent = h.requests().filter((r) => r.method === 'action.run' || r.method === 'action.batch')
-    expect(sent.map((r) => (r.params.action as { element?: number }).element)).toEqual([REMOVE, 40])
+    expect(elements(h)).toEqual([REMOVE, 40])
     expect(out.steps.join('\n')).toContain('Confirmed in the dialog it opened: button "Remove".')
     expect(held).toHaveLength(1)
     expect(h.cards).toHaveLength(0)
@@ -707,12 +796,7 @@ describe('a click and the confirm dialog it opens are one act', () => {
 
   it('leaves a dialog that asks something else for the thread: one click, nothing more', async () => {
     useHold()
-    const { h } = await thread('work', 'auto', {
-      remove: true,
-      dialog: `  [38] dialog "Are you sure?"
-    [39] button "Cancel"
-    [40] button "OK"`
-    })
+    const { h } = await thread('work', 'auto', { remove: true, dialog: asks('Are you sure?', 'OK') })
     await click(h, REMOVE)
     const out = await held[0].carryOut()
     expect(out.isError).toBe(false)
@@ -722,12 +806,67 @@ describe('a click and the confirm dialog it opens are one act', () => {
 
   it('a held call made again from its row after a restart confirms the same way', async () => {
     useHold()
-    const { h } = await thread('work', 'auto', { remove: true, dialog: asks })
+    const { h } = await thread('work', 'auto', { beside: dana, dialog: asks('Remove Dana from Moderators?') })
     await click(h, REMOVE)
-    const call = held[0]
-    const out = await h.sessions.run({ threadId: 't1', pressed: { mark: call.mark, targets: call.targets, rebuilt: true, confirm: call.label } }, call.tool, { ...call.args, window: call.window })
-    expect(out.isError).toBe(false)
-    expect(h.requests().filter((r) => r.method === 'action.run').map((r) => (r.params.action as { element?: number }).element)).toEqual([REMOVE, 40])
+    expect((await press(h, true)).isError).toBe(false)
+    expect(elements(h)).toEqual([REMOVE, 40])
+  })
+
+  for (const [place, at] of PLACES)
+    it(`${place}: a question that names nobody is part of his press; one that names another, or more, stays open unpressed and waits as an item of its own`, async () => {
+      for (const [question, goes] of [
+        ['Are you sure?', true],
+        ['Remove Dana?', true],
+        ['Remove Sam?', false],
+        ['Remove Dana and 12 others?', false],
+        ['Remove all members?', false]
+      ] as const) {
+        useHold()
+        const { h, app } = await thread('work', 'auto', { ...at, beside: dana, dialog: asks(question) })
+        await click(h, REMOVE, {}, app)
+        const out = await held[0].carryOut()
+        expect(out.isError).toBe(false)
+        expect([question, elements(h), held.length]).toEqual([question, goes ? [REMOVE, 40] : [REMOVE], goes ? 1 : 2])
+        if (goes) continue
+        expect(out.steps.join('\n')).toContain('The question it opened was left unpressed.')
+        expect(out).toMatchObject({ body: 'Held as item 2' })
+        expect(held[1]).toMatchObject({ why: 'screen', label: 'Remove', tool: 'computer_act', args: { action: 'left_click', element: 40 }, title: expect.stringContaining(question) })
+        expect(held[1].picture?.path && existsSync(held[1].picture.path)).toBe(true)
+        // his press on the new item presses the question he was then shown
+        expect((await held[1].carryOut()).isError).toBe(false)
+        expect(elements(h)).toEqual([REMOVE, 40])
+        expect(held).toHaveLength(2)
+      }
+    })
+
+  it('a question the read cut is left open and unpressed, only plain words in what shows', async () => {
+    const plain = 'Are you sure you want to remove this member? '.repeat(6)
+    for (const dialog of [asks(cutName(plain)), asks(cutName(plain), 'Yes'), `  [38] dialog "Remove?"\n    [39] text = ${JSON.stringify(cutValue(plain))}\n    [40] button "Yes"`]) {
+      useHold()
+      const { h } = await thread('work', 'auto', { beside: dana, dialog })
+      await click(h, REMOVE)
+      const out = await held[0].carryOut()
+      expect(out.isError).toBe(false)
+      expect(out.steps.join('\n')).toContain('The dialog it opened was left open')
+      expect(elements(h)).toEqual([REMOVE])
+      expect(held).toHaveLength(1)
+    }
+  })
+
+  it('the item the question became is out of date once the question changed, before a restart and after one', async () => {
+    for (const restarted of [false, true]) {
+      useHold()
+      const { h, shown } = await thread('work', 'auto', { beside: dana, dialog: asks('Remove Sam?', 'Yes') })
+      await click(h, REMOVE)
+      await held[0].carryOut()
+      expect(held).toHaveLength(2)
+      shown.dialog = asks('Remove Lee?', 'Yes')
+      expect(await press(h, restarted, held[1])).toMatchObject({ stale: true, body: HELD_STALE })
+      expect(acts(h)).toBe(1)
+      shown.dialog = asks('Remove Sam?', 'Yes')
+      expect((await press(h, restarted, held[1])).isError).toBe(false)
+      expect(elements(h)).toEqual([REMOVE, 40])
+    }
   })
 })
 

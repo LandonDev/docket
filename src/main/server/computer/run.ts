@@ -34,7 +34,7 @@ import { clipboardHeldLine } from '@shared/computer/scheduleRules'
 import { fallsToFront, frontFallLine, withFront } from '@shared/computer/frontFall'
 import { LOCAL_CARD_WORDS, READER_WAIT_WORDS, UNREAD_WORDS } from '@shared/computer/heldCalls'
 import { awayVerdict } from '@shared/away'
-import { RUN_BOX_EXES, clicksBlind, confirmOf, cutFields, elementAt, formsPageHost, heldTargets, isBrowserApp, isMirrorUrl, mirrorPage, isCutValue, withValues, namedKeysUnplaced, needsFreshRead, pointerAfter, readOutward, restage, screenMark, screenOfBook, screenOfObservation, uploadSends, type HeldTarget, type OutwardRead, type PointerAt, type Screen } from '@shared/computer/outward'
+import { asksOther, RUN_BOX_EXES, clicksBlind, confirmOf, cutFields, elementAt, formsPageHost, heldTargets, isBrowserApp, isMirrorUrl, mirrorPage, isCutValue, withValues, namedKeysUnplaced, needsFreshRead, pointerAfter, readOutward, restage, screenMark, screenOfBook, screenOfObservation, uploadSends, type HeldTarget, type OutwardRead, type PointerAt, type Screen } from '@shared/computer/outward'
 import type { PermissionPolicy, SessionMeta } from '@shared/events'
 import type { ApprovalRequest } from '../drivers/types'
 import { computerAxWaits, planBatch, stoppedBefore, type AxWaitRows } from './batchPlan'
@@ -149,7 +149,7 @@ export interface ComputerToolContext {
     windowId?: number
   }
   /** Runs this same call again through the thread's queue (sessions.ts sets it): how a held call is carried out on the press. */
-  rerun?: (pressed: NonNullable<ComputerToolContext['pressed']>) => Promise<ComputerToolOutcome>
+  rerun?: (pressed: NonNullable<ComputerToolContext['pressed']>, args?: Record<string, unknown>) => Promise<ComputerToolOutcome>
 }
 
 // ── the hold on a Work thread's acts (docs/agents/work-outbox.md, docs/computer-protocol.md §19.3) ──
@@ -184,6 +184,8 @@ export interface HeldComputerCall {
   windowId?: number
   /** the linked computer whose screen it is (`via: 'mac'`) */
   mac?: HeldMac
+  /** the confirm of a question a press opened (`confirmOpened`): `args` are its own, not the pressed call's */
+  anew?: true
 }
 
 /**
@@ -281,6 +283,8 @@ export function ownerDrivesLine(threadId: string): string | null {
   }
 }
 
+/** The most cut texts beside controls (outward.ts `HeldNear`) one step reads again whole; its fields it reads all. */
+const BESIDE_CUT_MAX = 60
 export const HELD_UNAVAILABLE =
   "held: this step sends, posts, pays, deletes or the like, and it cannot be kept for the owner's press from here, so it was not carried out. Do not reach the same effect another way; say what is ready to go and carry on with the rest."
 export const HELD_STALE = 'the window no longer holds what was shown when this was held'
@@ -352,9 +356,9 @@ function dropRead(s: ComputerAction, screen: Screen, step: number): Pick<Landing
 const dropPlace = (s: ComputerAction): ComputerAction => ({ action: 'left_click', ...(s.element !== undefined ? { element: s.element } : { coordinate: s.coordinate }) })
 
 /** What a held drag must still find when he presses: what is dragged, in its own window, and where it lands, in the other. */
-function dropTargets(s: ComputerAction, from: Screen | null, to: Screen): HeldTarget[] | null {
+function dropTargets(s: ComputerAction, from: Screen | null, to: Screen, label: string): HeldTarget[] | null {
   const start = from ? heldTargets([ownHalf(s)], from) : null
-  const end = heldTargets([dropPlace(s)], to)
+  const end = heldTargets([dropPlace(s)], to, null, label)
   return start && end && [...start, ...end]
 }
 
@@ -1099,12 +1103,13 @@ async function runChecked(
       }
       /**
        * The screen with every field the read printed cut read again whole (`state.get` with `element`, §4.4), so the
-       * hold binds what would go and not its first 160 characters; null when one cannot be read whole.
+       * hold binds what would go and not its first 160 characters; null when one cannot be read whole. `targets`: the
+       * words beside a control that binds them (outward.ts `HeldNear`), which are no words while they are cut.
        */
-      const wholeFields = async (screen: Screen, epoch: string | undefined): Promise<Screen | null> => {
-        const cut = cutFields(screen)
+      const wholeFields = async (screen: Screen, epoch: string | undefined, targets: readonly HeldTarget[] = []): Promise<Screen | null> => {
+        const cut = cutFields(screen, targets)
         if (!cut.length) return screen
-        if (!epoch) return null
+        if (!epoch || cut.length - cutFields(screen).length > BESIDE_CUT_MAX) return null
         const st = app()
         const window = pinned ?? (args.window ? { title: args.window } : st?.window ? { id: st.window.id } : undefined)
         const values = new Map<number, string>()
@@ -1141,7 +1146,7 @@ async function runChecked(
         const obs = await fresh(false)
         const read = obs ? screenOfObservation(obs.text, identity) : null
         // A field that cannot be read whole cannot be checked against what he was shown: stale, nothing sent.
-        const screen = read ? await wholeFields(read, obs?.epoch) : null
+        const screen = read ? await wholeFields(read, obs?.epoch, ctx.pressed.targets) : null
         // A page that has become a Forms page since he was shown it is no place to press
         if (formsPageHost(read)) return refusal(FORMS_STEP_REFUSED)
         if (mirrorPage(read)) return refusalOf(hostErrorLine('refused_app', 'mirror'))
@@ -1210,23 +1215,15 @@ async function runChecked(
           // A long field is bound whole: one that cannot be read so is no binding at all.
           // (the numbers it holds are the read's own: the window's just now, else the one the call was judged on)
           // (a drop leaves the window's own fields where they are: their text as read is enough)
-          const shown = landing ? now : await wholeFields(now, obs?.epoch ?? app()?.epoch)
+          const label = read?.label ?? CONFIRM_KIND_INFO[flag!.kind].label
+          const nears = (at: Screen): HeldTarget[] | null => heldTargets(steps, at, pointer, label)
+          const shown = landing ? now : await wholeFields(now, obs?.epoch ?? app()?.epoch, nears(now) ?? [])
           if (!shown) return refusal(HELD_PARTIAL)
           // Every step's target is kept by what it is, so the press runs on what he was shown or not at all.
-          const targets = landing ? dropTargets(steps[0]!, screen, shown) : heldTargets(steps, shown, pointer) ?? (screen ? heldTargets(steps, screen, pointer) : null)
+          const targets = landing ? dropTargets(steps[0]!, screen, shown, label) : nears(shown) ?? (screen ? nears(screen) : null)
           if (!targets) return refusal(HELD_UNPLACED)
           let picture: HeldComputerCall['picture'] = null
-          if (obs?.shot) {
-            try {
-              const dir = host.landing(threadId)
-              t.nextShot ??= await nextShotNumber(dir)
-              const landed = await landShot(obs.shot, dir, t.nextShot, 'held', 'observation')
-              t.nextShot = landed.n + 1
-              picture = { path: landed.path, mimeType: landed.mimeType, width: landed.width, height: landed.height }
-            } catch (e) {
-              host.log(`a held call's picture was not kept in ${threadId}: ${(e as Error).message}`)
-            }
-          }
+          if (obs) picture = await keptPicture(host, t, obs)
           const gaveUp = abortedLine(signal)
           if (gaveUp) return refusal(gaveUp)
           const mark = screenMark(shown)
@@ -1242,7 +1239,7 @@ async function runChecked(
               window: obs?.window.title ?? titleCtx().window,
               ...(obs && !landing ? { windowId: obs.window.id } : {}),
               why: read ? 'screen' : 'flag',
-              label: read?.label ?? CONFIRM_KIND_INFO[flag!.kind].label,
+              label,
               title: computerHeldTitle(tool, args, landing ? { ...titleCtx(), appName: shownApp.name, window: obs?.window.title ?? null } : titleCtx(), read?.label ?? null, flag),
               read,
               mark,
@@ -1543,10 +1540,26 @@ async function runChecked(
   }
 }
 
+/** The window as he is shown it on the card; null when none was taken or it could not be kept. */
+async function keptPicture(host: RunHost, t: ThreadComputer, obs: Observation): Promise<HeldComputerCall['picture']> {
+  if (!obs.shot) return null
+  try {
+    const dir = host.landing(t.threadId)
+    t.nextShot ??= await nextShotNumber(dir)
+    const landed = await landShot(obs.shot, dir, t.nextShot, 'held', 'observation')
+    t.nextShot = landed.n + 1
+    return { path: landed.path, mimeType: landed.mimeType, width: landed.width, height: landed.height }
+  } catch (e) {
+    host.log(`a held call's picture was not kept in ${t.threadId}: ${(e as Error).message}`)
+    return null
+  }
+}
+
 /**
  * His press on a held act whose steps opened a dialog asking the same ("Remove Dana?" after Remove): the dialog's one
  * confirm is pressed as part of the act, as its own pressed call, bound to the window as it was just read, so it
- * runs as any press does or not at all. Null when the steps opened no such dialog; else what the confirm did.
+ * runs as any press does or not at all. A question that names something his card did not say (outward.ts `asksOther`) is
+ * left unpressed and waits as an item of its own, with its words. Null when the steps opened no such dialog.
  */
 async function confirmOpened(
   host: RunHost,
@@ -1572,13 +1585,40 @@ async function confirmOpened(
   if (!now || index === null) return null
   const said = `${now.elements.get(index)!.role} ${JSON.stringify(now.elements.get(index)!.name ?? '')}`
   const step: ComputerAction = { action: 'left_click', element: index }
-  const targets = heldTargets([step], now)
-  // A field the read printed cut cannot be bound whole here: the dialog is left for the thread, as any new step is.
-  if (!targets || cutFields(now).length) return { steps: [`The dialog it opened was left open: its ${said} could not be bound to the window as read.`], shots: [], body: '', isError: false }
+  const other = asksOther(before, now, index, label, ctx.pressed!.targets)
+  const targets = heldTargets([step], now, null, other === null ? '' : label)
+  // A field or a word of the question the read printed cut cannot be bound whole here: the dialog is left for the thread, as any new step is.
+  if (!targets || cutFields(now, targets).length || targets.some((x) => x.near && x.near.count !== 1)) return { steps: [`The dialog it opened was left open: its ${said} could not be bound to the window as read.`], shots: [], body: '', isError: false }
   remember(t, args.app!, obs)
   lookupApp(t, args.app!)!.needsFull = true
   // the window the steps followed is the thread's bound one now: named by no title, the call goes to it
   const confirmArgs = { app: args.app, ...(args.window && !followed ? { window: args.window } : {}), action: 'left_click', element: index }
+  if (other !== null) {
+    const left = { steps: [`The question it opened was left unpressed. It asks for something the card did not say: ${JSON.stringify(other.slice(0, 300))}`], shots: [], isError: false }
+    const [keep, rerun] = [keeperOf(ctx), ctx.rerun]
+    if (!keep || !rerun) return { ...left, body: '' }
+    const shown = await call('state.get', { session: t.serviceSession, app: { pid: app.pid }, ...(window ? { window } : {}), launch: false, tabs: 'background', mode: 'full', geometry: true, screenshot: 'always', wait: COMPUTER_WAIT.observe }).catch(() => obs)
+    const mark = screenMark(now)
+    const line = keep({
+      threadId: t.threadId,
+      tool: 'computer_act',
+      args: confirmArgs,
+      app: { name: app.identity.name, bundleId: app.identity.bundleId },
+      window: obs.window.title,
+      windowId: obs.window.id,
+      why: 'screen',
+      label,
+      title: `${label}: ${other}`.slice(0, 200),
+      read: { step: 0, why: 'control', label, on: `${said} in the question ${JSON.stringify(other.slice(0, 200))}`, grantable: false },
+      mark,
+      targets,
+      picture: await keptPicture(host, t, shown),
+      anew: true,
+      carryOut: () => rerun({ mark, targets, confirm: label }, confirmArgs),
+      ...(host.via ? { via: host.via } : {})
+    })
+    return { ...left, body: line }
+  }
   const out = await runComputerTool(host, t, { ...ctx, pressed: { mark: screenMark(now), targets } }, 'computer_act', confirmArgs, signal)
   if ((out as { stale?: true }).stale) return { steps: [`The dialog it opened was left open: it changed before its ${said} was pressed.`], shots: [], body: '', isError: false }
   const { stale: _stale, ...rest } = out as ComputerToolOutcome & { stale?: true }

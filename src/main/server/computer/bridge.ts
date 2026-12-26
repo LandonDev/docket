@@ -197,7 +197,7 @@ const refusedThere = (err: unknown): boolean => {
 const holdOf = (id: string, keeps: boolean, his: { pressed: NonNullable<ComputerToolContext['pressed']>; mac: HeldMac } | undefined): NonNullable<MacComputerCallArgs['hold']> => ({
   work: true,
   ...(threadAsked(id) ? { asked: true as const } : {}),
-  ...(keeps && !his ? { keeps: true as const } : {}),
+  ...(keeps ? { keeps: true as const } : {}),
   ...(his
     ? {
         pressed: {
@@ -570,7 +570,11 @@ export class ComputerBridge {
       t.ledgered = true
     }
     this.timed(t.id, call.tool, { ...stamps, answeredAt: this.clock.now(), timing: a.timing })
-    if (a.held) return await this.held(t, meta, call, a.held, inflight.macPeer)
+    // (his press can bring one too: what it ran, then the question it opened that asks for something else)
+    if (a.held) {
+      const kept = await this.held(t, meta, a.held.args ? ({ ...call, tool: 'computer_act', args: a.held.args } as ComputerToolCall) : call, a.held, inflight.macPeer)
+      return a.steps.length ? { ...kept, steps: a.steps, shots, isError: a.isError } : kept
+    }
     return { steps: a.steps, shots, body: a.body, isError: a.isError, ...(a.stale ? { stale: true as const } : {}) }
   }
 

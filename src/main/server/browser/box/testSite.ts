@@ -64,6 +64,15 @@ export const SITE_PAGES: Record<string, string> = {
     'Scrolled',
     `<div style="height:3000px"></div><div aria-label="Above" style="height:200px;background:#eee"></div><button type="button" style="display:block;width:200px;height:40px" onclick="this.textContent = 'Pressed'">Lower</button><div style="height:3000px"></div>`
   ),
+  // A list of people: Dana's Remove asks for Sam, Lee's for Lee; Turn puts the rows the other way round, Rename makes Dana Kim.
+  '/people': page(
+    'Team',
+    `<table role="table"><tr role="row"><td>Dana</td><td><button onclick="ask('Sam')">Remove</button></td></tr><tr role="row"><td>Lee</td><td><button onclick="ask('Lee')">Remove</button></td></tr></table>
+     <button onclick="document.querySelector('tbody').append(document.querySelector('tr'))">Turn</button>
+     <button onclick="document.querySelector('td').textContent = 'Kim'">Rename</button>
+     <div role="dialog" hidden><button onclick="fetch('/removed-' + who, { method: 'POST' })">Remove</button><button>Cancel</button></div>
+     <script>let who; const box = document.querySelector('[role=dialog]'); const ask = (name) => { who = name; box.setAttribute('aria-label', 'Remove ' + name + '?'); box.hidden = false }</script>`
+  ),
   '/forms': page('Microsoft Forms', '<input aria-label="Question title">'),
   '/done': page('Expense submitted', '<h1>Submitted</h1><p>Your expense was submitted.</p>')
 }

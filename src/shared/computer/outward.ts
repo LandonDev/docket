@@ -37,7 +37,7 @@
 import { sha256Hex } from '../sha256'
 import { FORMS_HOSTS, isFormsHost } from '../work/msforms'
 import { parseKeyCombo, parseObservation, type Modifier } from './observation'
-import type { ComputerAction } from './protocol'
+import { OBSERVATION_TEXT, type ComputerAction } from './protocol'
 import { menuPathSegments } from './tools'
 
 /**
@@ -532,9 +532,18 @@ function ancestors(screen: Screen, index: number): ScreenElement[] {
   return out
 }
 
+/** Each screen's elements by their parent, kept while it is: a long list asks once a row. */
+const KIDS = new WeakMap<Screen, Map<number, ScreenElement[]>>()
+function kidsOf(screen: Screen): Map<number, ScreenElement[]> {
+  let kids = KIDS.get(screen)
+  if (kids) return kids
+  KIDS.set(screen, (kids = new Map()))
+  for (const e of screen.elements.values()) if (e.parent !== null) kids.get(e.parent)?.push(e) ?? kids.set(e.parent, [e])
+  return kids
+}
+
 function under(screen: Screen, root: number): ScreenElement[] {
-  const kids = new Map<number, ScreenElement[]>()
-  for (const e of screen.elements.values()) if (e.parent !== null) kids.set(e.parent, [...(kids.get(e.parent) ?? []), e])
+  const kids = kidsOf(screen)
   const out: ScreenElement[] = []
   const walk = (at: number, depth: number): void => {
     if (depth > 64) return
@@ -1223,6 +1232,98 @@ export interface HeldTarget {
   /** which of the elements with this signature, in reading order, and how many there were */
   ordinal: number
   count: number
+  /** the words beside a control that shares, deletes, invites and the like (`BESIDE_VERBS`): whose it is */
+  near?: HeldNear
+}
+
+/** The words that say whose a held control is. */
+export interface HeldNear {
+  /** `row`: the control is found again by its row's words, wherever the row is now; `group`: what is round it; `all`: everything read, where nothing nearer says a word */
+  in: 'row' | 'group' | 'all'
+  /** all of it as it was read, a long one by its digest */
+  mark: string
+  /** what a question the press opens may name: the control's own name, and its row's or its group's words */
+  words: string[]
+  /** how many places these words fit: any number but one is no answer, and the press is out of date */
+  count: number
+}
+
+/** The outward verbs that say nothing of whose they are: "Remove" sits on every row. What stands round a Send or a Pay is in the window's mark (`sendContext`); a Reply sits beside messages that come and go. */
+const BESIDE_VERBS: readonly string[] = OUTWARD_VERBS.filter((v) => !RETURN_VERBS.includes(v))
+const besideVerb = (name: string | undefined | null): boolean => outwardVerb(name, BESIDE_VERBS) !== null
+
+/** A target of such an act with no words kept: held before they were, or read by an older Docket on another computer. It never runs. */
+export function lacksNear(label: string, targets: readonly HeldTarget[]): boolean {
+  return targets.some((t) => !t.near && besideSig(t.sig)) || (targets.length > 0 && besideVerb(label) && !targets.some((t) => t.near))
+}
+
+/** Whether a kept target, known by its signature alone, is such a control. */
+const besideSig = (sig: string): boolean =>
+  (JSON.parse(sig) as [string, string][]).some(([role, name]) => {
+    const verb = CONTROL_ROLES.includes(role) ? outwardVerb(name, BESIDE_VERBS, EXTRA_WORDS[role] ?? 2) : null
+    return verb !== null && !cookieName(name, verb)
+  })
+
+/** The control at `index`, or the one it sits in, that such a verb names; a page's own (`PAGE_OUTWARD`) is known by its page. */
+const besideControl = (screen: Screen, index: number): ScreenElement | null => {
+  const hit = outwardControl(screen, index, BESIDE_VERBS)
+  return hit && !hit.kind ? hit.element : null
+}
+
+/** What only acts, decorates or frames: its name says what a press does or where it stands, never whose it is. */
+const MUTE_ROLES = ['button', 'menu button', 'menu item', 'image', 'toolbar', 'window', 'web area', 'scroll area', 'list', 'table', 'outline', 'split', 'tabs']
+const ACT_NAMES: readonly string[] = [...OUTWARD_VERBS, ...SAFE_DEFAULTS, 'edit', 'more', 'view', 'details', 'manage', 'options']
+const saysWhose = (e: ScreenElement): boolean =>
+  !!(e.name ?? e.value)?.trim() && !MUTE_ROLES.includes(e.role) && !(['link', 'text'].includes(e.role) && outwardVerb(e.name ?? e.value, ACT_NAMES, 1))
+/** A name or a value the read printed cut (observation.ts `cutName`, `cutValue`). */
+const isCut = (e: ScreenElement): boolean => isCutValue(e.value) || (!!e.name?.endsWith('…') && [...e.name].length === OBSERVATION_TEXT.nameMaxChars + 1)
+
+/** What stands round a control: its row, else the nearest group that says something, else everything read. */
+function around(screen: Screen, index: number): Omit<HeldNear, 'count'> & { scope: ScreenElement[]; says: boolean } {
+  const self = besideControl(screen, index) ?? screen.elements.get(index)!
+  const own = [self, ...under(screen, self.index)]
+  const up = ancestors(screen, index)
+  const row = up.find((e) => e.role === 'row') ?? up.find((e) => e.role === 'cell')
+  const boxes = [...(row ? [row] : []), ...up.filter((e) => NEAR_ROLES.includes(e.role) && e.role !== 'row' && e.role !== 'cell')]
+  // (a group round the control may be named "Actions": that alone says nothing; a row's or a question's name does)
+  const says = (e: ScreenElement): boolean => !own.includes(e) && saysWhose(e) && !(e.role === 'group' && up.includes(e))
+  let kind: HeldNear['in'] = 'all'
+  let scope: ScreenElement[] | null = null
+  for (const box of boxes) {
+    const inside = [box, ...under(screen, box.index)]
+    if (!inside.some(says)) continue
+    kind = box === row ? 'row' : 'group'
+    scope = inside
+    break
+  }
+  scope ??= [...screen.elements.values()]
+  const spoken = kind !== 'all' && scope.length <= NEAR_MAX ? [...own, ...scope] : own
+  return {
+    in: kind,
+    scope,
+    says: scope.some(says),
+    mark: boundValue(JSON.stringify(scope.map((e) => [e.role, e.name ?? '', e.value ?? '', e.states.filter((x) => STATES_BOUND.includes(x)).join(' ')]))),
+    words: [...new Set(spoken.flatMap((e) => [e.name, e.value]).filter((w): w is string => !!w?.trim()))]
+  }
+}
+
+/** The words round a control, and how many places they fit: none where nothing is said or something was not read whole; more than one where two rows or two groups say the same, or two such controls have no word between them. */
+function nearOf(screen: Screen, index: number): HeldNear {
+  const { scope, says, ...near } = around(screen, index)
+  if (!says || scope.some(isCut)) return { ...near, count: 0 }
+  const sig = sigOf(screen, index)
+  const same = [...screen.elements.keys()].filter((i) => sigOf(screen, i) === sig)
+  const places = new Set(near.in === 'all' ? [] : same.filter((i) => saysSame(screen, i, near)).map((i) => around(screen, i).scope[0]))
+  if (near.in === 'row' || places.size > 1) return { ...near, count: places.size }
+  // (by where they stand: an element that came in later has a higher number wherever it is)
+  const here = scope.flatMap((e, at) => (same.includes(e.index) ? [at] : []))
+  const apart = here.every((at, n) => n === 0 || scope.slice(here[n - 1]! + 1, at).some((e) => e.role !== 'group' && saysWhose(e)))
+  return { ...near, count: apart ? 1 : here.length }
+}
+
+const saysSame = (screen: Screen, index: number, near: Pick<HeldNear, 'in' | 'mark'>): boolean => {
+  const now = around(screen, index)
+  return now.in === near.in && now.mark === near.mark
 }
 
 /** An element and every element above it as `[role, name]` tuples in JSON: a name holding " < " or a colon stays inside its own tuple. */
@@ -1232,7 +1333,7 @@ const sigOf = (screen: Screen, index: number): string | null => {
   return JSON.stringify([e, ...ancestors(screen, index)].map((x) => [x.role, x.name ?? '']))
 }
 
-function placeOf(screen: Screen, index: number): { sig: string; ordinal: number; count: number } | null {
+function placeAt(screen: Screen, index: number): { sig: string; ordinal: number; count: number } | null {
   const sig = sigOf(screen, index)
   if (sig === null) return null
   const same = [...screen.elements.keys()].sort((a, b) => a - b).filter((i) => sigOf(screen, i) === sig)
@@ -1260,10 +1361,15 @@ const namedClick = (a: ComputerAction): boolean => (CLICKS.includes(a.action) ||
 /**
  * The elements a call's steps act on, as the screen names them now. Null when a step names one the screen lacks,
  * clicks a point on none, clicks by a name that finds no one element, or clicks with no target where nobody knows the
- * pointer is. `pointer` is where an earlier call left the pointer: a click with no target lands there.
+ * pointer is. `pointer` is where an earlier call left the pointer: a click with no target lands there. `label` is the
+ * act's own word: one that binds the words beside it (`BESIDE_VERBS`) binds them for a key or a plain Yes too.
  */
-export function heldTargets(steps: readonly ComputerAction[], screen: Screen, pointer: PointerAt = null): HeldTarget[] | null {
+export function heldTargets(steps: readonly ComputerAction[], screen: Screen, pointer: PointerAt = null, label = ''): HeldTarget[] | null {
   const out: HeldTarget[] = []
+  const placeOf = (_: Screen, index: number): Omit<HeldTarget, 'step' | 'param'> | null => {
+    const place = placeAt(screen, index)
+    return place && (besideVerb(label) || besideSig(place.sig) || besideControl(screen, index)) ? { ...place, near: nearOf(screen, index) } : place
+  }
   for (const [step, a] of steps.entries()) {
     for (const param of ['element', 'start_element'] as const) {
       const index = a[param]
@@ -1341,8 +1447,13 @@ const markFields = (screen: Screen): ScreenElement[] =>
 export const isCutValue = (value: string | undefined): boolean => !!value && /…\(\+\d+ chars\)$/.test(value)
 
 /** The fields and pop-ups the read printed cut: the hold reads each again whole (`state.get` with `element`, §4.4) before it binds the window. */
-export const cutFields = (screen: Screen): number[] =>
-  [...markFields(screen), ...[...screen.elements.values()].filter((e) => e.role === 'pop up')].filter((e) => isCutValue(e.value)).map((e) => e.index)
+/** (`targets`: the words beside each control they may be, too, where the words are bound) */
+export function cutFields(screen: Screen, targets: readonly HeldTarget[] = []): number[] {
+  const sigs = targets.filter((t) => t.near).map((t) => t.sig)
+  const beside = sigs.length ? [...screen.elements.keys()].filter((i) => sigs.includes(sigOf(screen, i)!)).flatMap((i) => around(screen, i).scope) : []
+  const all = [...markFields(screen), ...[...screen.elements.values()].filter((e) => e.role === 'pop up'), ...beside]
+  return [...new Set(all.filter((e) => isCutValue(e.value)).map((e) => e.index))]
+}
 
 /** The screen with these fields' values as read whole. */
 export function withValues(screen: Screen, values: ReadonlyMap<number, string>): Screen {
@@ -1440,6 +1551,59 @@ export function confirmOf(before: Screen, after: Screen, label: string): number 
   return found.length === 1 ? found[0]! : null
 }
 
+/** Words of a question that name nobody and nothing: every other word is taken for a name, and so is any number. */
+const PLAIN_WORDS: ReadonlySet<string> = new Set(
+  'a an the this that it its is are was be been do does did you your yours sure want to would like really from in on at of for by if not no cannot can t s re ll will may now again permanently forever immediately undo undone action continue proceed member person user item file message entry row contact guest yes ok okay confirm'.split(' ')
+)
+/** Plain words that are also names, of people or accounts: plain only in lower case, or at a sentence's start. */
+const NAMES_TOO = ['an', 'do', 'in', 'on', 'be', 'by', 'can', 'no']
+/** And those that begin no question of the plain kind: never plain with a capital, at a sentence's start either. */
+const NAMES_FIRST = ['will', 'may', 'guest', 'user']
+const wordsOf = (text: string): string[] => text.normalize('NFKC').split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean)
+
+/** The runs of words in a question that are not plain: "Remove Dana Lee from Moderators?" gives "Dana Lee" and "Moderators". */
+function namedIn(text: string, verb: string): string[][] {
+  const stem = verb.replace(/e$/, '')
+  const forms = [verb, `${verb}s`, `${verb}d`, `${verb}ed`, `${stem}ed`, `${stem}ing`, `${stem}es`]
+  const runs: string[][] = []
+  for (const sentence of text.split(/[.?!:;,\n]+/)) {
+    let run: string[] = []
+    const words = wordsOf(sentence)
+    words.forEach((word, n) => {
+      const w = word.toLowerCase()
+      const name = word !== w && (NAMES_FIRST.includes(w) || (NAMES_TOO.includes(w) && !(n === 0 && words.length > 1)))
+      const plain = forms.includes(w) || (PLAIN_WORDS.has(w) && !name)
+      if (!plain) run.push(w)
+      if ((plain || n === words.length - 1) && run.length) (runs.push(run), (run = []))
+    })
+  }
+  return runs
+}
+
+/**
+ * The question a dialog asks, when it names something the card he approved did not say; null when it asks for the same
+ * act, and its confirm at `index` (`confirmOf`) is part of his press. The host looks for no names: every word off a
+ * short plain list, every number and every "all" or "others" must have stood on the card, each run of them together,
+ * and one of them beside the control he pressed. A heading or a title only adds to that: "from Moderators". A question
+ * the read cut asks for something else whatever it shows.
+ */
+export function asksOther(before: Screen, after: Screen, index: number, label: string, targets: readonly HeldTarget[]): string | null {
+  const dialog = ancestors(after, index).findLast((e) => DIALOG_ROLES.includes(e.role))
+  if (!dialog) return null
+  const inside = [dialog, ...under(after, dialog.index)]
+  const said = inside.filter((e) => e.index === index || !['button', 'menu button'].includes(e.role)).flatMap((e) => [e.name, e.value]).filter((w): w is string => !!w?.trim())
+  // What the read cut is unseen: it may name anybody.
+  if (inside.some(isCut)) return said.join(' ')
+  const runs = said.flatMap((text) => namedIn(text, norm(label).split(' ')[0]!))
+  if (!runs.length) return null
+  const names = targets.flatMap((t) => (JSON.parse(t.sig) as [string, string][]).map(([, name]) => name))
+  // The words round a Send or a Pay are bound in the window's mark: its fields, and the lines beside it.
+  const beside = targets.flatMap((t) => t.near?.words ?? [...markFields(before).map((e) => e.value ?? ''), ...sendContext(before).filter(([role]) => role !== 'heading').map(([, w]) => w), (JSON.parse(t.sig) as [string, string][])[0]?.[1] ?? ''])
+  const more = [...names, before.title ?? '', before.app.name, ...[...before.elements.values()].filter((e) => e.role === 'heading').map((e) => e.name ?? e.value ?? '')]
+  const holds = (texts: string[], run: string[]): boolean => texts.some((text) => ` ${wordsOf(text).join(' ').toLowerCase()} `.includes(` ${run.join(' ')} `))
+  return runs.every((run) => holds(beside, run) || holds(more, run)) && runs.some((run) => holds(beside, run)) ? null : said.join(' ')
+}
+
 /**
  * The held steps as they must run on the screen as it is now: each target
  * found again by what it is, its index rewritten when the service numbered
@@ -1456,10 +1620,13 @@ export function restage(steps: readonly ComputerAction[], targets: readonly Held
   /** clicks with no target, checked once every index above them is rewritten */
   const pointed: [number, number][] = []
   for (const t of targets) {
-    const same = order.filter((i) => sigOf(screen, i) === t.sig)
-    if (same.length !== t.count) return null
-    const index = same[t.ordinal]
+    let same = order.filter((i) => sigOf(screen, i) === t.sig)
+    // A row is found by its words, wherever it is now; nothing else is: it stands where it stood, among as many.
+    if (t.near?.in === 'row') same = same.filter((i) => saysSame(screen, i, t.near!))
+    if (same.length !== (t.near?.in === 'row' ? 1 : t.count)) return null
+    const index = same[t.near?.in === 'row' ? 0 : t.ordinal]
     if (index === undefined) return null
+    if (t.near ? t.near.count !== 1 || nearOf(screen, index).count !== 1 || around(screen, index).mark !== t.near.mark : besideControl(screen, index)) return null
     const step = out[t.step]
     if (!step) return null
     if (t.param === 'focus') {

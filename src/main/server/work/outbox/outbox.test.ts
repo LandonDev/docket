@@ -1042,6 +1042,18 @@ describe('a held computer act after a restart', () => {
     expect(rig.host.store.get(row.id)?.error).toBe(`${HELD_STALE}. Nothing was sent.`)
   })
 
+  it('reads stale, the computer not asked, when its button is one that needs the words beside it and the row has none', async () => {
+    configureHeldComputer('host', computer(() => ({ steps: ['clicked Remove'], shots: [], body: null, isError: false })))
+    const near = { in: 'row' as const, mark: '[]', words: ['Dana'], count: 1 }
+    const remove = (o: object) => rig.host.outbox.hold({ kind: 'computer.act', sessionId: 't-work', state: 'live', payload: { ...payload(), window: 'Team', label: 'Remove', targets: [{ step: 0, param: 'element', sig: '[["button","Remove"]]', ordinal: 0, count: 1, ...o }] } }).row
+    const old = remove({})
+    expect(await rig.rpc<OutboxItem>('work.outbox.send', { ref: { at: 'host', id: old.id } })).toMatchObject({ state: 'stale', error: `${HELD_STALE}. Nothing was sent.` })
+    expect(runs).toEqual([])
+    // the words are kept on disk with the row, and go to the press with it
+    expect(await rig.rpc<OutboxItem>('work.outbox.send', { ref: { at: 'host', id: remove({ near }).id } })).toMatchObject({ state: 'sent' })
+    expect(runs.map((r) => (r[3] as { targets: unknown[] }).targets)).toEqual([[expect.objectContaining({ near })]])
+  })
+
   it('goes to the computer that held it, and fails as not sent while it cannot run, so a plain press tries again', async () => {
     const row = holdLive('vm')
     let awake = false

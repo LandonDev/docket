@@ -27,7 +27,7 @@ import type { KeysState } from '../../../keys/hooks'
 import { matchSite } from '../../../keys/site'
 import { fillSignIn, SIGN_IN_WORDS } from '../signIn'
 import { SIGN_IN_FAILED } from '@shared/keys'
-import { confirmOf, type HeldTarget, type Screen } from '@shared/computer/outward'
+import { asksOther, confirmOf, type HeldTarget, type OutwardRead, type Screen } from '@shared/computer/outward'
 import type { ComputerAction } from '@shared/computer/protocol'
 import type { ComputerToolOutcome } from '../../computer/result'
 import type { HeldComputerCall } from '../../computer/run'
@@ -187,6 +187,8 @@ interface HeldPageStep {
   label: string
   /** what each file it uploads held when he was shown it */
   files: string[]
+  /** the thread's own keeper: a question the press opens that asks for something else waits there too */
+  job: JobGuard
 }
 /** His press on one, and how it went. */
 interface PagePress {
@@ -1316,9 +1318,14 @@ export class DesktopBrowser extends EventEmitter {
       if (typeof vetted === 'string') return `${BROWSER_WORDS.refused}: ${vetted}`
       files = await Promise.all(vetted.files.map(digestOf))
     }
-    const kept = heldStep({ by: job, page: entry.id, screen, read, action, step })
+    return await this.keepStep(entry, live, job, { screen, read, action, step, dialog, files })
+  }
+
+  /** One step kept for his press, with the page as it is now; answers the line its thread reads. */
+  private async keepStep(entry: PageEntry, live: Live, job: JobGuard, o: { screen: Screen; read: OutwardRead; action: ComputerAction; step: Step; dialog: HeldPageStep['dialog']; files: string[] }): Promise<string> {
+    const kept = heldStep({ by: job, page: entry.id, screen: o.screen, read: o.read, action: o.action, step: o.step })
     if (!kept) return PAGE_HOLD.unplaced
-    const held: HeldPageStep = { step, dialog, action, targets: kept.targets, mark: kept.mark, label: read.label, files }
+    const held: HeldPageStep = { step: o.step, dialog: o.dialog, action: o.action, targets: kept.targets, mark: kept.mark, label: o.read.label, files: o.files, job }
     const at = Date.now()
     let line: string | null = null
     try {
@@ -1502,7 +1509,14 @@ export class DesktopBrowser extends EventEmitter {
       if (press?.ran && before) {
         const after = await this.screenOf(entry, live, t)
         const yes = confirmOf(before, after, press.held.label)
-        if (yes !== null) {
+        const other = yes === null ? null : asksOther(before, after, yes, press.held.label, press.held.targets)
+        if (yes !== null && other !== null) {
+          // It names something his card did not say: left unpressed, it waits as an item of its own.
+          const e = after.elements.get(yes)!
+          const on = `${e.role} ${JSON.stringify(e.name ?? '')} in the question ${JSON.stringify(other.slice(0, 200))}`
+          const line = await this.keepStep(entry, live, press.held.job, { screen: after, read: { step: 0, why: 'control', label: press.held.label, on, grantable: false }, action: { action: 'left_click', element: yes }, step: { do: 'click', ref: yes }, dialog: null, files: [] })
+          lines.push(`The question it opened was left unpressed. It asks for something the card did not say: ${JSON.stringify(other.slice(0, 300))}`, line)
+        } else if (yes !== null) {
           const e = after.elements.get(yes)!
           live.acting = true
           try {

@@ -1301,6 +1301,20 @@ whole by itself (`state.get` with `element`) at the hold and at the press,
 and bound by its digest; a field that cannot be read whole refuses the hold
 (`HELD_PARTIAL`) and makes the press stale. A deleted thread and a closed workspace make it stale.
 
+**Whose button it is.** Share, Order, Accept, Approve, Decline, Reject,
+Delete, Remove, Invite and Unsubscribe say nothing of whose they are, so a
+step on one keeps the words beside it too (`HeldTarget.near`, outward.ts):
+its row with that row's names, values and ticks; with no row, or one that
+says nothing, the nearest group that says something; with none, everything
+the read holds. On his press a row is found again by its words, wherever it
+stands now; a group must stand where it stood and say the same. The words
+must fit one place at the hold and one at the press: two rows alike, a
+window that says nothing, or words that cannot be read whole read `stale`.
+So does a row with no such words (held before they were kept, or by an older
+Docket on another computer): `lacksNear`, asked before the computer is. A
+Send, a Pay and the like bind the window as above; a Reply or a Forward
+binds no words beside it.
+
 **A click and the confirm it opens are one act.** When his press runs a held
 step that the screen read as outward ("Remove"), and the steps open a dialog
 that was not on the screen before asking the same act, the host presses that
@@ -1314,6 +1328,17 @@ dialog asks something else, offers two such controls, holds a field with
 text, or was open before; the thread then meets the dialog as before. One bot
 removal in the Discord rebuild took five cards, the click and its confirm
 each needing one.
+
+A question that names something his card did not is another act (`asksOther`):
+the dialog stays open and unpressed, its button waits as an item of its own
+with the question's words and a new picture, and the thread reads both. The
+host looks for no names. Every word off a short plain list, every number and
+every "all" or "others" must stand in the control he pressed, in the words
+beside it, or in a heading or a title; and at least one beside the control.
+So "Remove Dana from Moderators?" goes with a press on Dana's row under
+Moderators, "Are you sure?" goes as before, and "Remove Sam?" or "Remove all
+members?" waits. A question in another language waits too, and one the read
+cut (a name past 100 characters, a text past 160) is left open for the thread.
 
 **Many like acts, one card.** A held computer act's answer tells its thread
 to make every like act the job still has (more removals, more invites) at

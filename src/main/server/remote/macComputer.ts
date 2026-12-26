@@ -811,6 +811,7 @@ export class MacComputer {
       read: c.read,
       mark: c.mark,
       targets: c.targets,
+      ...(c.anew ? { args: c.args } : {}),
       picture: p && data !== null ? { label: 'held', data, mimeType: p.mimeType, width: p.width, height: p.height } : null
     }
   }

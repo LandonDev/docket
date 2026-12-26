@@ -86,13 +86,17 @@ export function bridgedDeadlineMs(call: ComputerToolCall): number {
 export { macComputerKey, parseMacComputerKey } from './computer/macKey'
 
 // ── payloads ─────────────────────────────────────────────────────────
+/** outward.ts `HeldNear`: the words beside a held control. */
+export const HeldNearSchema = z.object({ in: z.enum(['row', 'group', 'all']), mark: z.string(), words: z.array(z.string()), count: z.number().int().nonnegative() })
 /** outward.ts `HeldTarget`: an element a held step acts on, by what it is. */
 const MacHeldTargetSchema = z.object({
   step: z.number().int().nonnegative(),
   param: z.enum(['element', 'start_element', 'focus', 'point']),
   sig: z.string(),
   ordinal: z.number().int().nonnegative(),
-  count: z.number().int().positive()
+  count: z.number().int().positive(),
+  /** outward.ts `HeldNear`: a Mac on an older build keeps none, and the box presses no Remove without it */
+  near: HeldNearSchema.optional()
 })
 
 /**
@@ -113,6 +117,8 @@ export const MacHeldActSchema = z.object({
     .nullable(),
   mark: z.string(),
   targets: z.array(MacHeldTargetSchema),
+  /** the step itself, where it is not the call's own: the confirm of a question his press opened, which asks for something else */
+  args: z.record(z.string(), z.unknown()).optional(),
   picture: ComputerToolResultSchema.shape.images.element.nullable()
 })
 export type MacHeldAct = z.infer<typeof MacHeldActSchema>

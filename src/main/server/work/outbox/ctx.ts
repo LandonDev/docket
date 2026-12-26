@@ -1,4 +1,5 @@
 import { maskGuestAddresses } from '@shared/work/guestChip'
+import { lacksNear } from '@shared/computer/outward'
 import { ROUTINE_UNKNOWN, routineRunUp } from '../provenance'
 import type { AddonRow } from '@shared/contract-addons'
 import type { SessionMeta } from '@shared/events'
@@ -403,6 +404,8 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
       const computer = heldComputer(p.via)
       const why = computer?.unavailable(p.mac) ?? null
       if (why) throw new ActNotSent(why)
+      // Read with no word of what stood beside its button (before that was kept, or by an older Docket on that computer).
+      if (lacksNear(p.label, p.targets)) throw new ActStale(`${HELD_STALE}. Nothing was sent.`)
       let carry = carries.get(id)
       if (!carry) {
         // Nothing of the call is left in memory (a restart): it is made again from the row, through its thread's
