@@ -504,7 +504,7 @@ final class WorkLifeHost: LifeActions {
     /// Start Thread makes a Work thread (`session.create`, operate), in a job whose computer lets this key start one.
     var startsThreads: Bool { offers(.sessionCreate) }
 
-    private func offers(_ verb: WorkVerb) -> Bool {
+    private func offers(_ verb: KeyMethod) -> Bool {
         workspaceId == nil ? seats.values.contains { $0.client.work.may(verb) } : client.work.may(verb)
     }
 
