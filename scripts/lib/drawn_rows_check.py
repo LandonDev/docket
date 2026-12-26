@@ -8,6 +8,7 @@ glass (phase active or inactive):
 
   - no cell's bottom passes the next one's top, no content is taller than its cell, and no cell the list has let go of
     is still drawn, each for no longer than one look (two looks in a row are a person's to see);
+  - nothing a cell draws reaches past the cell (a table still fading in a cell that has shrunk to one line);
   - the rows run down the screen in the list's order;
   - no reply stands in the window twice;
   - a reader at the bottom (`bottom`) is there at the first look after a return and stays;
@@ -23,7 +24,7 @@ SLACK = 1.0  # points: half-pixel rounding on both sides
 path, label, place = sys.argv[1:4]
 samples = json.load(open(path))
 failures = []
-worst = {'over': 0.0, 'past': 0.0, 'again': 0, 'left': 0, 'moved': 0.0, 'gap': 0.0}
+worst = {'over': 0.0, 'past': 0.0, 'spill': 0.0, 'again': 0, 'left': 0, 'moved': 0.0, 'gap': 0.0}
 
 
 def rows_over(sample):
@@ -57,6 +58,7 @@ if len(glass) < 5:
     failures.append(f'only {len(glass)} looks at the list')
 held('over', [(s, rows_over(s)) for s in glass], 'a row was over the next')
 held('past', [(s, content_past(s)) for s in glass], "a row's content ran past its cell")
+held('spill', [(s, max([c.get('spill', 0.0) for c in s['cells']] or [0.0])) for s in glass], 'a row drew over the ones round it')
 held('left', [(s, sum(1 for c in s['cells'] if c['item'] < 0)) for s in glass], 'cells the list let go of were still drawn,')
 held('again', [(s, s['again']) for s in glass], 'replies stood twice')
 for s in glass:

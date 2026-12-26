@@ -373,6 +373,7 @@ struct TranscriptView: View {
     /// anchor for a reader off the bottom. Never moved while a reflow is open.
     private func noteOnScreen(_ id: TranscriptRowID, _ on: Bool, from start: Int) {
         if on { onScreen.ids.insert(id) } else { onScreen.ids.remove(id) }
+        if on { listScroll.clipRows() }
         // A row near the window's top came on screen, or the top is within reach of the screen at the
         // reader's speed: the window grows above while the reader is still screens away.
         if on, reachesTop(id, from: start) { grow() }
@@ -1198,6 +1199,7 @@ final class ListScroll: NSObject, UIGestureRecognizerDelegate {
     /// asked for a turn later.
     private func laidOut() {
         guard let scroll else { return }
+        clipRows()
         guard var held = join else {
             pinEnd(scroll)
             return
@@ -1220,6 +1222,14 @@ final class ListScroll: NSObject, UIGestureRecognizerDelegate {
             speed.shifted(by: shift)
         }
         if pass.over { joined() } else { watchWake() }
+    }
+
+    /// No row draws past its cell. A row's content and its cell change height on two clocks: a tool group that folds by
+    /// itself gives its cell one line at once while its table still fades, and the table stood over the reply under it
+    /// (every group whose hold ran out while the app slept folds the moment it is back). Cells are reused, so each is
+    /// told once.
+    func clipRows() {
+        for case let cell as UICollectionViewCell in scroll?.subviews ?? [] where !cell.clipsToBounds { cell.clipsToBounds = true }
     }
 
     /// The content's end at the list's bottom edge, for a reader at the

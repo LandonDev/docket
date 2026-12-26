@@ -1583,7 +1583,10 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   first paint, on scroll back, or for rows a resume brought, which were
   written before the reader came back (`BornMotion`, `BornRows.landed`).
   The fade is the row's own: it never runs in a transaction the `List`
-  sees, which slid the rows under it. A steer (a message sent
+  sees, which slid the rows under it. Every cell of the transcript clips
+  (`ListScroll.clipRows`): a row folding or fading on its own clock is cut
+  at its cell and never drawn over the next. A new row therefore draws
+  nothing past its own bounds. A steer (a message sent
   into a running turn) carries one word under the bubble at its trailing
   edge in the detail type (12 on 16, its row 16 pt) in muted: Sent,
   Received, Queued for the next turn, or Not delivered in red; a change
