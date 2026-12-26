@@ -1256,6 +1256,36 @@ private func markedSession(_ id: String, updatedAt: Int, readAt: Int, version: I
         #expect(quiet == listed + 1, "rows arriving on the thread on screen keep the view's motion")
     }
 
+    @Test func `rows missed while away land as a page with no motion, and rows arriving after it with the view's own`() async throws {
+        let cache = try SessionCache.inMemory()
+        try await cache.upsertSessions("env_test", [clientSession("s1")])
+        try await cache.store("env_test", sessionId: "s1", rows: (1...3).map { textRow("s1", seq: $0) }, moreBefore: false)
+        let rig = try ClientRig(cache: cache)
+        var quiet = 0
+        rig.client.quietly = { body in
+            quiet += 1
+            body()
+        }
+        await rig.client.start()
+        rig.client.visibleThread = "s1"
+        await rig.client.openThread("s1")
+        let fake = await rig.sockets.socket(0)
+        fake.hello()
+        await rig.answerShell(fake, sessions: [clientSession("s1")])
+        #expect(await rig.wait { rig.client.hasShell })
+        let listed = quiet, pages = rig.client.threads["s1"]?.pages ?? 0
+        let events = try #require(await rig.waitForRequest(fake, "session.events"))
+        fake.answer(id: events.id, result: json(EventsPage(rows: (4...9).map { textRow("s1", seq: $0) }, moreBefore: false, moreAfter: false, reset: false, subscribed: true)))
+        #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 9 })
+        #expect(rig.client.threads["s1"]?.pages == pages + 1)
+        #expect(quiet == listed + 1, "missed rows are not rows arriving")
+        fake.deliver(#"{"push":"events","sessionId":"s1","rows":\#(json([textRow("s1", seq: 10)]))}"#)
+        #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 10 })
+        #expect(rig.client.threads["s1"]?.pages == pages + 1)
+        #expect(quiet == listed + 1)
+        await rig.client.stop()
+    }
+
     @Test func `the boot-resume push surfaces once per boot, across launches`() async throws {
         let cache = try SessionCache.inMemory()
         let rig = try ClientRig(cache: cache)

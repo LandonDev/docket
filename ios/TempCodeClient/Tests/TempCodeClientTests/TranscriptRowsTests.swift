@@ -659,6 +659,20 @@ import TempCodeContract
         #expect(born.isUnclaimed(row(11)))
     }
 
+    @Test func `rows a page brought were written before it, so none of them is born`() {
+        let born = BornRows()
+        born.open(at: 10)
+        born.landed(pages: 1, lastSeq: 10, rows: [row(10)])
+        #expect(born.isUnclaimed(row(11)), "a row that arrived live")
+        born.landed(pages: 1, lastSeq: 12, rows: [row(10), row(12)])
+        #expect(born.isUnclaimed(row(12)), "no page landed since")
+        born.landed(pages: 2, lastSeq: 40, rows: [row(10), row(12), row(40), row(-1_000, key: -1_000)])
+        #expect(!born.isUnclaimed(row(12)))
+        #expect(!born.isUnclaimed(row(40)))
+        #expect(!born.isUnclaimed(row(-1_000, key: -1_000)), "a call half written in the page")
+        #expect(born.isUnclaimed(row(41)), "what the stream adds next")
+    }
+
     @Test func `a provisional row keeps its claim when its final seq arrives`() {
         let born = BornRows()
         born.open(at: 10)

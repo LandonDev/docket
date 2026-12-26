@@ -101,6 +101,9 @@ struct TranscriptView: View {
         let _ = listScroll.follows = { followsTail() && !scrollState.offBottomWrite }
         let _ = listScroll.joined = { regrow() }
         let _ = bornRows.open(loading: flags.isLoading, live: flags.isLive, hasRows: flags.hasRows, lastSeq: content.lastSeq)
+        // What was missed while away stands at once: its rows are not born, its text is not written out again.
+        let _ = bornRows.landed(pages: thread.value.pages, lastSeq: content.lastSeq, rows: model.rows)
+        let _ = follow.pages = thread.value.pages
         #if DEBUG
         let _ = LayoutProbe.note("bornOpenedAt", bornRows.openedAt.map(String.init) ?? "waiting")
         #endif
@@ -109,7 +112,12 @@ struct TranscriptView: View {
             let _ = follow.resize = { change in handResize(proxy: proxy, change) }
             List {
                 if moreAbove {
-                    TopSentinel(loading: flags.isLoadingOlder) {
+                    TopSentinel(loading: flags.isLoadingOlder, asks: "\(flags.isLive)|\(shown.count)") {
+                        await extend(proxy: proxy, shown: shown)
+                    } again: {
+                        // The list lays the new rows out first.
+                        try? await Task.sleep(for: .milliseconds(100))
+                        guard let list = listScroll.scroll, list.contentSize.height <= list.bounds.height else { return }
                         await extend(proxy: proxy, shown: shown)
                     }
                     .listRowInsets(edge.map(deskRowInsets) ?? rowInsets)
@@ -1367,9 +1375,13 @@ enum TranscriptAnchor: Hashable {
     case bottom
 }
 
+/// The line above the oldest row shown: it asks for the page above when it comes on screen, and `again` when `asks`
+/// moves, since a thread that opens from its cache asks before it is live, and one page may not fill the screen.
 private struct TopSentinel: View {
     let loading: Bool
+    let asks: String
     let reach: () async -> Void
+    let again: () async -> Void
 
     var body: some View {
         HStack {
@@ -1381,6 +1393,7 @@ private struct TopSentinel: View {
         }
         .frame(height: 24)
         .onAppear { Task { await reach() } }
+        .onChange(of: asks) { Task { await again() } }
     }
 }
 
@@ -1591,13 +1604,14 @@ private struct BornMotion: ViewModifier {
 
     func body(content: Content) -> some View {
         if moves {
+            // The animation is these two values' own. An animated transaction here reached the list too, and it slid
+            // its rows and its offset to their new places while other rows were already drawn at theirs.
             content
-                .opacity(arrived ? 1 : 0)
-                .offset(y: arrived || reduceMotion || !rises ? 0 : Self.rise)
-                .onAppear {
-                    guard !arrived else { return }
-                    withAnimation(rises && !reduceMotion ? Motion.rise : Motion.fast) { arrived = true }
+                .animation(rises && !reduceMotion ? Motion.rise : Motion.fast) {
+                    $0.opacity(arrived ? 1 : 0)
+                        .offset(y: arrived || reduceMotion || !rises ? 0 : Self.rise)
                 }
+                .onAppear { arrived = true }
         } else {
             content
         }

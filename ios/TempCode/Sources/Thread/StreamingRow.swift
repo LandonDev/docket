@@ -58,6 +58,7 @@ struct StreamingAssistantRow: View {
         #endif
         if let reveal, revealing {
             let shown = reveal.revealed
+            let _ = fade.pages = fade.pages ?? follow?.pages
             let _ = fade.reduced = reduceMotion
             let _ = fade.drawnUnits = reveal.revealedUnits
             Group {
@@ -69,8 +70,8 @@ struct StreamingAssistantRow: View {
                         .padding(.vertical, 6)
                 }
             }
-            .onChange(of: block.text) { reveal.update(text: block.text, streaming: block.streaming) }
-            .onChange(of: block.streaming) { reveal.update(text: block.text, streaming: block.streaming) }
+            .onChange(of: block.text) { take(into: reveal) }
+            .onChange(of: block.streaming) { take(into: reveal) }
             .onChange(of: scenePhase) { if scenePhase != .active { reveal.snap() } }
             // What the row held when it mounted is shown, not faded; from then on every step fades.
             .onAppear { fade.arm() }
@@ -89,6 +90,8 @@ struct StreamingAssistantRow: View {
                 if !Task.isCancelled { fadeEnded += 1 }
             }
             .onChange(of: reveal.revealedUnits, initial: true) {
+                // Missed text is drawn: what comes from here on fades.
+                fade.arm()
                 #if DEBUG
                 LayoutProbe.note("revealedUnits", String(reveal.revealedUnits))
                 #endif
@@ -110,6 +113,19 @@ struct StreamingAssistantRow: View {
                 }
                 .onAppear { report() }
         }
+    }
+
+    /// The block moved. Text that came with a page of missed rows, or while the app was off the screen, was written
+    /// before anybody could watch it: it shows at once and unfaded. All else is paced.
+    private func take(into reveal: SmoothTextReveal) {
+        let missed = fade.pages != follow?.pages
+        fade.pages = follow?.pages
+        guard missed || scenePhase == .background else {
+            reveal.update(text: block.text, streaming: block.streaming)
+            return
+        }
+        fade.disarm()
+        reveal.land(text: block.text, streaming: block.streaming)
     }
 
     /// Tells the thread's drain whether this row still reveals under its turn.

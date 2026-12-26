@@ -544,6 +544,19 @@ public final class SmoothTextReveal {
         next(clock.now)
     }
 
+    /// The row's text as a page of missed rows left it: written before it came, so all of it shows at once. What the
+    /// stream adds from here on is paced as before.
+    public func land(text: String, streaming: Bool) {
+        if !SmoothText.appends(prev, to: text) {
+            lines = SmoothText.RevealLines()
+            shown = nil
+        }
+        live = streaming
+        born = false
+        prev = text
+        snap()
+    }
+
     /// The row left the screen (or the app did): show everything, stop the clock.
     public func snap() {
         let count = prev.utf16.count

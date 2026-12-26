@@ -1580,7 +1580,10 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   the optimistic row's key and TranscriptView's `BornRows` has claimed it;
   any other row born after the transcript opened fades in over `fast`
   once; under reduced motion both fade over `fast`; nothing moves on the
-  first paint or on scroll back (`BornMotion`). A steer (a message sent
+  first paint, on scroll back, or for rows a resume brought, which were
+  written before the reader came back (`BornMotion`, `BornRows.landed`).
+  The fade is the row's own: it never runs in a transaction the `List`
+  sees, which slid the rows under it. A steer (a message sent
   into a running turn) carries one word under the bubble at its trailing
   edge in the detail type (12 on 16, its row 16 pt) in muted: Sent,
   Received, Queued for the next turn, or Not delivered in red; a change
@@ -5891,16 +5894,18 @@ keyboard action. Every animated change has a static cue as well.
   and the ids that left, merged in place; the whole `session.list` walk
   only on `reset`, with no cursor, or on a host that predates the method).
   Every catch-up lands as a diff with no reload, no empty flash and no
-  duplicate rows; a tail the host replaced whole (`reset`) is a fresh paint
-  with no motion even on screen. For a reader who is up in the thread that
+  duplicate rows, and with no motion even on screen: a reply that went on
+  while the app was away stands with all of its text at the first paint and
+  only what the stream adds after it is written out
+  (`ThreadState.pages`, `SmoothTextReveal.land`). For a reader who is up in the thread that
   tail joins under the rows they have and what lies between is fetched after
   it (3,000 rows at most; past that they land on the newest row), since a
   busy thread passes the host's replay of 128 rows within minutes
   (`EnvironmentClient.readerPlace`). A change that lands where nobody is
   looking (another thread, Home while a thread is up, the shell while the
   app re-lists) is published with animations off, so nothing that was
-  already true moves; rows that arrived while away get the enter motion
-  only on the list the person is looking at. A list that comes back as it
+  already true moves; a list's rows that arrived while away get the enter
+  motion only on the list the person is looking at (a transcript's never). A list that comes back as it
   was is not republished. The thread on screen stays seen through the
   catch-up: its seen mark follows its rows and again its fresh meta. Unread
   is the host's mark (`SessionMeta.readAt`, CLAUDE.md "Read and unread: the

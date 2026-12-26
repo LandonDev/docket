@@ -65,6 +65,10 @@ public struct ThreadState: Sendable, Hashable {
     /// The time of the row at the cursor: a resume names it (`afterTs`).
     public var cursorTs: Int? { rows.last(where: { $0.ephemeral != true })?.ts }
 
+    /// How many pages of missed rows have landed (a resume's answer, a mended hole). What such a page brought was
+    /// written before it came: the transcript draws it as it stands, with no fade and no reveal.
+    public internal(set) var pages = 0
+
     /// Whole refolds run so far (`ThreadFold.fold` over every row held); a test seam.
     internal var refolds = 0
 
@@ -1161,7 +1165,7 @@ public final class EnvironmentClient {
             }
             let env = self.environment.id
             self.cacheWrites.write(touching: [id]) { [missed] in try? await $0.store(env, sessionId: id, rows: missed, moreBefore: nil) }
-            await self.prepend(id, rows: missed, moreBefore: self.peek(id)?.moreBefore)
+            await self.prepend(id, rows: missed, moreBefore: self.peek(id)?.moreBefore, missed: true)
         }
     }
 
@@ -1945,9 +1949,10 @@ public final class EnvironmentClient {
 
     /// Publishes a change to one thread with the view's motion only when that
     /// thread is on screen; elsewhere it lands with animations off.
-    private func publish(thread id: String, _ body: () -> Void) {
+    /// `still`: rows that were written before now (a page) land with animations off there too.
+    private func publish(thread id: String, still: Bool = false, _ body: () -> Void) {
         PerfCounters.bump(.threadPublishes)
-        if visibleThread == id { body() } else { quietly(body) }
+        if visibleThread == id, !still { body() } else { quietly(body) }
     }
 
     /// Publishes a change to the shell's lists with motion only when Home shows them.
@@ -1965,7 +1970,7 @@ public final class EnvironmentClient {
             // A reader up in the thread keeps every row they have; the tail joins under them, then what lies between.
             let last = model.value.cursor
             if first > last + 1 { holes[id] = Hole(after: min(holes[id]?.after ?? last, last), before: first) }
-            append(id, rows: page.rows)
+            append(id, page: page.rows)
             model.mutate { $0.isLive = true }
         } else if page.reset || tailFirst {
             cancelHistory(id)
@@ -1975,6 +1980,7 @@ public final class EnvironmentClient {
                     state.revision += 1
                     state.isLoadingHistory = false
                     state.historyError = nil
+                    state.pages += 1
                     state.replaceRows(with: page)
                     state.isLoading = false
                     state.isLive = true
@@ -1983,10 +1989,10 @@ public final class EnvironmentClient {
             PerfCounters.bump(.refolds)
             // A replaced tail is a fresh paint, not rows arriving: no motion
             // even on the thread on screen.
-            if page.reset { quietly(replace) } else { publish(thread: id, replace) }
+            publish(thread: id, still: true, replace)
             if place != nil { places[id]?.lost() }
         } else {
-            append(id, rows: page.rows)
+            append(id, page: page.rows)
             model.mutate {
                 $0.isLoading = false
                 $0.isLive = true
@@ -2004,14 +2010,18 @@ public final class EnvironmentClient {
     /// A batch of rows into one thread: one write to its model, in place
     /// (`ThreadModel.mutate`, `ThreadState.append`), so the row array and
     /// the fold's items stay unique and are never copied for a push.
-    private func append(_ id: String, rows: [EventRow]) {
+    /// `page`: the rows are a resume's, missed and not arriving (`ThreadState.pages`).
+    private func append(_ id: String, page rows: [EventRow]) { append(id, rows: rows, missed: true) }
+
+    private func append(_ id: String, rows: [EventRow], missed: Bool = false) {
         guard let model = models[id], !rows.isEmpty else { return }
         let trim = trims(id)
         let floor = windowFloors[id]
         PerfCounters.bump(.batches)
         let refolds = model.value.refolds
-        publish(thread: id) {
+        publish(thread: id, still: missed) {
             model.mutate { state in
+                if missed { state.pages += 1 }
                 state.append(rows, trim: trim, keeping: floor)
                 state.settle(rows)
             }
@@ -2023,16 +2033,18 @@ public final class EnvironmentClient {
     /// off the main actor, against the thread as it stood (`revision`); a
     /// push that landed meanwhile folds it again, and after three tries the
     /// fold runs here, as it always did. It lands in one write.
-    private func prepend(_ id: String, rows: [EventRow], moreBefore: Bool?) async {
+    /// `missed`: the page is a hole's (`mend`), rows newer than some the reader has.
+    private func prepend(_ id: String, rows: [EventRow], moreBefore: Bool?, missed: Bool = false) async {
         for _ in 0..<3 {
             guard let held = peek(id) else { return }
             let joined = await Self.foldOlder(older: rows, current: held.rows, previous: held.fold)
             guard let now = peek(id) else { return }
             guard now.revision == held.revision else { continue }
             PerfCounters.bump(.refolds)
-            publish(thread: id) {
+            publish(thread: id, still: missed) {
                 write(id) { state in
                     state.revision += 1
+                    if missed { state.pages += 1 }
                     state.rows = joined.rows
                     var fold = joined.fold
                     fold.carryLiveEdits(from: state.fold)
@@ -2049,9 +2061,10 @@ public final class EnvironmentClient {
         }
         guard let model = models[id] else { return }
         PerfCounters.bump(.refolds)
-        publish(thread: id) {
+        publish(thread: id, still: missed) {
             model.mutate { state in
                 state.revision += 1
+                if missed { state.pages += 1 }
                 let known = Set(state.rows.map(\.seq))
                 let fresh = rows.filter { !known.contains($0.seq) }
                 state.rows = (fresh + state.rows).sorted { ($0.ephemeral == true ? Int.max : $0.seq) < ($1.ephemeral == true ? Int.max : $1.seq) }
