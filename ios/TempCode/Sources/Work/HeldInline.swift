@@ -104,15 +104,11 @@ struct HeldInline: View {
         }
         .onAppear {
             if opened { open = true }
-            guard leaving == nil, inView == nil, let item else { return }
-            let key = OutboxModel.key(item.ref)
-            inView = key
-            HeldInView.shared.enter(key)
+            shows(item)
         }
-        .onDisappear {
-            if let inView { HeldInView.shared.leave(inView) }
-            inView = nil
-        }
+        // The item can land after its row does.
+        .onChange(of: item?.ref) { shows(item) }
+        .onDisappear { shows(nil) }
         #if DEBUG
         .task { if TestHooks.open == "held", waiting != nil { open = true } }
         #endif
@@ -151,6 +147,15 @@ struct HeldInline: View {
 
     /// The failure mark stands for the lead word: a send that did not go, and not one that may have gone.
     private func markSays(_ item: OutboxItem?) -> Bool { item?.state == .failed && item?.outcomeUnknown != true }
+
+    /// Tells the line over the composer which act this row has on screen; the sheet's rows tell nothing.
+    private func shows(_ item: OutboxItem?) {
+        let key = leaving == nil ? item.map { OutboxModel.key($0.ref) } : nil
+        guard key != inView else { return }
+        if let inView { HeldInView.shared.leave(inView) }
+        if let key { HeldInView.shared.enter(key) }
+        inView = key
+    }
 
     /// The item's own page, over the Outbox, as a notice opens it.
     private func page(_ entry: OutboxModel.Entry) {
