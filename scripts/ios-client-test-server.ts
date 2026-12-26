@@ -179,6 +179,8 @@ import { runAddonChild } from '../src/main/server/addons/addonChild'
 import type { AddonWireMessage } from '../src/main/server/addons/addonWire'
 import { wirePair } from '../src/main/server/addons/testWire'
 import { heldLine } from '../src/main/server/work/outbox/words'
+import { RunningBook } from '../src/main/server/running/book'
+import type { RunningThing } from '../src/shared/running'
 import { DigestStore } from '../src/main/server/work/digest/store'
 import type { TellGroup, TellOpen } from '../src/shared/work/tell'
 import { bridgeMcpConfig } from '../src/main/server/apptools'
@@ -355,6 +357,26 @@ if (process.env.TC_TEST_WORK_SERVICE === '1') {
     }
   }
 }
+// TC_TEST_RUNNING_SEEDS=1: the billing thread runs a dev server and a build, and one command of it failed (the phone's
+// sheet of a thread's things, ios/TempCode/Sources/Thread/ThreadThingsSheet.swift); every other thread runs nothing.
+if (process.env.TC_TEST_RUNNING_SEEDS === '1') {
+  const read = RunningBook.prototype.read
+  RunningBook.prototype.read = async function (this: RunningBook, scope) {
+    const report = await read.call(this, scope)
+    const now = report.at
+    const row = (id: string, kind: RunningThing['kind'], name: string, detail: RunningThing['detail'], minutes: number, more: Partial<RunningThing> = {}): RunningThing => ({
+      id, kind, name, detail, threadId: 'ios-running', rootId: 'ios-running', threadTitle: 'Add the billing export', threadState: 'running', state: 'running',
+      since: now - minutes * 60_000, cpu: 0.4, memory: 400_000_000, processes: 3, tail: true, taskId: id, stop: true, ...more
+    })
+    const things = scope && 'thread' in scope && scope.thread === 'ios-running' ? [
+      row('seed-server', 'server', 'Vite dev server', { port: 5173, head: 'bun run dev' }, 42),
+      row('seed-build', 'command', 'Build', { head: 'bun run build' }, 3),
+      row('seed-types', 'command', 'Typecheck', { head: 'bun run typecheck' }, 9, { state: 'ended', stop: false, ended: { at: now - 2 * 60_000, how: 'failed', bad: true, reason: { kind: 'out-of-memory' } } })
+    ] : []
+    return { ...report, things }
+  }
+}
+
 const server = await startServer(dbPath, {
   claimShim: false,
   remotePort: 0,
