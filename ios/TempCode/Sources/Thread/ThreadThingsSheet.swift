@@ -44,6 +44,7 @@ struct ThreadThingsSheet: View {
     let segments: [ThreadSegment]
     let onAgents: () -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var app
     @State private var path: [Page]
     @State private var runs = ThreadRuns()
     @State private var editor: NotesEditor
@@ -51,6 +52,8 @@ struct ThreadThingsSheet: View {
     @State private var review: ReviewStory.Review?
     @State private var results: ResultsModel
     @State private var resourcesOpen = false
+    /// What it made for him, counted with what it created on its computers: one row, one sheet.
+    @State private var made = MadeList()
     /// The Stop he is asked about, and the thing whose output is up: held here, over the list, never on its rows.
     @State private var asking: ThreadRun?
     @State private var output: ThreadRun?
@@ -100,7 +103,7 @@ struct ThreadThingsSheet: View {
             boardListsChanges: ThreadKind(session) == .implementation,
             reviewed: review != nil,
             results: results.count ?? 0,
-            resources: (client.resources.bySession[sessionId] ?? []).filter { $0.removedAt == nil }.count)
+            resources: (client.resources.bySession[sessionId] ?? []).filter { $0.removedAt == nil }.count + (made.items?.count ?? 0))
     }
 
     @ViewBuilder private var root: some View {
@@ -141,7 +144,7 @@ struct ThreadThingsSheet: View {
         case .review: review.map { ReviewStory.stands($0, clock: { TimeFormat.clock($0) }) }
         case .results: "\(facts.results)"
         case .notes: nil
-        case .resources: "\(facts.resources)"
+        case .resources: "\(facts.resources)\(made.hasMore ? "+" : "")"
         }
     }
 
@@ -197,10 +200,12 @@ struct ThreadThingsSheet: View {
             ready = true
         }
         async let reviewed = try? client.review(sessionId)
-        async let made: Void = client.resources.load(client, sessionId: sessionId)
+        async let created: Void = client.resources.load(client, sessionId: sessionId)
+        async let listed: Void = made.load(MadeAsk.thread(sessionId, on: client, among: app.registry.ordered), from: app.registry.ordered)
         if client.work.isOn { await results.read(results.stamp) }
         review = await reviewed
-        await made
+        await created
+        await listed
         await runs.first()
         limit.cancel()
         ready = true
