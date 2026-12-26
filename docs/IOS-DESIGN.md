@@ -1864,7 +1864,7 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   pressed dim, no scale) pushes it full screen: the page scrolls under the
   title on the transcript's 16 pt text edges, links open in Safari, Share
   hands out `<title>.html`; a spinner while it loads, the `EmptyState`
-  "Couldn't load the page" with Try Again (a small secondary button) when
+  "Can’t Open This Page" over the reason, with Try Again (a small secondary button) when
   it fails; the row's failure is one quiet line
   naming the page and why ("Studio Mac is asleep"). Both fill by themselves
   when the computer is back.
