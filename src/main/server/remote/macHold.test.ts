@@ -122,11 +122,19 @@ d("a submit on another computer's screen, held where the thread runs", () => {
 
   const run = (tool: string, args: Record<string, unknown>, id = 't-work') => bridge.run({ threadId: id, permission: () => 'auto' }, tool, args)
   const refOf = (text: string, re: RegExp): number => Number(/\[(\d+)\]/.exec(text.split('\n').find((l) => re.test(l)) ?? '')?.[1])
+  /** A page just opened there, read until it has drawn the control: its number. */
+  const shown = async (window: string, re: RegExp, id = 't-work'): Promise<number> => {
+    for (let i = 0; i < 100; i++) {
+      const at = refOf((await run('computer_observe', { app: 'Chromium', window }, id)).body ?? '', re)
+      if (at) return at
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    throw new Error(`${window} never showed ${re}`)
+  }
   /** The form's last screen open there, its submit clicked by the thread. */
   const submit = async (amount: string, id = 't-work') => {
     await run('computer_apps', { launch: 'Chromium', open: [`${site.url}/review?name=Dana&amount=${amount}`] }, id)
-    const read = await run('computer_observe', { app: 'Chromium', window: 'Review expense' }, id)
-    return run('computer_act', { app: 'Chromium', window: 'Review expense', action: 'left_click', element: refOf(read.body!, /button "Submit expense"/) }, id)
+    return run('computer_act', { app: 'Chromium', window: 'Review expense', action: 'left_click', element: await shown('Review expense', /button "Submit expense"/, id) }, id)
   }
   const send = (item: OutboxItem) => rig.rpc<OutboxItem>('work.outbox.send', { ref: item.ref })
 
@@ -172,8 +180,7 @@ d("a submit on another computer's screen, held where the thread runs", () => {
 
   it('a question his press opened there that names somebody else waits here as an item of its own, with its own step', async () => {
     await run('computer_apps', { launch: 'Chromium', open: [`${site.url}/people`] })
-    const text = (await run('computer_observe', { app: 'Chromium', window: 'Team' })).body!
-    expect((await run('computer_act', { app: 'Chromium', window: 'Team', action: 'left_click', element: refOf(text, /button "Remove"/) })).body).toMatch(/^Held as item/)
+    expect((await run('computer_act', { app: 'Chromium', window: 'Team', action: 'left_click', element: await shown('Team', /button "Remove"/) })).body).toMatch(/^Held as item/)
     const first = (await rig.waiting()).at(-1)!
     expect(await send(first)).toMatchObject({ state: 'sent' })
     expect(site.posts).toEqual([])
