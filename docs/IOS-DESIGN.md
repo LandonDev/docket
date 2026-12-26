@@ -791,21 +791,27 @@ what needs him, and whether anything is stuck. It is no second board.
   the same x on every row, never trailing the title. Then its status in its own words in the meta step, two lines
   at most, with that status's age at the first line's end in the stamp step
   ("12 min ago", the board's own words for an age); while the master is at work and its host gives one, a
-  third line says its batch's finish in its board's own words, in the
-  stamp step ("Done about 9:40 AM" in `foreground`, then ", 45 min later
-  than planned" muted; `MastersPage.finish`, the desktop's `finishOf`).
+  third line says how many of its threads are at work and when its batch
+  is done, in the stamp step ("3 working, done about 9:40 AM", either
+  alone where the other is not known), and under it how late ("45 min
+  late"; `MastersPage`'s `working` and `finish`, the desktop's). At work
+  is one rule everywhere (`threadAtWork`, src/shared/mastersRules.ts): a
+  thread starting, running, watching or queued, and a master whose own
+  batch is at work. No finish is said beside a batch that finished,
+  failed or is blocked.
   At an accessibility size the title, the workspace and the status wrap
   whole, the age on a line of its own under them: a cut there loses words
   no scroll brings back.
   With no status it says its state's
-  word (a master busy without talking says "Waiting on background work",
-  never "Watching"); a failed step is named as the board names it ("Tests
+  word (a master at rest over a batch at work says "Working", one that
+  waits on something of its own "Waiting on background work", never
+  "Watching"); a failed step is named as the board names it ("Tests
   failed" for the stored "Gate"); a
   failure that only shows, what landed ("Landed Welcome email, Trial
   reminder and 1 more") or what blocks it ("Blocked: Icon set was stopped")
   stands in the status's place, as the desktop's rules say; a failure
   reads `Tint.destructiveText`. A master with nothing for him is those two
-  lines and nothing else. `eta` is not drawn.
+  lines, that third one while it works, and nothing else.
 - **What needs him**, under the row, one line each in `needsOf`'s order:
   the mark in the mark column (the needs-you ring in amber; a failed step
   or turn the failure ring in `destructive`, its words
@@ -2560,7 +2566,17 @@ host that has not yet said its platform is of no known kind.
   hover), with more room over it than under: 14 pt over, 6 pt to its
   quiet facts, 10 pt under those. Then its **quiet facts**, each on an
   edge it shares (grounded text; the desktop's head at its narrow
-  width): under the sentence on its edge the update's **age** ("Updated
+  width): under the sentence on its edge **what the master does this
+  moment**, in the host's words on one line ("Reading MasterView.swift",
+  "Waiting on 3 of 7 threads"; `MasterLiveLine`, the twin of the
+  desktop's master/liveLine.ts): the sentence says why in the master's
+  words, this line says what. It is a view of its own that reads the
+  master's meta (`HeadLiveLine`), so a tool call draws one line again and
+  never the board; a line stands 2.5 s at least, and one that would only
+  repeat the sentence leaves its room empty, so the head keeps its
+  height. A master at rest says since when ("Idle since 3:40 PM"); one
+  stopped or failed has no such line. Under it the
+  update's **age** ("Updated
   20 min ago", muted; past a day "Updated 26 hr ago", past two "Updated
   3 days ago"; "Summarized 2 min ago" for a summary), at every width,
   then the way to what he has not seen, with the batch's **⋯** at the
@@ -2572,7 +2588,10 @@ host that has not yet said its platform is of no known kind.
   finish's own instant by `EtaPercent`; only with a finish, and only
   where the host sends it), and **"Done about" over the finish** on the
   trailing edge, the edge every row's finish keeps, with **how late** it
-  is under the time in `foreground` medium ("45 min late", never amber).
+  is under the time in `foreground` medium ("45 min late", never amber),
+  and under that **"needs you first"** in the amber text ink while
+  anything on the board waits on him (`MasterBoard.needsHim`): the finish
+  holds only once he has acted.
   With no finish on a host that says why, one muted phrase stands under
   the age on the sentence's edge, whole ("No finish yet: iPad layout has
   no estimate"); with neither, nothing. A finish whose moment passed two
@@ -2610,7 +2629,8 @@ host that has not yet said its platform is of no known kind.
   and a key that cannot operate reads the reason as the menu's last line.
   There is no bar of its own and no foot.
 - **The list**, one plain list (`tcList`) under the kit's section headers,
-  with no counts, an empty section not drawn: Needs you, then **Updates**
+  with no counts, an empty section not drawn: Needs you, then the pages
+  the board leads to (below), then **Updates**
   (the master's account, below), then the work in three groups. Working
   and Waiting end their heading in one quiet word over the clocks, **Done
   by**, once a row under them has a finish from its host; under that word
@@ -2809,6 +2829,34 @@ host that has not yet said its platform is of no known kind.
   reads new. **Sections** are parted by air alone: 36 pt over each
   heading, more than any gap between its rows, no rule and no card; the
   board is one column at every width, the iPad's too.
+- **Clear** takes a thing out of Needs you and answers nothing: a cross in
+  a 44 pt touch at the end of a raised item (`batch.clearNeed`) and of a
+  thread that asks, failed or stopped (`session.clearNeed`, sent to the
+  thread's own computer with the state he saw), the word "Clear" under the
+  words at an accessibility size, a swipe on a raised item, and VoiceOver's
+  Clear action. A cleared question waits under Waiting, a cleared failure
+  or stop goes to Finished with its word; the thread's menu says "Bring
+  back Needs you" until the thread moves, which ends the mark by itself
+  (src/shared/needEnds.ts). A
+  raised item does not come back. An item met or moot goes by itself: the
+  master or its check clears it.
+- **The pages a board leads to** stand under Needs you with no heading,
+  each one row and only while it holds something (`MasterPageLink`):
+  **Run plan**, how much of it is done at the row's end ("4 of 9 done")
+  and under its name what waits on him, else what comes next and when
+  ("Round 3: Release starts when round 2 lands"); and **Sister**, once she has answered. Each
+  is pushed over the board (`Route.masterPage`), so Back is the board
+  where he left it, and each is read only: he steers the plan by telling
+  its master, and asks the sister at the desktop. *The plan's page* says
+  how much is done, the plan's note, then the rounds: what runs with "3 of
+  8 done", what comes next with when it starts, what is done. A thread
+  that began says the board's own state (`RunPlanPage.marks`, off the same
+  rows, `BatchRows`) and opens, on whichever computer it runs; one still
+  to start says what it waits for ("Waiting, after Sync log"). No model
+  and no computer is named: the board says them. *The sister's page* is
+  his questions and her answers, the newest first, her pages as their
+  words and tables; an answer under way is read again every 3 s. What the
+  batch made is not a row here: the thread's Resources sheet lists it.
 - **The folds**: Waiting shows the rows with a cause, then the queue's next
   three over "57 more in the queue"; Finished shows what is new to him over
   "64 earlier" once more than three are seen. A fold is a row with a
@@ -2817,9 +2865,8 @@ host that has not yet said its platform is of no known kind.
 - **The rows that are not threads.** What the master raised: the amber
   mark, the title (what he must do) on a second line where it must, and
   its detail under it on one line, cut at its end (the whole ask is in the
-  chat a tap opens), and a small muted reply glyph
-  at its end. A tap brings the master's chat forward to answer; a swipe or
-  VoiceOver's Dismiss action dismisses it (`batch.clearNeed`). It has no
+  chat a tap opens), and **Clear** at its end (below). A tap brings the
+  master's chat forward to answer. It has no
   long-press menu: one held open would cover updates the visit still
   counts as read. At an accessibility size
   the title and the detail both wrap: where to press is never cut. A
@@ -2850,8 +2897,9 @@ host that has not yet said its platform is of no known kind.
   then its mark and its line. Under Working while it runs (how far it is,
   the tests step as its checks, "3 of 7 checks", else "Running"; Stop, a ghost word at the line's end, on a shell step or
   a publish), under Needs you once it failed (what failed in red, under
-  "Failed" unless the words already say so: "Tests failed", never "Failed
-  Tests failed"; Run again, which sends the master his message; no host
+  "Failed" unless the words already say so: "Typecheck failed", never "Failed
+  Typecheck failed", and "Failed" alone when the tests did, since the row
+  is named Tests; Run again, which sends the master his message; no host
   call runs a step for the board). **One order, one receipt**: an order
   (Run again, End review and land, Ask for a status: every press that
   words the master) is never an answer, so the host refuses it while the
@@ -3068,7 +3116,7 @@ host that has not yet said its platform is of no known kind.
   `liveChange`; `BoardFeed.live`, asked at the moment a change is drawn):
   a change may move only when it arrived by itself, on a board that has
   stood 1.2 s, with no touch or scroll of his in the last 400 ms, no
-  request of his own out (Mark seen, a row's verb, Dismiss, older pages:
+  request of his own out (Mark seen, a row's verb, Clear, older pages:
   however late the answer, `BoardFeed.asking`), and the app in front for
   1.5 s. Time alone is no proof the board has caught up, so the gate also
   stays shut until the reads the board is drawn from (the batch's board
@@ -3169,8 +3217,10 @@ host that has not yet said its platform is of no known kind.
   (`MasterBoard.inReview`). That last is an order: it sends the master his
   message in the desktop's words ("Tell "Inbox swipe" (<id>) to end its
   review now: run no more rounds, say what is left in its final message,
-  then land."), and the master acts. A far child has no menu here: its
-  host acts on it.
+  then land."), and the master acts. A thread on another computer has the
+  same row, verb and menu, sent to its own computer (`BatchScope.byHost`),
+  as Pause all and Resume all are; one on a computer this phone is not
+  paired with has none.
 - **Select threads** (the batch's ⋯) turns the list's thread rows into ticks,
   the Outbox's idiom: each thread on this host wears a tick in its type
   glyph's place (`OutboxTick`: a ring in muted, a `primary` disc with its

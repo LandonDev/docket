@@ -44,8 +44,12 @@ enum MasterLayout {
     /// How far the head's menu and its press reach past their line, above and below: their touch stays 44 pt and
     /// 32 pt while the line is as tall as its words.
     static let menuTuck: CGFloat = 12
+    /// The room Clear's cross takes at a row's end; its touch reaches past it to 44 pt.
+    static let crossReach: CGFloat = 20
     /// How far a heading's press reaches past its words, each way, without making the heading taller.
     static let pressReach: CGFloat = 10
+    /// How soon an answer of the sister's still under way is asked for again while its page shows.
+    static let answerPoll: Duration = .seconds(3)
     /// The unseen foot of a console's text, which a follow-the-tail scroll lands on.
     static let tailAnchor: CGFloat = 1
     /// How long the batch must hold still before the account's newest page is read again.

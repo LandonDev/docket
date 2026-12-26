@@ -1383,8 +1383,9 @@ raised and the questions its batch waits on, and never for a batch thread
 that failed or stopped: that thread’s row has its own. In Chats, where no
 row is lifted out, a folded master’s X stands for all that it hides.
 
-One limit. The phone and Classic receive the record and do not read it
-yet.
+One limit. Classic receives the record and does not read it yet. The
+phone's board and its Masters page read it and write it
+(`Rendering/NeedCleared.swift`, `EnvironmentClient.clearNeeds`).
 
 ### A thread’s need at the top
 

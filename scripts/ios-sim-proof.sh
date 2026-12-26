@@ -1190,6 +1190,8 @@ board_shots() {
   night_shot "night-work-$mode" thread "Ship the offline mode" board board-work
   night_shot "night-lines-$mode" thread "Ship the offline mode" board thread-lines
   night_shot "night-seen-$mode" thread "Ship the offline mode" board seen-updates
+  shot "night-plan-$mode" thread "Ship the offline mode" board run-plan
+  shot "night-sister-$mode" thread "Ship the offline mode" board sister
   shot "held-board-$mode" thread "Polish the widgets" board
   shot "night-thread-search-$mode" thread "Search offline" chat
   shot "night-thread-writes-$mode" thread "Offline writes" chat
@@ -1214,6 +1216,8 @@ board_set() {
   night_shot night-agents-a11y thread "Ship the offline mode" board board-agents
   night_shot night-lines-a11y thread "Ship the offline mode" board thread-lines
   night_shot night-seen-a11y thread "Ship the offline mode" board seen-updates
+  shot night-plan-a11y thread "Ship the offline mode" board run-plan
+  shot night-sister-a11y thread "Ship the offline mode" board sister
   shot held-board-a11y thread "Polish the widgets" board
   shot night-thread-search-a11y thread "Search offline" chat
   shot night-thread-writes-a11y thread "Offline writes" chat

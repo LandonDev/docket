@@ -100,6 +100,8 @@ import type { Capability } from './capabilities'
 import { PowerStateSchema, ScreenStateSchema, type HostPresence } from './contract-relay'
 import type { AttachmentRange } from './contract-attachments'
 import { MADE_KINDS, type MadeList, type MadeRow, type ResourceView } from './contract-resources-made'
+import type { RunPlanResult } from './contract-runplan'
+import type { SisterView } from './contract-sister'
 import type {
   QueuedMessage,
   QueueAddResult,
@@ -730,6 +732,73 @@ export const SessionBatchResultSchema = z.object({
 })
 export const SessionStartedSchema = z.object({ started: z.boolean() })
 export const BatchChildrenSchema = z.object({ children: z.array(SessionMetaSchema) })
+
+/** Where a thread that began stands, as the plan's host last heard. */
+const planStands = { status: SessionStatusSchema.optional(), landed: z.boolean().optional(), stale: z.boolean().optional(), gone: z.boolean().optional(), archived: z.boolean().optional() }
+/** `runPlan.get` as the phone reads it: what the plan holds and how it reads now. It presses nothing, so the briefs, the approvals, the models and the change log stay on the host. */
+export const RunPlanPhoneSchema = z.object({
+  plan: z
+    .object({
+      seq: z.number().int(),
+      note: z.string().optional(),
+      itself: z.boolean().optional(),
+      rounds: z.array(z.object({ id: z.string(), name: z.string().optional(), note: z.string().optional(), begins: z.enum(['landed', 'rest', 'press']) })),
+      threads: z.array(
+        z.object({
+          id: z.string(),
+          round: z.string(),
+          title: z.string(),
+          threadType: ThreadTypeSchema,
+          master: z.boolean().optional(),
+          after: z.array(z.string()).optional(),
+          thenBuild: z.boolean().optional(),
+          holdAt: z.number().int().optional(),
+          held: z.object({ why: z.string() }).optional(),
+          dropped: z.object({ at: z.number().int() }).optional(),
+          runs: z.array(z.object({ sessionId: z.string(), host: z.string(), at: z.number().int() }))
+        })
+      )
+    })
+    .nullable(),
+  view: z
+    .object({
+      state: z.enum(['proposed', 'edited', 'started', 'running', 'done']),
+      threads: z.array(
+        z.object({
+          id: z.string(),
+          state: z.enum(['proposed', 'changed', 'waiting', 'due', 'starting', 'held', 'queued', 'running', 'rest', 'landed', 'dropped']),
+          waits: z.object({ after: z.array(z.string()).optional(), atOnce: z.boolean().optional() }).optional(),
+          sessionId: z.string().optional(),
+          host: z.string().optional(),
+          title: z.string().optional(),
+          ...planStands
+        })
+      ),
+      rounds: z.array(z.object({ id: z.string(), state: z.enum(['released', 'ready', 'held', 'press', 'paused']), holding: z.array(z.string()) })),
+      waitLine: z.object({ title: z.string() }).optional()
+    })
+    .nullable(),
+  shown: z.string().optional(),
+  begins: z.enum(['now', 'starter', 'ask']).optional(),
+  joined: z
+    .array(z.object({ sessionId: z.string(), host: z.string(), title: z.string(), threadType: ThreadTypeSchema, master: z.boolean().optional(), round: z.string().nullable(), ...planStands }))
+    .optional()
+})
+/** `sister.get` as the phone reads it: her answers alone. It asks her nothing. */
+export const SisterPhoneSchema = z.object({
+  exchanges: z.array(
+    z.object({
+      id: z.number().int(),
+      question: z.string(),
+      askedAt: z.number(),
+      answer: z.string(),
+      state: z.enum(['queued', 'reading', 'answering', 'done', 'stopped', 'failed']),
+      unknown: z.object({ settle: z.string() }).nullable(),
+      error: z.string().nullable()
+    })
+  ),
+  more: z.boolean()
+})
 export const BatchStoppedSchema = z.object({ stopped: z.boolean() })
 /** What `batch.board` answers (contract-batch.ts `BatchBoard`): the phone's board reads it as the desktop's does. */
 export const BatchBoardSchema = z.object({
@@ -1362,6 +1431,9 @@ export const BoardEtaPushSchema = push('board-eta', { masterId: z.string(), eta:
 export const MasterEtaPushSchema = push('master-eta', { masterId: z.string(), eta: EtaSchema.nullable() })
 /** A master's status line read only late: a brief answered without it takes it (the phone's Masters page asks again). */
 export const MasterLinePushSchema = push('master-line', { masterId: z.string(), line: z.string().nullable(), lineAt: z.number().int().nullable() })
+/** A master's run plan, or what its page shows of it, moved: a phone that shows it asks `runPlan.get`. */
+export const RunPlanPushSchema = push('run-plan', { masterId: z.string(), rev: z.number().int(), seq: z.number().int(), state: z.enum(['proposed', 'edited', 'started', 'running', 'done']), toApprove: z.number().int() })
+export const RunPlanLivePushSchema = push('run-plan-live', { masterId: z.string(), shown: z.string() })
 /** What he has seen of a master's account moved: the desktop and the phone draw one split. */
 export const BoardSeenPushSchema = push('board-seen', { masterId: z.string(), seen: FeedSeenSchema })
 export const ResourcesPushSchema = push('resources', {
@@ -2611,6 +2683,8 @@ export const RemotePushSchema = z.discriminatedUnion('push', [
   MasterEtaPushSchema,
   MasterLinePushSchema,
   BoardSeenPushSchema,
+  RunPlanPushSchema,
+  RunPlanLivePushSchema,
   BootResumePushSchema,
   ResourcesPushSchema,
   AccountsPushSchema,
@@ -2753,6 +2827,8 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof BuildFactsSchema, BuildFacts>>,
   Expect<Mirror<typeof SessionBatchResultSchema, SessionBatchResult>>,
   Expect<Mirror<typeof BatchChildrenSchema, { children: WireSessionMeta[] }>>,
+  Expect<Reads<typeof RunPlanPhoneSchema, RunPlanResult>>,
+  Expect<Reads<typeof SisterPhoneSchema, SisterView>>,
   Expect<Mirror<typeof ThreadNotesDocSchema, ThreadNotesDoc>>,
   Expect<Equal<z.infer<typeof ReviewSettingsSchema>, ReviewSettings>>,
   Expect<Equal<z.infer<typeof PlanSettingsSchema>, PlanSettings>>,
@@ -2782,6 +2858,8 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof MasterEtaPushSchema, PushOf<'master-eta'>>>,
   Expect<Mirror<typeof MasterLinePushSchema, PushOf<'master-line'>>>,
   Expect<Mirror<typeof BoardSeenPushSchema, PushOf<'board-seen'>>>,
+  Expect<Mirror<typeof RunPlanPushSchema, PushOf<'run-plan'>>>,
+  Expect<Mirror<typeof RunPlanLivePushSchema, PushOf<'run-plan-live'>>>,
   Expect<Mirror<typeof TaskLogSchema, TaskLog>>,
   Expect<Reads<typeof BatchBoardSchema, BatchBoard>>,
   Expect<Mirror<typeof BootResumePushSchema, PushOf<'boot-resume'>>>,

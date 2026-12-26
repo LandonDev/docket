@@ -136,6 +136,8 @@ import { FEED_SEEN_PREFIX } from '../src/main/server/batchTimeline'
 import { SUMMARY_ASK_PREFIX } from '../src/main/server/statusSummary'
 import { etas as hostEtas } from '../src/main/server/eta/host'
 import { gateQueue } from '../src/main/server/gateQueue'
+import { runPlans } from '../src/main/server/runPlan'
+import { Sisters } from '../src/main/server/sister/open'
 import { moveCause } from '../src/shared/etaWords'
 import { runPhrase } from '../src/shared/runWords'
 import type { AgentEta, BatchEta, ThreadEta } from '../src/shared/contract-eta'
@@ -1939,6 +1941,104 @@ at('ios-questions', [
   },
   { type: 'status', status: 'waiting', detail: 'awaiting an answer' }
 ])
+// ── a master's page (the board set, TC_TEST_PLAN_SEEDS=1): what "Ship the offline mode" leads to beyond its threads, ──
+// a thread and a subagent of it that ask him, one whose turn failed, and a batch of 200. The plan and the sister's
+// answers are given at the two reads a phone makes, never filed: a plan on file would start its threads here.
+if (process.env.TC_TEST_PLAN_SEEDS === '1') {
+  const asks = async (id: string, title: string, events: Parameters<typeof at>[1]): Promise<void> => {
+    await nightThread(id, title, THREAD_NIGHT, 2 * HOUR)
+    nightRows(id, 20 * MIN, () => at(id, events))
+  }
+  await asks('ios-night-share', 'Share offline files', [
+    { type: 'user-text', text: 'Let a file be shared with no network.', newPass: true },
+    { type: 'question-request', requestId: 'night-share-ask', questions: [{ question: 'Keep a shared file on the phone after it is sent?', header: 'Files', options: [{ label: 'Keep it' }, { label: 'Remove it' }] }] },
+    { type: 'status', status: 'waiting', detail: 'awaiting an answer' }
+  ])
+  await asks('ios-night-icons', 'Offline icons', [
+    { type: 'user-text', text: 'Draw the offline icons.', newPass: true },
+    { type: 'error', message: 'The network dropped', failure: { kind: 'network', account: null, summary: 'The network dropped', cause: 'The connection closed.' } },
+    { type: 'status', status: 'error' }
+  ])
+  const ran = (sessionId: string): unknown[] => [{ sessionId, host: 'here', at: nightAt - 3 * HOUR }]
+  const planned = (id: string, round: string, title: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ id, round, title, threadType: 'implementation', runs: [], ...extra })
+  const nightPlan = {
+    plan: {
+      masterId: THREAD_NIGHT,
+      rev: 3,
+      seq: 7,
+      note: 'Reads before writes, and nothing ships until both hold on a bad network.',
+      itself: true,
+      rounds: [
+        { id: 'r1', name: 'Reads', begins: 'landed' },
+        { id: 'r2', name: 'Writes and screens', begins: 'landed' },
+        { id: 'r3', name: 'Release', begins: 'landed' }
+      ],
+      threads: [
+        planned('p1', 'r1', 'Cache layer', { runs: ran('ios-night-cache') }),
+        planned('p2', 'r1', 'Offline reads', { runs: ran('ios-night-reads') }),
+        planned('p3', 'r2', 'Offline writes', { runs: ran(NIGHT_WRITES) }),
+        planned('p4', 'r2', 'iPad layout', { runs: ran(NIGHT_IPAD) }),
+        planned('p5', 'r2', 'Share offline files', { runs: ran('ios-night-share') }),
+        planned('p6', 'r2', 'Sync log', { after: ['p3'], runs: ran(NIGHT_SYNC_LOG) }),
+        planned('p7', 'r2', 'Storage settings', { after: ['p3', 'p6'] }),
+        planned('p8', 'r3', 'Test on a slow network', { threadType: 'chat' }),
+        planned('p9', 'r3', 'Release notes', { after: ['p8'] })
+      ]
+    },
+    view: {
+      state: 'running',
+      threads: [
+        { id: 'p1', state: 'landed', sessionId: 'ios-night-cache', host: 'here' },
+        { id: 'p2', state: 'landed', sessionId: 'ios-night-reads', host: 'here' },
+        { id: 'p3', state: 'running', sessionId: NIGHT_WRITES, host: 'here', status: 'running' },
+        { id: 'p4', state: 'running', sessionId: NIGHT_IPAD, host: 'here', status: 'running' },
+        { id: 'p5', state: 'running', sessionId: 'ios-night-share', host: 'here', status: 'waiting' },
+        { id: 'p6', state: 'queued', sessionId: NIGHT_SYNC_LOG, host: 'here', status: 'queued' },
+        { id: 'p7', state: 'waiting', waits: { after: ['p3', 'p6'] } },
+        { id: 'p8', state: 'waiting' },
+        { id: 'p9', state: 'waiting' }
+      ],
+      rounds: [{ id: 'r1', state: 'released', holding: [] }, { id: 'r2', state: 'released', holding: ['p3', 'p4', 'p5', 'p6', 'p7'] }, { id: 'r3', state: 'held', holding: [] }],
+      toApprove: 0,
+      held: 0
+    },
+    changes: [],
+    begins: 'now',
+    joined: [{ sessionId: 'ios-night-icons', host: 'here', title: 'Offline icons', threadType: 'implementation', round: 'r2', status: 'error' }],
+    shown: 'night-1'
+  }
+  const plans = runPlans()
+  if (plans) {
+    const real = plans.get.bind(plans)
+    plans.get = (masterId, since) => (masterId === THREAD_NIGHT ? (nightPlan as never) : real(masterId, since))
+  }
+  const answered = (id: number, ago: number, question: string, answer: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ id, question, askedAt: nightAt - ago, answer, state: 'done', firstWordAt: nightAt - ago, endedAt: nightAt - ago, model: null, sources: [], unknown: null, reading: null, error: null, ...extra })
+  const nightSister = {
+    masterId: THREAD_NIGHT,
+    exists: true,
+    refusal: null,
+    exchanges: [
+      answered(11, 5 * HOUR, 'Why is the iPad layout slow?', 'It failed once on the simulator at 1:40 AM and started again. The split view works now; **the sidebar still jumps when the iPad turns**.\n\n```page\n{"title":"Time in each part","parts":[{"table":{"columns":["Part","Minutes"],"rows":[["Split view",48],["Rotation",71]]}}]}\n```'),
+      answered(14, 30 * MIN, 'What could still move the finish?', 'Two things:\n\n1. The Apple code. The release waits for it.\n2. The conflict screen, which waits its turn to merge behind two others.', { unknown: { settle: 'the first run of the tests on a slow network' } })
+    ],
+    more: false
+  }
+  const view = Sisters.prototype.viewAsync
+  Sisters.prototype.viewAsync = function (this: Sisters, masterId, ...rest) {
+    return masterId === THREAD_NIGHT ? Promise.resolve(nightSister as never) : view.call(this, masterId, ...rest)
+  }
+  // Two hundred threads under one master: the board that must scroll without a dropped frame.
+  await make('ios-big', { projectId: project.id, threadType: 'chat', title: 'Move every screen over' })
+  server.registry.setMaster('ios-big', true)
+  server.registry.notes.write('ios-big', ['## State', '', 'Eighty screens are over; sixty are being moved now.', ''].join('\n'), nightAt - 5 * MIN, 'tool')
+  for (let i = 0; i < 200; i++) {
+    const id = `ios-big-${i}`
+    await make(id, { projectId: project.id, threadType: 'implementation', title: `Screen ${i + 1}: move it to the new kit`, masterId: 'ios-big', startedBy: 'ios-big' })
+    at(id, [{ type: 'user-text', text: 'Move this screen.', newPass: true }, { type: 'status', status: i < 80 ? 'done' : i < 140 ? 'running' : 'queued' }])
+  }
+  server.registry.append('ios-big', { type: 'status', status: 'watching' })
+}
+
 // ── the Masters page (the masters set, TC_TEST_MASTERS_SEEDS=1): one master of each kind `batch.masters` tells ──
 // Beside ios-master (its raised item) and ios-master-paused: one that needs him (a raised item, a batch thread
 // waiting on his answer, a failed gate), one at work with a fresh status, one at rest whose batch is blocked, one

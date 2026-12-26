@@ -125,7 +125,23 @@ extension ClientRegistry {
     public var mastersByHost: [HostMasters] {
         let clients = ordered
         let outs = clients.compactMap { client in client.masters.out.map { (hostId: client.environment.id, out: $0) } }
-        return MastersPage.reconciled(clients.map { HostMasters(hostId: $0.environment.id, masters: $0.masters.held) }, outs: outs)
+        let held = clients.map { client in
+            HostMasters(hostId: client.environment.id, masters: client.masters.held.map { cleared($0, home: client) })
+        }
+        return MastersPage.reconciled(held, outs: outs)
+    }
+
+    /// The master with what he put away of it by hand, read off its threads' own records on the hosts that run them. Only
+    /// a thread that asks is looked at, so a page of quiet masters follows no thread.
+    private func cleared(_ held: HeldMaster, home: EnvironmentClient) -> HeldMaster {
+        var out = held
+        out.cleared = MastersPage.cleared(
+            held.brief,
+            hostId: home.environment.id,
+            metaOf: { self.client($0)?.session($1) },
+            askersOf: { self.client($0)?.children(of: $1).filter { $0.status == .waiting } ?? [] }
+        )
+        return out
     }
 
     /// The page shows or left: every host asks, or stops asking.

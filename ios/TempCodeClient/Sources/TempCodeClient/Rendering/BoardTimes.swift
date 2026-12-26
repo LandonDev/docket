@@ -61,7 +61,7 @@ extension MasterBoard {
     /// draws no time of its own (it stands under no "Done by", or its host is out of reach): then only the
     /// waiting ones. A working agent with no time has no line: its thread says what it does.
     public static func agentLines(_ agents: [AgentLine], times: [String: BoardDigest.Agent]?, now: Int, zone: TimeZone = .autoupdatingCurrent, cap: Int = agentLineCap) -> [TimedAgent] {
-        let waiting = agents.filter { $0.status == .waiting }.map { TimedAgent(agent: $0, time: nil) }
+        let waiting = agents.filter { $0.status == .waiting && !$0.cleared }.map { TimedAgent(agent: $0, time: nil) }
         let timed = agents.filter(\.works).compactMap { agent in
             agentTime(times?[agent.id], now: now, zone: zone).map { TimedAgent(agent: agent, time: $0) }
         }

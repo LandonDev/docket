@@ -462,6 +462,7 @@ export const SUBSET: SubsetEntry[] = [
   method('reviewPins.list', ReviewPinsSchema.nullable()),
   method('session.markRead', z.null()),
   method('session.markUnread', z.null()),
+  method('session.clearNeed', z.null()),
   method('session.start', W.SessionStartedSchema),
   method('session.batch', W.SessionBatchResultSchema),
   method('resources.list', z.object({ resources: z.array(W.ThreadResourceSchema) })),
@@ -474,6 +475,11 @@ export const SUBSET: SubsetEntry[] = [
   method('batch.board', W.BatchBoardSchema),
   method('batch.clearNeed', BatchStateSchema),
   method('batch.children', W.BatchChildrenSchema),
+  // the master's run plan and its sister's answers, both read only
+  type('RunPlanAnswer', W.RunPlanPhoneSchema),
+  method('runPlan.get', W.RunPlanPhoneSchema),
+  type('SisterAnswers', W.SisterPhoneSchema),
+  method('sister.get', W.SisterPhoneSchema),
   method('batch.timeline', BatchTimelineSchema),
   // the seen mark of a master's account: the host keeps it, the phone moves it as the desktop does
   method('batch.seen', FeedSeenSchema),

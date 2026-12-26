@@ -961,7 +961,9 @@
   master), plus `loading` (bones while no row is known and a host in
   reach, or on its first connection, has not answered). Ages are the
   board's `MasterBoard.ageWords`; a host whose link is down says its one state's sentence ("The box is offline").
-  `eta` is carried and not drawn. The feed: `Client/Masters.swift`.
+  `working` counts by `threadAtWork` and `masterRunning`, `cleared` is his
+  Clear, read from each thread's own computer (`ClientRegistry.cleared`),
+  and `eta` is drawn. The feed: `Client/Masters.swift`.
   Each `EnvironmentClient` keeps `masters` (`MastersHeard`: the briefs as
   last heard, `answered`, the seen failures) for the app's run, a host
   out of reach too; it asks `batch.masters` when its socket opens (off
@@ -997,6 +999,21 @@
   last heard after `/second/stop`. `TC_TEST_ACTION=masters-bones` and
   `masters-empty` hold the bones and the empty page for their shots.
   A prototype's row is below ("A prototype's looks").
+- **A master's page beside the desktop's** (batch r23; the look
+  docs/IOS-DESIGN.md "Master: the batch is the hero"). The host is
+  unchanged: `runPlan.get`, `sister.get`, `session.clearNeed` and the
+  `run-plan` pushes joined `SUBSET` with lean shapes of the phone's own
+  (`RunPlanPhoneSchema`, `SisterPhoneSchema`, src/shared/wireSchemas.ts); a
+  host that refuses one shows no row for it. Client:
+  `Client/MasterPages.swift` (`pages(of:)`, one a master, read while the
+  board or the page shows), `Rendering/RunPlanPage.swift`,
+  `SisterAnswer.swift`, `MasterLiveLine.swift`, `NeedCleared.swift`. App:
+  `Thread/Master/MasterPages.swift` (`BatchRows.read` is the one read of a
+  batch's rows, the board's and the plan's). Tests: MasterParityTests,
+  BatchClientTests, and BoardSpeedTests, which hold a board of 200 threads
+  on a host of 2,000 to one changed row a push. Proof: the `board` set
+  seeds a plan, a sister and a batch of 200 (`TC_TEST_PLAN_SEEDS=1`);
+  `TC_TEST_OPEN=run-plan` and `sister` open the pages.
 - **A prototype's looks** (lane P1; docs/IOS-DESIGN.md "Prototype: the
   looks are the hero"; the desktop's account docs/agents/prototype-threads.md).
   Wire: the `looks` push is in `RemotePushSchema` (`LooksPushSchema`,

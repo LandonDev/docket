@@ -36,7 +36,7 @@ public enum MasterBoard {
             self.meta = meta
         }
 
-        public var status: SessionStatus { meta?.status ?? SessionStatus(rawValue: child.status) }
+        public var status: SessionStatus { meta.map(MasterBoard.judged) ?? SessionStatus(rawValue: child.status) }
         public var threadType: ThreadType? { meta?.threadType ?? child.threadType.map(ThreadType.init(rawValue:)) }
         public var title: String { meta?.title ?? child.title }
         public var model: String { meta?.model ?? child.model }
@@ -99,7 +99,7 @@ public enum MasterBoard {
         }
 
         static func local(_ child: SessionMeta, plan: SessionMeta?, key: String? = nil) -> Row {
-            Row(key: key ?? plan?.id ?? child.id, source: .local(child), plan: plan, title: (plan?.title.isEmpty == false ? plan?.title : nil) ?? child.title, sessionId: child.id, environmentId: nil, status: child.status, threadType: child.threadType, provider: child.provider, model: child.model, meta: child, createdAt: (plan ?? child).createdAt, linkDown: false)
+            Row(key: key ?? plan?.id ?? child.id, source: .local(child), plan: plan, title: (plan?.title.isEmpty == false ? plan?.title : nil) ?? child.title, sessionId: child.id, environmentId: nil, status: MasterBoard.judged(child), threadType: child.threadType, provider: child.provider, model: child.model, meta: child, createdAt: (plan ?? child).createdAt, linkDown: false)
         }
 
         static func remote(_ remote: RemoteChild) -> Row {
@@ -113,8 +113,11 @@ public enum MasterBoard {
     /// title. Remote children append as their own rows (never folded),
     /// oldest first with the locals by createdAt.
     public static func foldRows(children: [SessionMeta], all: [SessionMeta], masterId: String, remote: [RemoteChild] = []) -> [Row] {
+        // Found in one pass of the store: a search of it for each build costs a big batch a frame at every push.
+        let named = Set(children.compactMap(\.planThreadId))
+        let plans = named.isEmpty ? [:] : Dictionary(all.lazy.filter { named.contains($0.id) }.map { ($0.id, $0) }) { first, _ in first }
         func planOf(_ build: SessionMeta) -> SessionMeta? {
-            guard let planId = build.planThreadId, let plan = all.first(where: { $0.id == planId }) else { return nil }
+            guard let planId = build.planThreadId, let plan = plans[planId] else { return nil }
             return plan.masterId == masterId && plan.parentId == nil ? plan : nil
         }
         var taken = Set<String>()
@@ -125,7 +128,7 @@ public enum MasterBoard {
             // later build is a row of its own, so no two rows share a key.
             let plan = planOf(child).flatMap { taken.contains($0.id) ? nil : $0 }
             if let plan { taken.insert(plan.id) }
-            if let plan, group(status: plan.status, agentsOut: plan.background?.agents.isEmpty == false, wait: nil, blocked: false) != .landed {
+            if let plan, group(status: judged(plan), agentsOut: plan.background?.agents.isEmpty == false, wait: nil, blocked: false) != .landed {
                 planners.append(.local(plan, plan: nil, key: "planner:\(plan.id)"))
                 rows.append(.local(child, plan: nil, key: plan.id))
             } else {
@@ -144,6 +147,13 @@ public enum MasterBoard {
             .map { RemoteChild(child: $0, meta: metaOf($0.environmentId, $0.sessionId)) }
     }
 
+    /// The status a row is judged by (rowBody.ts `judgedStatus`). A turn that failed leaves its thread idle with the
+    /// failure still to continue: the tab and the thread's own page read that as failed, and so does the board, never
+    /// as a thread that finished.
+    static func judged(_ meta: SessionMeta) -> SessionStatus {
+        (meta.status == .idle || meta.status == .done) && meta.treeCanContinue == true && meta.treeHasPaused != true ? .error : meta.status
+    }
+
     // MARK: agents
 
     /// One subagent under a board row (the desktop's master/agentSummary.ts):
@@ -157,14 +167,17 @@ public enum MasterBoard {
         public let status: SessionStatus
         public let agentType: AgentType
         public let what: WhatLine?
+        /// It waits on him and he put that away by hand (`NeedCleared.own`): its row asks nothing for it.
+        public let cleared: Bool
 
-        public init(id: String, environmentId: String?, title: String, status: SessionStatus, agentType: AgentType, what: WhatLine?) {
+        public init(id: String, environmentId: String?, title: String, status: SessionStatus, agentType: AgentType, what: WhatLine?, cleared: Bool = false) {
             self.id = id
             self.environmentId = environmentId
             self.title = title
             self.status = status
             self.agentType = agentType
             self.what = what
+            self.cleared = cleared
         }
 
         /// At work: starting, running, or watching what it started.
@@ -237,7 +250,7 @@ public enum MasterBoard {
         let moreWaiting = rest.filter { (m: SessionMeta) -> Bool in m.status == .waiting }.count
         let lines: [AgentLine] = live.prefix(cap).map { (m: SessionMeta) -> AgentLine in
             let what = whatLine(status: m.status, activity: m.activity, statusDetail: m.statusDetail, busyWith: m.busyWith, updatedAt: m.updatedAt, line: metaLine(m), landed: false)
-            return AgentLine(id: m.id, environmentId: environmentId, title: m.title, status: m.status, agentType: m.agentType, what: what)
+            return AgentLine(id: m.id, environmentId: environmentId, title: m.title, status: m.status, agentType: m.agentType, what: what, cleared: m.status == .waiting && NeedCleared.own(m))
         }
         return RowAgents(lines: lines, more: rest.count, moreWaiting: moreWaiting, done: agents.count - live.count)
     }
@@ -788,17 +801,22 @@ public enum BoardActions {
         rows.filter { $0.status == .paused }
     }
 
-    /// ThreadBatch.hasRunningTurn on the local meta; a remote row never.
+    /// ThreadBatch.hasRunningTurn on the row's meta: this host's own, or the paired host's. A row whose host this phone
+    /// is not paired with has none, and no switch reaches it.
     public static func pausableRows(_ rows: [MasterBoard.Row]) -> [MasterBoard.Row] {
-        rows.filter { row in
-            guard row.environmentId == nil, let meta = row.meta else { return false }
-            return ThreadBatch.hasRunningTurn(meta)
-        }
+        rows.filter { $0.meta.map(ThreadBatch.hasRunningTurn) ?? false }
     }
 
-    /// The local ids `session.batch` takes for the two switches.
-    public static func localIds(_ rows: [MasterBoard.Row]) -> [String] {
-        rows.filter { $0.environmentId == nil }.map(\.sessionId)
+    /// The rows each host's own `session.batch` takes for the two switches (nil: the master's host), in the rows' order.
+    /// A thread is switched on the host that runs it, wherever its master is.
+    public static func byHost(_ rows: [MasterBoard.Row]) -> [(environmentId: String?, rows: [MasterBoard.Row])] {
+        var order: [String?] = []
+        var held: [String?: [MasterBoard.Row]] = [:]
+        for row in rows {
+            if held[row.environmentId] == nil { order.append(row.environmentId) }
+            held[row.environmentId, default: []].append(row)
+        }
+        return order.map { ($0, held[$0] ?? []) }
     }
 
     public struct ConfirmCopy: Hashable, Sendable {
