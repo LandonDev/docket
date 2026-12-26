@@ -70,11 +70,10 @@ enum NavigationMemory {
     }
 }
 
-/// A sheet worth coming back to after a kill: composing a new thread, or
-/// starting a build from a plan. The pairing sheets are single-use flows
-/// and start clean.
+/// A sheet worth coming back to after a kill: starting a build from a plan.
+/// The pairing sheets are single-use flows and start clean; a new thread is
+/// a draft, kept by its shell.
 enum SheetMemory: Codable, Hashable, Sendable {
-    case newThread(environmentId: String, workspaceId: String, projectId: String?)
     case startBuild(environmentId: String, sessionId: String)
 }
 

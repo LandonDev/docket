@@ -108,7 +108,7 @@ proof and the sizing rules; the pieces, by name:
   first send, `session.create { title }`: a title that is no placeholder
   (src/shared/placeholderTitles.ts) is never sliced from the message nor
   replaced by the generated one, and an empty field leaves both as before;
-  the phone's New thread sheet has the same row;
+  the phone's draft has the same row;
   coming back to a project, a workspace or the home takes one rule,
   `landingOf` in lib/projectLanding.ts: the newest root that runs or needs
   you (a batch thread's master on its board), else the newest unread (the

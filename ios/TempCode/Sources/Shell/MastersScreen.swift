@@ -6,8 +6,9 @@ import TempCodeContract
 /// short list, by need and then by title (`MastersPage.pageRows`). A master
 /// with nothing for him is two lines, its title and its status in its own
 /// words; one that needs him lists those things under it, each one press. A
-/// sub-master that needs him stands one step in. No headings, no counts, no
-/// thread lists: the board is one press away. The feed is each host's
+/// sub-master that needs him stands one step in. One count, of its threads at
+/// work, and when its batch is done; no headings and no thread lists: the
+/// board is one press away. The feed is each host's
 /// `batch.masters` (Client/Masters.swift), asked while the page shows.
 struct MastersScreen: View {
     @Environment(AppModel.self) private var model
@@ -195,16 +196,16 @@ private struct MasterLines: View {
                     }
                 }
             }
-            // When its batch is expected done, in its board's own words: the time, and under it on its edge how
-            // far it has slipped.
-            if case .due(let time, let later)? = finish {
-                Text("Done about \(Text(time).fontWeight(.medium))")
+            // How many of its threads are at work and when its batch is expected done, in its board's own words,
+            // and under them on their edge how far it has slipped.
+            if let facts = facts {
+                facts
                     .foregroundStyle(Ink.foreground)
                     .font(TextStep.stamp.font)
                     .monospacedDigit()
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     .accessibilityIdentifier("master-finish-\(row.masterId)")
-                if !later.isEmpty {
+                if case .due(_, let later)? = finish, !later.isEmpty {
                     Text(later)
                         .textStep(.stamp)
                         .monospacedDigit()
@@ -236,8 +237,16 @@ private struct MasterLines: View {
     /// planned"), while it is at work (`MastersPage.finish`); nil at rest, for a host out of reach, and for a time
     /// whose moment has passed.
     private var finish: MasterBoard.HeadFinish? {
-        guard !host.down, let brief = host.client?.masters.briefs.first(where: { $0.id == row.masterId }), let eta = MastersPage.finish(HeldMaster(brief)) else { return nil }
+        guard !host.down, let eta = row.eta else { return nil }
         return MasterBoard.finish(at: eta.at, slip: eta.slip, now: now)
+    }
+
+    /// "3 working, done about 9:40 AM"; either alone where the other is not known. A host out of reach says neither.
+    private var facts: Text? {
+        let working = host.down || row.working == 0 ? nil : "\(row.working) working"
+        guard case .due(let time, _)? = finish else { return working.map { Text($0) } }
+        let at = Text(time).fontWeight(.medium)
+        return working.map { Text("\($0), done about \(at)") } ?? Text("Done about \(at)")
     }
 
     /// The master's workspace, as its host lists it; nothing while the host has not listed it.

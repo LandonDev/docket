@@ -45,6 +45,21 @@ import TempCodeContract
         #expect(HomeSections.workspace(HomeSections.workChatsKey, hosts: [host(workOn: false)])?.chats.isEmpty == true)
     }
 
+    @Test func `Chats is on Home before its first chat, and holds a scope a new one starts in`() {
+        let empty = HomeHostInput(environmentId: "box", name: "box", workspaces: [ws("code")], sessions: [], workOn: true)
+        #expect(HomeSections.home(hosts: [empty]).entries.map(\.id) == [HomeSections.chatsKey, "box:code"])
+        #expect(HomeSections.home(hosts: []).entries.isEmpty)
+        #expect(ThreadStrip.scope(key: HomeSections.chatsKey, hosts: [empty])?.name == "Chats")
+        #expect(ThreadStrip.scope(key: HomeSections.workChatsKey, hosts: [empty])?.name == "Work Chats")
+        // Work is off everywhere: there is no Work Chats to start in.
+        #expect(ThreadStrip.scope(key: HomeSections.workChatsKey, hosts: [host(workOn: false)]) == nil)
+        let hosts = [host(workOn: true)]
+        #expect(ThreadStrip.scope(key: HomeSections.chatsKey, hosts: hosts)?.roots.map(\.item.meta.id) == ["chat"])
+        #expect(ThreadStrip.scope(for: .thread(environmentId: "box", sessionId: "work-chat", seq: nil), hosts: hosts)?.key == HomeSections.workChatsKey)
+        #expect(ShellPaths.isWork(.project(key: HomeSections.workChatsKey), hosts: hosts))
+        #expect(!ShellPaths.isWork(.project(key: HomeSections.chatsKey), hosts: hosts))
+    }
+
     @Test func `a Work workspace heads its chats with the fold under its view rows, a code one with no projects does not`() {
         let hosts = [host(workOn: true)]
         #expect(HomeSections.workspace("box:purdue", hosts: hosts)?.showsChatsFold == true)

@@ -94,7 +94,7 @@ public enum NeedsList {
 
     /// He cleared this very need: the mark holds only while the status is the one he cleared (`needCleared.own`).
     public static func cleared(_ meta: SessionMeta) -> Bool {
-        meta.clearedNeed?.own != nil && meta.clearedNeed?.own == meta.status
+        NeedCleared.own(meta)
     }
 
     /// A held act's name in a thread's cleared record (the desktop's `sendId`).

@@ -38,6 +38,10 @@ public enum ThreadChoices {
     /// him looks.
     public static let first: [Pick] = [chat, master, prototype]
 
+    /// What a chat outside every workspace offers first: no Master, whose batch needs a place to land (the desktop's
+    /// Composer.tsx offers it with a project or in Work).
+    public static let outside: [Pick] = [chat, prototype]
+
     /// The startable types no first choice starts (`OTHER_THREAD_TYPES`).
     public static let others: [Pick] = startable.filter { type in !first.contains { $0.type == type } }.map { Pick(type: $0) }
 

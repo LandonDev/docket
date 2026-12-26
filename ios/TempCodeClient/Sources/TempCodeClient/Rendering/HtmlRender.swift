@@ -5,7 +5,7 @@ import TempCodeContract
 /// tool, the desktop's `HtmlRenderReference` (src/shared/htmlRender.ts):
 /// the host keeps it under `/asset/page/<sessionId>/<pageId>.html`, the
 /// phone loads it with its key and shows it as a row of its own.
-public struct HtmlRender: Hashable, Sendable {
+public struct HtmlRender: Hashable, Sendable, Codable {
     public var sessionId: String
     public var pageId: String
     public var title: String
@@ -14,7 +14,7 @@ public struct HtmlRender: Hashable, Sendable {
     /// `(width, contentHeight)` pairs the host measured at publish, ascending by width.
     public var heights: [Measured]
 
-    public struct Measured: Hashable, Sendable {
+    public struct Measured: Hashable, Sendable, Codable {
         public var width: Int
         public var height: Int
 

@@ -2304,6 +2304,44 @@ public enum Methods {
         }
     }
 
+    public enum RunPlanGet: ContractMethod {
+        public static let name = "runPlan.get"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let masterId: String
+            public let since: Int?
+
+            public init(masterId: String, since: Int? = nil) {
+                self.masterId = masterId
+                self.since = since
+            }
+        }
+
+        public typealias Output = RunPlanAnswer
+    }
+
+    public enum SisterGet: ContractMethod {
+        public static let name = "sister.get"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let masterId: String
+            public let before: Int?
+            public let limit: Int?
+            public let deltas: Bool?
+            public let warm: Bool?
+
+            public init(masterId: String, before: Int? = nil, limit: Int? = nil, deltas: Bool? = nil, warm: Bool? = nil) {
+                self.masterId = masterId
+                self.before = before
+                self.limit = limit
+                self.deltas = deltas
+                self.warm = warm
+            }
+        }
+
+        public typealias Output = SisterAnswers
+    }
+
     public enum BatchTimeline: ContractMethod {
         public static let name = "batch.timeline"
 
@@ -3496,56 +3534,9 @@ public enum Methods {
         public static let name = "running.get"
 
         public struct Params: Codable, Hashable, Sendable {
-            public struct ScopeCase0: Codable, Hashable, Sendable {
-                public let thread: String
+            public let scope: RunningScope?
 
-                public init(thread: String) {
-                    self.thread = thread
-                }
-            }
-            public struct ScopeCase1: Codable, Hashable, Sendable {
-                public let batch: String
-
-                public init(batch: String) {
-                    self.batch = batch
-                }
-            }
-            public struct ScopeCase2: Codable, Hashable, Sendable {
-                public let host: Bool
-
-                public init(host: Bool) {
-                    self.host = host
-                }
-            }
-            public enum Scope: Codable, Hashable, Sendable {
-                case object(ScopeCase0)
-                case object1(ScopeCase1)
-                case object2(ScopeCase2)
-                /// A shape this build does not know, untouched.
-                case unknown(JSONValue)
-
-                public init(from decoder: any Decoder) throws {
-                    let container = try decoder.singleValueContainer()
-                    if let value = try? container.decode(ScopeCase0.self) { self = .object(value); return }
-                    if let value = try? container.decode(ScopeCase1.self) { self = .object1(value); return }
-                    if let value = try? container.decode(ScopeCase2.self) { self = .object2(value); return }
-                    self = .unknown(try container.decode(JSONValue.self))
-                }
-
-                public func encode(to encoder: any Encoder) throws {
-                    var container = encoder.singleValueContainer()
-                    switch self {
-                    case .object(let value): try container.encode(value)
-                    case .object1(let value): try container.encode(value)
-                    case .object2(let value): try container.encode(value)
-                    case .unknown(let value): try container.encode(value)
-                    }
-                }
-            }
-
-            public let scope: Scope?
-
-            public init(scope: Scope? = nil) {
+            public init(scope: RunningScope? = nil) {
                 self.scope = scope
             }
         }
@@ -4045,6 +4036,526 @@ public enum Methods {
         }
     }
 
+    public enum SessionStopTask: ContractMethod {
+        public static let name = "session.stopTask"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let taskId: String
+
+            public init(sessionId: String, taskId: String) {
+                self.sessionId = sessionId
+                self.taskId = taskId
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
+    public enum SessionCompact: ContractMethod {
+        public static let name = "session.compact"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+
+            public init(sessionId: String) {
+                self.sessionId = sessionId
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
+    public enum RunningGet: ContractMethod {
+        public static let name = "running.get"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let scope: RunningScope?
+
+            public init(scope: RunningScope? = nil) {
+                self.scope = scope
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public struct Host: Codable, Hashable, Sendable {
+                public let id: String
+                public let name: String
+                public let platform: String
+
+                public init(id: String, name: String, platform: String) {
+                    self.id = id
+                    self.name = name
+                    self.platform = platform
+                }
+            }
+
+            public let at: Double
+            public let host: Host
+            public let things: [RunningThing]
+
+            public init(at: Double, host: Host, things: [RunningThing]) {
+                self.at = at
+                self.host = host
+                self.things = things
+            }
+        }
+    }
+
+    public enum RunningStop: ContractMethod {
+        public static let name = "running.stop"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let thing: String
+            public let scope: RunningScope?
+
+            public init(thing: String, scope: RunningScope? = nil) {
+                self.thing = thing
+                self.scope = scope
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let stopped: Bool
+            public let why: String?
+
+            public init(stopped: Bool, why: String? = nil) {
+                self.stopped = stopped
+                self.why = why
+            }
+        }
+    }
+
+    public enum ReviewsView: ContractMethod {
+        public static let name = "reviews.view"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+
+            public init(sessionId: String) {
+                self.sessionId = sessionId
+            }
+        }
+
+        public struct Value: Codable, Hashable, Sendable {
+            public enum Source: RawRepresentable, Codable, Hashable, Sendable {
+                case review
+                case rounds
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "review": self = .review
+                    case "rounds": self = .rounds
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .review: "review"
+                    case .rounds: "rounds"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+            public enum State: RawRepresentable, Codable, Hashable, Sendable {
+                case reading
+                case fixing
+                case waiting
+                case passed
+                case ended
+                case stopped
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "reading": self = .reading
+                    case "fixing": self = .fixing
+                    case "waiting": self = .waiting
+                    case "passed": self = .passed
+                    case "ended": self = .ended
+                    case "stopped": self = .stopped
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .reading: "reading"
+                    case .fixing: "fixing"
+                    case .waiting: "waiting"
+                    case .passed: "passed"
+                    case .ended: "ended"
+                    case .stopped: "stopped"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+            public enum By: RawRepresentable, Codable, Hashable, Sendable {
+                case thread
+                case master
+                case person
+                case rest
+                case merge
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "thread": self = .thread
+                    case "master": self = .master
+                    case "person": self = .person
+                    case "rest": self = .rest
+                    case "merge": self = .merge
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .thread: "thread"
+                    case .master: "master"
+                    case .person: "person"
+                    case .rest: "rest"
+                    case .merge: "merge"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+            public enum WaitsOn: RawRepresentable, Codable, Hashable, Sendable {
+                case master
+                case limit
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "master": self = .master
+                    case "limit": self = .limit
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .master: "master"
+                    case .limit: "limit"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+            public struct Open: Codable, Hashable, Sendable {
+                public let must: Int
+                public let should: Int
+
+                public init(must: Int, should: Int) {
+                    self.must = must
+                    self.should = should
+                }
+            }
+            public enum Verdict: RawRepresentable, Codable, Hashable, Sendable {
+                case pass
+                case notYet
+                case noneRan
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "pass": self = .pass
+                    case "not-yet": self = .notYet
+                    case "none-ran": self = .noneRan
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .pass: "pass"
+                    case .notYet: "not-yet"
+                    case .noneRan: "none-ran"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+            public struct Round: Codable, Hashable, Sendable {
+                public enum By: RawRepresentable, Codable, Hashable, Sendable {
+                    case thread
+                    case master
+                    case person
+                    case rest
+                    case merge
+                    /// A value this build does not know; `rawValue` keeps it.
+                    case unknown(String)
+
+                    public init(rawValue: String) {
+                        switch rawValue {
+                        case "thread": self = .thread
+                        case "master": self = .master
+                        case "person": self = .person
+                        case "rest": self = .rest
+                        case "merge": self = .merge
+                        default: self = .unknown(rawValue)
+                        }
+                    }
+
+                    public var rawValue: String {
+                        switch self {
+                        case .thread: "thread"
+                        case .master: "master"
+                        case .person: "person"
+                        case .rest: "rest"
+                        case .merge: "merge"
+                        case .unknown(let value): value
+                        }
+                    }
+                }
+                public enum Verdict: RawRepresentable, Codable, Hashable, Sendable {
+                    case pass
+                    case notYet
+                    case noneRan
+                    /// A value this build does not know; `rawValue` keeps it.
+                    case unknown(String)
+
+                    public init(rawValue: String) {
+                        switch rawValue {
+                        case "pass": self = .pass
+                        case "not-yet": self = .notYet
+                        case "none-ran": self = .noneRan
+                        default: self = .unknown(rawValue)
+                        }
+                    }
+
+                    public var rawValue: String {
+                        switch self {
+                        case .pass: "pass"
+                        case .notYet: "not-yet"
+                        case .noneRan: "none-ran"
+                        case .unknown(let value): value
+                        }
+                    }
+                }
+
+                public let n: Int
+                public let by: By
+                public let recipe: String
+                public let beganAt: Int
+                public let readEndedAt: Int?
+                public let fixedAt: Int?
+                public let readMs: Int?
+                public let fixMs: Int?
+                public let verdict: Verdict?
+                public let seats: [ReviewSeatView]
+                public let findings: Int?
+
+                public init(n: Int, by: By, recipe: String, beganAt: Int, readEndedAt: Int?, fixedAt: Int?, readMs: Int?, fixMs: Int?, verdict: Verdict?, seats: [ReviewSeatView], findings: Int?) {
+                    self.n = n
+                    self.by = by
+                    self.recipe = recipe
+                    self.beganAt = beganAt
+                    self.readEndedAt = readEndedAt
+                    self.fixedAt = fixedAt
+                    self.readMs = readMs
+                    self.fixMs = fixMs
+                    self.verdict = verdict
+                    self.seats = seats
+                    self.findings = findings
+                }
+
+                private enum CodingKeys: String, CodingKey {
+                    case n, by, recipe, beganAt, readEndedAt, fixedAt, readMs, fixMs, verdict, seats, findings
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    try container.encode(n, forKey: .n)
+                    try container.encode(by, forKey: .by)
+                    try container.encode(recipe, forKey: .recipe)
+                    try container.encode(beganAt, forKey: .beganAt)
+                    try container.encode(readEndedAt, forKey: .readEndedAt)
+                    try container.encode(fixedAt, forKey: .fixedAt)
+                    try container.encode(readMs, forKey: .readMs)
+                    try container.encode(fixMs, forKey: .fixMs)
+                    try container.encode(verdict, forKey: .verdict)
+                    try container.encode(seats, forKey: .seats)
+                    try container.encode(findings, forKey: .findings)
+                }
+            }
+
+            public let id: String
+            public let sessionId: String
+            public let source: Source?
+            public let recipe: String
+            public let state: State
+            public let by: By?
+            public let waitsOn: WaitsOn?
+            public let round: Int
+            public let usual: Double?
+            public let cap: Int?
+            public let seats: [ReviewSeatView]
+            public let open: Open?
+            public let findings: Int?
+            public let verdict: Verdict?
+            public let since: Int
+            public let until: Int?
+            public let rounds: [Round]
+
+            public init(id: String, sessionId: String, source: Source? = nil, recipe: String, state: State, by: By? = nil, waitsOn: WaitsOn? = nil, round: Int, usual: Double? = nil, cap: Int? = nil, seats: [ReviewSeatView], open: Open? = nil, findings: Int? = nil, verdict: Verdict? = nil, since: Int, until: Int? = nil, rounds: [Round]) {
+                self.id = id
+                self.sessionId = sessionId
+                self.source = source
+                self.recipe = recipe
+                self.state = state
+                self.by = by
+                self.waitsOn = waitsOn
+                self.round = round
+                self.usual = usual
+                self.cap = cap
+                self.seats = seats
+                self.open = open
+                self.findings = findings
+                self.verdict = verdict
+                self.since = since
+                self.until = until
+                self.rounds = rounds
+            }
+        }
+        public typealias Output = Value?
+    }
+
+    public enum CheckpointStatus: ContractMethod {
+        public static let name = "checkpoint.status"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let repos: Bool?
+
+            public init(sessionId: String, repos: Bool? = nil) {
+                self.sessionId = sessionId
+                self.repos = repos
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public struct File: Codable, Hashable, Sendable {
+                public let path: String
+                public let relative: String
+                public let status: String
+                public let additions: Int
+                public let deletions: Int
+
+                public init(path: String, relative: String, status: String, additions: Int, deletions: Int) {
+                    self.path = path
+                    self.relative = relative
+                    self.status = status
+                    self.additions = additions
+                    self.deletions = deletions
+                }
+            }
+
+            public let files: [File]
+            public let left: Int?
+            public let kept: String?
+
+            public init(files: [File], left: Int? = nil, kept: String? = nil) {
+                self.files = files
+                self.left = left
+                self.kept = kept
+            }
+        }
+    }
+
+    public enum CheckpointUndo: ContractMethod {
+        public static let name = "checkpoint.undo"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let repos: Bool?
+            public let relative: Patch<String>?
+
+            public init(sessionId: String, repos: Bool? = nil, relative: Patch<String>? = nil) {
+                self.sessionId = sessionId
+                self.repos = repos
+                self.relative = relative
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public struct File: Codable, Hashable, Sendable {
+                public let path: String
+                public let relative: String
+                public let status: String
+                public let additions: Int
+                public let deletions: Int
+
+                public init(path: String, relative: String, status: String, additions: Int, deletions: Int) {
+                    self.path = path
+                    self.relative = relative
+                    self.status = status
+                    self.additions = additions
+                    self.deletions = deletions
+                }
+            }
+
+            public let files: [File]
+            public let left: Int?
+            public let kept: String?
+
+            public init(files: [File], left: Int? = nil, kept: String? = nil) {
+                self.files = files
+                self.left = left
+                self.kept = kept
+            }
+        }
+    }
+
+    public enum CheckpointKeep: ContractMethod {
+        public static let name = "checkpoint.keep"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let repos: Bool?
+            public let relative: Patch<String>?
+
+            public init(sessionId: String, repos: Bool? = nil, relative: Patch<String>? = nil) {
+                self.sessionId = sessionId
+                self.repos = repos
+                self.relative = relative
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public struct File: Codable, Hashable, Sendable {
+                public let path: String
+                public let relative: String
+                public let status: String
+                public let additions: Int
+                public let deletions: Int
+
+                public init(path: String, relative: String, status: String, additions: Int, deletions: Int) {
+                    self.path = path
+                    self.relative = relative
+                    self.status = status
+                    self.additions = additions
+                    self.deletions = deletions
+                }
+            }
+
+            public let files: [File]
+            public let left: Int?
+            public let kept: String?
+
+            public init(files: [File], left: Int? = nil, kept: String? = nil) {
+                self.files = files
+                self.left = left
+                self.kept = kept
+            }
+        }
+    }
+
     public enum SessionNotesGet: ContractMethod {
         public static let name = "session.notes.get"
 
@@ -4190,6 +4701,32 @@ public enum Methods {
         }
 
         public typealias Output = String
+    }
+
+    public enum AttachmentReadRange: ContractMethod {
+        public static let name = "attachment.readRange"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let path: String
+            public let offset: Int
+            public let length: Int
+
+            public init(path: String, offset: Int, length: Int) {
+                self.path = path
+                self.offset = offset
+                self.length = length
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let dataBase64: String
+            public let size: Double
+
+            public init(dataBase64: String, size: Double) {
+                self.dataBase64 = dataBase64
+                self.size = size
+            }
+        }
     }
 
     public enum RemoteStatus: ContractMethod {
@@ -5399,6 +5936,106 @@ public enum Methods {
         public typealias Output = EnsureLinkedResult
     }
 
+    public enum ProjectCreate: ContractMethod {
+        public static let name = "project.create"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let workspaceId: String
+            public let name: String
+            public let mode: ProjectMode
+            public let branch: String?
+            public let baseRef: String?
+
+            public init(workspaceId: String, name: String, mode: ProjectMode, branch: String? = nil, baseRef: String? = nil) {
+                self.workspaceId = workspaceId
+                self.name = name
+                self.mode = mode
+                self.branch = branch
+                self.baseRef = baseRef
+            }
+        }
+
+        public typealias Output = ProjectMeta
+    }
+
+    public enum WorkProjectsOverview: ContractMethod {
+        public static let name = "work.projects.overview"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let workspaceIds: [String]?
+
+            public init(workspaceIds: [String]? = nil) {
+                self.workspaceIds = workspaceIds
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public struct Job: Codable, Hashable, Sendable {
+                public struct Project: Codable, Hashable, Sendable {
+                    public let id: String
+                    public let name: String
+                    public let targetDate: Int?
+                    public let mirrorId: String?
+
+                    public init(id: String, name: String, targetDate: Int?, mirrorId: String?) {
+                        self.id = id
+                        self.name = name
+                        self.targetDate = targetDate
+                        self.mirrorId = mirrorId
+                    }
+
+                    private enum CodingKeys: String, CodingKey {
+                        case id, name, targetDate, mirrorId
+                    }
+
+                    public func encode(to encoder: any Encoder) throws {
+                        var container = encoder.container(keyedBy: CodingKeys.self)
+                        try container.encode(id, forKey: .id)
+                        try container.encode(name, forKey: .name)
+                        try container.encode(targetDate, forKey: .targetDate)
+                        try container.encode(mirrorId, forKey: .mirrorId)
+                    }
+                }
+
+                public let workspaceId: String
+                public let projects: [Project]
+                public let down: String?
+
+                public init(workspaceId: String, projects: [Project], down: String? = nil) {
+                    self.workspaceId = workspaceId
+                    self.projects = projects
+                    self.down = down
+                }
+            }
+
+            public let jobs: [Job]
+
+            public init(jobs: [Job]) {
+                self.jobs = jobs
+            }
+        }
+    }
+
+    public enum WorkProjectOpen: ContractMethod {
+        public static let name = "work.project.open"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let workspaceId: String
+            public let lifeosProjectId: String
+            public let name: String?
+            public let forSettings: Bool?
+
+            public init(workspaceId: String, lifeosProjectId: String, name: String? = nil, forSettings: Bool? = nil) {
+                self.workspaceId = workspaceId
+                self.lifeosProjectId = lifeosProjectId
+                self.name = name
+                self.forSettings = forSettings
+            }
+        }
+
+        public typealias Output = ProjectMeta
+    }
+
     public enum RulesGet: ContractMethod {
         public static let name = "rules.get"
 
@@ -5619,6 +6256,28 @@ public enum Methods {
         }
 
         public typealias Output = WorkSettings
+    }
+
+    public enum WorkLinksList: ContractMethod {
+        public static let name = "work.links.list"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let refresh: Bool?
+            public let proposalId: String?
+
+            public init(refresh: Bool? = nil, proposalId: String? = nil) {
+                self.refresh = refresh
+                self.proposalId = proposalId
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let links: [WorkspaceLink]
+
+            public init(links: [WorkspaceLink]) {
+                self.links = links
+            }
+        }
     }
 
     public enum WorkOutboxList: ContractMethod {
@@ -8039,6 +8698,277 @@ public enum Methods {
         }
 
         public typealias Output = MediaRange?
+    }
+
+    public enum FsPage: ContractMethod {
+        public static let name = "fs.page"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let path: String
+            public let cwd: String?
+
+            public init(path: String, cwd: String? = nil) {
+                self.path = path
+                self.cwd = cwd
+            }
+        }
+
+        public typealias Output = TempCodeContract.FsPage?
+    }
+
+    public enum FsPagePart: ContractMethod {
+        public static let name = "fs.pagePart"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let token: String
+            public let at: String
+            public let offset: Int
+            public let length: Int
+
+            public init(token: String, at: String, offset: Int, length: Int) {
+                self.token = token
+                self.at = at
+                self.offset = offset
+                self.length = length
+            }
+        }
+
+        public typealias Output = TempCodeContract.FsPagePart?
+    }
+
+    public enum PageRead: ContractMethod {
+        public static let name = "page.read"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let pageId: String
+
+            public init(sessionId: String, pageId: String) {
+                self.sessionId = sessionId
+                self.pageId = pageId
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let html: String
+
+            public init(html: String) {
+                self.html = html
+            }
+        }
+    }
+
+    public enum FsList: ContractMethod {
+        public static let name = "fs.list"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let projectId: String
+            public let dir: String?
+
+            public init(projectId: String, dir: String? = nil) {
+                self.projectId = projectId
+                self.dir = dir
+            }
+        }
+
+        public typealias Output = [FsEntry]
+    }
+
+    public enum FsProjectFiles: ContractMethod {
+        public static let name = "fs.projectFiles"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let cwd: String
+
+            public init(cwd: String) {
+                self.cwd = cwd
+            }
+        }
+
+        public typealias Output = [FsProjectFile]
+    }
+
+    public enum ResourcesMadeList: ContractMethod {
+        public static let name = "resources.made.list"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public struct ScopeCase0: Codable, Hashable, Sendable {
+                public let master: String
+
+                public init(master: String) {
+                    self.master = master
+                }
+            }
+            public struct ScopeCase1: Codable, Hashable, Sendable {
+                public let project: String
+
+                public init(project: String) {
+                    self.project = project
+                }
+            }
+            public struct ScopeCase2: Codable, Hashable, Sendable {
+                public let workspace: String
+
+                public init(workspace: String) {
+                    self.workspace = workspace
+                }
+            }
+            public enum Scope: Codable, Hashable, Sendable {
+                case object(ScopeCase0)
+                case object1(ScopeCase1)
+                case object2(ScopeCase2)
+                /// A shape this build does not know, untouched.
+                case unknown(JSONValue)
+
+                public init(from decoder: any Decoder) throws {
+                    let container = try decoder.singleValueContainer()
+                    if let value = try? container.decode(ScopeCase0.self) { self = .object(value); return }
+                    if let value = try? container.decode(ScopeCase1.self) { self = .object1(value); return }
+                    if let value = try? container.decode(ScopeCase2.self) { self = .object2(value); return }
+                    self = .unknown(try container.decode(JSONValue.self))
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    switch self {
+                    case .object(let value): try container.encode(value)
+                    case .object1(let value): try container.encode(value)
+                    case .object2(let value): try container.encode(value)
+                    case .unknown(let value): try container.encode(value)
+                    }
+                }
+            }
+            public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+                case page
+                case looks
+                case plan
+                case report
+                case document
+                case sheet
+                case deck
+                case run
+                case file
+                case board
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "page": self = .page
+                    case "looks": self = .looks
+                    case "plan": self = .plan
+                    case "report": self = .report
+                    case "document": self = .document
+                    case "sheet": self = .sheet
+                    case "deck": self = .deck
+                    case "run": self = .run
+                    case "file": self = .file
+                    case "board": self = .board
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .page: "page"
+                    case .looks: "looks"
+                    case .plan: "plan"
+                    case .report: "report"
+                    case .document: "document"
+                    case .sheet: "sheet"
+                    case .deck: "deck"
+                    case .run: "run"
+                    case .file: "file"
+                    case .board: "board"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+
+            public let scope: Scope
+            public let kind: [Kind]?
+            public let text: String?
+            public let pinned: Bool?
+            public let cursor: String?
+            public let limit: Int?
+
+            public init(scope: Scope, kind: [Kind]? = nil, text: String? = nil, pinned: Bool? = nil, cursor: String? = nil, limit: Int? = nil) {
+                self.scope = scope
+                self.kind = kind
+                self.text = text
+                self.pinned = pinned
+                self.cursor = cursor
+                self.limit = limit
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let rows: [MadeRow]
+            public let next: String?
+
+            public init(rows: [MadeRow], next: String? = nil) {
+                self.rows = rows
+                self.next = next
+            }
+        }
+    }
+
+    public enum ResourcesMadeChange: ContractMethod {
+        public static let name = "resources.made.change"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let act: String
+            public let id: String
+
+            public init(act: String, id: String) {
+                self.act = act
+                self.id = id
+            }
+        }
+
+        public typealias Output = MadeView
+    }
+
+    public enum ResourcesPicturesGet: ContractMethod {
+        public static let name = "resources.pictures.get"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let id: String
+            public let watch: Bool?
+
+            public init(id: String, watch: Bool? = nil) {
+                self.id = id
+                self.watch = watch
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public struct Picture: Codable, Hashable, Sendable {
+                public let id: String
+                public let w: Double?
+                public let h: Double?
+                public let label: String?
+                public let caption: String?
+                public let src: String
+
+                public init(id: String, w: Double? = nil, h: Double? = nil, label: String? = nil, caption: String? = nil, src: String) {
+                    self.id = id
+                    self.w = w
+                    self.h = h
+                    self.label = label
+                    self.caption = caption
+                    self.src = src
+                }
+            }
+
+            public let title: String
+            public let pictures: [Picture]
+
+            public init(title: String, pictures: [Picture]) {
+                self.title = title
+                self.pictures = pictures
+            }
+        }
     }
 
     public enum WorkMeetingsGet: ContractMethod {

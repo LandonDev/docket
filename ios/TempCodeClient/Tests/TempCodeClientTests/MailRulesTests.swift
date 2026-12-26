@@ -95,12 +95,10 @@ private func names(_ sector: String) -> String { ["ref": "Ref", "purdue": "Purdu
         #expect(PendingPress.Kind.mailSendNow.readsBack && PendingPress.Kind.mailSendNow.readsItem)
     }
 
-    @Test func `ask needs a key that may adopt, a sector not withheld and a job of it`() {
-        #expect(MailRules.askIn(sector: "purdue", mayAdopt: true, workspaceId: nil, jobs: ["purdue": "w-p"]) == "w-p")
-        #expect(MailRules.askIn(sector: "purdue", mayAdopt: true, workspaceId: "w-own", jobs: [:]) == "w-own")
-        #expect(MailRules.askIn(sector: "purdue", mayAdopt: false, workspaceId: "w-own", jobs: [:]) == nil)
-        #expect(MailRules.askIn(sector: "ref", mayAdopt: true, workspaceId: nil, jobs: ["purdue": "w-p"]) == nil)
-        #expect(MailRules.askIn(sector: nil, mayAdopt: true, workspaceId: nil, jobs: ["purdue": "w-p"]) == nil)
+    @Test func `ask needs a key that may adopt and a mail of a sector`() {
+        #expect(MailRules.asks(sector: "purdue", mayAdopt: true))
+        #expect(!MailRules.asks(sector: "purdue", mayAdopt: false))
+        #expect(!MailRules.asks(sector: nil, mayAdopt: true))
     }
 
     @Test func `ask opens a known chat first, else the host's newest, else starts one`() throws {

@@ -20,10 +20,12 @@
  *                                 answers, creates, renames, archives and pins the stubs recorded
  *   POST /actions/clear         → forgets them
  *   POST /finish { sessionId, text? }  → ends a simulated turn: the reply, turn-complete, idle (and stops a /stream)
- *   POST /stream { sessionId?, cps?, seconds?, seed?, markup?, frames?, rows?, hold?, intervalMs? }  → plays a bursty
+ *   POST /stream { sessionId?, cps?, seconds?, seed?, markup?, frames?, rows?, hold?, intervalMs?, asClaude? }  → plays a bursty
  *                                 streaming turn with a growing Edit and live edits into ios-streaming; 409 while
  *                                 one runs. `frames` ends the answer after that many deltas (no Edit), `rows` after
- *                                 that many rows; `hold` leaves the turn open; `intervalMs` paces the deltas (7)
+ *                                 that many rows; `hold` leaves the turn open; `intervalMs` paces the deltas (7);
+ *                                 `asClaude` numbers the blocks as hosts up to 1.0.574 did for Claude: the thought and
+ *                                 the reply in one message, the reply's pieces block 1 and its whole row block 0
  *   POST /video { thread, window? } → a live video source for that thread: `video.open` answers a stream that plays
  *                                 the box engine's recorded frames (fixtures/ios-test-server/box-stream.nsl1) at about
  *                                 120 a second, round and round, each pass a new generation; and `computer.sessions`
@@ -126,6 +128,7 @@ import { dirname, join, resolve } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { configure } from 'aliax-core'
 import { startServer } from '../src/main/server/index'
+import { asOwner, ownerKey } from './lib/ownerKey'
 import { attachmentDir } from '../src/main/server/attachmentDir'
 import { looksRowKey, type Look, type LookNote, type ThreadLooks } from '../src/shared/looks'
 import { FABLE_FALLBACK_SETTING, LIMIT_RESUME_SETTING } from '../src/main/server/sessions'
@@ -135,6 +138,8 @@ import { FEED_SEEN_PREFIX } from '../src/main/server/batchTimeline'
 import { SUMMARY_ASK_PREFIX } from '../src/main/server/statusSummary'
 import { etas as hostEtas } from '../src/main/server/eta/host'
 import { gateQueue } from '../src/main/server/gateQueue'
+import { runPlans } from '../src/main/server/runPlan'
+import { Sisters } from '../src/main/server/sister/open'
 import { moveCause } from '../src/shared/etaWords'
 import { runPhrase } from '../src/shared/runWords'
 import type { AgentEta, BatchEta, ThreadEta } from '../src/shared/contract-eta'
@@ -178,6 +183,8 @@ import { runAddonChild } from '../src/main/server/addons/addonChild'
 import type { AddonWireMessage } from '../src/main/server/addons/addonWire'
 import { wirePair } from '../src/main/server/addons/testWire'
 import { heldLine } from '../src/main/server/work/outbox/words'
+import { RunningBook } from '../src/main/server/running/book'
+import type { RunningThing } from '../src/shared/running'
 import { DigestStore } from '../src/main/server/work/digest/store'
 import type { TellGroup, TellOpen } from '../src/shared/work/tell'
 import { bridgeMcpConfig } from '../src/main/server/apptools'
@@ -186,6 +193,7 @@ import { servicePaths } from '../src/main/server/work/service/config'
 import { startWorkService, type RunningService } from '../src/main/server/work/service/serve'
 import type { ServiceChild } from '../src/main/server/work/service/supervisor'
 import type { FromService, ToService } from '../src/main/server/work/service/wire'
+import { FILES_FOLDER, FILES_THREAD, FILES_THREAD_TITLE, trailRows, writeTrailFiles } from './lib/ios-files-seeds'
 import { PERF_CHILDREN, PERF_LOAD, PERF_SIBLING, PERF_THREADS, perfThread } from './lib/ios-perf-seeds'
 
 // A proof set pairs some of these codes late: the features set pairs the
@@ -354,9 +362,30 @@ if (process.env.TC_TEST_WORK_SERVICE === '1') {
     }
   }
 }
+// TC_TEST_RUNNING_SEEDS=1: the billing thread runs a dev server and a build, and one command of it failed (the phone's
+// sheet of a thread's things, ios/TempCode/Sources/Thread/ThreadThingsSheet.swift); every other thread runs nothing.
+if (process.env.TC_TEST_RUNNING_SEEDS === '1') {
+  const read = RunningBook.prototype.read
+  RunningBook.prototype.read = async function (this: RunningBook, scope) {
+    const report = await read.call(this, scope)
+    const now = report.at
+    const row = (id: string, kind: RunningThing['kind'], name: string, detail: RunningThing['detail'], minutes: number, more: Partial<RunningThing> = {}): RunningThing => ({
+      id, kind, name, detail, threadId: 'ios-running', rootId: 'ios-running', threadTitle: 'Add the billing export', threadState: 'running', state: 'running',
+      since: now - minutes * 60_000, cpu: 0.4, memory: 400_000_000, processes: 3, tail: true, taskId: id, stop: true, ...more
+    })
+    const things = scope && 'thread' in scope && scope.thread === 'ios-running' ? [
+      row('seed-server', 'server', 'Vite dev server', { port: 5173, head: 'bun run dev' }, 42),
+      row('seed-build', 'command', 'Build', { head: 'bun run build' }, 3),
+      row('seed-types', 'command', 'Typecheck', { head: 'bun run typecheck' }, 9, { state: 'ended', stop: false, ended: { at: now - 2 * 60_000, how: 'failed', bad: true, reason: { kind: 'out-of-memory' } } })
+    ] : []
+    return { ...report, things }
+  }
+}
+
 const server = await startServer(dbPath, {
   claimShim: false,
   remotePort: 0,
+  ownerKey: ownerKey(),
   assets,
   spawnExecBroker,
   devices: new MacDevices(fakeMacDevicesDeps(environmentId, { session: (id) => (id === 'ios-resources' ? { title: 'Clean up after the simulator run', status: 'idle' } : null) })),
@@ -477,7 +506,8 @@ if (process.env.TC_IOS_SECOND_HOST === '1') {
     secondSweep.livenessTimer = null
   }
   const secondKey = await server.remoteAuth.createKey({ name: 'ios-test-second', audience: 'client', caps: [], createdBy: 'local' })
-  const secondPairing = server.remoteAuth.createPairing({ name: 'ios-sim-second', audience: 'client', caps: [], createdBy: 'local', ttlMs: PROOF_PAIRING_TTL_MS })
+  // TC_TEST_SECOND_OPERATE=1: the second host's phone key may start threads there too (a draft with two computers to pick from).
+  const secondPairing = server.remoteAuth.createPairing({ name: 'ios-sim-second', audience: 'client', caps: process.env.TC_TEST_SECOND_OPERATE === '1' ? ['operate', 'approve'] : [], createdBy: 'local', ttlMs: PROOF_PAIRING_TTL_MS })
   const stop = (): void => {
     void server.close().then(() => process.exit(0))
   }
@@ -1913,6 +1943,104 @@ at('ios-questions', [
   },
   { type: 'status', status: 'waiting', detail: 'awaiting an answer' }
 ])
+// ── a master's page (the board set, TC_TEST_PLAN_SEEDS=1): what "Ship the offline mode" leads to beyond its threads, ──
+// a thread and a subagent of it that ask him, one whose turn failed, and a batch of 200. The plan and the sister's
+// answers are given at the two reads a phone makes, never filed: a plan on file would start its threads here.
+if (process.env.TC_TEST_PLAN_SEEDS === '1') {
+  const asks = async (id: string, title: string, events: Parameters<typeof at>[1]): Promise<void> => {
+    await nightThread(id, title, THREAD_NIGHT, 2 * HOUR)
+    nightRows(id, 20 * MIN, () => at(id, events))
+  }
+  await asks('ios-night-share', 'Share offline files', [
+    { type: 'user-text', text: 'Let a file be shared with no network.', newPass: true },
+    { type: 'question-request', requestId: 'night-share-ask', questions: [{ question: 'Keep a shared file on the phone after it is sent?', header: 'Files', options: [{ label: 'Keep it' }, { label: 'Remove it' }] }] },
+    { type: 'status', status: 'waiting', detail: 'awaiting an answer' }
+  ])
+  await asks('ios-night-icons', 'Offline icons', [
+    { type: 'user-text', text: 'Draw the offline icons.', newPass: true },
+    { type: 'error', message: 'The network dropped', failure: { kind: 'network', account: null, summary: 'The network dropped', cause: 'The connection closed.' } },
+    { type: 'status', status: 'error' }
+  ])
+  const ran = (sessionId: string): unknown[] => [{ sessionId, host: 'here', at: nightAt - 3 * HOUR }]
+  const planned = (id: string, round: string, title: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ id, round, title, threadType: 'implementation', runs: [], ...extra })
+  const nightPlan = {
+    plan: {
+      masterId: THREAD_NIGHT,
+      rev: 3,
+      seq: 7,
+      note: 'Reads before writes, and nothing ships until both hold on a bad network.',
+      itself: true,
+      rounds: [
+        { id: 'r1', name: 'Reads', begins: 'landed' },
+        { id: 'r2', name: 'Writes and screens', begins: 'landed' },
+        { id: 'r3', name: 'Release', begins: 'landed' }
+      ],
+      threads: [
+        planned('p1', 'r1', 'Cache layer', { runs: ran('ios-night-cache') }),
+        planned('p2', 'r1', 'Offline reads', { runs: ran('ios-night-reads') }),
+        planned('p3', 'r2', 'Offline writes', { runs: ran(NIGHT_WRITES) }),
+        planned('p4', 'r2', 'iPad layout', { runs: ran(NIGHT_IPAD) }),
+        planned('p5', 'r2', 'Share offline files', { runs: ran('ios-night-share') }),
+        planned('p6', 'r2', 'Sync log', { after: ['p3'], runs: ran(NIGHT_SYNC_LOG) }),
+        planned('p7', 'r2', 'Storage settings', { after: ['p3', 'p6'] }),
+        planned('p8', 'r3', 'Test on a slow network', { threadType: 'chat' }),
+        planned('p9', 'r3', 'Release notes', { after: ['p8'] })
+      ]
+    },
+    view: {
+      state: 'running',
+      threads: [
+        { id: 'p1', state: 'landed', sessionId: 'ios-night-cache', host: 'here' },
+        { id: 'p2', state: 'landed', sessionId: 'ios-night-reads', host: 'here' },
+        { id: 'p3', state: 'running', sessionId: NIGHT_WRITES, host: 'here', status: 'running' },
+        { id: 'p4', state: 'running', sessionId: NIGHT_IPAD, host: 'here', status: 'running' },
+        { id: 'p5', state: 'running', sessionId: 'ios-night-share', host: 'here', status: 'waiting' },
+        { id: 'p6', state: 'queued', sessionId: NIGHT_SYNC_LOG, host: 'here', status: 'queued' },
+        { id: 'p7', state: 'waiting', waits: { after: ['p3', 'p6'] } },
+        { id: 'p8', state: 'waiting' },
+        { id: 'p9', state: 'waiting' }
+      ],
+      rounds: [{ id: 'r1', state: 'released', holding: [] }, { id: 'r2', state: 'released', holding: ['p3', 'p4', 'p5', 'p6', 'p7'] }, { id: 'r3', state: 'held', holding: [] }],
+      toApprove: 0,
+      held: 0
+    },
+    changes: [],
+    begins: 'now',
+    joined: [{ sessionId: 'ios-night-icons', host: 'here', title: 'Offline icons', threadType: 'implementation', round: 'r2', status: 'error' }],
+    shown: 'night-1'
+  }
+  const plans = runPlans()
+  if (plans) {
+    const real = plans.get.bind(plans)
+    plans.get = (masterId, since) => (masterId === THREAD_NIGHT ? (nightPlan as never) : real(masterId, since))
+  }
+  const answered = (id: number, ago: number, question: string, answer: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({ id, question, askedAt: nightAt - ago, answer, state: 'done', firstWordAt: nightAt - ago, endedAt: nightAt - ago, model: null, sources: [], unknown: null, reading: null, error: null, ...extra })
+  const nightSister = {
+    masterId: THREAD_NIGHT,
+    exists: true,
+    refusal: null,
+    exchanges: [
+      answered(11, 5 * HOUR, 'Why is the iPad layout slow?', 'It failed once on the simulator at 1:40 AM and started again. The split view works now; **the sidebar still jumps when the iPad turns**.\n\n```page\n{"title":"Time in each part","parts":[{"table":{"columns":["Part","Minutes"],"rows":[["Split view",48],["Rotation",71]]}}]}\n```'),
+      answered(14, 30 * MIN, 'What could still move the finish?', 'Two things:\n\n1. The Apple code. The release waits for it.\n2. The conflict screen, which waits its turn to merge behind two others.', { unknown: { settle: 'the first run of the tests on a slow network' } })
+    ],
+    more: false
+  }
+  const view = Sisters.prototype.viewAsync
+  Sisters.prototype.viewAsync = function (this: Sisters, masterId, ...rest) {
+    return masterId === THREAD_NIGHT ? Promise.resolve(nightSister as never) : view.call(this, masterId, ...rest)
+  }
+  // Two hundred threads under one master: the board that must scroll without a dropped frame.
+  await make('ios-big', { projectId: project.id, threadType: 'chat', title: 'Move every screen over' })
+  server.registry.setMaster('ios-big', true)
+  server.registry.notes.write('ios-big', ['## State', '', 'Eighty screens are over; sixty are being moved now.', ''].join('\n'), nightAt - 5 * MIN, 'tool')
+  for (let i = 0; i < 200; i++) {
+    const id = `ios-big-${i}`
+    await make(id, { projectId: project.id, threadType: 'implementation', title: `Screen ${i + 1}: move it to the new kit`, masterId: 'ios-big', startedBy: 'ios-big' })
+    at(id, [{ type: 'user-text', text: 'Move this screen.', newPass: true }, { type: 'status', status: i < 80 ? 'done' : i < 140 ? 'running' : 'queued' }])
+  }
+  server.registry.append('ios-big', { type: 'status', status: 'watching' })
+}
+
 // ── the Masters page (the masters set, TC_TEST_MASTERS_SEEDS=1): one master of each kind `batch.masters` tells ──
 // Beside ios-master (its raised item) and ios-master-paused: one that needs him (a raised item, a batch thread
 // waiting on his answer, a failed gate), one at work with a fresh status, one at rest whose batch is blocked, one
@@ -2170,6 +2298,21 @@ const operatePairing = server.remoteAuth.createPairing({ name: 'ios-sim-operate'
 const operateOnly = await server.remoteAuth.createKey({ name: 'ios-test-operate-only', audience: 'client', caps: ['operate'], createdBy: 'local' })
 // An admin key and pairing: the host detail's deploy row, log sheet and sync lines (iOS thread 21).
 const admin = await server.remoteAuth.createKey({ name: 'ios-test-admin', audience: 'client', caps: ['operate', 'approve', 'admin'], createdBy: 'local' })
+// The work sets run as the box (TEMP_CODE_HEADLESS): a job is made only there or by one of his own computers, so the
+// seeds' key is the giver's, said on the local socket as its owner.
+if (process.env.TEMP_CODE_HEADLESS === '1')
+  await new Promise<void>((done, fail) => {
+    const ws = asOwner(new WebSocket(`ws://127.0.0.1:${server.port}/`))
+    ws.addEventListener('open', () => ws.send(JSON.stringify({ id: 'giver', method: 'devices.setGiver', params: { keyId: admin.key.id, name: 'Test Mac' } })))
+    ws.addEventListener('message', (event) => {
+      const frame = JSON.parse(String(event.data)) as { id?: string; ok?: boolean; error?: string }
+      if (frame.id !== 'giver') return
+      ws.close()
+      if (frame.ok) done()
+      else fail(new Error(`devices.setGiver: ${frame.error}`))
+    })
+    ws.addEventListener('error', () => fail(new Error('devices.setGiver: the local socket did not open')))
+  })
 const adminPairing = server.remoteAuth.createPairing({ name: 'ios-sim-admin', audience: 'client', caps: ['operate', 'approve', 'admin'], createdBy: 'local', ttlMs: PROOF_PAIRING_TTL_MS })
 
 // ── the Mac bridge's calls for the host detail (iOS thread 21) ──────────
@@ -2286,6 +2429,16 @@ stub('queueAdd', (sessionId, text, opts) => {
   record('queue', sessionId, { text })
   return { kind: 'queued', item: { id: `q${actions.length}`, text, ts: Date.now() } }
 })
+// TC_TEST_RUNNING_SEEDS: the billing thread holds two of his messages for its next turns (WaitingMessagesView.swift).
+if (process.env.TC_TEST_RUNNING_SEEDS === '1')
+  stub('queueList', (sessionId) =>
+    sessionId === 'ios-running'
+      ? [
+          { id: 'seed-q1', text: 'Then name the columns the way the invoice page does', ts: Date.now() - 90_000 },
+          { id: 'seed-q2', text: 'When that is in, run the export against last month and tell me the row count', ts: Date.now() - 40_000 }
+        ]
+      : []
+  )
 stub('stopRun', async (sessionId) => {
   record('stop', sessionId)
   registry.append(sessionId, { type: 'error', message: 'Stopped', stopped: true })
@@ -2606,7 +2759,7 @@ const streamAnswer = (length: number, markup = false): string => {
   return text.slice(0, length)
 }
 /** What cuts a stream short: `frames` answer deltas (and no Edit), `rows` rows in all; `hold` leaves the turn open. */
-type StreamLimits = { frames?: number; rows?: number; hold?: boolean; intervalMs?: number }
+type StreamLimits = { frames?: number; rows?: number; hold?: boolean; intervalMs?: number; asClaude?: boolean }
 /** How many streams have played: each takes its own message and call ids, so a second one on a thread folds into nothing of the first. */
 let streamPlays = 0
 async function playStream(sessionId: string, cps: number, seconds: number, seed: number, markup = false, limits: StreamLimits = {}): Promise<void> {
@@ -2615,6 +2768,8 @@ async function playStream(sessionId: string, cps: number, seconds: number, seed:
   const play = ++streamPlays
   const tag = play === 1 ? '' : `-${play}`
   const interval = limits.intervalMs ?? 7
+  const thinkId = limits.asClaude ? `st-message${tag}` : `st-think${tag}`
+  const answerId = limits.asClaude ? thinkId : `st-answer${tag}`
   let frames = 0
   let rows = 0
   const emit = (event: AgentEvent): void => {
@@ -2637,11 +2792,11 @@ async function playStream(sessionId: string, cps: number, seconds: number, seed:
     // 1. thinking for 1.5 s
     const thought = 'Two listeners, one headroom store, and the warm harness in front: describe each, then the routing.'
     for (let i = 0; i < 10 && live(); i++) {
-      emit({ type: 'thinking', text: thought.slice(Math.floor((i * thought.length) / 10), Math.floor(((i + 1) * thought.length) / 10)), delta: true, msgId: `st-think${tag}`, blockIndex: 0 })
+      emit({ type: 'thinking', text: thought.slice(Math.floor((i * thought.length) / 10), Math.floor(((i + 1) * thought.length) / 10)), delta: true, msgId: thinkId, blockIndex: 0 })
       await sleep(150)
     }
     if (!live()) return
-    emit({ type: 'thinking', text: thought, delta: false, msgId: `st-think${tag}`, blockIndex: 0 })
+    emit({ type: 'thinking', text: thought, delta: false, msgId: thinkId, blockIndex: 0 })
     const started = Date.now()
     // 2. the answer, bursty
     const answerLoop = async (): Promise<number> => {
@@ -2661,7 +2816,7 @@ async function playStream(sessionId: string, cps: number, seconds: number, seed:
         owed += (cps * 7) / 1000
         const chars = Math.min(5, Math.max(1, Math.round(owed * (0.5 + rand()))))
         owed -= chars
-        emit({ type: 'assistant-text', text: answer.slice(at, at + chars), delta: true, msgId: `st-answer${tag}`, blockIndex: 0 })
+        emit({ type: 'assistant-text', text: answer.slice(at, at + chars), delta: true, msgId: answerId, blockIndex: limits.asClaude ? 1 : 0 })
         at += chars
         frames++
         await sleep(interval)
@@ -2693,7 +2848,7 @@ async function playStream(sessionId: string, cps: number, seconds: number, seed:
     const [said] = await Promise.all([answerLoop(), editLoop()])
     if (!live() || limits.hold) return
     // 5. the final row (what was said, when the stream was cut short), turn-complete, idle
-    emit({ type: 'assistant-text', text: answer.slice(0, said), delta: false, msgId: `st-answer${tag}`, blockIndex: 0 })
+    emit({ type: 'assistant-text', text: answer.slice(0, said), delta: false, msgId: answerId, blockIndex: 0 })
     emit({ type: 'turn-complete', costUsd: 0.2, inputTokens: 6_000, outputTokens: 1_200 })
     emit({ type: 'status', status: 'idle' })
   } finally {
@@ -3172,7 +3327,7 @@ const control = createServer((req, res) => {
         if (streamRun) return answer(409, { error: `a stream is running on ${streamRun.sessionId}` })
         const sessionId = String(body.sessionId ?? THREAD_STREAM)
         const count = (value: unknown): number | undefined => (value == null ? undefined : Number(value))
-        const limits: StreamLimits = { frames: count(body.frames), rows: count(body.rows), hold: body.hold === true, intervalMs: count(body.intervalMs) }
+        const limits: StreamLimits = { frames: count(body.frames), rows: count(body.rows), hold: body.hold === true, intervalMs: count(body.intervalMs), asClaude: body.asClaude === true }
         void playStream(sessionId, Number(body.cps ?? 300), Number(body.seconds ?? 12), Number(body.seed ?? 1), body.markup === true, limits).catch((err) => console.error('[stream]', err))
         return answer(200, { started: sessionId })
       }
@@ -3265,6 +3420,43 @@ server.registry.notes.write('ios-waiting', '## Goal\n\nRun the suite and fix wha
 // no harness runs there to report over it). A level is never persisted, so it is reported on every boot.
 server.registry.append(THREAD_CHAT, { type: 'context', tokens: 38_000, window: 200_000 })
 server.registry.append('ios-stopped', { type: 'context', tokens: 176_000, window: 200_000 })
+
+// The files-anywhere set (TC_TEST_FILES_SEEDS=1): a folder of every kind of file, the thread that names them, and what
+// the billing master made: a page it showed, and a picture set and a guide it filed.
+if (process.env.TC_TEST_FILES_SEEDS === '1') {
+  const folder = join(project.cwd, FILES_FOLDER)
+  writeTrailFiles(folder, resolve(import.meta.dirname, '../..'), pngOf)
+  const drawPage = (sessionId: string, pageId: string, title: string): void => {
+    mkdirSync(join(pagesDir, sessionId), { recursive: true })
+    const bars = [['Oak gate', 62], ['Mill bridge', 88], ['Lookout', 41]] as const
+    writeFileSync(
+      join(pagesDir, sessionId, `${pageId}.html`),
+      injectHtmlRenderBootstrap(`<!doctype html><html><head><style>.row{display:grid;grid-template-columns:96px 1fr;gap:12px;align-items:center;margin:10px 0}.bar{height:14px;border-radius:4px;background:var(--chart-1)}h2{font-size:15px;margin:0 0 12px}</style></head><body><h2>${title}</h2>${bars.map(([name, w]) => `<div class="row"><span>${name}</span><div class="bar" style="width:${w}%"></div></div>`).join('')}</body></html>`)
+    )
+  }
+  drawPage(FILES_THREAD, 'trailpage0001', 'Stops by length')
+  await make(FILES_THREAD, { projectId: project.id, threadType: 'chat', title: FILES_THREAD_TITLE })
+  for (const row of trailRows(folder, { pageId: 'trailpage0001', title: 'Stops by length' })) server.registry.append(FILES_THREAD, row)
+  drawPage(THREAD_MASTER, 'trailpage0002', 'Where the rollups stand')
+  server.registry.append(THREAD_MASTER, { type: 'tool-call', callId: 'trail-m1', name: 'mcp__app__html_render', input: { title: 'Where the rollups stand', height: 240 } })
+  server.registry.append(THREAD_MASTER, { type: 'tool-result', callId: 'trail-m1', output: JSON.stringify({ htmlRender: { sessionId: THREAD_MASTER, pageId: 'trailpage0002', title: 'Where the rollups stand', height: 240, heights: [[400, 220]] }, message: 'Shown to the reader above your reply.' }), isError: false })
+  const file = async (sessionId: string, args: Record<string, unknown>): Promise<void> => {
+    const ws = new WebSocket(`ws://127.0.0.1:${server.port}`)
+    await new Promise<void>((ok, bad) => { ws.addEventListener('open', () => ok(), { once: true }); ws.addEventListener('error', () => bad(new Error('the app socket did not open')), { once: true }) })
+    const said = await new Promise<{ ok: boolean; error?: string }>((done) => {
+      ws.addEventListener('message', (ev) => { const frame = JSON.parse(String(ev.data)) as { id?: string; ok: boolean; error?: string }; if (frame.id === 'trail') done(frame) })
+      ws.send(JSON.stringify({ id: 'trail', method: 'app.resource', params: { sessionId, call: { tool: 'resource_file', args } } }))
+    })
+    ws.close()
+    console.error(`files seeds: ${String(args.title)}: ${said.ok ? 'filed' : said.error}`)
+  }
+  for (const sessionId of [FILES_THREAD, THREAD_MASTER]) {
+    await file(sessionId, { paths: [join(folder, 'photos/bridge.png'), join(folder, 'photos/gate.png')], title: 'Trail photos', kind: 'pictures', note: 'The bridge and the gate' })
+    await file(sessionId, { path: join(folder, 'README.md'), title: 'Trail guide', kind: 'report' })
+    await file(sessionId, { path: join(folder, 'budget.xlsx'), title: 'Trail budget', kind: 'file' })
+    await file(sessionId, { path: join(folder, 'handbook.pdf'), title: 'Field handbook', kind: 'file' })
+  }
+}
 
 // A runner that stopped reading (the proof ended) must not turn a late log line into a crash.
 process.stdout.on('error', () => {})

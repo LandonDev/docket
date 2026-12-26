@@ -193,6 +193,8 @@ class InputQueue implements AsyncIterable<SDKUserMessage> {
 export interface StreamState {
   /** key: parent_tool_use_id ?? '' → current API message id in that lane */
   currentMsgId: Map<string, string>
+  /** per lane, the running message's text and thinking blocks whose whole row has not come, in order */
+  openProse: Map<string, { type: 'text' | 'thinking'; index: number }[]>
   /** key: `${lane}:${blockIndex}` → tool input JSON accumulating from deltas */
   toolInput: Map<string, { callId: string; name: string; json: string; lastEmit: number }>
   /** key: call id → the finished call's event as sent from the stream (JSON), until the whole message brings the
@@ -330,6 +332,7 @@ export async function cancelHeld(
 export function newStreamState(): StreamState {
   return {
     currentMsgId: new Map(),
+    openProse: new Map(),
     toolInput: new Map(),
     sentCalls: new Map(),
     working: false,
@@ -1663,6 +1666,7 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
       const parentCallId = msg.parent_tool_use_id ?? undefined
       if (ev.type === 'message_start') {
         state.currentMsgId.set(lane, ev.message.id)
+        state.openProse.set(lane, [])
         if (!lane) {
           liveContext(ev.message.usage)
           // The model took the request: the provider's wait is over, the
@@ -1671,6 +1675,8 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
           if (state.phase === 'waiting-provider') setPhase(ctx, state, null)
         }
       } else if (ev.type === 'content_block_start') {
+        if (ev.content_block.type === 'text' || ev.content_block.type === 'thinking')
+          state.openProse.get(lane)?.push({ type: ev.content_block.type, index: ev.index })
         if (ev.content_block.type === 'tool_use') {
           ctx.mark?.('first-content')
           if (state.phase) setPhase(ctx, state, null)
@@ -1796,7 +1802,13 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
       const parentCallId = msg.parent_tool_use_id ?? undefined
       if (!parentCallId) liveContext(msg.message.usage)
       const msgId = msg.message.id
-      msg.message.content.forEach((block, blockIndex) => {
+      const lane = parentCallId ?? ''
+      // The CLI sends a message one block at a time, each alone in `content`, so its place there is always 0. The
+      // folds match a whole row to its streamed pieces by number: it takes the number its block streamed under.
+      const open = state.currentMsgId.get(lane) === msgId ? (state.openProse.get(lane) ?? []) : []
+      msg.message.content.forEach((block, at) => {
+        const streamed = open.findIndex((b) => b.type === block.type)
+        const blockIndex = streamed < 0 ? at : open.splice(streamed, 1)[0].index
         if (block.type === 'text') {
           emit({
             type: 'assistant-text',

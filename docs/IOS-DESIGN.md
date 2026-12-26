@@ -42,7 +42,7 @@ Home                      Work                      Inbox       Search
       middle sidebar      └ Digest, Computers while driven
 Project shell (the detail): the strip, then the thread its chip selects
    (one screen, five shapes by type; subagents push over it) or the draft
-Thread, bare: a chat outside every workspace
+Thread, bare: one no host has listed yet
 Settings (hosts, notifications, appearance) from the Home header
 ```
 
@@ -147,7 +147,7 @@ dot), else nothing. A
 working workspace has no mark: the line under its name says what runs,
 the spinner, the newest working thread's title and "+2" for the others.
 Masters leads ("Masters" below), then threads outside every workspace as
-one "Chats" row, and the workspaces follow under a "Workspaces" heading. The whole row
+one "Chats" row (there before the first chat, so it can start one), and the workspaces follow under a "Workspaces" heading. The whole row
 pushes; a long press offers New Thread. There is no Needs you or Running
 section: the marks say where to look, one tap away.
 
@@ -243,10 +243,11 @@ then the thread its chip selects (`ThreadScreen`), or the project's draft
 when none is open (an empty body and the draft composer at its foot, with
 the project's name, plan chip and menu in the bar; "The project's draft"
 under the composer). `key` is the strip scope's key: a project's `ProjectPairs.key`,
-or `loose:…` for a workspace's loose chats, which get a shell of their own.
+`loose:…` for a workspace's loose chats, or `chats` and `work-chats`, which
+get shells of their own.
 Every root of a project or of a workspace's loose chats opens in its shell;
 a subagent opens its root's shell and pushes over it; a chat outside every
-workspace opens bare (`ShellPaths.place`). A thread opened bare because its
+workspace opens in Chats' shell, or Work Chats' (`ShellPaths.place`). A thread opened bare because its
 host had not listed it yet (a notification's tap on a cold launch) moves
 into its shell the moment the list lands, unless something was pushed over
 it (`ShellPaths.relisted`, `ShellNavigator.placeListed`); once a complete
@@ -359,8 +360,8 @@ pose, the thread strip (Shell/ThreadStrip.swift over the client
 package's `ThreadStrip`) is one 40 pt row of chips over the desktop's
 strip rules (`ThreadStrip.model`, threadStripModel.ts and
 threadHeaderModel.ts): the scope is the open thread's project with every
-linked copy, else its workspace's loose chats on every copy, and a chat
-outside every workspace has no strip; every unarchived root of the scope, a
+linked copy, else its workspace's loose chats on every copy, else
+Chats (Work Chats) on every computer; every unarchived root of the scope, a
 batch thread left to its master's chip. Live is not idle or done, or live,
 paused or recoverable work in its tree, or unread, or a plan ready to build
 (`planCompletedAt` on a settled planner); pinned alone is not live. The live
@@ -429,8 +430,7 @@ WorkspaceScreen.swift, ProjectCardView.swift (the project card),
 ProjectShell.swift (the project's shell), ShellRows.swift (the rail mark, the working line, the
 thread rows, the project menu, the
 cue loader, `NewThreadPresenter`: New thread from any level focuses the
-project's draft in its shell; the new-thread sheet, kept for a prefilled
-brief, presents from the root), HomeRows.swift (the clients as
+scope's draft in its shell, one call, `start(in:type:)`), HomeRows.swift (the clients as
 `HomeHostInput` values), HomeSlots.swift (what sibling features plug in),
 ShellSplit.swift, ShellNavigator.swift, ShellPoseEnvironment.swift and
 ThreadStrip.swift (the split, its navigator, the pose seam, the strip).
@@ -674,8 +674,16 @@ harness on the transcript). A paused master's strip says ", and 2 batch
 threads with it". A host that resumed threads after a restart shows "7
 threads resumed after restart" once per boot as one quiet line at the top
 of Home for fifteen seconds. Resources… in a thread's menu opens the
-Resources sheet (ios/TempCode/Sources/Thread/ResourcesSheet.swift): one
-group per host the rows live on, each row the label, its path or UDID in
+Resources sheet (ios/TempCode/Sources/Thread/ResourcesSheet.swift). First
+what the thread, or the master and its batch, made for him, on every
+computer they ran on: one group, newest first, each row the thing's small
+picture (44 pt; its kind's glyph where its computer drew none), its name,
+its kind and its maker when that is another thread, and the time. A press
+turns the time into a spinner, then opens it over the app; a refusal takes
+the kind's line in the destructive ink. A computer that gave nothing is one
+quiet line over Try Again ("Studio Mac is asleep", "GamingPC needs the newest
+Docket to show this"), and the list fills when it is back. Under them the
+things to clean up: one group per host the rows live on, each row the label, its path or UDID in
 mono, the state word, and Remove (a spinner while the removal is out,
 "Waiting for box", the row's host by name, only while that host is away,
 and then no state word beside it, neither "removing…" nor the host's
@@ -809,21 +817,27 @@ what needs him, and whether anything is stuck. It is no second board.
   the same x on every row, never trailing the title. Then its status in its own words in the meta step, two lines
   at most, with that status's age at the first line's end in the stamp step
   ("12 min ago", the board's own words for an age); while the master is at work and its host gives one, a
-  third line says its batch's finish in its board's own words, in the
-  stamp step ("Done about 9:40 AM" in `foreground`, then ", 45 min later
-  than planned" muted; `MastersPage.finish`, the desktop's `finishOf`).
+  third line says how many of its threads are at work and when its batch
+  is done, in the stamp step ("3 working, done about 9:40 AM", either
+  alone where the other is not known), and under it how late ("45 min
+  late"; `MastersPage`'s `working` and `finish`, the desktop's). At work
+  is one rule everywhere (`threadAtWork`, src/shared/mastersRules.ts): a
+  thread starting, running, watching or queued, and a master whose own
+  batch is at work. No finish is said beside a batch that finished,
+  failed or is blocked.
   At an accessibility size the title, the workspace and the status wrap
   whole, the age on a line of its own under them: a cut there loses words
   no scroll brings back.
   With no status it says its state's
-  word (a master busy without talking says "Waiting on background work",
-  never "Watching"); a failed step is named as the board names it ("Tests
+  word (a master at rest over a batch at work says "Working", one that
+  waits on something of its own "Waiting on background work", never
+  "Watching"); a failed step is named as the board names it ("Tests
   failed" for the stored "Gate"); a
   failure that only shows, what landed ("Landed Welcome email, Trial
   reminder and 1 more") or what blocks it ("Blocked: Icon set was stopped")
   stands in the status's place, as the desktop's rules say; a failure
   reads `Tint.destructiveText`. A master with nothing for him is those two
-  lines and nothing else. `eta` is not drawn.
+  lines, that third one while it works, and nothing else.
 - **What needs him**, under the row, one line each in `needsOf`'s order:
   the mark in the mark column (the needs-you ring in amber; a failed step
   or turn the failure ring in `destructive`, its words
@@ -862,11 +876,12 @@ what needs him, and whether anything is stuck. It is no second board.
 The header has two forms. **In a project's shell** (every root of a project
 or of a workspace's loose chats, `ThreadScreen(shellTitle:)` from
 `ProjectShell`), the bar's title is the project's name (the workspace's for
-its loose chats) and there is no line under it
-(`ThreadHeaderLine.subtitle(inShell: true)` is nil): the strip's chip says
+its loose chats) and under it stands the account chip alone, on a thread that
+spends from an account (`ThreadHeaderLine.subtitle(inShell: true)` is nil; the
+chip leaves at a compact height): the strip's chip says
 the thread and its state, the composer's row the model, the slot above the
 composer the time, so nothing is said twice. **A subagent's screen and a
-bare chat** (outside every workspace) keep the thread's own header, the way
+bare thread** keep the thread's own header, the way
 Messages and Notes title a screen: back, the title from the bar's leading
 edge (the header is the bar's `topBarLeading` item, capped by `ThreadTitleRoom`), and under it one
 quiet line read off `ThreadHeaderLine` (client package,
@@ -899,23 +914,26 @@ width. A key that cannot operate never opens the field: it sees the reason
 in the "Couldn't do that" alert. The title and the mark cross-fade when
 they change; nothing animates on the first paint.
 
-The toolbar's trailing group, left to right. In the shell: the project's
-plan chip (`ProjectPlanChip`, when the project has a plan), the agents
-button (shown when the thread has unarchived children and no Fleet segment
-lists them already; it pushes the subagent list), Notes (roots), and the
-ellipsis menu last. Outside the shell: Notes (roots), the agents button,
-the menu. The agents button follows the desktop's cue (`AgentsCue`): while
+The toolbar's trailing group on a phone and the Duo, left to right: in the
+shell the project's plan chip (`ProjectPlanChip`, when the project has a
+plan), then one button for everything the thread has (`ThingsButton`, "The
+thread's things" below), and the ellipsis menu last. An iPad outside its desk
+keeps the agents button and Notes (roots) in that button's place. The button
+(and the iPad's agents button) follows the desktop's cue (`AgentsCue`): while
 any subagent at any depth works, waits or is queued (a master's batch is
 left to its board), the loudest live state's glyph (waiting's needs-you
 mark in warning, else working's spinner, a still dot while the thread's own
 turn runs, else the queued ring) and the live count, in warning while one
-needs you; with nothing live the agent glyph (`.person2`) alone, 20 pt.
+needs you; with nothing live the panel's glyph (`.tcSidebarTrailing`; the
+iPad's agents button `.person2`) alone, 20 pt, with Notes' dot when the notes
+changed since this device read them.
 Its accessibility label is
 the cue's line ("Agents: 1 needs you, 2 working"). The menu (`ThreadMenuItem.items`), in order: the reason a
 lesser key cannot act (first, when there is one), Rename…, in the shell
 Account… for a thread that spends from an account (the account chip's
 sheet, "The account chip and menu" below), Pin, the master pin, the fleet
-switches and Resources… (roots), a divider, Archive (roots, destructive). A
+switches and, on an iPad, Resources… (roots; a phone's are among the thread's
+things), a divider, Archive (roots, destructive). A
 subagent's menu has the reason and Rename only. In an iPad's desk the
 agents button and Notes give way to a Panel button at the bar's trailing
 edge, and the panel beside the thread holds Agents, Results, Changes and
@@ -1171,7 +1189,9 @@ keyboard are the text view's own presses, by the same rule as before
 longer hold the Send button, and the row under the box opens on the thread's
 own model with no spinner first.
 
-On a master the `+` is a menu: Add photos, then Also send to, a submenu of
+The `+` is a menu: Add photos, Take photo (where there is a camera), Add
+files. Each stands as a chip over the field with its progress until it is on the
+thread's computer. A master's menu goes on with Also send to, a submenu of
 the other masters by name, each a tick that keeps the menu open, the
 computer under the name where it is not this thread's ("No other masters"
 when none). The picks are one line inside the box over the field, on the
@@ -1192,8 +1212,12 @@ with the box empty; a paused thread's text queues. A long press mid-turn
 with text offers "Queue for the next turn" (`queue.add`, the desktop's
 ⌘-click): past the system's long press (0.5 s) the button shows the queue
 glyph and one quiet line above the box names it, with a selection tick;
-release queues, sliding away lets go. A queued message says "Queued for the
-next turn" above the box until the next edit or the turn's end. The glyphs
+release queues, sliding away lets go. What waits stands as one line over the
+composer, "2 queued" and the next one's words (`Thread/WaitingMessagesView.swift`
+over `QueueRules`, the desktop's MessageQueue), whose Open shows them in the
+order they go: a tap edits the words, a drag moves a row, the arrow sends it
+into the running turn now (absent where the host would refuse it: a `/compact`
+mid-turn, anything behind one, a paused thread), a swipe removes it. The glyphs
 trade on the icon swap; with nothing to do the button is `muted` with a
 muted glyph, and `primary` fills it as text arrives. Mid-turn means the
 host runs, starts or waits on the person, or a send of this device's is
@@ -1219,7 +1243,17 @@ a control, a field or a link keeping its own tap (`ListScroll`). A page
 beside the chat, the empty draft canvas and a Work chat do the same
 (`keysAway`), and moving to a page that is not the transcript puts it away.
 
-**The composer's `@` in a Work thread.** Typing `@` at the start of a word opens a
+**A box keeps what was not sent.** Each thread's box is its own
+(`Thread/ThreadBoxes.swift`): leaving the thread and coming back finds the
+words, the photos and the sounds as they were, an upload still on its way
+among them. The words outlive a relaunch too (`ThreadDrafts`, 60 threads, in
+UserDefaults `thread.drafts.v1`, written as the thread leaves the screen or
+the app leaves the front); photos do not. A copied picture pasted into the
+field becomes a photo of the turn; words copied with a picture paste as words.
+
+**The composer's `@`.** Any thread on a computer with Work on has it, a repo's
+thread of a job among them; the host answers a thread in no job with nothing,
+and there the list stays away (no Loading…, no No Matches) and takes no room. Typing `@` at the start of a word opens a
 list over the box on the same glass as the box, its own shape: up to four and a half
 rows show and the rest scroll. A row is the kind's glyph in the glyph column, the
 thing's name in the title step (two lines at most) with its time a trailing stamp on
@@ -1234,13 +1268,39 @@ row radius with its Remove, arriving on `appear`; a chip alone sends. A file, he
 act or person row dragged onto the box is the same chip. The sent bubble shows the
 chips over his words, as the box showed them.
 
+**Where a new thread files.** One line stands over the draft's box, on the
+box's edges and in the row's detail type (Shell/DraftWhere.swift over the
+client's `DraftPlaces`, `DraftSeat` and `DraftDestination`, the desktop's
+rules in [one-docket.md](agents/one-docket.md)). At the left the place: its
+mark (a job's dot, a repo's icon, Chats' bubbles) and its name, a LifeOS
+project after its job. Its menu holds every place at one press or two: the
+draft's own job first (No project, the job's LifeOS projects by target date,
+then its repos as they were linked), then Chats and Work Chats, then the
+other jobs, each a menu of its places, and the repos with no job. A repo is
+one place, whatever rows its computer keeps under it. A pick moves the draft
+whole, its words, photos, name and type with it, and the keyboard stays up;
+words that waited where it goes take the place it left. With two or more
+computers the right end names the one it runs on: a job's own threads run on
+the job's home; a repo's on that home where the repo is there or can be
+fetched, else on a computer that has it; a repo in no job where New threads
+start; a chat on the first computer that can take it. The menu lists every
+computer, and one that cannot take the thread stands greyed with why ("Only
+box runs Unify", "It doesn’t have web"). A repo's thread started from a job
+is that job's. A LifeOS project with no thread yet, a repo with no row and a
+repo the computer lacks are made ready at the send, so a pick reaches no
+host; one that fails keeps the words and says what to press. With no pick of
+his the model, the effort and the access shown are his settings for new
+threads on that computer, and the create leaves them to it
+(`DraftDefaults`, `ThreadDraft.hostPicks`).
+
 **The project's draft.** A project keeps one remembered draft, the
 desktop's new-chat screen (lib/projectDrafts.ts), and a workspace's loose
-chats keep one of their own (`loose:<workspace>`): the client's
+chats keep one of their own (`loose:<workspace>`), as Chats and Work Chats
+do (`chats`, `work-chats`): the client's
 `ProjectDraftStore` (Client/ProjectDrafts.swift) keeps, per link key, so a
 linked project's copies share it, the text, the name, the type, the model and
-effort, the permission mode, the Master pick of a chat and the host of a
-linked project, 64 keys for 30 days in UserDefaults (`project.drafts.v1`);
+effort, the permission mode, the Master pick of a chat, where it files and
+the computer he picked, 64 keys for 30 days in UserDefaults (`project.drafts.v1`);
 its photos wait in memory for the run (a draft has no session to upload
 into) and go up once the thread exists. The shell with no thread open
 shows it (Shell/DraftComposer.swift): the strip, an empty body, and at the
@@ -1254,10 +1314,8 @@ switch, then Plan, Project plan, Implement and Research under a rule;
 as a type: its chip is the crown in muted and the word, and picking any
 other choice lets the pin go, so a draft is one thing at a time. No menu
 offers Orchestration, which is retired; an old orchestration thread still
-opens and draws. A read key's box already says why it cannot send. At the trailing edge stands the host of a project linked across hosts
-(every copy with a check on the one the send starts on, then "New copy on
-<host>" for a connected host without one, through `project.ensureLinked`;
-a host with no checkout says why in the line above the box). Nothing
+opens and draws. A read key's box already says why it cannot send. Chats offers no Master, whose batch
+needs a place to land. Nothing
 reaches the host until the first send: `session.create { firstMessage }`
 (`ThreadDraft.firstMessage`, `master`), or with photos the create, the
 uploads into the new thread, then the send, and `session.archive` when the
@@ -1299,8 +1357,8 @@ once when the draft leaves the screen or the app leaves the foreground
 (`ProjectDraftStore.flush`). New thread (the strip's button, the card's
 menu, the workspace's bar, Home's long press) opens the shell on its draft
 and focuses it, setting the type when one is asked for and keeping the
-text (`NewThreadPresenter.compose`, `ProjectDraftStore.focus`). The New
-thread sheet stays only for a prefilled brief.
+text (`NewThreadPresenter.start(in:type:)`, `ProjectDraftStore.focus`). There is no
+new-thread sheet.
 
 The row under the box (`Thread/ComposerRow.swift` over the client's
 `ComposerRow`, the desktop's row under its box) is 24 pt, 4 pt under the box
@@ -1317,7 +1375,9 @@ the context meter, a 14 pt ring (a quarter-strength track and the filled
 arc) and the percent in tabular digits from `SessionMeta.context`, muted
 below 85 % and the warning tint from it, never red, a mini spinner in the
 ring's place while the harness compacts, and nothing until the host reports
-both the level and the window; then the permission mode (the lock, pencil
+both the level and the window (a tap says how many tokens of the window are
+used and offers Compact, off while a turn is in flight:
+`ComposerRow.canCompact`, `session.compact`); then the permission mode (the lock, pencil
 or open lock and the desktop's words: Supervised, Auto-accept edits, Full
 access), a menu over `session.permission` with each mode's hint, shown at
 once and put back if the host refuses. Every control is quiet: the detail
@@ -1361,7 +1421,8 @@ Paused: the two bars in muted, "Paused", on a master "and 3
 batch threads with it", the frozen time last in muted, then Stop and
 Continue (the primary). The actions follow the composer field's block: a read key sees
 none, a dropped link leaves them disabled only past the field's 1.5 s grace,
-and the row's words never dim. Stopped:
+and the row's words never dim. A Stop, Continue, Resume or Start now the host
+refuses says why in a toast. Stopped:
 the stop square in muted, "The harness is gone", the frozen time and Resume
 (the primary). Queued: the dashed ring, the host's reason ("Waiting for <sibling>", "120 of
 120 running") and Start now. Nothing for watching, failed, idle or done (the
@@ -1493,8 +1554,8 @@ files, never an empty view):
   `Frame/ThreadHeader.swift` `HeaderPartView` (thread 22).
 - (b) account chip: a `Part.account` case after `.model` in
   `Rendering/ThreadFrame.swift`, rendered in `HeaderPartView` (thread 24).
-- (c) Notes: the trailing group in `ThreadScreen.swift` `trailing(…)`,
-  before the agents button (thread 18).
+- (c) Notes: a page of the thread's things; on an iPad the trailing group in
+  `ThreadScreen.swift` `trailing(…)`, before the agents button (thread 18).
 - (d) fleet switches and Resources…: `ThreadMenu` in
   `Frame/ThreadToolbar.swift`, between `pinItem` and the divider (thread 20).
 - (e) master view: `ThreadSegment.segments(for: .master)` and the `.board`
@@ -1503,12 +1564,43 @@ files, never an empty view):
   (thread 17).
 - (g) the subtitle by status: the table above, in `ThreadHeaderLine.init`.
 
-**Notes.** Every root thread's bar carries the notes glyph with a 6 pt
-`foreground` dot when the notes changed since this device last read them (a
-per-thread mark in UserDefaults, never synced). It presents the Notes sheet
-at the large detent with the 16 pt sheet radius: the menu (Copy as brief,
-light haptic) leading, Edit ↔ Done trailing, no close button; swiping down
-dismisses and saves. The document is the five sections (Goal, Decisions,
+**The thread's things** (`Thread/ThreadThingsSheet.swift`; the rules
+`ThreadPlace` and `ThreadRun` in the client package). One document sheet, the
+thread's name over it, on a phone and the Duo. First **Running**, gone when
+nothing runs: each background command, server, window or browser the thread or
+its agents hold (`running.get`, read every 5 s while the sheet is up; from a
+host before it, the background tasks on the thread's meta), its glyph, its
+name, one line in the desktop's words (`RunningWords`), its output on a tap
+where it has some, and Stop, which asks first ("Stop Vite dev server on
+Studio?") and turns to a spinner while it is out. The agent app itself has no
+row (the thread's own Stop ends it), nor has a thing that ended well; one that
+ended badly stays in red with no Stop. Under it one ruled row for each thing
+there is, its one figure at the end: Agents (closes the sheet and pushes the
+list), Changes (never where a board lists them), Review (where it stands),
+Results, Notes (always, on a root), Resources. A row with nothing behind it is
+not drawn. The rows wait for the first answers, a second at most, so none
+lands under a finger. A page opens inside the sheet and Back returns to the
+same place. Changes has Undo and Keep between turns (`checkpoint.undo`,
+`.keep`), Undo asking with what stays. Review is the desktop's page: a large
+figure for each reviewer, a score only where one was heard, where it stands,
+then the rounds before it (`ReviewStory`).
+
+**What its agents wait for.** Over the composer, one line
+(`Thread/ThreadNeedLine.swift` over `ThreadNeed`, the desktop's need line): an
+agent's question ("An agent has a question", Open pushes its thread), else the
+sends the thread or its agents hold ("2 mails to send", "Couldn't send" in the
+destructive tint), whose Review opens a sheet with each act open, its Send,
+Edit and Discard as in the transcript (`HeldInline`). A send whose own row is
+on screen is not said a second time (`HeldInView`). Who may press is the row's
+own rule and the host's, as before.
+
+**Notes.** Every root thread's notes stand among its things; a 6 pt
+`foreground` dot on the bar's button says they changed since this device last
+read them (a per-thread mark in UserDefaults, never synced). On an iPad they
+are a sheet of their own
+at the large detent with the 16 pt sheet radius, no close button; swiping down
+dismisses and saves. Copy as brief (light haptic) and Edit ↔ Done stand in
+the bar. The document is the five sections (Goal, Decisions,
 State, Pointers, Open questions) in order, each heading in the document
 ladder's second step (`documentH2`) and its body in the document step
 through the plan page's block stack (parsed through the plan pages'
@@ -1875,14 +1967,27 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   useHtmlRenderTheme.ts), in the fragment the page's bootstrap reads
   before first paint and in a message when the appearance changes, never a
   reload. The
-  bytes come from the host's `/asset/page/<sid>/<pid>.html` with the key,
-  one copy per launch for the row and the screen (`HtmlPages`). Tap (the
+  bytes come from the computer the thread runs on, over its own lane, one
+  copy per launch for the row and the screen (`HtmlPages`). Tap (the
   pressed dim, no scale) pushes it full screen: the page scrolls under the
   title on the transcript's 16 pt text edges, links open in Safari, Share
   hands out `<title>.html`; a spinner while it loads, the `EmptyState`
-  "Couldn't load the page" with Try Again (a small secondary button) when
+  "Can’t Open This Page" over the reason, with Try Again (a small secondary button) when
   it fails; the row's failure is one quiet line
-  naming the page.
+  naming the page and why ("Studio Mac is asleep"). Both fill by themselves
+  when the computer is back.
+- **A file a reply names** (`HostFiles/`): one tap on a link, a path or inline
+  code that names a file opens it over the app, whichever computer it is on. A
+  picture, a PDF, an Office file and sound stand in the system's viewer; a clip
+  plays as it is read; text in mono with its named line in view and tinted; a
+  `.md` as its document; HTML as its live page; a folder as its rows, each
+  opening in the same place. The bar holds the name, Close at the left and one
+  Share at the right, whose sheet has the system's Copy and Save. A web address
+  opens in Safari over the app, a thread as that thread. While it loads: a
+  spinner, or a linear bar once the size is known. When it cannot: "Can’t Open
+  map.png" over the reason in plain words, with Try Again; a computer that is
+  away fills it by itself on its return. Inline code wears the link's colour
+  only when it can hardly be anything but a file.
 - **Approval** and **question** cards: the desktop's question card, `card`
   with an `Edge.border` hairline at the 12 pt corner, 12 in, no wash; only
   the card's own mark (the shield, the question) turns amber while he is
@@ -1986,9 +2091,9 @@ rows above (rows compare by value and keep their identity by the row
 model's ids); the list stays pinned to the bottom while the user is at the
 bottom and shows a "Jump to latest" pill (one, a glass capsule that answers the
 touch, 36 pt with a 44 pt hit area, `fast` opacity and 4 pt of travel) once they scroll up. Turn completion turns the working
-line into the closing line and adds nothing. Nothing animates on first paint from cache. Images reach
-the phone through `fs.media` and the `/asset` GET; the host an image lives
-on is `MediaImage.hostOf(_:)` (the media-host thread's seam). A picture
+line into the closing line and adds nothing. Nothing animates on first paint from cache. A picture
+is read from the thread's own computer over its lane (docs/agents/ios-client.md
+"Files anywhere"). It
 decodes off the main actor at 1,200 pixels on its long side at most, two rows
 of one picture share one load, and one that failed tries again when the link
 comes back.
@@ -2487,7 +2592,17 @@ host that has not yet said its platform is of no known kind.
   hover), with more room over it than under: 14 pt over, 6 pt to its
   quiet facts, 10 pt under those. Then its **quiet facts**, each on an
   edge it shares (grounded text; the desktop's head at its narrow
-  width): under the sentence on its edge the update's **age** ("Updated
+  width): under the sentence on its edge **what the master does this
+  moment**, in the host's words on one line ("Reading MasterView.swift",
+  "Waiting on 3 of 7 threads"; `MasterLiveLine`, the twin of the
+  desktop's master/liveLine.ts): the sentence says why in the master's
+  words, this line says what. It is a view of its own that reads the
+  master's meta (`HeadLiveLine`), so a tool call draws one line again and
+  never the board; a line stands 2.5 s at least, and one that would only
+  repeat the sentence leaves its room empty, so the head keeps its
+  height. A master at rest says since when ("Idle since 3:40 PM"); one
+  stopped or failed has no such line. Under it the
+  update's **age** ("Updated
   20 min ago", muted; past a day "Updated 26 hr ago", past two "Updated
   3 days ago"; "Summarized 2 min ago" for a summary), at every width,
   then the way to what he has not seen, with the batch's **⋯** at the
@@ -2499,7 +2614,10 @@ host that has not yet said its platform is of no known kind.
   finish's own instant by `EtaPercent`; only with a finish, and only
   where the host sends it), and **"Done about" over the finish** on the
   trailing edge, the edge every row's finish keeps, with **how late** it
-  is under the time in `foreground` medium ("45 min late", never amber).
+  is under the time in `foreground` medium ("45 min late", never amber),
+  and under that **"needs you first"** in the amber text ink while
+  anything on the board waits on him (`MasterBoard.needsHim`): the finish
+  holds only once he has acted.
   With no finish on a host that says why, one muted phrase stands under
   the age on the sentence's edge, whole ("No finish yet: iPad layout has
   no estimate"); with neither, nothing. A finish whose moment passed two
@@ -2537,7 +2655,8 @@ host that has not yet said its platform is of no known kind.
   and a key that cannot operate reads the reason as the menu's last line.
   There is no bar of its own and no foot.
 - **The list**, one plain list (`tcList`) under the kit's section headers,
-  with no counts, an empty section not drawn: Needs you, then **Updates**
+  with no counts, an empty section not drawn: Needs you, then the pages
+  the board leads to (below), then **Updates**
   (the master's account, below), then the work in three groups. Working
   and Waiting end their heading in one quiet word over the clocks, **Done
   by**, once a row under them has a finish from its host; under that word
@@ -2736,6 +2855,34 @@ host that has not yet said its platform is of no known kind.
   reads new. **Sections** are parted by air alone: 36 pt over each
   heading, more than any gap between its rows, no rule and no card; the
   board is one column at every width, the iPad's too.
+- **Clear** takes a thing out of Needs you and answers nothing: a cross in
+  a 44 pt touch at the end of a raised item (`batch.clearNeed`) and of a
+  thread that asks, failed or stopped (`session.clearNeed`, sent to the
+  thread's own computer with the state he saw), the word "Clear" under the
+  words at an accessibility size, a swipe on a raised item, and VoiceOver's
+  Clear action. A cleared question waits under Waiting, a cleared failure
+  or stop goes to Finished with its word; the thread's menu says "Bring
+  back Needs you" until the thread moves, which ends the mark by itself
+  (src/shared/needEnds.ts). A
+  raised item does not come back. An item met or moot goes by itself: the
+  master or its check clears it.
+- **The pages a board leads to** stand under Needs you with no heading,
+  each one row and only while it holds something (`MasterPageLink`):
+  **Run plan**, how much of it is done at the row's end ("4 of 9 done")
+  and under its name what waits on him, else what comes next and when
+  ("Round 3: Release starts when round 2 lands"); and **Sister**, once she has answered. Each
+  is pushed over the board (`Route.masterPage`), so Back is the board
+  where he left it, and each is read only: he steers the plan by telling
+  its master, and asks the sister at the desktop. *The plan's page* says
+  how much is done, the plan's note, then the rounds: what runs with "3 of
+  8 done", what comes next with when it starts, what is done. A thread
+  that began says the board's own state (`RunPlanPage.marks`, off the same
+  rows, `BatchRows`) and opens, on whichever computer it runs; one still
+  to start says what it waits for ("Waiting, after Sync log"). No model
+  and no computer is named: the board says them. *The sister's page* is
+  his questions and her answers, the newest first, her pages as their
+  words and tables; an answer under way is read again every 3 s. What the
+  batch made is not a row here: the thread's Resources sheet lists it.
 - **The folds**: Waiting shows the rows with a cause, then the queue's next
   three over "57 more in the queue"; Finished shows what is new to him over
   "64 earlier" once more than three are seen. A fold is a row with a
@@ -2744,9 +2891,8 @@ host that has not yet said its platform is of no known kind.
 - **The rows that are not threads.** What the master raised: the amber
   mark, the title (what he must do) on a second line where it must, and
   its detail under it on one line, cut at its end (the whole ask is in the
-  chat a tap opens), and a small muted reply glyph
-  at its end. A tap brings the master's chat forward to answer; a swipe or
-  VoiceOver's Dismiss action dismisses it (`batch.clearNeed`). It has no
+  chat a tap opens), and **Clear** at its end (below). A tap brings the
+  master's chat forward to answer. It has no
   long-press menu: one held open would cover updates the visit still
   counts as read. At an accessibility size
   the title and the detail both wrap: where to press is never cut. A
@@ -2777,8 +2923,9 @@ host that has not yet said its platform is of no known kind.
   then its mark and its line. Under Working while it runs (how far it is,
   the tests step as its checks, "3 of 7 checks", else "Running"; Stop, a ghost word at the line's end, on a shell step or
   a publish), under Needs you once it failed (what failed in red, under
-  "Failed" unless the words already say so: "Tests failed", never "Failed
-  Tests failed"; Run again, which sends the master his message; no host
+  "Failed" unless the words already say so: "Typecheck failed", never "Failed
+  Typecheck failed", and "Failed" alone when the tests did, since the row
+  is named Tests; Run again, which sends the master his message; no host
   call runs a step for the board). **One order, one receipt**: an order
   (Run again, End review and land, Ask for a status: every press that
   words the master) is never an answer, so the host refuses it while the
@@ -2995,7 +3142,7 @@ host that has not yet said its platform is of no known kind.
   `liveChange`; `BoardFeed.live`, asked at the moment a change is drawn):
   a change may move only when it arrived by itself, on a board that has
   stood 1.2 s, with no touch or scroll of his in the last 400 ms, no
-  request of his own out (Mark seen, a row's verb, Dismiss, older pages:
+  request of his own out (Mark seen, a row's verb, Clear, older pages:
   however late the answer, `BoardFeed.asking`), and the app in front for
   1.5 s. Time alone is no proof the board has caught up, so the gate also
   stays shut until the reads the board is drawn from (the batch's board
@@ -3096,8 +3243,10 @@ host that has not yet said its platform is of no known kind.
   (`MasterBoard.inReview`). That last is an order: it sends the master his
   message in the desktop's words ("Tell "Inbox swipe" (<id>) to end its
   review now: run no more rounds, say what is left in its final message,
-  then land."), and the master acts. A far child has no menu here: its
-  host acts on it.
+  then land."), and the master acts. A thread on another computer has the
+  same row, verb and menu, sent to its own computer (`BatchScope.byHost`),
+  as Pause all and Resume all are; one on a computer this phone is not
+  paired with has none.
 - **Select threads** (the batch's ⋯) turns the list's thread rows into ticks,
   the Outbox's idiom: each thread on this host wears a tick in its type
   glyph's place (`OutboxTick`: a ring in muted, a `primary` disc with its
@@ -3795,11 +3944,12 @@ milestone 46 built, where it lives now:
   failed send leads with the failure mark, its kind glyph never red, and its
   reason in `Tint.destructiveText` under the title.
   Swipe trailing (Send in the neutral fill, Discard with its role) and the context menu offer Send (Send Again) and Discard
-  on what waits on a plain press, for a key that may press them. On the
+  on what waits on a plain press, for a key that may press them; the menu leads with Open Thread, and an item's
+  page opens it from its "from <thread>" line, while this phone holds that thread. On the
   open Duo the first held item fills an empty detail, in the order the
   sections draw (a request is never picked). Empty: the `EmptyState`
   "Nothing Held" with the Outbox mark, once
-  both first reads ended: an empty list keeps the spinner through the first
+  both first reads ended: an empty list keeps its bones through the first
   requests read (`OutboxModel.stillReading`; a key that may not list
   requests, or a host from before them, ends that read at once). Every
   Outbox count on the phone (the Work list's Outbox row, Today's line) is
@@ -3999,8 +4149,8 @@ milestone 46 built, where it lives now:
   "Since the digest", "Today, 8:00 AM", "Yesterday", then dates. A row has
   no mark column: the title in medium at the text edge, the detail in meta
   under it (both whole, never cut: the list is the record), the time as a
-  muted stamp with the job's dot beside it; the dot
-  and the time trail on the title's first line, the line under it at the row's full width, as the Inbox's rows do ("by
+  muted stamp on the title's first line with the job under it (`JobMark`,
+  only while the page holds several jobs' rows) ("by
   2:00 PM" for a row whose clock was ahead when it was told and its words do
   not already say, a day that is not today named; else when it was told, its
   day named only when it is not the day of the row's heading). The dot is the only colour but for a
@@ -4072,11 +4222,12 @@ milestone 46 built, where it lives now:
   without the old label. Create stays off. Once choices return, “Choose
   a sector or select None.” asks for an explicit choice, even for a key
   that still exists. The picker never switches a stale choice to None.
-  **New Chat**: Work Chats' compose button opens a
-  sheet with the first message and Start; the thread opens. With no chat,
+  **Work Chats** starts a thread as every list does, on its own draft ("The
+  project's draft"), among the computers where Work is on. With no chat,
   Work Chats is a spinner while a Work computer is still connecting or
-  listing, and "No Work Chats" only once every one that can answer has
-  listed whole, its line naming any that cannot ("Mac is offline.";
+  listing, then the note every empty list has ("No threads here yet." with
+  New thread) once every one that can answer has listed whole, or "No Work
+  Chats" naming any that cannot ("Mac is offline.";
   `HomeSections.workChatsEmpty`). One that answers but could not list is
   the house failed-read row above any chats already on the phone
   ("Couldn’t list chats on the box." with Try Again;
@@ -4092,7 +4243,8 @@ milestone 46 built, where it lives now:
   "Send Again…" opens the item, where the reason and "Check Sent first"
   stand: nothing sends from the line (`OutboxModel.inlineLead`,
   `inlineOpens`). Once decided the line reads "Was held" and opens nothing.
-- **Results**: a Work thread's menu has Results, a document sheet in two
+- **Results**: a page of the thread's things (an iPad's menu has it on a
+  Work thread), in two
   groups, Can undo (each with Undo or the pillar's own words) and Can't
   undo; an undone row stays, struck through, with "Undone", or "Partly
   undone" and not struck through where the host's summary names what was
@@ -4161,8 +4313,16 @@ What milestone 47 added (approved pages `phone-life.html` and
   guest links, the projects plan's milestone 7) is the desktop's alone for
   now.
 - **Start Thread** opens a form sheet, "New Thread": the item as a chip
-  (28 pt, radius 8, the fill, the kind's glyph and its label) above his
-  words, Cancel and Start. Nothing runs until Start; the thread opens.
+  (28 pt, radius 8, the fill, the kind's glyph and its label) over the
+  name of the job it starts in, then his words, Cancel and Start. Nothing
+  runs until Start; the thread opens. The job may be on any computer he
+  has: the thread starts there (`LifeReach.seats`). Under the field,
+  "Threads about this": the threads LifeOS holds for the item, the
+  open ones first, then the newest, each opening on a press; a deleted
+  one, and one on a computer not paired here, is left out, and with none
+  the section is not there.
+  Messages, a conversation, a person and a meeting's page open the same
+  sheet.
 - **Item | Chat**: a Work thread with an open item is two segments, the
   item's name (cut to fit) and Chat. Under the bar one row holds the
   item's More (Share… for a document or sheet, Close); with
@@ -4403,8 +4563,11 @@ Files (the files pillar's F9, docs/agents/work-files.md "The phone"):
   filter narrows it to one (All Jobs, then each job). A band holds Recent
   and Starred, the job's places, the folders of his other computers the
   job's host reaches for the phone (`desktopcomputer`, the computer's name
-  as the stamp; one that did not answer is its name in muted with
-  "Not reachable", a press asks again), From Mail, then Trash, each only
+  as the stamp; all are asked at once, so one asleep holds none back; one that
+  did not answer is its name in muted with why: Asleep, Offline, Needs the
+  newest Docket, else Not reachable; it is asked again when it comes back, or on a
+  press), Resources (the job's made things, from each of its computers, as the
+  Resources sheet shows them), From Mail, then Trash, each only
   when the host lists it (a remote key is told only what it could name). A
   place two computers hold is one row. A row is the house row with no rule
   under it: the glyph in the 28 pt mark slot, the name, one fact as the stamp
@@ -4567,8 +4730,9 @@ own row says one row down (`TodayModel.workListLine`), and where the tab opens a
 - **The row** is the house row, bare, under the kit's headings with no rules: the mark column holds the
   thing's kind in muted (a held act's kind, a chat bubble, the Outbox mark for a request), the failure mark for a
   held send whose reason is a fault, the ring for a task, else nothing; then the title and one line under it, the
-  trailing fact with its live line under it ("2:00 PM" over "in 25 min", "Leave 5:10 PM", "Now"), and the job's dot
-  beside the time only where more than one job has a row on the page (`TodayScreen.jobsMix`). The lead and the time
+  trailing fact with its live line under it ("2:00 PM" over "in 25 min", "Leave 5:10 PM", "Now"), and the job under
+  the time (`JobMark`: its dot, then its name) only where more than one job has a row on the page
+  (`TodayScreen.jobsMix`). The lead and the time
   sit on the title's first line in every shape (`FirstLineMark`); the title wraps beside the time and a reason
   under the title alone; at accessibility sizes the time goes under them. The fact is muted, the live line medium
   in `foreground`. Late is said in the destructive ink, as on the desktop (amber is for what needs him), and so is
@@ -4621,11 +4785,12 @@ Teams) as LifeOS holds it, the desktop's Messages view on the phone (docs/agents
   column (`number` for Slack, `gamecontroller` Discord, `message` iMessage, `person.3` Teams; no brand marks) in
   muted, led while unread by the 6 pt `foreground` dot (both on the name's first line), the name (medium while
   unread, regular at rest), the last words under it ("You:" for his own, a group's writer by first name) and the
-  time trailing on the name's line as a muted stamp, the job's dot before it (All Jobs only); at accessibility
-  sizes the time takes its own line. No count, no badge: unread is the weight and the dot. Rows are
+  time trailing on the name's line as a muted stamp, the job under it (`JobMark`, All Jobs only); at accessibility
+  sizes both take their own line. No count, no badge: unread is the weight and the dot. Rows are
   bare (`tcRow`), with no rule between them. A leading swipe marks it read or unread (LifeOS's own mark); a
   refusal keeps the mark and says so in the house toast with why ("Not marked read: …", `MessagesRules.markFailed`),
-  as More's Mark Unread in a conversation does.
+  as More's Mark Unread in a conversation does. New Thread is the trailing swipe; the context menu holds both. A pull
+  ends when the lists have answered.
   Empty: "No Messages". The foot reads the next page under a spinner; one that fails is "More conversations did not
   load" with Try Again, which asks each failed page again. The reads are LifeKit's live `chats:list`, one a sector, on the whole LifeOS session
   (`LifeReach`), else the picked job's; held only while the list is on screen.
@@ -4633,7 +4798,7 @@ Teams) as LifeOS holds it, the desktop's Messages view on the phone (docs/agents
   from a notice's conversation is the list). On the open Duo the list picks its first unread for an empty detail.
   The title is the conversation's name in the title recipe over its fact in the muted stamp ("Slack,
   CosmicGames"), at the bar's leading edge in a `topBarLeading` item up to `Layout.barTitleMax`; at
-  accessibility sizes the fact breaks at its comma. More holds Mark Unread and
+  accessibility sizes the fact breaks at its comma. More holds New Thread, Mark Unread and
   Open in <app>. The messages run oldest to newest and open at the foot; a run (one writer, under five minutes'
   gap) shows its writer and time once. A Slack reply shows what it answers in one muted line. Opening it marks
   it read when someone wrote since he last saw it. A failed first read is "Can’t Read This Conversation", LifeOS
@@ -4669,11 +4834,11 @@ People is a place of the Work tab, after Agenda in the Work list (docs/agents/wo
 
 - **The list** (Work/People/PeopleScreen.swift) sits in the sidebar on `WorkPlaceScreen` with the job filter and
   search. One row a person, each once across jobs, newest contact first, then by name, with no mark column: the
-  name at the text edge with the job's dot trailing on its line (All Jobs only), their first address under it.
+  name at the text edge with the job trailing on its line (`JobMark`, All Jobs only), their first address under it.
   LifeOS's directory has no role, so the row says none. Search keeps the
   people every typed word is in, by name or address. Empty: "No People".
-- **A person's page** (`Route.person`, PersonScreen.swift) in the detail: the name as the title, their addresses
-  and numbers as one line, their notes, then a section only for what has something, its heading in sentence case:
+- **A person's page** (`Route.person`, PersonScreen.swift) in the detail: the name as the title, a row an address and a number
+  (an address writes, a number calls, with a message button at its end; a long press adds Copy), their notes, then a section only for what has something, its heading in sentence case:
   Mail, Coming up, Asked for by them, Waiting on them, Shared with them, Past meetings, Answered: a plain list under the kit's headings, bare
   rows with no rules, an unread mail's subject medium. While the page is on its way its rows show as bones. A mail opens in the job's Mail on that thread,
   a meeting opens its page, a task its sheet, a form the job's forms. A shared item says what the link lets them
@@ -4701,7 +4866,9 @@ no event.
   in that line, with no Try Again that would only read the page.
 - **The verb** in the bar is the one where the meeting stands (`PrepRules.verb`, the desktop's `headVerb`):
   Prepare, Preparing (a spinner, which opens the thread), Add Notes, Follow Up, Following Up, or none. More holds
-  Open Thread, Prepare Again and Add Notes.
+  New Thread, Open Thread, Prepare Again and Add Notes.
+- **Join** is a row under the head while the event's place is a link and it is not over. A task opens its sheet, and
+  the follow-up draft its own Outbox item.
 - **The body**: before the meeting the brief leads (its bones while its thread writes), then Agreed, Last time,
   People, Tasks, Files and Links. After it the outcome leads: the summary, Notes, Decided, To Do, Open Questions,
   Mail (the follow-up draft, which waits in the Outbox), then the brief under "Brief" and the rest.
@@ -4711,7 +4878,8 @@ no event.
 - **To Do**: suggested tasks start unticked. Tick All, and "Add 3 Tasks" while any is ticked, sit at the section's
   foot. A task LifeOS did not take keeps why on its own row, said there alone; Try Again, in Tick All's place, files
   those again, and Add counts and files only tasks ticked since (`PrepTicks.toFile`). A first read that fails: "Can’t
-  Read This Meeting" with the host's words and Try Again, which puts the spinner in their place while it reads.
+  Read This Meeting" with the host's words and Try Again, which puts the bones in their place while it reads. A page
+  that lost its computer reads again when it is back.
 
 ### A clash
 
@@ -4783,9 +4951,9 @@ desktop's weekly review on the phone (docs/agents/work-review.md "The phone"). O
   source says its figure once, "about 15 min at the desk", with no total beside it), "Threads ran 2 hr", the week before where
   it says something, and Money's line ("Money $2,400.00 in, $312.50 out"). The footer says once that calendar
   time is measured and desk time an estimate.
-- **Shipped**: each job's rows (the thing's own title, what it was: "Sent to Dana Lee", the job's dot at the
-  trailing edge), five a job, then "3 more". A row opens its task, mail or held item.
-- **Slipped**: each job's open rows (title, the detail the desktop says, the job's dot at the trailing edge, the
+- **Shipped**: each job's rows (the thing's own title, what it was: "Sent to Dana Lee", the job at the
+  trailing edge, `JobMark`), five a job, then "3 more". A row opens its task, mail or held item.
+- **Slipped**: each job's open rows (title, the detail the desktop says, the job at the trailing edge, the
   settle spinner in its place while a press works), tasks due before the week behind "12
   older", rows a kept week saw dealt with since behind their own fold, muted and with no presses. The three
   presses are the desktop's, named for the kind (Done, Nudge, Open, Follow up; Next week; Drop, Stop waiting,
@@ -4808,8 +4976,8 @@ from that row, Today's Owed rows and a waiting receipt's tell (Work/Money/MoneyS
 - **To Confirm** leads while anything waits: the receipt glyph, who it is from (else the file's name), its day,
   its amount; "Reading" with a spinner while the host reads it, with no press. A press opens the accept sheet
   (`tcSheet(.editor)`): the picture, then Amount, Date, In or Out, Who, For and Category as read, his to change;
-  Accept stays off until an amount and a day are there. Discard is the trailing swipe and the context menu, with
-  Undo in the capsule.
+  Accept stays off until an amount and a day are there. Discard is the trailing swipe, the context menu and an
+  accessibility action, with Undo in the capsule.
 - **Owed to You** and **You Owe**: who (or what a cost to be paid back was for), the rest and how long it has been
   open under it, the amount trailing. Paid is the leading swipe, the context menu and an accessibility action; a
   row with money both ways has none (it is settled in the sheet on the desktop).
@@ -4820,12 +4988,13 @@ from that row, Today's Owed rows and a waiting receipt's tell (Work/Money/MoneyS
 - **States**: the span's state comes first (`MoneyPage.pageState`). A fault of the books is one red line at the top
   in the desktop's words; a job that never had money is one empty state, said only of a span that was read ("Can’t
   Read Money" for a first read, or a newly picked span, that failed); a read that failed keeps what showed with
-  Try Again (`PillButton`). A host's error is said in Work's words (`WorkErrorWords.readFailure`), never its raw text. A receipt's picture that does not come drops its slot; the fields stand alone.
+  Try Again (`PillButton`). A phone whose key may not read money says so, with no Try Again. A computer that comes
+  back is read again. A host's error is said in Work's words (`WorkErrorWords.readFailure`), never its raw text. A receipt's picture that does not come drops its slot; the fields stand alone.
 
 ### A job's small places
 
 A job's page holds the small places below the views (M5b): Plays and Routines after Files, then Forms. Each is one
-plain list of bare house rows (the name at the title step, one meta line, one muted trailing stamp), its first read a spinner,
+plain list of bare house rows (the name at the title step, one meta line, one muted trailing stamp), its first read bones (`PageBones`),
 empty its `EmptyState`, a failed read with Try Again; pull reads again. Its presses are the system's
 swipes, context menu and accessibility actions; a press answers with a light impact and one toast line. None is a
 card. Connections and Computers sit in the Work list's foot: Connections while a row does not work, an end is
@@ -4839,7 +5008,8 @@ near, or a health or ending-soon check failed (its Try Again is inside; a comput
 - **Routines**: a tap unfolds the last five runs under the routine (the system's disclosure): a check, a spinner
   while it works, the destructive dot and the cause in its ink when it failed; the outcome and when it fired. A run
   that started a thread opens it; runs that did not load are the failed-read row with Try Again, which reads that
-  routine's runs again, above the runs it last read. Run Now is the leading swipe and the context menu; Pause and Resume stay trailing.
+  routine's runs again, above the runs it last read. Run Now is the leading swipe, Pause and
+  Resume the trailing one; the context menu holds both.
 - **Forms**: TempCode's forms, then Microsoft's, each section headed only when both are there ("TempCode",
   "Microsoft"). The stamp is how it stands ("Open", "Closed, 3 responses", "3 responses, 2 new"). Close is the
   trailing swipe on a form that takes answers; Reopen on a closed one, only for a key that may, after the owner's
@@ -5723,8 +5893,9 @@ The same rules hold for every mark column, a thread's or not:
   `foreground` beside its red ring, and an action line's trailing error
   count.
 - A job's sector dot is identity, not state: it never sits in a mark
-  column or on a glyph's corner. It sits beside the job's name, or trails
-  beside the time, and only where jobs mix on the page. The one exception
+  column or on a glyph's corner. It never stands alone for a job in a list:
+  `JobMark` draws it beside the job's name, trailing under the time, and
+  only where jobs mix on the page. The one exception
   is a job's own row (the Work list's Jobs, Home), where the dot is the
   job's mark, as a repository's icon is a workspace's.
 
@@ -5919,20 +6090,18 @@ keyboard action. Every animated change has a static cue as well.
   time while the reader is within 25 rows of its top, or near it by
   distance and speed (`TranscriptWindow.reaches`).
   The row count, not turns, bounds every window.
-- **Images** go through `/asset` with the system URL cache and a memory
-  cost cap; thumbnails are decoded at display size.
+- **Images** are read over the thread's own lane, in parts, and kept under a
+  memory cost cap; thumbnails are decoded at display size.
 - **Nothing on the main actor waits on the network.** Every RPC is an async
   call off a detached task; the UI reads the observable models only.
 - **Background.** Leaving: the socket closes after a 10 s grace (iOS usually
   freezes the process first, so the grace rarely runs). Coming back: the
   screen the person left is still there, painted from what the app already
-  held, and a thread's transcript is at its bottom, pinned there as if the
-  person had never scrolled up (the user's rule: leaving a thread and coming
-  back shows the newest rows). The transcript snaps there with no motion when
-  the app goes to the background (`TranscriptLanding.snapsToBottom`, on the
-  scene phase), before the system takes its snapshot, so neither the app
-  switcher nor the return shows the old position or a scroll; the cached
-  tail paints and the catch-up below fills it. Home, Search, the board, the
+  held, and a thread's transcript is where the reader left it: at its bottom
+  with the newest rows under them, or on the row they were reading, with
+  what came since below. The app coming and going writes no offset. A thread
+  closed and opened again lands on its newest row (`TranscriptLanding`).
+  Home, Search, the board, the
   plan page and the other lists keep their positions. Within the
   grace the live socket is probed and kept; past it the stale socket is
   replaced at once, never probed for five seconds. On the new session the
@@ -5944,7 +6113,11 @@ keyboard action. Every animated change has a static cue as well.
   only on `reset`, with no cursor, or on a host that predates the method).
   Every catch-up lands as a diff with no reload, no empty flash and no
   duplicate rows; a tail the host replaced whole (`reset`) is a fresh paint
-  with no motion even on screen. A change that lands where nobody is
+  with no motion even on screen. For a reader who is up in the thread that
+  tail joins under the rows they have and what lies between is fetched after
+  it (3,000 rows at most; past that they land on the newest row), since a
+  busy thread passes the host's replay of 128 rows within minutes
+  (`EnvironmentClient.readerPlace`). A change that lands where nobody is
   looking (another thread, Home while a thread is up, the shell while the
   app re-lists) is published with animations off, so nothing that was
   already true moves; rows that arrived while away get the enter motion
@@ -5968,7 +6141,7 @@ keyboard action. Every animated change has a static cue as well.
   retry can help (`HostFix.fix` is `.retry`). Elapsed timers run from
   the host's `busySince`, so they are right on the first frame back and
   after a kill. The tab, each tab's stack, the thread's segment, the
-  new-thread and Start sheets (`SheetMemory`) survive a cold launch
+  Start sheet (`SheetMemory`) and every draft survive a cold launch
   (`NavigationMemory`; the clients exist before the first frame, so the
   restored thread paints from the cache at once). The transcript keeps no
   scroll memory: a thread opens at its newest row, from Home, from a list or
@@ -5999,6 +6172,14 @@ keyboard action. Every animated change has a static cue as well.
   the thread's state. The list anchors its bottom edge on size changes.
   Budget: no frame over 8 ms at 120 Hz on the 2,000-row chat while a turn
   streams.
+- **The replies proof** (`TC_PROOF_SET=replies`) leaves the app while a
+  reply streams and comes back after 5 s and after a minute with the link
+  dropped or the host gone, at the bottom and up reading; it also changes the
+  text size, puts the keyboard up and, on a Duo, folds and turns it. The app
+  notes what the list draws twenty times a second (`TC_TEST_DRAWN_ROWS`,
+  `Thread/DrawnRows.swift`), and scripts/lib/drawn_rows_check.py fails on a
+  row over the next, content past its cell, a cell left behind, a reply that
+  stands twice or a reader whose row moved.
 - **The transcript proof** (`TC_PROOF_SET=transcript`, `stream` and
   `scroll` in scripts/ios-sim-proof.sh, run through
   `bun scripts/ios-sim-proof-local.ts`). `transcript` plays the no-jerk
@@ -7286,8 +7467,8 @@ inside it stays clear of it.
   More menu, then Edit or Done.
 - **Sections** (`PanelSections.sections`), in the desktop's order, each only
   when it has something: **Agents** (the Agents screen's own list,
-  needs-you first), **Results** (a Work thread with results: what the
-  Results sheet draws), **Changes** (the files this thread edited, from rows
+  needs-you first), **Results** (any thread that sent or made something that
+  lasts: what the Results sheet draws), **Changes** (the files this thread edited, from rows
   the transcript already holds; never on a Work thread, which is a job and
   not a checkout, and never where a board lists them), **Notes** (what the
   Notes sheet draws, with its edit). Notes is listed whenever the column is

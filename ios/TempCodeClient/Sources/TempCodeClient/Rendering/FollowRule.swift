@@ -3,9 +3,8 @@ import Foundation
 /// What the transcript does to its scroll offset on its own, the desktop's
 /// follow rule: it follows the newest row only while the reader is at the
 /// bottom, and it never writes the offset while they are up reading, however
-/// the rows change. The one write a scrolled-up reader gets is the snap
-/// back to the bottom as the app leaves the screen (`TranscriptLanding`),
-/// and the one they ask for, the jump pill.
+/// the rows change or the app comes and goes. The one write a scrolled-up
+/// reader gets is the one they ask for, the jump pill.
 public enum FollowRule {
     public enum Event: Hashable, Sendable {
         /// The rows first appeared for a thread opening.
@@ -14,8 +13,6 @@ public enum FollowRule {
         case rowsChanged
         /// The reader tapped Jump to latest.
         case jump
-        /// The app is going to the background.
-        case enteringBackground
         /// A person's tap resized a row in place (a tool group opening or
         /// folding): at the bottom the list follows on the row's own spring,
         /// up reading it is left alone, so only the rows under it move.
@@ -84,8 +81,6 @@ public enum FollowRule {
             return atBottom && !landing && !reflowHeld && !readerMoving ? .glide : .none
         case .jump:
             return .glide
-        case .enteringBackground:
-            return TranscriptLanding.snapsToBottom(enteringBackground: true, atBottom: atBottom) ? .snap : .none
         }
     }
 }

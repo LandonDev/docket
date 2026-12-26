@@ -70,6 +70,9 @@ public final class WorkHost: CaptureHost {
     public private(set) var prepRev: [String: Int] = [:]
     public private(set) var clashesRev = 0
     public private(set) var reviewRev = 0
+    /// The links between jobs and repos as this host holds them, its own rows and its copies of other hosts'
+    /// (`WorkspaceIdentity`). Kept across launches, so the first paint lists a job's repos inside it.
+    public private(set) var links: [WorkspaceLink] = []
     public private(set) var msformsRev: [String: Int] = [:]
     /// M5b: the job's plays read again on the `work.routines.plays` push, per workspace.
     public private(set) var playsRev: [String: Int] = [:]
@@ -131,6 +134,7 @@ public final class WorkHost: CaptureHost {
         self.defaults = defaults
         // The cached paint has the Work band: the switch as last read, until this open's answer.
         if let known = defaults.object(forKey: "work.on.\(environment.id)") as? Bool { settings = WorkSettings(enabled: known) }
+        if let kept = defaults.data(forKey: "work.links.\(environment.id)") { links = (try? JSONDecoder().decode([WorkspaceLink].self, from: kept)) ?? [] }
         // What became of a press after its site stopped waiting (an answer after fifteen seconds, a read-back) reaches
         // the screen that holds it: a reply's desk by its attempt key, a Create link's sheet by its item.
         presses.listen(.chatReply) { press, state in
@@ -217,7 +221,8 @@ public final class WorkHost: CaptureHost {
         async let status: Void = refreshLifeos()
         async let ledger: Void = digest.reconnected()
         async let running: Void = refreshShows()
-        _ = await (outbox, status, ledger, running)
+        async let joined: Void = refreshLinks()
+        _ = await (outbox, status, ledger, running, joined)
         await checkPresses()
     }
 
@@ -317,6 +322,18 @@ public final class WorkHost: CaptureHost {
     }
 
     /// The host's whole list of running shows (of one deck when `itemId` is named): it replaces what was held.
+    /// The links read again; a host that does not answer keeps the ones it had.
+    func refreshLinks() async {
+        guard may(.linksList), let answer = try? await socket.request(Methods.WorkLinksList.self, .init()) else { return }
+        take(answer.links)
+    }
+
+    private func take(_ next: [WorkspaceLink]) {
+        guard !keyRevoked, isOn, next != links else { return }
+        links = next
+        defaults.set(try? JSONEncoder().encode(next), forKey: "work.links.\(environment.id)")
+    }
+
     func takeShows(_ live: [ShowLive], itemId: String?) {
         var next = shows.filter { itemId != nil && $0.value.itemId != itemId }
         for show in live where !show.ended { next[show.showId] = show }
@@ -362,7 +379,7 @@ public final class WorkHost: CaptureHost {
             if !isOn {
                 wentOff()
             } else if !was {
-                Task { await self.refreshOutbox(); await self.refreshLifeos() }
+                Task { await self.refreshOutbox(); await self.refreshLifeos(); await self.refreshLinks() }
                 // A day he saw while Work was off here is said now.
                 Task { await self.digest.reconnected() }
             }
@@ -401,6 +418,8 @@ public final class WorkHost: CaptureHost {
             prepRev[value.workspaceId, default: 0] += 1
         case .workClashes:
             clashesRev += 1
+        case .workLinks(let value):
+            take(value.links)
         case .workReview:
             reviewRev += 1
         case .workMsforms(let value):
@@ -495,6 +514,8 @@ public final class WorkHost: CaptureHost {
         listError = nil
         requestsError = nil
         lifeos = nil
+        if !links.isEmpty { links = [] }
+        defaults.removeObject(forKey: "work.links.\(environment.id)")
         digest.clear()
     }
 
@@ -831,11 +852,6 @@ public final class WorkHost: CaptureHost {
     /// A Work workspace: the host makes its own folder; `sector` links it to LifeOS.
     public func createWorkspace(name: String, sector: String?) async throws -> WorkspaceMeta {
         try await socket.request(Methods.WorkspaceCreate.self, .init(name: name, kind: .work, sector: sector.map { .set($0) }))
-    }
-
-    /// A Work Chat: a Work thread in no workspace, started with its first message.
-    public func newWorkChat(firstMessage: String) async throws -> SessionMeta {
-        try await socket.request(Methods.SessionCreate.self, .init(workspaceId: .clear, threadType: .set(.chat), firstMessage: firstMessage, scope: .work))
     }
 
     // MARK: - capture (docs/agents/work-capture.md "The phone")

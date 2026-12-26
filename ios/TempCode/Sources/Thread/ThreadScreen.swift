@@ -70,6 +70,8 @@ struct ThreadScreen: View {
     /// The segments the pager was last laid out for: a new list lands on its segment with nothing moving.
     @State private var pagedSegments: [ThreadSegment] = []
     @State private var showAgents = false
+    /// The sheet of the thread's things is up (ThreadThingsSheet.swift), on a phone and the Duo.
+    @State private var showThings = false
     /// The title is a field in the header while this is on.
     @State private var renaming = false
     @State private var draftTitle = ""
@@ -161,8 +163,8 @@ struct ThreadScreen: View {
         // (the header, the menu, a hero page, the dock) reads it itself, in a view of its own.
         let session = model.session
         let kind = session.kind
-        // A Work thread's open items (milestone 47): with one, the item is the hero beside Chat.
-        let items = session.work ? client.work.canvas.items(sessionId) : []
+        // The thread's open items, whichever repo or job it runs in: with one, the item is the hero beside Chat.
+        let items = client.work.canvas.items(sessionId)
         let segments = DeskDevice.pad ? ThreadSegment.segments(for: kind, hasItems: !items.isEmpty, frame: frame) : ThreadSegment.segments(for: kind, hasItems: !items.isEmpty)
         // A kind with a hero outside the desk keeps the pager's tree in it too (an orchestration's log alone in the
         // desk): its keyed log page is the same view across the 1,000 pt crossing, whichever pages stand around it.
@@ -273,6 +275,9 @@ struct ThreadScreen: View {
         }
         // The iPad's Notes sheet, owned by this screen (NotesSheet.swift `threadNotesSheet`); nothing on a phone or the Duo.
         .threadNotesSheet(client: client, sessionId: sessionId, editor: $notesEditor, keeper: notesKeeper)
+        .sheet(isPresented: $showThings) {
+            ThreadThingsSheet(client: client, sessionId: sessionId, segments: segments, page: TestHooks.thingsPage) { showAgents = true }
+        }
         .sheet(isPresented: $starting) {
             WithSession(client: client, sessionId: sessionId) { plan in
                 if let plan {
@@ -305,14 +310,16 @@ struct ThreadScreen: View {
             starting = true
         }
         .environment(\.markdownScope, MarkdownScope(environmentId: client.environment.id, sessionId: sessionId))
+        .opensLinks(client: client, sessionId: sessionId)
         // A prototype's looks: read as its screen shows, so the frame opens on Looks once it has one.
         .task(id: kind == .prototype && client.status.transport == .open) {
             guard kind == .prototype, client.status.transport == .open else { return }
             await client.loadLooks(sessionId)
         }
-        // A Work thread's items, then each open the host announces shows its item.
-        .task(id: session.work) {
-            guard session.work else { return }
+        // The thread's items, then each open the host announces shows its item. Any thread on a computer with Work on is
+        // asked: one in a job's repo has that job's tools and opens items as any other does.
+        .task(id: session.exists && client.work.isOn) {
+            guard session.exists, client.work.isOn else { return }
             await client.work.canvas.load(sessionId)
             // A document or sheet among them: its web view is made ready before he opens it (HostedItemView.swift).
             if client.work.canvas.items(sessionId).contains(where: { if case .hosted = ItemBody.of($0) { true } else { false } }) { HostedWebPool.shared.warm() }
@@ -336,6 +343,7 @@ struct ThreadScreen: View {
         .navigationDestination(for: ReportRoute.self) { route in
             ReportScreen(route: route)
                 .environment(\.markdownScope, MarkdownScope(environmentId: client.environment.id, sessionId: route.sessionId))
+                .opensLinks(client: client, sessionId: route.sessionId)
                 .sidebarButtonPage()
         }
         .navigationDestination(for: ThreadScreenRoute.self) { route in
@@ -510,25 +518,26 @@ struct ThreadScreen: View {
         }
     }
 
-    /// The trailing group, left to right: slot (c) Notes (thread 18), the
-    /// agents button, the menu last. A planning root's Start and Build live
+    /// The trailing group: the project's plan chip in its shell, the thread's things (`ThingsButton`; on an iPad
+    /// outside the desk the agents button and Notes), the menu last. A planning root's Start and Build live
     /// in the plan page's header row (PlanFlow.swift), not here.
     @ViewBuilder
     private func trailing(session: SessionFacts, segments: [ThreadSegment]) -> some View {
         // In the desk the panel's head holds Agents and Notes (`PanelBar`): their bar buttons go.
-        let notes = PanelBar.showsNotes(frame: frame, root: session.root)
+        // On a phone and the Duo both, and all else the thread has, are behind one button (`ThingsButton`).
+        let notes = DeskDevice.pad && PanelBar.showsNotes(frame: frame, root: session.root)
         if shellTitle != nil {
             // In the shell: the plan chip, the agents button (the agents cue's place), Notes, the menu.
             if let project = session.projectId.flatMap({ id in client.projects.first { $0.id == id } }) {
                 ProjectPlanChip(client: client, project: project)
                     .environment(\.inBar, true)
             }
-            agentsSlot(segments)
+            if DeskDevice.pad { agentsSlot(segments) } else { ThingsButton(client: client, sessionId: sessionId, segments: segments) { showThings = true } }
             if notes { NotesButton(client: client, sessionId: sessionId, open: notesKeeper == nil ? nil : { openNotes() }) }
         } else {
             // iOS 18: a root thread's notes (NotesSheet.swift), before the agents button.
             if notes { NotesButton(client: client, sessionId: sessionId, open: notesKeeper == nil ? nil : { openNotes() }) }
-            agentsSlot(segments)
+            if DeskDevice.pad { agentsSlot(segments) } else { ThingsButton(client: client, sessionId: sessionId, segments: segments) { showThings = true } }
         }
         // The menu draws the whole meta (the pin, the archive, the type): it is handed it by a view that reads it.
         WithSession(client: client, sessionId: sessionId) { live in
@@ -888,7 +897,7 @@ struct ThreadScreen: View {
                     .frame(width: columns.hero + columns.gap, height: 1)
                     .allowsHitTesting(false)
             }
-            DockHost(client: client, sessionId: id, focused: $composerFocused, regularWidth: regularWidth, seed: draftSeed)
+            DockHost(client: client, sessionId: id, focused: $composerFocused, regularWidth: regularWidth, seed: draftSeed) { pushed = $0 }
                 // Frame's: on an iPad the dock's ground and fade reach the chat column's sides; only its content is capped.
                 .padOnly { $0.environment(\.bottomFadeReach, max(0, ((mode == .twoPane || paneShown ? columns.chat : width) - dockCap(width: width, mode: mode, columns: columns, paneShown: paneShown)) / 2)) }
                 .frame(maxWidth: DeskDevice.pad ? dockCap(width: width, mode: mode, columns: columns, paneShown: paneShown) : mode == .single ? ReadingMeasure.columnFrame(width: width) : .infinity)
@@ -1505,11 +1514,15 @@ private struct DockHost: View {
     @Binding var focused: Bool
     let regularWidth: Bool
     let seed: String?
+    /// Opens an agent of the thread that waits on him.
+    let open: (ThreadScreenRoute) -> Void
 
     var body: some View {
         let session = client.session(sessionId)
         let work = client.serverWork(of: sessionId)
         VStack(spacing: 0) {
+            ThreadNeedLine(client: client, sessionId: sessionId, open: open)
+            WaitingLine(client: client, sessionId: sessionId)
             if !work.threads.isEmpty || session?.serverAsks == true {
                 ThreadServers(client: client, sessionId: sessionId, work: work, asks: session?.serverAsks == true)
             }

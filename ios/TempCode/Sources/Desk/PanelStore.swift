@@ -230,7 +230,7 @@ struct PanelWatch: View {
         let session = client.session(rootId)
         let kind = ThreadKind(session)
         let work = session?.scope == .work
-        let segments = ThreadSegment.segments(for: kind, hasItems: work && !client.work.canvas.items(rootId).isEmpty, frame: .desk)
+        let segments = ThreadSegment.segments(for: kind, hasItems: !client.work.canvas.items(rootId).isEmpty, frame: .desk)
         // Every host's own children of the root, as the list gathers them: a Mac agent of a box thread counts.
         let agents = PanelFleetRead.agents(of: rootId, client: client, registry: app.registry)
         // A master's notes that only repeat the status its board's head shows are no reason to open the column.
@@ -238,7 +238,7 @@ struct PanelWatch: View {
         let facts = PanelFacts(
             root: session?.parentId == nil,
             agents: SegmentRules.showsAgents(children: agents, segments: segments) ? agents : 0,
-            results: work ? results : 0,
+            results: results,
             work: work,
             changedFiles: changed,
             boardListsChanges: kind == .implementation,
@@ -295,8 +295,8 @@ struct PanelWatch: View {
             // read the section itself shows: one read a stamp (the revision and the link's generation), never a second
             // request. A read made before the host's link came up stands for nothing after it: the new generation
             // reads again even if that first read is still out and fails (`ReadRevision`, Work piece).
-            .task(id: work ? ReadRevision.Stamp(rev: client.work.resultsRev, link: client.work.linkUps) : nil) {
-                guard work else { return }
+            .task(id: client.work.isOn ? ReadRevision.Stamp(rev: client.work.resultsRev, link: client.work.linkUps) : nil) {
+                guard client.work.isOn else { return }
                 let model = ResultsModel.shared(client, sessionId: rootId)
                 await model.read(model.stamp)
                 results = model.count ?? 0

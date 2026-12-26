@@ -308,7 +308,9 @@ card"). How it reads:
 
 ## Not yet
 
-- The phone has no plan card.
+- The phone reads the plan and presses nothing on it (docs/IOS-DESIGN.md "Master: the batch is the hero";
+  `Rendering/RunPlanPage.swift` is planModel.ts and planWords.ts, `Client/MasterPages.swift` asks `runPlan.get` and hears
+  `run-plan` and `run-plan-live`). It names no model and no computer, and shows no outlook.
 - A far thread recorded before `recordedAt` was kept has no start time here, so it stands outside the rounds.
 - The outlook does not yet chain a round to the round before for its times; it reads `after` alone.
 - `end` is stored and shown, not acted on.

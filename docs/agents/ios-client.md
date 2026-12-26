@@ -155,10 +155,9 @@
   `EnvironmentClient` is what SwiftUI observes; it reconciles its session
   list with `session.changes` from the cursor the cache kept and lists
   whole on `reset`, with no cursor or on an older host (the return flow:
-  docs/IOS-DESIGN.md "Background"). A thread's transcript always opens and
-  returns at its bottom: no scroll memory, a snap with no motion when the app
-  goes to the background, and a cold launch's restored thread at the bottom
-  too (`TranscriptLanding` in the client package, `LaunchRestore` in
+  docs/IOS-DESIGN.md "Background"). A thread's transcript always opens at its
+  bottom, a cold launch's restored thread too, and the app coming back finds
+  the reader where they were (`TranscriptLanding` in the client package, `LaunchRestore` in
   Shell/Navigation.swift); only a route that names a row (a search hit, a
   notification) lands on it. Its README has the state
   table and the L3/L4 extension points. `ios/TempCode` is the read-only
@@ -187,12 +186,19 @@
   empty body and Shell/DraftComposer.swift: the A10 box as `ComposerBox`,
   the A11 row with the draft's own mode, and the draft row with the type,
   "Name this thread" (80 characters, `ProjectDraft.title`, sent as
-  `session.create { title }`), Master for a chat (operate) and the host of a
-  linked project with New copy through `project.ensureLinked`; the client's
+  `session.create { title }`) and Master for a chat (operate); over the box
+  Shell/DraftWhere.swift, where it files and the computer it runs on
+  (`DraftPlaces`, `DraftSeat`, `DraftDestination` in Client/DraftPlaces.swift,
+  pure; the calls in Client/DraftHost.swift). A repo's draft in a job sends
+  `scope: work` with `fromJob`, which asks approve of the key; a pick in the
+  same shell sets `ProjectDraft.filed`, one in another moves the draft to
+  that shell's key (`ProjectDrafts.move`). `NewThreadPresenter.start(tab:place:)`
+  starts one from a page's heading; the client's
   `ProjectDraftStore`, one draft per link key or `loose:<workspace>`, 64
   keys for 30 days in UserDefaults `project.drafts.v1` written after 500 ms
   of quiet (`flush` when the draft leaves the screen or the app the
-  foreground), photos in memory; the first send waits for the host's
+  foreground), photos in memory, Chats and Work Chats one each under their own
+  keys, sent with `workspaceId: null` to the computer `ChatSeat` answers; the first send waits for the host's
   catalog (`DraftSend.canSend`; a host switch reloads it, `CatalogLoad`) and
   is `session.create { firstMessage }`, or create, upload, send and
   `session.archive` on a failed send, `sendDraft`, carrying the model and
@@ -208,12 +214,13 @@
   lands); the box empties at the click (`ProjectDraftStore.take`: what was
   sent rides the chip, what is typed meanwhile is the next draft) and only a
   failed create gives the sent text, name and photos back (`restore`); it
-  opens the thread in the shell; every New thread focuses the draft,
-  `NewThreadPresenter.compose`); `key` is the strip scope's
+  opens the thread in the shell; every New thread focuses the draft through
+  one call, `NewThreadPresenter.start(in:type:)`, a scope's key in); `key` is the strip scope's
   key (a project's `ProjectPairs.key`, `loose:…` for a workspace's loose
   chats), `thread` the chip id `<env>:<sid>`. `ShellPaths.place` puts every
   root of a project or of a workspace's loose chats in its shell, a
-  subagent pushed over its root's, a chat outside every workspace bare;
+  subagent pushed over its root's, a chat outside every workspace in Chats'
+  (Work Chats') own, `chats` and `work-chats`;
   `ShellPaths.land` (a card's tap, `ShellNavigator.openProject`) picks
   `ProjectLanding`'s active thread, else the last one on screen there
   (`ShellLandingStore`, `shell.landing.v1`, per scope key), else the draft,
@@ -223,8 +230,7 @@
   `masters`/`batchHome`), pure over `HomeHostInput` values (ProjectCardTests
   holds the card); the app's `HomeRows` adapts the clients,
   Shell/ShellRows.swift holds the shared rows and `NewThreadPresenter` (New
-  thread focuses the project's draft; the new-thread sheet, kept for a
-  prefilled brief, presents from the root), and `HomeSlots`
+  thread focuses the place's draft), and `HomeSlots`
   (Shell/HomeSlots.swift) is where sibling features plug in (host notes,
   host and project menus, project settings, the plan chip and the menu's
   Project Plan row, the host's trailing mark). On the iPhone Duo (plan 1) Home and Search are each one
@@ -260,10 +266,21 @@
   `ThreadPhase`, `SegmentRules`, `ThreadHeaderLine`, `ThreadMenuItem`: pure,
   tested in ThreadFrameTests). In a project's shell (`shellTitle:` from
   `ProjectShell`) the bar's title is the project's name and the subtitle
-  goes (`ThreadHeaderLine.subtitle(inShell:)`), the account chip becomes the
+  goes (`ThreadHeaderLine.subtitle(inShell:)`), the account chip stands
+  alone under the name and is the
   menu's "Account…" (the same AccountMenu sheet), and the trailing group is
-  the plan chip, the agents button, Notes and the menu; a subagent's screen
-  and a bare chat keep the thread's own header. The screen's pose on the iPhone Duo (the pager or two
+  the plan chip, the one button for the thread's things and the menu; a subagent's screen
+  and a bare chat keep the thread's own header. The thread's things are
+  `Thread/ThreadThingsSheet.swift` (phone and Duo; the iPad has its panel): what runs with
+  a Stop, then agents, changes with Undo and Keep, the review, results, notes and
+  resources, over the client's `Client/ThreadThingsClient.swift` (`running.get`,
+  `running.stop`, `reviews.view`, `checkpoint.*`, `session.compact`; each answers nil
+  from a host before it) and the pure `ThreadThings`, `RunningWords` and
+  `ReviewStory` (ThreadThingsTests; the last two port src/shared/runningWords.ts and
+  reviewWords.ts, so a change there is made here). `ThreadNeedLine` says what the
+  thread's agents wait for over the composer, `ThreadBoxes` keeps each thread's
+  unsent box (`ThreadDrafts` on disk). `TC_TEST_SHEET=things|changes|review|results|notes`
+  opens the sheet or its page. The screen's pose on the iPhone Duo (the pager or two
   panes by its own size class and width, the columns from the fold's
   division band, the 768 pt measure, the transcript's reflow) is
   `Rendering/ThreadPose.swift` (`ThreadPose`, `TwoPaneColumns`: the chat
@@ -316,8 +333,8 @@
   (`CompactionItem.stoppedTs`) and draws no row for `background-tasks`; `threads[id].fold`
   stays current incrementally. The transcript's two seams for sibling
   threads: `StreamingAssistantRow` (`Thread/StreamingRow.swift`, the
-  streaming reveal) and `MediaImage.hostOf(_:)` (the host of an `fs.media`
-  URL). The implementation board is
+  streaming reveal) and `MediaImage` (a picture by its path, read as
+  "Files anywhere" says). The implementation board is
   `Thread/ImplementationBoardView.swift` with `BoardStyles.swift` and
   `BoardOutcomes.swift` (gate and review rows from `RoundData.outcomes`,
   the words from `BoardSections.swift`'s `GateLine` and `ReviewLine`);
@@ -326,8 +343,8 @@
   (`Thread/HtmlRenderView.swift`: `HtmlRenderRow`, a touchless WKWebView
   sized by the client package's `Rendering/HtmlRender.swift`
   `frameHeight`, themed from the phone's colours; a tap pushes
-  `HtmlRenderScreen` with Share and links in Safari), fetched from the
-  host's `/asset/page/…` with the key (`HtmlPages`); the test server seeds
+  `HtmlRenderScreen` with Share and links in Safari), read by
+  `EnvironmentClient.page` ("Files anywhere") and kept by `HtmlPages`; the test server seeds
   one in "Why is the build slow?" and `TC_PROOF_SET=page` shoots it.
   The diff screen's model and parsers are the client package's
   `Rendering/DiffDocument.swift` (`DiffDocument.from(edits:)`,
@@ -577,7 +594,7 @@
 - Steering (L5): `ios/TempCode/Sources/Thread/Composer.swift` (the
   desktop's composer box on every segment, drawn as one Liquid Glass shape
   at radius 12 floating over the transcript on
-  the transcript's column edges: `+` at the left (28 pt, 44 pt hit; Add photos and Add audio as a menu;
+  the transcript's column edges: `+` at the left (28 pt, 44 pt hit; Add photos, Take photo and Add files as a menu;
   it and the button grow with the type up to 44 pt, `ComposerHeight.control`), the
   field in the prose type, the one button at the right, a 28 pt circle on
   prominent glass; 46 pt empty, 22 pt more a line up to six lines (160 pt),
@@ -620,8 +637,8 @@
   hierarchy")
   with `ComposerStyles.swift` (the catalog choice, the menus, the chip, the
   card button) and `ComposerAttachments.swift` (`ComposerUpload`: photos from the system
-  picker and sounds from Files (wav, mp3, m4a, webm, ogg, sent as a file
-  with its audio mime, which the host stamps `audio`; the chip a waveform
+  picker, a photo just taken, and any file from Files (a sound goes with
+  its audio mime, which the host stamps `audio`; the chip a waveform
   over the file's name, the sent row's glyph a waveform), four per turn, uploaded through `attachment.begin/chunk/commit`
   as they are picked, a chip with a bar each); `WorkingStrip.swift` (the
   slot above the box, the desktop's `composerSlotOf` as the client
@@ -860,9 +877,8 @@
   threadTypes.ts: `startable`, the draft's `first` and `others`, `Pick`, a
   type with its pin, `addTypes(work:)`), read by the draft row's one type
   menu (Shell/DraftComposer.swift: Chat, Master, Prototype, then the
-  others; Master is a chat born pinned, `ProjectDraft.master`), the New
-  thread sheet and the add sheet (Shell/ThreadSheets.swift
-  `ThreadTypeRow(pick:)`, Thread/Master/AddThreadSheet.swift). No picker
+  others; Master is a chat born pinned, `ProjectDraft.master`) and the add
+  sheet (Shell/ThreadSheets.swift `ThreadTypeRow(type:)`, Thread/Master/AddThreadSheet.swift). No picker
   offers Orchestration: the plan's Start builds an implementation thread,
   and a milestone's second start is `ThreadDraft.MilestoneKind.build`
   ("Build milestone N", `ProjectPlan.buildBrief`, no `planPath`). An old
@@ -915,7 +931,7 @@
   kept by the fold) turns a card his message answered into one line
   (`answeredByMessage`). The phone's composer has no Ask switch and sends
   no `ask`.
-  DEBUG hooks: `TC_TEST_OPEN=select`, `TC_TEST_SHEET=new-thread`,
+  DEBUG hooks: `TC_TEST_OPEN=select`,
   `TC_TEST_ACTION=draft-type:<chat|master|prototype|planning|…>`. The test
   server seeds a second master, `ios-orders` "Run the billing batch" (two
   threads in a review, two stopped on Fable with Opus free, one on a Sol
@@ -944,7 +960,9 @@
   master), plus `loading` (bones while no row is known and a host in
   reach, or on its first connection, has not answered). Ages are the
   board's `MasterBoard.ageWords`; a host whose link is down says its one state's sentence ("The box is offline").
-  `eta` is carried and not drawn. The feed: `Client/Masters.swift`.
+  `working` counts by `threadAtWork` and `masterRunning`, `cleared` is his
+  Clear, read from each thread's own computer (`ClientRegistry.cleared`),
+  and `eta` is drawn. The feed: `Client/Masters.swift`.
   Each `EnvironmentClient` keeps `masters` (`MastersHeard`: the briefs as
   last heard, `answered`, the seen failures) for the app's run, a host
   out of reach too; it asks `batch.masters` when its socket opens (off
@@ -980,6 +998,21 @@
   last heard after `/second/stop`. `TC_TEST_ACTION=masters-bones` and
   `masters-empty` hold the bones and the empty page for their shots.
   A prototype's row is below ("A prototype's looks").
+- **A master's page beside the desktop's** (batch r23; the look
+  docs/IOS-DESIGN.md "Master: the batch is the hero"). The host is
+  unchanged: `runPlan.get`, `sister.get`, `session.clearNeed` and the
+  `run-plan` pushes joined `SUBSET` with lean shapes of the phone's own
+  (`RunPlanPhoneSchema`, `SisterPhoneSchema`, src/shared/wireSchemas.ts); a
+  host that refuses one shows no row for it. Client:
+  `Client/MasterPages.swift` (`pages(of:)`, one a master, read while the
+  board or the page shows), `Rendering/RunPlanPage.swift`,
+  `SisterAnswer.swift`, `MasterLiveLine.swift`, `NeedCleared.swift`. App:
+  `Thread/Master/MasterPages.swift` (`BatchRows.read` is the one read of a
+  batch's rows, the board's and the plan's). Tests: MasterParityTests,
+  BatchClientTests, and BoardSpeedTests, which hold a board of 200 threads
+  on a host of 2,000 to one changed row a push. Proof: the `board` set
+  seeds a plan, a sister and a batch of 200 (`TC_TEST_PLAN_SEEDS=1`);
+  `TC_TEST_OPEN=run-plan` and `sister` open the pages.
 - **A prototype's looks** (lane P1; docs/IOS-DESIGN.md "Prototype: the
   looks are the hero"; the desktop's account docs/agents/prototype-threads.md).
   Wire: the `looks` push is in `RemotePushSchema` (`LooksPushSchema`,
@@ -1528,8 +1561,9 @@ threads (a run by hand on the box).
   menu; `OutboxModel.heldOf` reads the host's "Held as item N: …" answer
   off a tool row (Thread/ActionGroup.swift hangs `HeldInline` under it);
   `WorkHost.results(sessionId:)` and `resultsRev` (the `work.outbox.result`
-  push) feed a thread's Results sheet; `createWorkspace` and `newWorkChat`
-  back the band's + and Work Chats' compose. `workspace.create` relays on
+  push) feed a thread's Results sheet; `createWorkspace`
+  backs the band's +. Work Chats' New Thread is the draft every list has
+  (`ThreadDraft.outside`). `workspace.create` relays on
   the link.
 - **House rules and guest links** (milestones 39 and 31's wire): the
   `work.rules` and `work.guests` pushes are in `RemotePushSchema`;
@@ -1637,8 +1671,13 @@ threads (a run by hand on the box).
   the places read per job, each on its own host's token, with no All Jobs; with no host
   that can sign, one line says why. `WorkLifeHost.every(client)` is the one every-job host
   per signing host: one `LifeClient`, a `LifeStore` and `LifeScene` kept per filter pick
-  (`narrow(to:)`), the store it leaves paused (`setAuthenticated(false)`); Start Thread on
-  an item starts in its sector's job on that host (`startIn`). The filter is
+  (`narrow(to:)`), the store it leaves paused (`setAuthenticated(false)`); Start Thread, Ask and Nudge on an item go to
+  the computer that holds its sector's job (`LifeReach.seats`: the signing host first, then an open one; a sector
+  LifeOS does not name is the signer's alone, since another host's same key is another job), by that computer's
+  own client (`WorkLifeHost.seat`). The sheet lists the item's threads from LifeOS's `workLinks:byEntity`
+  (`ItemThreads.rows`: a deleted thread, and one on a computer not paired here, is left out). `.lifeSheets(host)` puts
+  the kit's sheet, New Thread and the thread it opens on any screen that has a `WorkLifeHost`; with two up, the
+  last one shows them (`WorkLifeHost.presents`). The filter is
   `WorkPlaceScreen`'s `JobFilter` (`all: false` per job). A job's own page shows its sector
   alone (`LifeReach.sectors(ofJob:)`); a workspace with no sector shows no sector's rows.
   Baseline w22, w27 and w29 saw other sectors' rows because the fixture store showed every
@@ -1784,7 +1823,7 @@ threads (a run by hand on the box).
   LifeKit on the place's session (`PeopleReads`, held while on screen), joined with
   `work.guests.list` and `work.msforms.byPerson` (`WorkHost.formsAnswered`). Write presents
   LifeKitUI's composer (`LifeSheet.compose(.new(to:))`, its send held as every send); New Thread
-  is `WorkLifeHost.startThread(about:in:)` with the person chip. The meeting's page reads
+  is `WorkLifeHost.startThread(about:sector:)` with the person chip. The meeting's page reads
   `work.prep.page` (a phone view, `PrepPagePhone`) on the job's host and again on its
   `work.prep` push; Prepare and Follow Up start their threads (`work.prep.brief`, `followUp`,
   operate); his notes go through `PrepNotesDesk` (500 ms of quiet, at once on leaving, `base`
@@ -1806,7 +1845,7 @@ threads (a run by hand on the box).
   `MailWaitingScreen` in the place (`WorkLifeHost.waitingOn`, kept through a fold): Nudge is `work.mail.nudge` and
   opens the thread that drafts it (`nudgesWaits` is KeyMay's `.mailNudge`); Dismiss and its Undo are LifeOS's
   `mailWaits:dismiss` and `putBack`, which `LifeWriteFence` passes. Ask in an open mail
-  (`asks(about:)`: `.mailChatAdopt`, the sector not in `MailRules.withheld`, a job of it on the host) opens the
+  (`asks(about:)`: `.mailChatAdopt`, the sector not in `MailRules.withheld`, a job of it on some computer: `MailRules.asks`) opens the
   chat `work.mail.chat.find` names, else `StartThreadSheet` as Ask, whose Send makes a mail chat with
   `session.create {mailAdopt}`; it opens in the detail, since a LifeOS mail thread is no canvas item the chat could
   sit beside. A mail he timed in Mail (the Outbox lists it on its way with `scheduledFor`,
@@ -2193,6 +2232,47 @@ threads (a run by hand on the box).
   2026-11-23) and the Files steps ran on the simulator in both themes
   (docs/agents/work-files.md "Unproven").
 
+## Files anywhere (2026-12-26)
+
+A thread's pages, pictures, clips, PDFs and files open whichever computer the thread runs on.
+
+- **One rule.** Every read goes over that computer's own `EnvironmentClient`. For a computer behind the box that is its
+  relayed lane. The box's `/asset/…` address serves the box's own files and pages alone: asking it for another
+  computer's was why far pages and pictures never drew. `HostFiles.swift` (client package Client/) holds the reads:
+  `filePart` (`attachment.readRange`, else `fs.media` with `media.read` for a picture outside that fence), `file` (512 KB
+  parts, three at once, so a streaming reply on the same socket is not held), `page` (`/asset/page` on the paired
+  computer, `page.read` on a lane), `livePage` and `livePageFile` (`fs.page`, `fs.pagePart`), `folder` (`fs.list` in a
+  project, else `fs.projectFiles` read one level deep).
+- **Which Docket answers.** `attachment.readRange`, `fs.media`, `fs.page` and `resources.made.*` cross a lane from
+  1.0.572; `page.read` from 1.0.574 at both ends. An older one refuses, and `HostFileProblem.needsNewest` says "GamingPC
+  needs the newest Docket to show this". `HostFileProblem` is the one place a failed read becomes words: away (asleep,
+  offline, trying, locked), older, missing, outside the fence, a folder, too large. A view that failed with
+  `waitsForLink` reads again when a computer comes back, with no tap.
+- **A tap on a link.** `LinkTarget` (Rendering/LinkTarget.swift) reads an address as the desktop does (`parseLinkHref`,
+  `threadMentions`): web, mail or phone, a thread, a file with its line, or nothing. `AttributedString.linkFiles`
+  makes a link of inline code only when it can hardly be anything but a file (`src/app.ts:12` yes, `console.log` and
+  `origin/master` no). `View.opensLinks(client:sessionId:)` sets what each opens for a whole screen, so a reply, a plan
+  and a note need no code of their own; a file's own words use `opensLinks(client:cwd:)`.
+- **The viewer** (ios/TempCode/Sources/HostFiles/). `AppCover` presents over whatever is in front (a sheet over a sheet),
+  since a link sits on any of them. `HostFileScreen` asks the thread's own computer, then the computer the address
+  names, then the others that are up (`HostPath.askOrder`); when the thread's own is away the search stops there, since
+  the same path elsewhere is another file. Then by `FileKind`: Quick Look for pictures, PDFs, Office files and sound; a
+  clip through `RecordingLoader` by range; `CodeReader` for text up to 2 MB, at its line; `MarkdownPage` for `.md`;
+  `LivePageView` for HTML; a folder's rows. A name that does not say is read by its first bytes.
+- **The live page's fence.** The web view holds no key and no store. Its own scheme (`docket-page:`) asks `fs.pagePart`
+  with the page's token, and the host judges every address. Where the host's answer says `web: false` a content rule
+  list refuses every other address before the first byte loads.
+- **Resources** (`Client/MadeResources.swift`, `HostFiles/MadeThings.swift`). `MadeAsk.thread` asks a thread's project
+  (else workspace) and keeps the rows of the thread and its subagents; a master is asked as `{master}` on its computer and
+  every computer holding a thread of its batch; `MadeAsk.job` asks each copy of the job. `MadeList` merges newest first
+  down to the newest edge a list with a page left has read. `MadeOpener` opens a row by what its computer answers.
+  Boards are not drawn on the phone and say so.
+- **Files from the phone.** `ComposerUpload` takes a photo, a shot (`CameraPicker`) or any file, in parts of 512 KB at most
+  (`Client/Attachments.swift`), its digest worked out off the main actor.
+- **The proof.** `TC_PROOF_SET=files-anywhere` on `bun scripts/ios-sim-proof-local.ts`: the seeds are
+  scripts/lib/ios-files-seeds.ts (one file of every kind), the taps `UITests/FilesAnywhereTests.swift`.
+  `TC_COMPUTER="Studio Mac"` opens a shot's route on that computer, `TC_LINK=<address>` follows a link.
+
 ## Files and the editors on the phone (2026-11-23)
 
 - **One open file** is `FileReaderPage` (`Route.file`), the page any screen
@@ -2385,13 +2465,25 @@ most easily breaks:
   for a thread with nothing held. `shown: true` for the thread on screen
   (`visibleThread`), which a host that has the field serves on its
   interactive lane; it changes a lane, never a right.
+- **Each reply and message once.** A streamed block's pieces and the whole
+  row that ends it meet by message, kind and block number; a whole row that
+  names no block still streaming ends the oldest one that is (`ThreadFold.place`).
+  Claude's CLI sends every block as a message of its own, so hosts up to
+  1.0.574 gave each whole row number 0, and a reply after a thought stood
+  twice; the driver now gives it its stream's number (`openProse`). A sent
+  message meets its echo only in a row past the newest one held when it left
+  (`PendingTurn.after`), so the same words sent twice are two messages. A send
+  or a steer whose answer the link lost stands as sending until the thread's
+  next page says whether the host has it, 20 s at most (`landed`).
 - **The link-up.** On a new socket the thread on screen asks first, before
   the focus, the read marks, the shell's lists and the other kept threads
   (EnvironmentClient `handle(.opened)`); `resumeAll` joins that ask and
   resumes the rest four at a time.
 - **Holds.** Pushes that land while the ask is out are held and folded after
   the page, each seq once and in order, a row the page already holds
-  dropped; a `reset` throws the fold away first. An answer from a socket
+  dropped; a `reset` throws the fold away first, unless the reader is up in
+  the thread: then its rows join under the ones held, and `mend` fetches the
+  hole between (`readerPlace`). An answer from a socket
   that has since dropped folds nothing. A failed ask that subscribes (its
   answer lost, or its owner gone while it was out) is followed by
   `session.unsubscribe` when the socket is up, unless a newer resume owns
@@ -2724,8 +2816,7 @@ and the iPad.
   NewMasterDialog cases in MasterSuccessorTests), `EnvironmentClient.successorPlan` and `.createSuccessor`
   (Actions.swift), the sheet Thread/Master/NewMasterSheet.swift, the row in Frame/ThreadToolbar.swift under the
   pin. The new thread opens as a notification tap does (`router.pending`), never pushed over the old master. The
-  desktop's dialog has no first-message field (its first line goes into a draft); the phone's sheet takes it, as
-  its New thread sheet does.
+  desktop's dialog has no first-message field (its first line goes into a draft); the phone's sheet takes it.
 - **Work: screen use and the batch Undo.** Work/Shell/ScreenUse.swift says what one open sends and to which host
   (docs/agents/work.md "Screen use"); WorkListView.swift and RootView.swift send it. Work/Outbox/ResultRules.swift
   reads a Result's word ("Undone", "Partly undone" where the summary holds ". Not undone: ", "Not undone" where `ref.went` is false) and `WorkHost.undo`
@@ -2902,4 +2993,3 @@ iPad's alone.
   fleet poll and pushes, Sync all and Sync now, Update, the apps poll, a read key refused), HostExtrasTextTests.swift.
 - Not yet proven in the simulator: the sections draw against the test server, whose lone host has no fleet; the
   night's proof set is to come.
-

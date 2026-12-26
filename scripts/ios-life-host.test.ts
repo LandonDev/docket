@@ -5,8 +5,8 @@ import { allIcons } from './lib/ios-icons'
 
 /**
  * Work's LifeOS screens on the phone (s6 of "The phone wears the desktop's look"): what the kit's screens and
- * sheets are given from the host side. A presentation does not inherit the root's styles, so the two sheets that
- * hold LifeKitUI's content set the root look again; an item chip's kind glyphs are the desktop's chip table's, by
+ * sheets are given from the host side. A presentation does not inherit the root's styles, so the sheet that
+ * holds LifeKitUI's content sets the root look again; an item chip's kind glyphs are the desktop's chip table's, by
  * the names the icon table draws, and stay names (`ItemChip.symbol` is read as a String by ComposerMentions).
  */
 const WORK = resolve(import.meta.dirname, '../ios/TempCode/Sources/Work')
@@ -45,8 +45,8 @@ describe("Work's LifeOS screens", () => {
     expect(sheet).not.toContain('.rootLook()')
   })
 
-  it.each(['Life/LifeViewScreen.swift', 'People/PersonScreen.swift'])('%s sets the root look on its kit sheet', (path) => {
-    const sheet = kitSheet(read(path))
+  it('sets the root look on the one kit sheet', () => {
+    const sheet = kitSheet(read('Life/LifeViewScreen.swift'))
     expect(sheet).toContain('.lifeChrome(store: store, scene: scene)')
     expect(sheet).toContain('.rootLook()')
     // Outside lifeChrome, so the kit's own tint stays the nearer one.
@@ -63,8 +63,15 @@ describe("Work's LifeOS screens", () => {
     expect(control).not.toContain('Label {')
   })
 
-  it.each(['Life/LifeViewScreen.swift', 'People/PersonScreen.swift'])('%s paints its kit sheet with the look', (path) => {
-    expect(kitSheet(read(path))).toContain('.lifeHostLook()')
+  it('paints the kit sheet with the look', () => {
+    expect(kitSheet(read('Life/LifeViewScreen.swift'))).toContain('.lifeHostLook()')
+  })
+
+  // Two sheets on one session's state raise neither well: every screen goes through `lifeSheets`, which lets the last up present.
+  it('raises the session’s sheets in one place, which each of its screens carries', () => {
+    const screens = ['Life/LifeViewScreen.swift', 'People/PersonScreen.swift', 'Messages/ChatScreen.swift', 'Messages/MessagesScreen.swift', 'Prep/PrepScreen.swift']
+    for (const path of screens) expect(read(path), path).toMatch(/\.lifeSheets\((?:host|life)\)/)
+    for (const path of screens.slice(1)) expect(read(path), path).not.toMatch(/LifeSheetView\(|StartThreadSheet\(/)
   })
 
   it("sets the look beside the host's environment, outside both navigators", () => {

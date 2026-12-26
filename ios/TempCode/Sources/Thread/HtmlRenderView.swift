@@ -15,7 +15,7 @@ struct HtmlRenderRow: View {
     let client: EnvironmentClient
     @Environment(\.colorScheme) private var scheme
     @State private var html: String?
-    @State private var failed = false
+    @State private var problem: HostFileProblem?
     @State private var painted = false
     @State private var width: CGFloat = 0
     @State private var contentHeight: CGFloat?
@@ -32,9 +32,13 @@ struct HtmlRenderRow: View {
 
     var body: some View {
         NavigationLink(value: HtmlRenderRoute(render: render)) {
-            if failed {
-                QuietLine(icon: .exclamationmarkCircle, text: "Couldn't load \(render.title)", tint: Tint.destructiveText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if let problem {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(render.title).textStep(.title)
+                    Text(problem.words).textStep(.meta)
+                }
+                .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
+                .contentShape(Rectangle())
             } else {
                 ZStack(alignment: .top) {
                     if !painted { Bones.block(height: height) }
@@ -55,10 +59,15 @@ struct HtmlRenderRow: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityLabel(render.title)
         .accessibilityHint("Opens the page")
-        .task(id: render) {
+        // Asked again when the page's computer is back, so the row fills by itself.
+        .task(id: PageAttempt(render: render, open: client.status.transport == .open)) {
             guard html == nil else { return }
-            html = await HtmlPages.shared.load(render, client: client)
-            failed = html == nil
+            do throws(HostFileProblem) {
+                html = try await HtmlPages.shared.load(render, client: client)
+                problem = nil
+            } catch {
+                if !Task.isCancelled { problem = error }
+            }
         }
     }
 }
@@ -70,7 +79,7 @@ struct HtmlRenderScreen: View {
     let client: EnvironmentClient
     @Environment(\.colorScheme) private var scheme
     @State private var html: String?
-    @State private var failed = false
+    @State private var problem: HostFileProblem?
     @State private var painted = false
     @State private var link: WebPage?
 
@@ -91,8 +100,8 @@ struct HtmlRenderScreen: View {
                 .padding(.horizontal, Layout.textEdge)
                 .ignoresSafeArea(edges: .bottom)
             }
-            if failed {
-                EmptyState("Couldn't load the page", icon: .exclamationmarkCircle) {
+            if let problem {
+                EmptyState("Can’t Open This Page", icon: problem.waitsForLink ? .desktopcomputer : .exclamationmarkTriangle, detail: problem.words) {
                     Button("Try Again") { Task { await load() } }
                         .tcButton(.secondary, size: .small)
                 }
@@ -112,29 +121,38 @@ struct HtmlRenderScreen: View {
             }
         }
         .safariCover($link)
-        .task(id: render) {
+        .task(id: PageAttempt(render: render, open: client.status.transport == .open)) {
             guard html == nil else { return }
             await load()
         }
     }
 
     private func load() async {
-        failed = false
-        html = await HtmlPages.shared.load(render, client: client)
-        failed = html == nil
+        problem = nil
+        do throws(HostFileProblem) {
+            html = try await HtmlPages.shared.load(render, client: client)
+        } catch {
+            if !Task.isCancelled { problem = error }
+        }
     }
 }
 
 /// Pushed from a page row: the thread screen's destination.
-struct HtmlRenderRoute: Hashable {
+struct HtmlRenderRoute: Hashable, Codable {
     let render: HtmlRender
+}
+
+/// A page's read, again for each time its computer's link opens.
+private struct PageAttempt: Hashable {
+    let render: HtmlRender
+    let open: Bool
 }
 
 // MARK: - the pages
 
 /// Every page fetched this launch, by host and page: the row and the full
 /// screen read one copy, and a page scrolled back into view paints at once.
-/// The host's `/asset/page/…` mirror answers the key, as an image does.
+/// Read from the computer the page is on (`EnvironmentClient.page`).
 @MainActor
 final class HtmlPages {
     static let shared = HtmlPages()
@@ -154,15 +172,15 @@ final class HtmlPages {
         cache.object(forKey: key(render, client) as NSString) as String?
     }
 
-    func load(_ render: HtmlRender, client: EnvironmentClient) async -> String? {
+    func load(_ render: HtmlRender, client: EnvironmentClient) async throws(HostFileProblem) -> String {
         if let hit = cached(render, client: client) { return hit }
-        guard let request = client.assetRequest(host: "page", path: render.assetPath),
-              let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200
-        else { return nil }
-        let html = String(decoding: data, as: UTF8.self)
-        cache.setObject(html as NSString, forKey: key(render, client) as NSString, cost: data.count)
+        let html = try await client.page(render)
+        hold(html, for: render, client: client)
         return html
+    }
+
+    func hold(_ html: String, for render: HtmlRender, client: EnvironmentClient) {
+        cache.setObject(html as NSString, forKey: key(render, client) as NSString, cost: html.utf8.count)
     }
 
     /// The page as a file named after its title, written once, for Share.

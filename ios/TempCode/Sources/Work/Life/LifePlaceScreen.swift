@@ -45,14 +45,11 @@ struct LifePlaceScreen: View {
                 case .whole(let environmentId):
                     if let client = model.registry.client(environmentId) {
                         let host = WorkLifeHost.every(client)
-                        let narrowing = Narrowing(
-                            sectors: LifeReach.sectors(pick: shown, offered: offered),
-                            jobs: Dictionary(jobs.filter { $0.environmentId == environmentId }.map { ($0.sector, $0.workspaceId) }, uniquingKeysWith: { first, _ in first })
-                        )
+                        let narrowing = Narrowing(sectors: LifeReach.sectors(pick: shown, offered: offered), seating: .init(jobs: jobs, hosts: hosts))
                         LifeViewScreen(host: host, view: view)
                             // Before the store is made, so the first one already shows the pick.
                             .onChange(of: narrowing, initial: true) {
-                                host.jobs = narrowing.jobs
+                                host.seat(narrowing.seating, in: model.registry)
                                 host.narrow(to: narrowing.sectors.compactMap(Sector.init(rawValue:)))
                             }
                             .onChange(of: host.refusedWhole, initial: true) {
@@ -87,6 +84,6 @@ struct LifePlaceScreen: View {
     /// What the every-job host shows and where its threads start, as one value the screen follows.
     private struct Narrowing: Equatable {
         var sectors: [String]
-        var jobs: [String: String]
+        var seating: WorkLifeHost.Seating
     }
 }

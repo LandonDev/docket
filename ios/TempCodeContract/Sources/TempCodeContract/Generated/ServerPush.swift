@@ -395,6 +395,64 @@ public struct BoardSeenPush: Codable, Hashable, Sendable {
     }
 }
 
+public struct RunPlanPush: Codable, Hashable, Sendable {
+    public enum State: RawRepresentable, Codable, Hashable, Sendable {
+        case proposed
+        case edited
+        case started
+        case running
+        case done
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "proposed": self = .proposed
+            case "edited": self = .edited
+            case "started": self = .started
+            case "running": self = .running
+            case "done": self = .done
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .proposed: "proposed"
+            case .edited: "edited"
+            case .started: "started"
+            case .running: "running"
+            case .done: "done"
+            case .unknown(let value): value
+            }
+        }
+    }
+
+    public let masterId: String
+    public let rev: Int
+    public let seq: Int
+    public let state: State
+    public let toApprove: Int
+
+    public init(masterId: String, rev: Int, seq: Int, state: State, toApprove: Int) {
+        self.masterId = masterId
+        self.rev = rev
+        self.seq = seq
+        self.state = state
+        self.toApprove = toApprove
+    }
+}
+
+public struct RunPlanLivePush: Codable, Hashable, Sendable {
+    public let masterId: String
+    public let shown: String
+
+    public init(masterId: String, shown: String) {
+        self.masterId = masterId
+        self.shown = shown
+    }
+}
+
 public struct BootResumePush: Codable, Hashable, Sendable {
     public let count: Int
     public let at: Int
@@ -791,6 +849,14 @@ public struct WorkClashesPush: Codable, Hashable, Sendable {
     public init() {}
 }
 
+public struct WorkLinksPush: Codable, Hashable, Sendable {
+    public let links: [WorkspaceLink]
+
+    public init(links: [WorkspaceLink]) {
+        self.links = links
+    }
+}
+
 public struct WorkReviewPush: Codable, Hashable, Sendable {
     public let from: Double
     public let madeAt: Double
@@ -940,6 +1006,8 @@ public enum ServerPush: Codable, Hashable, Sendable {
     case masterEta(MasterEtaPush)
     case masterLine(MasterLinePush)
     case boardSeen(BoardSeenPush)
+    case runPlan(RunPlanPush)
+    case runPlanLive(RunPlanLivePush)
     case bootResume(BootResumePush)
     case resources(ResourcesPush)
     case accounts(AccountsPush)
@@ -971,6 +1039,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
     case workMoney(WorkMoneyPush)
     case workPrep(WorkPrepPush)
     case workClashes(WorkClashesPush)
+    case workLinks(WorkLinksPush)
     case workReview(WorkReviewPush)
     case workMsforms(WorkMsformsPush)
     case workSlidesShow(WorkSlidesShowPush)
@@ -1010,6 +1079,8 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case "master-eta": self = .masterEta(try MasterEtaPush(from: decoder))
         case "master-line": self = .masterLine(try MasterLinePush(from: decoder))
         case "board-seen": self = .boardSeen(try BoardSeenPush(from: decoder))
+        case "run-plan": self = .runPlan(try RunPlanPush(from: decoder))
+        case "run-plan-live": self = .runPlanLive(try RunPlanLivePush(from: decoder))
         case "boot-resume": self = .bootResume(try BootResumePush(from: decoder))
         case "resources": self = .resources(try ResourcesPush(from: decoder))
         case "accounts": self = .accounts(try AccountsPush(from: decoder))
@@ -1041,6 +1112,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case "work.money": self = .workMoney(try WorkMoneyPush(from: decoder))
         case "work.prep": self = .workPrep(try WorkPrepPush(from: decoder))
         case "work.clashes": self = .workClashes(try WorkClashesPush(from: decoder))
+        case "work.links": self = .workLinks(try WorkLinksPush(from: decoder))
         case "work.review": self = .workReview(try WorkReviewPush(from: decoder))
         case "work.msforms": self = .workMsforms(try WorkMsformsPush(from: decoder))
         case "work.slides.show": self = .workSlidesShow(try WorkSlidesShowPush(from: decoder))
@@ -1076,6 +1148,8 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case .masterEta(let value): try Self.encode(tag: "master-eta", value, to: encoder)
         case .masterLine(let value): try Self.encode(tag: "master-line", value, to: encoder)
         case .boardSeen(let value): try Self.encode(tag: "board-seen", value, to: encoder)
+        case .runPlan(let value): try Self.encode(tag: "run-plan", value, to: encoder)
+        case .runPlanLive(let value): try Self.encode(tag: "run-plan-live", value, to: encoder)
         case .bootResume(let value): try Self.encode(tag: "boot-resume", value, to: encoder)
         case .resources(let value): try Self.encode(tag: "resources", value, to: encoder)
         case .accounts(let value): try Self.encode(tag: "accounts", value, to: encoder)
@@ -1107,6 +1181,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case .workMoney(let value): try Self.encode(tag: "work.money", value, to: encoder)
         case .workPrep(let value): try Self.encode(tag: "work.prep", value, to: encoder)
         case .workClashes(let value): try Self.encode(tag: "work.clashes", value, to: encoder)
+        case .workLinks(let value): try Self.encode(tag: "work.links", value, to: encoder)
         case .workReview(let value): try Self.encode(tag: "work.review", value, to: encoder)
         case .workMsforms(let value): try Self.encode(tag: "work.msforms", value, to: encoder)
         case .workSlidesShow(let value): try Self.encode(tag: "work.slides.show", value, to: encoder)

@@ -198,10 +198,15 @@ private func shown(_ env: String, _ sid: String) -> (environmentId: String, sess
         #expect(ThreadStrip.model(scope: scope, shown: shown("h1", "chat"), order: [], hosts: hosts).live.map(\.meta.id) == ["chat", "chat2"])
     }
 
-    @Test func `a chat outside every workspace has no strip`() {
-        let sessions = [meta("loose", cwd: "/tmp/x", status: .running, updatedAt: 50)]
-        let hosts = [host("h1", workspaces: [workspace], projects: projects, sessions: sessions)]
-        #expect(ThreadStrip.scope(for: open("h1", "loose"), hosts: hosts) == nil)
+    @Test func `a chat outside every workspace has Chats' strip, on every computer`() {
+        let hosts = [
+            host("h1", workspaces: [workspace], projects: projects, sessions: [meta("loose", cwd: "/tmp/x", status: .running, updatedAt: 50), meta("inside", workspaceId: "wa", cwd: "/a", status: .running, updatedAt: 60)]),
+            host("h2", workspaces: [], projects: [], sessions: [meta("far", cwd: "/tmp/y", status: .running, updatedAt: 40)])
+        ]
+        let scope = ThreadStrip.scope(for: open("h1", "loose"), hosts: hosts)!
+        #expect(scope.kind == .chats(work: false))
+        #expect(scope.key == HomeSections.chatsKey)
+        #expect(Set(ThreadStrip.model(scope: scope, shown: shown("h1", "loose"), order: [], hosts: hosts).live.map(\.meta.id)) == ["loose", "far"])
     }
 
     @Test func `unread and plan-ready make a settled thread live`() {

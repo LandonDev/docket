@@ -275,3 +275,33 @@ it("the SDK's effort: Codex's end rungs clamp, and persistent takes the model's 
   // A model the catalog does not know.
   expect(claudeEffort('claude', 'claude-next', 'persistent')).toBe('medium')
 })
+
+it("a whole reply after a thought takes the number its pieces streamed under", () => {
+  const events: AgentEvent[] = []
+  const ctx: DriverCtx = { session: { context1m: false } as SessionMeta, emit: (e) => events.push(e), setNativeId: () => {}, requestApproval: async () => false }
+  const state = newStreamState()
+  const feed = (m: Record<string, unknown>): void => handleMessage(ctx, state, m as unknown as SDKMessage)
+  const stream = (event: Record<string, unknown>): void => feed({ type: 'stream_event', event, parent_tool_use_id: null })
+  // As the CLI sends it: every finished block is a message of its own, with the same id.
+  const block = (index: number, type: 'text' | 'thinking', text: string): void => {
+    stream({ type: 'content_block_start', index, content_block: { type, [type]: '' } })
+    stream({ type: 'content_block_delta', index, delta: { type: `${type}_delta`, [type]: text } })
+    feed({ type: 'assistant', message: { id: 'm1', model: 'claude', content: [{ type, [type]: text }], usage: {} }, parent_tool_use_id: null })
+    stream({ type: 'content_block_stop', index })
+  }
+  stream({ type: 'message_start', message: { id: 'm1', usage: {} } })
+  block(0, 'thinking', 'A greeting is wanted.')
+  block(1, 'text', 'Hello.')
+  block(2, 'thinking', 'More to say.')
+  block(3, 'text', 'And welcome.')
+  expect(events.flatMap((e) => (e.type === 'assistant-text' || e.type === 'thinking' ? [[e.type, e.delta, e.blockIndex, e.text]] : []))).toEqual([
+    ['thinking', true, 0, 'A greeting is wanted.'],
+    ['thinking', false, 0, 'A greeting is wanted.'],
+    ['assistant-text', true, 1, 'Hello.'],
+    ['assistant-text', false, 1, 'Hello.'],
+    ['thinking', true, 2, 'More to say.'],
+    ['thinking', false, 2, 'More to say.'],
+    ['assistant-text', true, 3, 'And welcome.'],
+    ['assistant-text', false, 3, 'And welcome.']
+  ])
+})

@@ -150,6 +150,7 @@ public struct MarkdownDocument: Sendable, Hashable {
     static func prose(_ text: String) -> AttributedString {
         var styled = MarkdownBlocks.inline(text)
         if !text.utf8.contains(UInt8(ascii: "`")) || !styled.hasInlineCode { styled[InlineCodeFree.self] = true }
+        if text.utf8.contains(where: { $0 == UInt8(ascii: "`") || $0 == UInt8(ascii: "!") }) { styled.linkFiles() }
         return styled
     }
 

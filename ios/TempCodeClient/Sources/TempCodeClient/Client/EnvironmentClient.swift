@@ -174,7 +174,7 @@ public struct ThreadState: Sendable, Hashable {
         for row in rows where row.ephemeral != true {
             switch row.event {
             case .userText(let event):
-                if let at = pending.firstIndex(where: { $0.text == event.text }) {
+                if let at = sentTurn(echoedBy: row, text: event.text) {
                     // The echo is drawn where the optimistic row was, under its key.
                     if let key = pending[at].key { fold.rekeyEcho(seq: row.seq, key: key) }
                     pending.remove(at: at)
@@ -194,6 +194,53 @@ public struct ThreadState: Sendable, Hashable {
             }
         }
     }
+
+    /// The pending turn `row` is the echo of. Only a row past the one held as
+    /// the turn left can be, and one that took no turn yet: a page that
+    /// overlaps the rows held brings earlier messages again, and "yes" sent
+    /// twice is two turns. The same words come first, then the same words
+    /// but for the white space round them, then a row that holds them (the
+    /// host wrote a line beside them): matched whole or not at all, a turn
+    /// whose words the host touched stood under its echo for good.
+    private func sentTurn(echoedBy row: EventRow, text: String) -> Int? {
+        guard !pending.isEmpty, fold.keys.echoes[row.seq] == nil else { return nil }
+        let waiting = pending.indices.filter { pending[$0].after < row.seq }
+        if let same = waiting.first(where: { pending[$0].text == text }) { return same }
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sent = waiting.map { (at: $0, words: pending[$0].text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        return (sent.first { $0.words == words } ?? sent.first { !$0.words.isEmpty && words.contains($0.words) })?.at
+    }
+
+    /// A fresh tail takes the place of every row held. A host that lost rows
+    /// (it died between a row's push and its write) gives their seqs to the
+    /// rows that came next, so a pending turn's `after` falls back to the
+    /// newest row both hold.
+    mutating func replaceRows(with page: EventsPage) {
+        let held = Dictionary(rows.lazy.filter { $0.ephemeral != true }.map { ($0.seq, $0.ts) }, uniquingKeysWith: { _, new in new })
+        if (page.rows.last?.seq ?? 0) < cursor || page.rows.contains(where: { row in held[row.seq].map { $0 != row.ts } ?? false }) {
+            let shared = page.rows.last { held[$0.seq] == $0.ts }?.seq ?? 0
+            for at in pending.indices { pending[at].after = min(pending[at].after, shared) }
+            fold.forgetKeys(after: shared)
+        }
+        rows = page.rows
+        moreBefore = page.moreBefore
+        refold()
+        settle(page.rows)
+    }
+
+    /// Whether a fresh tail can stand under the rows held in place of taking
+    /// theirs: the reader is up at `place`, above the tail, the log is the one
+    /// held, and what was missed between the two is few enough to fetch
+    /// (`Hole`). A busy thread passes the host's replay budget (128 rows) in
+    /// minutes, so a reader who left for longer lost the row they were at.
+    func holds(_ page: EventsPage, readerAt place: Int) -> Bool {
+        guard let first = page.rows.first?.seq, let last = page.rows.last?.seq, place < first, last >= cursor, first - cursor <= Self.longestHole else { return false }
+        let tail = Dictionary(page.rows.lazy.map { ($0.seq, $0.ts) }, uniquingKeysWith: { _, new in new })
+        return !rows.contains { row in row.ephemeral != true && tail[row.seq].map { $0 != row.ts } ?? false }
+    }
+
+    /// The most rows fetched to join a fresh tail to the rows a reader is at; a longer gap lands them on the newest row.
+    static let longestHole = 3_000
 
     /// A send leaves: busy from the click, and the clock stamped when no
     /// turn is open (a steer into an open turn keeps that turn's clock).
@@ -267,7 +314,8 @@ public struct ThreadState: Sendable, Hashable {
 
     /// A message this device sends, pending under the next optimistic key.
     mutating func addPending(text: String, sentAt: Int) -> PendingTurn {
-        let turn = PendingTurn(text: text, sentAt: sentAt, key: nextPendingKey)
+        var turn = PendingTurn(text: text, sentAt: sentAt, key: nextPendingKey)
+        turn.after = cursor
         nextPendingKey -= 1
         pending.append(turn)
         return turn
@@ -364,6 +412,9 @@ public final class EnvironmentClient {
     public internal(set) var batches: [String: BatchState] = [:]
     /// Each master's board as last heard (`batch.board`, then the `board` and `board-status` pushes), by the master's id.
     public internal(set) var boards: [String: BoardHeld] = [:]
+    /// What a master's board leads to beyond its threads, one a master (Client/MasterPages.swift). Each is observed on
+    /// its own; the dictionary is no part of what a view observes.
+    @ObservationIgnored var masterPages: [String: MasterPages] = [:]
     /// This host's masters as last heard (`batch.masters`, Client/Masters.swift), kept for the app's run.
     public internal(set) var masters = MastersHeard()
     /// His orders to this host's masters, one receipt per order, read by the board and the Masters page alike
@@ -425,6 +476,8 @@ public final class EnvironmentClient {
     @ObservationIgnored private var iconRequests: Set<String> = []
     /// Each thread's notes (Client/NotesState.swift, iOS 18): fetched on first use, kept by the notes push.
     public internal(set) var notes: [String: NotesState] = [:]
+    /// Each thread's messages waiting for their turn (Client/WaitingMessages.swift).
+    public let waiting = WaitingMessages()
     /// Each prototype's looks (Client/LooksState.swift, lane P1): read when its view shows, kept by the looks push.
     public internal(set) var looks: [String: LooksState] = [:]
     /// The looks' pictures, read with `attachment.read` and kept in memory by path (Client/LookPictures.swift).
@@ -1007,6 +1060,14 @@ public final class EnvironmentClient {
     }
     /// The meta's `updatedAt` each peeked tail was fetched for.
     @ObservationIgnored private var peeked: [String: Int] = [:]
+    /// Where the reader of each open transcript is (`readerPlace`).
+    @ObservationIgnored private var places: [String: (seq: () -> Int?, lost: () -> Void)] = [:]
+    /// The rows missed between the ones held and a fresh tail under them, until they are fetched (`mend`).
+    @ObservationIgnored private var holes: [String: Hole] = [:]
+    /// The sends whose answer was lost, waiting for their thread's next page (`landed`).
+    @ObservationIgnored private var resumeWaits: [String: [UUID: CheckedContinuation<Void, Never>]] = [:]
+    /// How long such a send stands as sending while the link stays down; then its words go back to the person.
+    static let landingPatienceMs = 20_000.0
 
     /// Shows the thread: its cached tail at once, then one ask when the socket
     /// is up, `session.events {subscribe: true}` from the cache's cursor.
@@ -1020,6 +1081,7 @@ public final class EnvironmentClient {
         }
         if models[id] == nil {
             var state = ThreadState()
+            holes[id] = nil
             // What this client queued for this thread (a removal, rows pushed before a close) is on
             // disk first; the catch-up's pages for other threads are not waited for.
             await cacheWrites.drained(for: id)
@@ -1063,6 +1125,75 @@ public final class EnvironmentClient {
         }
     }
 
+    /// The transcript on screen says where its reader is: `seq` the row at the
+    /// top edge of a reader up in the thread (nil at the bottom), asked when a
+    /// resume brings a fresh tail; `lost` when that tail had to take their
+    /// row's place, and the newest row is where they land.
+    public func readerPlace(_ id: String, seq: @escaping () -> Int?, lost: @escaping () -> Void) {
+        places[id] = (seq, lost)
+    }
+
+    /// The seqs missed: past `after`, before `before`.
+    private struct Hole {
+        var after: Int
+        var before: Int
+        var token = UUID()
+    }
+
+    /// Fetches what lies in the thread's hole and folds it in, in one write.
+    /// The rows join under the reader, so nothing they see moves. A link that
+    /// drops meanwhile leaves the hole, and the next resume's page asks again.
+    private func mend(_ id: String) {
+        guard var hole = holes[id] else { return }
+        hole.token = UUID()
+        holes[id] = hole
+        Task { [weak self, hole] in
+            var missed: [EventRow] = []
+            var before = hole.before
+            while before > hole.after + 1 {
+                guard let self, let page = try? await self.socket.request(Methods.SessionEvents.self, .init(sessionId: id, afterSeq: nil, beforeSeq: before, tail: olderPage, limit: nil)),
+                      self.holes[id]?.token == hole.token, let next = page.rows.first?.seq, next < before else { return }
+                missed.insert(contentsOf: page.rows, at: 0)
+                before = next
+            }
+            guard let self, self.holes[id]?.token == hole.token else { return }
+            self.holes[id] = nil
+            // A host that died with rows unwritten gave their seqs to later ones: its rows stand, not the ones it lost.
+            let times = Dictionary(missed.lazy.map { ($0.seq, $0.ts) }, uniquingKeysWith: { _, new in new })
+            let isLost = { (row: EventRow) in row.ephemeral != true && times[row.seq].map { $0 != row.ts } ?? false }
+            if self.peek(id)?.rows.contains(where: isLost) == true {
+                self.write(id) { state in
+                    state.revision += 1
+                    state.rows.removeAll(where: isLost)
+                }
+            }
+            let env = self.environment.id
+            self.cacheWrites.write(touching: [id]) { [missed] in try? await $0.store(env, sessionId: id, rows: missed, moreBefore: nil) }
+            await self.prepend(id, rows: missed, moreBefore: self.peek(id)?.moreBefore)
+        }
+    }
+
+    /// Whether the host took a message whose answer was lost: its echo is in
+    /// the page of the thread's next resume, or it is not on the host. False
+    /// at once for a thread no screen holds open, which resumes no more.
+    func landed(_ turn: PendingTurn, in id: String) async -> Bool {
+        func stands() -> Bool { peek(id)?.pending.contains { $0.id == turn.id } ?? false }
+        guard stands() else { return true }
+        guard subscriptions.has(id) else { return false }
+        let patience = Task { [weak self, clock] in
+            try? await clock.sleep(ms: Self.landingPatienceMs)
+            guard !Task.isCancelled else { return }
+            self?.resumeWaits[id]?.removeValue(forKey: turn.id)?.resume()
+        }
+        defer { patience.cancel() }
+        await withCheckedContinuation { resumeWaits[id, default: [:]][turn.id] = $0 }
+        return !stands() && peek(id) != nil
+    }
+
+    private func resumed(_ id: String) {
+        for wait in resumeWaits.removeValue(forKey: id)?.values.map(\.self) ?? [] { wait.resume() }
+    }
+
     /// The thread left a screen: once no screen shows it, leave the set so
     /// a reconnect does not replay it. A fleet row and the agent screen it
     /// pushed both hold the same thread; the push outlives the row.
@@ -1071,8 +1202,10 @@ public final class EnvironmentClient {
         opens[id] = remaining == 0 ? nil : remaining
         guard remaining == 0 else { return }
         subscriptions.remove(id)
+        resumed(id)
         cancelHistory(id)
         windowFloors[id] = nil
+        places[id] = nil
         write(id) { $0.isLive = false }
         releaseProjections(id)
         guard models[id] != nil else { return }
@@ -1227,7 +1360,7 @@ public final class EnvironmentClient {
                 while let current = self.peek(id), self.historyTokens[id] == token {
                     try Task.checkCancellation()
                     let revision = current.revision
-                    let complete = await Self.foldHistory(older: older, current: current.rows)
+                    let complete = await Self.foldHistory(older: older, current: current.rows, previous: current.fold)
                     guard self.historyTokens[id] == token, let held = self.peek(id) else { return }
                     if held.revision != revision { continue }
                     self.write(id) { latest in
@@ -1251,11 +1384,15 @@ public final class EnvironmentClient {
     }
 
     @concurrent
-    private static func foldHistory(older: [EventRow], current: [EventRow]) async -> (rows: [EventRow], fold: ThreadFold) {
+    private static func foldHistory(older: [EventRow], current: [EventRow], previous: ThreadFold) async -> (rows: [EventRow], fold: ThreadFold) {
         var bySeq: [Int: EventRow] = [:]
         for row in older + current where row.ephemeral != true { bySeq[row.seq] = row }
         let rows = bySeq.values.sorted { $0.seq < $1.seq } + current.filter { $0.ephemeral == true }
-        return (rows, ThreadFold.fold(rows))
+        // The rows on screen keep the keys they are drawn under: without them the history's landing made the
+        // newest messages and calls new rows.
+        var fold = ThreadFold(keys: previous.keys, provisionalFrom: previous)
+        for row in rows { fold.apply(row) }
+        return (rows, fold)
     }
 
     /// The whole row behind an omitted body: the cache, else `session.rowBody`.
@@ -1296,11 +1433,11 @@ public final class EnvironmentClient {
         cacheWrites.write { try? await $0.storeIcon(env, workspaceId: workspaceId, icon) }
     }
 
-    /// A `GET` the host answers for `tempcode-asset://<host>/<path>` content
-    /// (logos, media, agent pages), with the key as the bearer.
-    public func assetRequest(host: String, path: String) -> URLRequest? {
-        // A relayed host's media is out of scope for this slice; the request carries the carrier's key.
-        guard let key = try? keys.key(for: environment.keyOwner) else { return nil }
+    /// A `GET` the paired computer answers for its own `tempcode-asset://<host>/<path>` content (an agent's page), with
+    /// the key as the bearer. Nil for a computer behind the box: the address is the box's, which has nothing of that
+    /// computer's. `Client/HostFiles.swift` reads those on the computer's lane.
+    func assetRequest(host: String, path: String) -> URLRequest? {
+        guard !environment.isRelayed, let key = try? keys.key(for: environment.keyOwner) else { return nil }
         var request = URLRequest(url: environment.origin.appending(path: "/asset/\(host)/\(path)"))
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         return request
@@ -1592,11 +1729,15 @@ public final class EnvironmentClient {
             changeBoard(value.masterId) { $0.eta = value.eta } // when the batch is done, what has not started
         case .boardSeen(let value):
             takeSeen(value.masterId, value.seen) // what he has seen of the account, from any of his screens
+        case .runPlan(let value):
+            planMoved(value.masterId) { $0.plan?.seq != value.seq } // a master's run plan (Client/MasterPages.swift)
+        case .runPlanLive(let value):
+            planMoved(value.masterId) { $0.shown != value.shown }
         case .masterEta, .masterLine:
             break // the Masters page asks again (Client/Masters.swift `mastersHeard`)
         case .work, .workOutbox, .workOutboxResult, .workOutboxRequest, .workLifeos, .away, .workRules, .workGuests, .workCanvas, .workCanvasFetch, .workRoutines, .workFiles, .workDigest, .workDocs, .workSheets:
             work.applyPush(push) // milestone 46: Work on the phone (Work/Shell/WorkHost.swift)
-        case .workMessages, .workMoney, .workPrep, .workClashes, .workReview, .workMsforms, .workSlidesShow, .workRoutinesPlays, .workWinvm:
+        case .workMessages, .workMoney, .workPrep, .workClashes, .workLinks, .workReview, .workMsforms, .workSlidesShow, .workRoutinesPlays, .workWinvm:
             // Free of order: each push only marks a Work list for a fresh read, replaces a running show by its rev, or
             // replaces the Windows VM's whole state, independent of queued thread and session rows.
             work.applyPush(push)
@@ -1606,7 +1747,9 @@ public final class EnvironmentClient {
             computersFailure = nil
         case .servers(let value):
             servers.apply(value)
-        case .queue, .builds, .macBridgeHeld, .testsRun, .unknown:
+        case .queue(let value):
+            waiting.take(value.items, of: value.sessionId)
+        case .builds, .macBridgeHeld, .testsRun, .unknown:
             break
         case .copiesHeld:
             break // copies held for his press go to that computer's own windows alone
@@ -1831,17 +1974,22 @@ public final class EnvironmentClient {
         ingress.flush()
         guard let model = models[id] else { return }
         PerfCounters.bump(.pages)
-        if page.reset || tailFirst {
+        let place = page.reset ? places[id]?.seq() : nil
+        if let place, let first = page.rows.first?.seq, model.value.holds(page, readerAt: place) {
+            // A reader up in the thread keeps every row they have; the tail joins under them, then what lies between.
+            let last = model.value.cursor
+            if first > last + 1 { holes[id] = Hole(after: min(holes[id]?.after ?? last, last), before: first) }
+            append(id, rows: page.rows)
+            model.mutate { $0.isLive = true }
+        } else if page.reset || tailFirst {
             cancelHistory(id)
+            holes[id] = nil
             let replace = {
                 model.mutate { state in
                     state.revision += 1
                     state.isLoadingHistory = false
                     state.historyError = nil
-                    state.rows = page.rows
-                    state.moreBefore = page.moreBefore
-                    state.refold()
-                    state.settle(page.rows)
+                    state.replaceRows(with: page)
                     state.isLoading = false
                     state.isLive = true
                 }
@@ -1850,6 +1998,7 @@ public final class EnvironmentClient {
             // A replaced tail is a fresh paint, not rows arriving: no motion
             // even on the thread on screen.
             if page.reset { quietly(replace) } else { publish(thread: id, replace) }
+            if place != nil { places[id]?.lost() }
         } else {
             append(id, rows: page.rows)
             model.mutate {
@@ -1857,6 +2006,8 @@ public final class EnvironmentClient {
                 $0.isLive = true
             }
         }
+        resumed(id)
+        mend(id)
         if visibleThread == id { markSeen(id) }
         let env = environment.id
         let moreBefore = page.reset || tailFirst ? page.moreBefore : nil

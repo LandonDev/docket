@@ -47,11 +47,13 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Docket uses the camera to scan a sign-in code, or a receipt you choose to file.</string>
+	<string>Docket uses the camera for a photo you add, a sign-in code or a receipt you scan.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Docket checks it is you before anything you send leaves this device.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Docket listens while you hold the microphone to take a voice note.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Docket saves a picture or clip you choose to your photos.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Your voice notes are transcribed on this device and never leave it.</string>
 	<key>NSSupportsLiveActivities</key>

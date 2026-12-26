@@ -101,6 +101,7 @@ struct AgentDetailScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .tcNavigationBar()
         .environment(\.markdownScope, MarkdownScope(environmentId: client.environment.id, sessionId: agentId))
+        .opensLinks(client: client, sessionId: agentId)
         .onAppear {
             router.visible = ThreadKey(environmentId: client.environment.id, sessionId: agentId)
             Task { await client.openThread(agentId) }

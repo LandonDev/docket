@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
  * that went round the helpers would leave a stale row on screen, and no
  * test of the rows would see it until a thread happened to take that path.
  * So the fold's source is held to it: an item changes in `set`, a key in
- * `rekeyEcho`, the list grows in `append` and shrinks in `errorsCleared`,
+ * `rekey`, the list grows in `append` and shrinks in `dropErrors`,
  * and each of the four records the item it touched. */
 const source = readFileSync(resolve(__dirname, '../ios/TempCodeClient/Sources/TempCodeClient/Rendering/ThreadFold.swift'), 'utf8')
 const code = source.replace(/\/\/[^\n]*/g, '')
@@ -31,7 +31,7 @@ describe("ThreadFold's writes to its items", () => {
 
   it('change a key, grow and shrink the list only where the change is recorded', () => {
     expect([...code.matchAll(/items\[[^\]]+\]\.key\s*=[^=]/g)]).toHaveLength(1)
-    expect(body('rekeyEcho')).toMatch(/items\[index\]\.key = key\s+changes\.touch\(index\)/)
+    expect(body('rekey')).toMatch(/items\[index\]\.key = key\s+changes\.touch\(index\)/)
     expect([...code.matchAll(/items\.append\(/g)]).toHaveLength(1)
     expect(body('append')).toMatch(/items\.append\([\s\S]*changes\.touch\(items\.count - 1\)/)
     expect([...code.matchAll(/items\.(removeAll|remove|removeFirst|removeLast|removeSubrange|insert|swapAt|sort|reverse)\b\s*[({]/g)]).toHaveLength(1)

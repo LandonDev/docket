@@ -155,6 +155,10 @@ struct RouteDestination: View {
             SettingsView()
         case .masters:
             MastersScreen()
+        case .masterPage(let environmentId, let masterId, let page):
+            if let client = model.registry.client(environmentId) {
+                MasterPageScreen(client: client, masterId: masterId, page: page)
+            }
         case .hosts:
             HostsView()
         case .servers:

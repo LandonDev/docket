@@ -158,11 +158,15 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
     /// He opened a Work screen (`ScreenUse`).
     case useOpened = "work.use.opened"
     case workspaceCreate = "workspace.create"
+    /// A new thread's places in a job: its LifeOS projects, and the row one gets with its first thread.
+    case projectsOverview = "work.projects.overview"
+    case projectOpen = "work.project.open"
     case sessionCreate = "session.create"
     case sessionCreateAuto = "session.create?permission=auto"
     /// Ask about an item or a file in its own thread.
     case sessionSend = "session.send"
     case awayGet = "away.get"
+    case awayHistory = "away.history"
     case awaySet = "away.set"
     case awayHistory = "away.history"
     // LifeOS, mail, capture, money
@@ -189,6 +193,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
     case moneyOwed = "work.money.owed"
     case prepUpcoming = "work.prep.upcoming"
     case reviewReady = "work.review.ready"
+    case linksList = "work.links.list"
     case clashesList = "work.clashes.list"
     case clashesLeave = "work.clashes.leave"
     // Review: each host's part of a week, its kept weeks, a slipped row settled and taken back, the week seen
@@ -328,6 +333,8 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
     case filesThumbs = "work.files.thumbs"
     case attachmentSettings = "attachment.settings"
     case attachmentRead = "attachment.read"
+    /// Part of a file by its path, from any computer.
+    case attachmentReadRange = "attachment.readRange"
     case attachmentBegin = "attachment.begin"
     case attachmentChunk = "attachment.chunk"
     case attachmentCommit = "attachment.commit"
@@ -387,7 +394,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
         // A guest link's people are the owner's alone to read, so his alone to press on (guests/index.ts).
         case .workSet, .workspaceSet, .digestSet, .guestsRemovePerson, .guestsAllowPerson:
             KeyRule(.admin)
-        case .guestsCreate, .guestsRekey, .guestsSetRole, .guestsSetAccess, .guestsAttempt, .sessionCreateAuto, .tasksDone, .prepDecide, .meetingsDecide:
+        case .projectsOverview, .guestsCreate, .guestsRekey, .guestsSetRole, .guestsSetAccess, .guestsAttempt, .sessionCreateAuto, .tasksDone, .prepDecide, .meetingsDecide:
             KeyRule(.approve)
         // Review's every call asks the person's own approve (review/settle.ts `mustBePerson`): admin does not stand in.
         case .reviewWeek, .reviewList, .reviewSettle, .reviewUndo, .reviewSeen:
@@ -416,7 +423,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
             KeyRule(.operate, word: .operate, relay: .screen)
         case .filesRead, .filesPreview, .filesThumbs:
             KeyRule(.read, relay: .screen)
-        case .workspaceCreate, .sessionCreate, .sessionSend, .captureFile, .moneyReceive, .useOpened,
+        case .workspaceCreate, .projectOpen, .sessionCreate, .sessionSend, .captureFile, .moneyReceive, .useOpened,
              .guestsRevoke, .guestsTicket, .digestSeen, .routinesPause,
              .canvasOpen, .canvasClose, .canvasKeep, .canvasReorder, .browserDrive, .docsThread, .historyDecide,
              .sheetsReview, .slidesReview, .mediaNote, .formatsPreview,
@@ -430,14 +437,14 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
             KeyRule(.operate)
         case .awayHistory, .outboxList, .outboxGet, .outboxResults, .outboxGrants, .outboxRules,
              .workGet, .workspaceGet, .lifeosStatus, .captureState, .moneyState, .moneyParse,
-             .messagesUnanswered, .messagesSearch, .messagesUnread, .messagesDrafts, .moneyOwed, .prepUpcoming, .reviewReady, .clashesList, .clashesLeave,
+             .messagesUnanswered, .messagesSearch, .messagesUnread, .messagesDrafts, .moneyOwed, .prepUpcoming, .reviewReady, .linksList, .clashesList, .clashesLeave,
              .rulesList, .rulesForDraft, .guestsList, .guestsForItem, .slidesShowState, .digestGet, .digestList, .routinesList,
              .canvasList, .browserState, .dashboardsOpen, .docsOpen, .docsThreads,
              .historyBranches, .historyCompare, .historyVersions, .sheetsOpen, .slidesOpen,
              .slidesRead, .slidesSlide, .pdfOpen, .pdfRead, .pdfFirst, .mediaView, .mediaTile, .mediaSegment,
              .formatsPreviewRead, .formsResponses, .msformsList, .meetingsGet, .meetingsRecording, .officeLiveAddress,
              .filesPlaces, .filesList, .filesSearch, .filesThreads, .filesNames, .filesSearches, .filesAcross,
-             .attachmentSettings, .attachmentRead, .computerSessions, .prepPage, .clashesMiles, .msformsByPerson, .mailWaiting, .mailChatFind,
+             .attachmentSettings, .attachmentRead, .attachmentReadRange, .awayHistory, .computerSessions, .prepPage, .clashesMiles, .msformsByPerson, .mailWaiting, .mailChatFind,
              .moneyRead, .moneySums, .moneyPicture,
              .playsList, .routinesRuns, .templatesList, .formsList, .msformsGet, .msformsResponses, .health, .lapses, .winvmState:
             KeyRule(.read)

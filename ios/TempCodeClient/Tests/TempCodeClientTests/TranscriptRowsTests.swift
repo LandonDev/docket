@@ -599,10 +599,8 @@ import TempCodeContract
         #expect(FollowRule.write(for: .opened, atBottom: true) == .snap)
     }
 
-    @Test func `the jump glides and leaving the app snaps only a reader who is up`() {
+    @Test func `the jump glides`() {
         #expect(FollowRule.write(for: .jump, atBottom: false) == .glide)
-        #expect(FollowRule.write(for: .enteringBackground, atBottom: false) == .snap)
-        #expect(FollowRule.write(for: .enteringBackground, atBottom: true) == .none)
     }
 }
 

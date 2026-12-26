@@ -157,10 +157,14 @@ public enum LifeReach {
         return [sector]
     }
 
-    /// The job Start Thread on an item of `sector` starts in, on the signing host: its own job of that sector.
-    public static func workspace(forSector sector: String?, on environmentId: String, jobs: [Job]) -> String? {
-        guard let sector else { return nil }
-        return jobs.first { $0.environmentId == environmentId && $0.sector == sector }?.workspaceId
+    /// The job a thread about an item of each sector starts in, whichever computer holds it: the signing host's own,
+    /// else one on a computer that is open now, else the first that lists it (its Start says why it cannot). A sector he
+    /// made himself is one job on one computer: another's of the same key is another job, so only the signer's counts.
+    public static func seats(jobs: [Job], hosts: [Host], signer: String) -> [String: Job] {
+        let open = Set(hosts.filter(\.open).map(\.environmentId))
+        func rank(_ job: Job) -> Int { job.environmentId == signer ? 0 : open.contains(job.environmentId) ? 1 : 2 }
+        let same = jobs.filter { $0.environmentId == signer || SectorDirectory.legacy.contains($0.sector) }
+        return Dictionary(same.map { ($0.sector, $0) }, uniquingKeysWith: { first, next in rank(next) < rank(first) ? next : first })
     }
 
     private static func unique(_ jobs: [Job], order: [Job]) -> [Job] {

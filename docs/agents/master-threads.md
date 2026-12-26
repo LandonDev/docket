@@ -1331,7 +1331,7 @@ this is the short one.
   stopped one counts for nothing either: the
   master's row says Watching and its family's section Needs you. One Docket's rows, the Masters
   page's `working` and `restWords` (Working, not "Waiting on its batch")
-  and the menu bar read it. The phone's MastersPage.swift does not yet.
+  and the menu bar read it, and the phone's (`Rendering/MastersPage.swift`).
 - **A plain thread's Needs you says what it needs.** A thread outside any
   batch has no board to state its need. Its own question, approval and
   failure are cards at the transcript's end. Two needs had no place in the
@@ -1366,7 +1366,7 @@ this is the short one.
   lib/threads/needLinePort.ts, which Classic leaves empty. A master's
   own failed turn is cleared with its thread's record (`needsOf`'s
   `cleared.failure`); a raised item is dropped by `batch.clearNeed`, which
-  the same Clear and the board's Dismiss send; a failed step keeps its
+  the same Clear, the board's Dismiss and the phone's Clear send; a failed step keeps its
   seen mark.
 - **A message to a live thread goes straight in.** To a watching master it
   starts a turn at once (the idle path). To any thread mid-turn and not
@@ -1718,8 +1718,8 @@ this is the short one.
   onto `BatchState.needs` with a phone notice unless he has the master open (the notice names the item, `Notice.need` → `tc.need`, and its tap opens the phone's board at that row); the bridge lists it to a
   master alone (`MASTER_TOOLS`, `TEMP_CODE_MASTER`; the batch's other tools to a master and a chat that may pin
   itself, `BATCH_TOOLS`, docs/agents/app-bridge.md); he clears one with
-  `batch.clearNeed { masterId, id }` (operate: the board's Dismiss, and
-  One Docket's Clear).
+  `batch.clearNeed { masterId, id }` (operate: the board's Dismiss, One
+  Docket's Clear and the phone's).
   The master owns each item. Give `needs_you` a cheap, read-only shell
   `check` when possible. Clear an item as soon as it is met or stops
   mattering. Close all items by the end of the batch.

@@ -61,7 +61,11 @@ enum BoardPress {
     // The rows that are not threads.
     /// The answer goes in the master's chat.
     case reply
+    /// Clear on an item the master raised (`batch.clearNeed`).
     case dismiss(NeedsYou)
+    /// Clear on a thread's row: its own need and its subagents', on the row's own host (nil: the master's).
+    /// `undo`: its menu's way back.
+    case clear([NeedPress], environmentId: String?, undo: Bool = false)
     case limit(MasterBoard.LimitRow, MasterBoard.LimitRow.Press)
     case toggleStep(String)
     case stopStep(String)
@@ -100,13 +104,13 @@ enum BoardPress {
 @MainActor
 final class BoardPresses {
     private(set) var send: (BoardPress) -> Void = { _ in }
-    /// Remove from queue, by the thread's id. The board's own, not the row's: a refusal's alert stays on the
-    /// board if the thread starts meanwhile and its row moves to another section.
-    private(set) var onUnqueue: (String) -> Void = { _ in }
+    /// Remove from queue, on the thread's own host, by its id. The board's own, not the row's: a refusal's alert
+    /// stays on the board if the thread starts meanwhile and its row moves to another section.
+    private(set) var onUnqueue: (EnvironmentClient, String) -> Void = { _, _ in }
 
     /// The board's answers, set again at each of its passes. A closure kept from an older pass would still
     /// reach the board's state; one from this pass also has what this pass read.
-    func bind(send: @escaping (BoardPress) -> Void, onUnqueue: @escaping (String) -> Void) {
+    func bind(send: @escaping (BoardPress) -> Void, onUnqueue: @escaping (EnvironmentClient, String) -> Void) {
         self.send = send
         self.onUnqueue = onUnqueue
     }

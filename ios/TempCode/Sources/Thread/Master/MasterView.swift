@@ -1,6 +1,7 @@
 import SwiftUI
 import TempCodeClient
 import TempCodeContract
+import UIKit
 
 /// A master's Board segment (docs/IOS-DESIGN.md "Master: the batch is the
 /// hero"): the head (the master's newest update, when the batch will be
@@ -47,6 +48,10 @@ struct MasterView: View, Equatable {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
+    #if DEBUG
+    /// A proof opens a page over the board as his press on its row does.
+    @Environment(ShellNavigator.self) private var navigator: ShellNavigator?
+    #endif
     @State private var opened: MasterBoard.Opened
     /// The master's account: its pages, its seen and unseen split, its folds.
     @State private var feed: BoardFeed
@@ -122,7 +127,7 @@ struct MasterView: View, Equatable {
         let _ = presses.bind(
             send: { took($0) },
             // The alert stays on the board if the thread starts and moves to another section.
-            onUnqueue: { id in act { try await client.unqueue(id) } }
+            onUnqueue: { host, id in act { try await host.unqueue(id) } }
         )
         BoardBody(
             snap: snap,
@@ -146,6 +151,8 @@ struct MasterView: View, Equatable {
             // brings is catching up, not news, and nothing moves until it has answered.
             feed.boardOwed()
             guard showing else { return }
+            // The run plan and what her sister answered, beside the board's own read and never before it.
+            async let _ = keepPages()
             while !Task.isCancelled {
                 if await client.loadBoard(sessionId) { feed.boardRead() }
                 for env in read.far { await app.registry.client(env)?.loadBoard(sessionId, far: true) }
@@ -281,6 +288,18 @@ struct MasterView: View, Equatable {
             case "archive-done": sheet = .archive(.done)
             case "thread-lines": feed.lines = true
             case "seen-updates": feed.earlier = true
+            #if DEBUG
+            case "run-plan", "sister":
+                // The proof's pages of a master: pushed over its board, as a press on the row does.
+                navigator?.detailStack.append(Route.masterPage(environmentId: client.environment.id, masterId: sessionId, page: open == "sister" ? .sister : .plan))
+            case "board-scroll":
+                // The board of 200 threads, its folds open: a 25 s glide to its foot, each frame timed (Documents/scroll-report.json).
+                opened = MasterBoard.Opened(queue: true, landed: true)
+                Task {
+                    try? await Task.sleep(for: .seconds(3))
+                    await BoardScrollProof.run(rows: snap.placed.count)
+                }
+            #endif
             case "board-work":
                 // The proof's second shot: the work (Working, Waiting, Finished) at the list's top, once its rows are drawn.
                 Task {
@@ -330,12 +349,9 @@ struct MasterView: View, Equatable {
         let home = client.environment.id
         let hosts = app.registry.ordered.map { (id: $0.environment.id, name: $0.environment.name) }
         let hostNames = Dictionary(hosts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        let paired = farMetas(state)
-        let remote = MasterBoard.remoteChildren(state, localHost: home) { env, id in paired["\(env):\(id)"] }
         let listed = client.listedSessions
-        let metas = MasterBoard.metas(listed: listed, answered: board?.children ?? [])
-        let rows = MasterBoard.foldRows(children: MasterBoard.children(of: sessionId, in: metas), all: metas, masterId: sessionId, remote: remote)
-        let placed = MasterBoard.place(rows, state: state, digestOf: { digest($0, board) }, hostName: { hostNames[$0] })
+        let batchRows = BatchRows.read(client, app.registry, masterId: sessionId, hostNames: hostNames)
+        let (rows, placed) = (batchRows.rows, batchRows.placed)
         let far = Array(Set(rows.compactMap(\.environmentId))).sorted()
         // A far host that connects after the master's own is read then, not at the next renewal.
         let farOpen = far.filter { app.registry.client($0)?.status.transport == .open }
@@ -377,7 +393,14 @@ struct MasterView: View, Equatable {
             placed: placed,
             // The subagents that wait on him and the ones at work, from each row's own host's list: read here, never
             // in the list. Which working ones get a line is the row's, by their times at its tick.
-            agents: MasterBoard.boardAgents(rows) { env in env.map { app.registry.client($0)?.listedSessions ?? [] } ?? listed },
+            agents: batchRows.agents,
+            needsHim: MasterBoard.needsHim(
+                needs: MasterBoard.openNeeds(state.needs, now: Self.nowMs),
+                placed: placed,
+                limits: MasterBoard.limitRows(placed, time: { _ in "" }, clock: { _ in "" }, now: Self.nowMs),
+                steps: BatchSteps.liveSteps(state)
+            ),
+            pages: MasterPageLink.links(client.pages(of: sessionId), placed: placed, home: home),
             seen: seen,
             status: status,
             holding: holding,
@@ -497,6 +520,9 @@ struct MasterView: View, Equatable {
             actions.reply()
         case .dismiss(let need):
             dismiss(need)
+        case .clear(let needs, let environmentId, let undo):
+            guard let host = environmentId.map({ app.registry.client($0) }) ?? client else { return }
+            act { try await host.clearNeeds(needs.map(\.item), undo: undo) }
         case .limit(let limit, let which):
             pressLimit(limit, which)
         case .toggleStep(let id):
@@ -606,19 +632,12 @@ struct MasterView: View, Equatable {
         }
     }
 
-    /// A row's digest from its own host's board: this client's for a local row, the paired host's for a far one.
-    private func digest(_ row: MasterBoard.Row, _ board: BoardHeld?) -> BoardDigest? {
-        guard let env = row.environmentId else { return board?.digests[row.sessionId] }
-        return app.registry.client(env)?.board(sessionId)?.digests[row.sessionId]
-    }
-
-    /// The far children's metas from their own hosts' clients, keyed `<env>:<id>`, read on the main actor.
-    private func farMetas(_ state: BatchState) -> [String: SessionMeta] {
-        var out: [String: SessionMeta] = [:]
-        for far in state.children ?? [] where far.environmentId != client.environment.id {
-            if let meta = app.registry.client(far.environmentId)?.session(far.sessionId) { out["\(far.environmentId):\(far.sessionId)"] = meta }
+    /// The run plan and the sister's answers, read as the board shows and at its own renewal.
+    private func keepPages() async {
+        while !Task.isCancelled {
+            await client.loadPages(sessionId)
+            try? await Task.sleep(for: .seconds(EnvironmentClient.boardRenewSeconds))
         }
-        return out
     }
 
     private func pauseCopy(_ rows: [MasterBoard.Row]) -> BoardActions.ConfirmCopy {
@@ -726,25 +745,35 @@ struct MasterView: View, Equatable {
         }
     }
 
-    /// Pause all or Resume all: `session.batch` over the qualifying local
-    /// rows, never the master's own pause (that would pause its turn too).
+    /// Pause all or Resume all: `session.batch` over the qualifying rows on each one's own host, together, never the
+    /// master's own pause (that would pause its turn too). One alert says what did not go, whichever host said it.
     private func switchRows(_ action: Methods.SessionBatch.Params.Action, _ rows: [MasterBoard.Row]) {
-        let ids = BoardActions.localIds(rows)
-        guard !ids.isEmpty else { return }
+        let hosts = BoardActions.byHost(rows).compactMap { group in
+            (group.environmentId.map { app.registry.client($0) } ?? client).map { (client: $0, rows: group.rows) }
+        }
+        guard !hosts.isEmpty else { return }
         Task {
             feed.asking()
             defer { feed.answered() }
-            do {
-                let result = try await client.sessionBatch(action, ids: ids)
-                if let first = result.failed.first {
-                    let title = rows.first { $0.sessionId == first.sessionId }?.title ?? "A thread"
-                    let words = BoardActions.failureWords(action, failed: result.failed.count, firstTitle: title, firstError: first.error)
-                    failureTitle = words.title
-                    failure = words.message
+            var failed: [(title: String, error: String)] = []
+            await withTaskGroup(of: [(title: String, error: String)].self) { group in
+                for host in hosts {
+                    group.addTask { @MainActor in
+                        do {
+                            let result = try await host.client.sessionBatch(action, ids: host.rows.map(\.sessionId))
+                            return result.failed.map { one in (host.rows.first { $0.sessionId == one.sessionId }?.title ?? "A thread", one.error) }
+                        } catch {
+                            let words = ActionError.wrap(error).message
+                            return host.rows.map { ($0.title, words) }
+                        }
+                    }
                 }
-            } catch {
-                failure = ActionError.wrap(error).message
+                for await one in group { failed += one }
             }
+            guard let first = failed.first else { return }
+            let words = BoardActions.failureWords(action, failed: failed.count, firstTitle: first.title, firstError: first.error)
+            failureTitle = words.title
+            failure = words.message
         }
     }
 }
@@ -775,6 +804,10 @@ private struct BoardSnapshot: Equatable {
     var placed: [MasterBoard.Placed] = []
     /// By row key: the thread's subagents that wait on him, then the ones at work.
     var agents: [String: [MasterBoard.AgentLine]] = [:]
+    /// Something on the board waits on him (`MasterBoard.needsHim`).
+    var needsHim = false
+    /// What the board leads to beyond its threads: its run plan, its sister's answers. Only what holds something.
+    var pages: [MasterPageLink] = []
     /// The mark the split is drawn from: the visit's, held still while he reads.
     var seen: FeedSeen?
     /// The update the head shows.
@@ -932,6 +965,8 @@ private struct BoardBody: View, Equatable {
             // As the list's first row the update is before him only while its sentence is in the list's window.
             onSentence: large ? { feed.headFrame($0) } : nil,
             onScreen: look.onScreen,
+            live: snap.batchLoaded ? (client, snap.masterId) : nil,
+            needsHim: snap.needsHim,
             onRetry: { presses.send(.retryBoard) }
         ) {
             BoardMenu(
@@ -970,9 +1005,11 @@ private struct BoardBody: View, Equatable {
     /// over it: one that took the top's name changed identity as Needs you came and went, and the pinned heading
     /// flickered and was measured again. (No row of this list can be shorter than its minimum row height, so a
     /// row of no height to carry the name would stand as a blank band over the first heading.)
-    private func target(_ id: String, head: Bool, first: String?) -> String {
-        guard id == BoardBody.topId, !head, let first else { return id }
-        return "h:\(first)"
+    private func target(_ id: String, head: Bool, first: String?, pages: Bool) -> String {
+        guard id == BoardBody.topId, !head else { return id }
+        // The pages stand over every section but Needs you.
+        if pages, first != MasterBoard.Group.needs.rawValue, let page = snap.pages.first { return page.id }
+        return first.map { "h:\($0)" } ?? id
     }
 
     /// The one list: the groups and the master's account between them, or the empty board's way in.
@@ -1043,6 +1080,8 @@ private struct BoardBody: View, Equatable {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 }
+                // The pages the board leads to stand under Needs you, over everything else.
+                if first != MasterBoard.Group.needs.rawValue { pageRows(under: false) }
                 ForEach(sections) { section in
                     Section {
                         if case .group(.working) = section.kind, section.times {
@@ -1065,6 +1104,7 @@ private struct BoardBody: View, Equatable {
                             // Its own name, whatever stands over it (`target`).
                             .id("h:\(section.id)")
                     }
+                    if case .group(.needs) = section.kind { pageRows(under: true) }
                 }
             }
             // The account reads tighter than rows to press: a line is its text and the row's own padding.
@@ -1147,10 +1187,28 @@ private struct BoardBody: View, Equatable {
             // A new visit's top, and Show unseen's landing.
             .onChange(of: look.reveal) {
                 guard let reveal = look.reveal else { return }
-                Motion.withoutAnimation { proxy.scrollTo(target(reveal.id, head: head != nil, first: first), anchor: reveal.anchor) }
+                Motion.withoutAnimation { proxy.scrollTo(target(reveal.id, head: head != nil, first: first, pages: !snap.pages.isEmpty), anchor: reveal.anchor) }
                 presses.send(.revealed)
             }
             .accessibilityIdentifier("board-list")
+        }
+    }
+
+    /// The run plan and the sister's answers, one row each, in a section with no heading: their names say what they
+    /// are. `under`: Needs you stands over them, so they take a section's air, or they would read as things he must do.
+    @ViewBuilder
+    private func pageRows(under: Bool) -> some View {
+        if !snap.pages.isEmpty {
+            Section {
+                ForEach(snap.pages) { link in
+                    MasterPageRow(link: link, environmentId: client.environment.id, masterId: snap.masterId)
+                        .padding(.top, under && link == snap.pages.first ? MasterLayout.sectionAir - Layout.rowVertical : 0)
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .id(link.id)
+                }
+            }
         }
     }
 
@@ -1516,3 +1574,23 @@ private struct SectionAir: ViewModifier {
             .background(ground)
     }
 }
+
+#if DEBUG
+/// The proof's glide over a long board: the list under the key window, scrolled by the recorder and timed frame by frame.
+@MainActor
+private enum BoardScrollProof {
+    static func run(rows: Int) async {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        guard let list = windows.lazy.compactMap({ find($0, rows: rows) }).first else { return LayoutProbe.note("board.scroll", "no list") }
+        let recorder = FrameRecorder()
+        recorder.start(sourceRows: rows, items: (0..<list.numberOfSections).reduce(0) { $0 + list.numberOfItems(inSection: $1) }, scrollView: list)
+        try? await Task.sleep(for: .seconds(52))
+        _ = recorder.stop()
+    }
+
+    private static func find(_ view: UIView, rows: Int) -> UICollectionView? {
+        if let list = view as? UICollectionView, (0..<list.numberOfSections).reduce(0, { $0 + list.numberOfItems(inSection: $1) }) >= rows { return list }
+        return view.subviews.lazy.compactMap { find($0, rows: rows) }.first
+    }
+}
+#endif

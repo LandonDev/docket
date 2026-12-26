@@ -2,8 +2,8 @@ import { z } from 'zod'
 import { SISTER_QUESTION_MAX, type SisterPick, type SisterSource } from './sister'
 
 /**
- * The sister's calls (docs/agents/sister.md). The Swift generator does not read this file: the phone's contract is
- * what it was. A window learns of a sister only through these calls and the `sister` push, which goes to the sockets
+ * The sister's calls (docs/agents/sister.md). The phone carries `sister.get` alone, in the shape wireSchemas.ts gives
+ * it (`SisterPhoneSchema`). A window learns of a sister only through these calls and the `sister` push, which goes to the sockets
  * that asked `sister.get` for her master. Her session is in no thread list and no `session` push, and her id is on
  * no wire: every call names the master.
  */

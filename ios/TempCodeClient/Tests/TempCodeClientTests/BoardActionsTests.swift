@@ -41,7 +41,7 @@ private func rows(_ metas: [SessionMeta], remote: [MasterBoard.RemoteChild] = []
         #expect(all.first(where: { $0.sessionId == "f" }).map(BoardActions.batchId) == "env_mac:f")
     }
 
-    @Test("which rows each switch reaches; a far row is never paused from here") func switches() {
+    @Test("which rows each switch reaches: a far row where its host is paired, each on the host that runs it") func switches() {
         let metas = [
             meta("run", status: .running, createdAt: 1, masterId: "m"),
             meta("idle", status: .idle, createdAt: 2, masterId: "m"),
@@ -50,11 +50,16 @@ private func rows(_ metas: [SessionMeta], remote: [MasterBoard.RemoteChild] = []
             meta("stopped", status: .stopped, createdAt: 5, masterId: "m")
         ]
         let far = MasterBoard.RemoteChild(child: BatchChild(sessionId: "f", environmentId: "env_mac", title: "Far", status: "running", threadType: nil, provider: "claude", model: "m"), meta: nil)
-        let all = rows(metas, remote: [far])
+        // Another on a computer this phone is paired with: its meta is here, so a switch reaches it there.
+        let near = MasterBoard.RemoteChild(child: BatchChild(sessionId: "g", environmentId: "env_pc", title: "Near", status: "running", threadType: nil, provider: "claude", model: "m"), meta: meta("g", status: .running))
+        let all = rows(metas, remote: [far, near])
         #expect(BoardActions.doneRows(all).map(\.key) == ["idle", "done"])
         #expect(BoardActions.pausedRows(all).map(\.key) == ["paused"])
-        #expect(BoardActions.pausableRows(all).map(\.key) == ["run"])
-        #expect(BoardActions.localIds(all).count == 5)
+        let pausable = BoardActions.pausableRows(all)
+        #expect(pausable.map(\.sessionId) == ["run", "g"])
+        let hosts = BoardActions.byHost(pausable)
+        #expect(hosts.map(\.environmentId) == [nil, "env_pc"])
+        #expect(hosts.map { $0.rows.map(\.sessionId) } == [["run"], ["g"]])
     }
 
     @Test("the archive and pause confirms say what happens, with no clean-up clause (I R15)") func copy() {

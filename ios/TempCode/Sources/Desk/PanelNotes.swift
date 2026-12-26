@@ -16,6 +16,7 @@ struct PanelNotes: View {
         let _ = PerfCounters.bump(.panelSectionBody)
         NotesContent(client: client, sessionId: rootSessionId, editor: editor, inset: Layout.textEdge)
             .environment(\.markdownScope, MarkdownScope(environmentId: client.environment.id, sessionId: rootSessionId))
+            .opensLinks(client: client, sessionId: rootSessionId)
     }
 }
 

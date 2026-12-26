@@ -25,6 +25,8 @@ public enum Route: Hashable, Codable, Sendable {
     case settings
     /// Every master across hosts and what waits on him (Shell/MastersScreen.swift), from Home's Masters row.
     case masters
+    /// What a master's board leads to beyond its threads (Thread/Master/MasterPages): its run plan, or its sister's answers.
+    case masterPage(environmentId: String, masterId: String, page: MasterPage)
     case hosts
     /// His servers by group (Servers/ServersScreen.swift), from Home's Servers row: a list, in the sidebar column.
     case servers
@@ -93,6 +95,12 @@ public extension Route {
         default: self
         }
     }
+}
+
+/// A page of a master's board.
+public enum MasterPage: String, Hashable, Codable, Sendable {
+    case plan
+    case sister
 }
 
 /// The places of the Work tab, in the Work list's order. Each is a list in the sidebar column;

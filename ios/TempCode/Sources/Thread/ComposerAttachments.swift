@@ -4,27 +4,29 @@ import TempCodeClient
 import TempCodeContract
 import UniformTypeIdentifiers
 
-// The photos and sounds of the next turn. Each one goes up to the thread's
+// The photos and files of the next turn. Each one goes up to the thread's
 // host the moment it is picked (EnvironmentClient.upload: begin, one chunk
-// at a time, commit) and shows above the field as a 56 pt tile (a photo's
-// thumbnail, a sound's glyph and name) with a 2 pt bar along its foot while
+// at a time, commit) and shows above the field as a 56 pt tile (a picture's
+// thumbnail, any other file's glyph and name) with a 2 pt bar along its foot while
 // it travels. Removing a chip cancels its upload; a failed one keeps its
 // chip with the bar in the destructive tint and Retry in its menu, and the
 // send waits until it is retried or removed.
 
-/// One photo or sound on its way to the host: the bytes, what the tile
+/// One photo or file on its way to the host: the bytes, what the tile
 /// shows, how far the upload is, and what the host answered.
 @Observable
 final class ComposerUpload: Identifiable {
-    /// Where the bytes come from: the photo library, or a sound picked in Files.
+    /// Where the bytes come from: the photo library, a picture pasted into the field, the camera, or a file picked in Files.
     enum Source {
         case photo(PhotosPickerItem)
-        case sound(URL)
+        case pasted(NSItemProvider, UTType)
+        case shot(Data)
+        case file(URL)
     }
 
     let id = UUID()
     let source: Source
-    /// `photo-<n>.<ext>` for a photo, the extension from the item's content type; a sound's own file name.
+    /// `photo-<n>.<ext>` for a photo, the extension from the item's content type; a file's own name.
     let name: String
     let mime: String?
     private(set) var thumbnail: UIImage?
@@ -40,9 +42,6 @@ final class ComposerUpload: Identifiable {
     /// Thumbnails are decoded at this many points, three pixels each.
     static let thumbnailPoints: CGFloat = 56
 
-    /// What Files offers for a sound: the five a model may take as audio (`AttachmentUpload.audioExtensions`).
-    static let soundTypes = AttachmentUpload.audioExtensions.compactMap { UTType(filenameExtension: $0) }
-
     init(item: PhotosPickerItem, number: Int) {
         source = .photo(item)
         let type = item.supportedContentTypes.first
@@ -51,18 +50,39 @@ final class ComposerUpload: Identifiable {
         mime = type?.preferredMIMEType ?? "image/\(ext)"
     }
 
-    /// A sound from Files, sent as a file with its audio mime: the host stamps it `audio`, and a model that takes no
-    /// audio still gets the file.
-    init(sound url: URL) {
-        source = .sound(url)
-        name = url.lastPathComponent
-        mime = AttachmentUpload.audioMime(name)
+    /// A photo just taken.
+    init(shot: Data, number: Int) {
+        source = .shot(shot)
+        name = "photo-\(number).jpeg"
+        mime = "image/jpeg"
     }
 
-    /// The sound's file name; nil for a photo.
-    var sound: String? {
-        if case .sound = source { name } else { nil }
+    /// A picture pasted into the field, as it was copied; nil for one that is no picture.
+    init?(pasted provider: NSItemProvider, number: Int) {
+        let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }.filter { $0.conforms(to: .image) }
+        // The kinds a model reads come first: a copied screenshot offers several.
+        guard let type = [UTType.png, .jpeg, .webP, .gif].first(where: types.contains) ?? types.first else { return nil }
+        source = .pasted(provider, type)
+        let ext = type.preferredFilenameExtension ?? "png"
+        name = "photo-\(number).\(ext)"
+        mime = type.preferredMIMEType ?? "image/\(ext)"
     }
+
+    /// A file from Files. A sound goes with its audio mime: the host stamps it `audio`, and a model that takes no
+    /// audio still gets the file.
+    init(file url: URL) {
+        source = .file(url)
+        name = url.lastPathComponent
+        mime = AttachmentUpload.audioMime(name) ?? UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+    }
+
+    /// The file's name; nil for a photo.
+    var fileName: String? {
+        if case .file = source { name } else { nil }
+    }
+
+    /// Whether the chip can show the thing itself.
+    private var isPicture: Bool { fileName.map { FileKind(path: $0) == .picture } ?? true }
 
     /// Still reading or uploading: neither on the host nor failed.
     var inFlight: Bool { committed == nil && failed == nil }
@@ -89,7 +109,7 @@ final class ComposerUpload: Identifiable {
                 let loaded = try await read()
                 data = loaded
                 total = loaded.count
-                if sound == nil {
+                if isPicture {
                     let side = Self.thumbnailPoints * 3
                     thumbnail = await UIImage(data: loaded)?.byPreparingThumbnail(ofSize: CGSize(width: side, height: side))
                 }
@@ -112,7 +132,14 @@ final class ComposerUpload: Identifiable {
         case .photo(let item):
             guard let loaded = try await item.loadTransferable(type: Data.self) else { throw ReadError.photo }
             return loaded
-        case .sound(let url):
+        case .shot(let data): return data
+        case .pasted(let provider, let type):
+            return try await withCheckedThrowingContinuation { answer in
+                _ = provider.loadDataRepresentation(for: type) { data, _ in
+                    answer.resume(with: data.map(Result.success) ?? .failure(ReadError.photo))
+                }
+            }
+        case .file(let url):
             let loaded = await Task.detached {
                 let granted = url.startAccessingSecurityScopedResource()
                 defer { if granted { url.stopAccessingSecurityScopedResource() } }
@@ -146,7 +173,7 @@ struct AttachmentStrip: View {
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
                     ForEach(Array(uploads.enumerated()), id: \.element.id) { index, upload in
-                        AttachmentChip(thumbnail: upload.thumbnail, sound: upload.sound, bar: upload.committed == nil ? upload.fraction : nil, sent: upload.sent, failed: upload.failed, position: index + 1, count: uploads.count, onRemove: { onRemove(upload) }, onRetry: { onRetry(upload) })
+                        AttachmentChip(thumbnail: upload.thumbnail, fileName: upload.fileName, bar: upload.committed == nil ? upload.fraction : nil, sent: upload.sent, failed: upload.failed, position: index + 1, count: uploads.count, onRemove: { onRemove(upload) }, onRetry: { onRetry(upload) })
                             .transition(Motion.appear(reduced: reduceMotion))
                     }
                 }
@@ -154,7 +181,7 @@ struct AttachmentStrip: View {
             .scrollIndicators(.hidden)
             // A failed upload says so in words; a tap on its chip tries again.
             if failed > 0 {
-                Text(AttachmentWords.failedLine(count: failed, photos: failing.allSatisfy { $0.sound == nil }))
+                Text(AttachmentWords.failedLine(count: failed, photos: failing.allSatisfy { $0.fileName == nil }, why: failing.first?.failed))
                     .transcriptType(TranscriptType.detail)
                     .foregroundStyle(Tint.destructiveText)
                     .transition(.opacity)
@@ -206,15 +233,15 @@ private struct DraftPhotoChip: View {
     }
 }
 
-/// One photo or sound: the thumbnail (`muted` until it is decoded) or the
-/// sound's glyph over its name, the bar in
+/// One photo or file: the thumbnail (`muted` until it is decoded) or the
+/// file's glyph over its name, the bar in
 /// `primary` while it travels and in the destructive tint once it failed
 /// (`bar` nil: none), the remove control with a 44 pt touch, and Retry on a
 /// tap of a failed one (its context menu too).
 private struct AttachmentChip: View {
     let thumbnail: UIImage?
-    /// A sound's file name, drawn under its glyph; nil for a photo.
-    var sound: String?
+    /// A file's name, drawn under its glyph; nil for a photo.
+    var fileName: String?
     /// The upload's fraction while it travels; nil once the host has it, or before it goes.
     let bar: Double?
     let sent: Int
@@ -233,10 +260,10 @@ private struct AttachmentChip: View {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
-                } else if let sound {
+                } else if let fileName {
                     VStack(spacing: TranscriptMetrics.wordGap) {
-                        TranscriptGlyph(.waveform)
-                        Text(sound)
+                        TranscriptGlyph(FilesGlyph.of(ServerFileKind.of(name: fileName)))
+                        Text(fileName)
                             .transcriptType(TranscriptType.detail)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -273,7 +300,7 @@ private struct AttachmentChip: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
-            .accessibilityLabel(sound.map { "Remove \($0)" } ?? "Remove photo \(position)")
+            .accessibilityLabel(fileName.map { "Remove \($0)" } ?? "Remove photo \(position)")
         }
         .contextMenu {
             if failed != nil {
@@ -286,7 +313,7 @@ private struct AttachmentChip: View {
     }
 
     private var label: String {
-        let base = sound.map { "\($0), \(position) of \(count)" } ?? "Photo \(position) of \(count)"
+        let base = fileName.map { "\($0), \(position) of \(count)" } ?? "Photo \(position) of \(count)"
         if let failed { return "\(base), failed: \(failed). Double-tap to retry" }
         guard let bar else { return base }
         return "\(base), uploading \(Int((bar * 100).rounded()))%"

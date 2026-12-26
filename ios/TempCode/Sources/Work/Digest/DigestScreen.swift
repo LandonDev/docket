@@ -61,6 +61,8 @@ struct DigestScreen: View {
         let sections = kept.value(for: Shown(entries: screen.entries, days: screen.days, now: now)) {
             DigestModel.sections(screen.entries, days: screen.days, now: now)
         }
+        let names = model.registry.jobNames
+        let mixed = Set(screen.entries.compactMap(\.row.sector)).count > 1
         // A host whose key was refused is read for nothing, but named: one muted line each, as Today names it.
         let refused = model.registry.ordered.filter { $0.work.isOn && $0.work.keyRevoked }.map(\.environment.name)
         List {
@@ -75,7 +77,7 @@ struct DigestScreen: View {
                         .listRowInsets(EdgeInsets())
                         .tcRow()
                     ForEach(section.entries) { entry in
-                        DigestRow(entry: entry, day: section.day, now: now)
+                        DigestRow(entry: entry, day: section.day, now: now, job: entry.row.sector.map { names[$0] ?? TodayWords.sectorName($0) }, mixed: mixed)
                     }
                 }
             }
@@ -135,20 +137,23 @@ struct DigestScreen: View {
     }
 }
 
-/// One tell: the title in medium at the text edge, the detail muted under it, the time muted at the end with the job's
-/// dot beside it (none for a row about no one job): the dot is the job's identity, never a mark column's. A navigation row: bare, no rule. A row the phone has a route
+/// One tell: the title in medium at the text edge, the detail muted under it, the time muted at the end with the job
+/// under it (none for a row about no one job). A navigation row: bare, no rule. A row the phone has a route
 /// for is a button; one it has none for is not.
 private struct DigestRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(ShellNavigator.self) private var navigator
     @Environment(\.shellPose) private var pose
     let entry: DigestModel.Entry
     /// The day key of the heading the row sits under: a time told that day needs no day of its own.
     let day: String
     let now: Date
+    /// The job by name, nil for a row about no one job; drawn while the page holds several jobs' rows.
+    let job: String?
+    let mixed: Bool
 
     private var row: TellRow { entry.row }
-    /// The job by name for VoiceOver: on screen the dot alone says it.
-    private var spoken: String { DigestModel.spoken(row, when: DigestModel.when(row, now: now, day: day)) }
+    private var spoken: String { DigestModel.spoken(row, job: job, when: DigestModel.when(row, now: now, day: day)) }
 
     var body: some View {
         if let route = DigestModel.route(row.open, environmentId: entry.environmentId, key: row.key) {
@@ -176,9 +181,10 @@ private struct DigestRow: View {
         }
     }
 
-    // The time and the job's dot sit on the title's first line; the detail under it runs the row's whole width.
+    // The time sits on the title's first line with the job under it; at accessibility sizes both go under the words.
     private var content: some View {
         let failed = DigestScreen.failed(row)
+        let large = typeSize.isAccessibilitySize
         return HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
             // A failure leads with the desktop's failure mark; its cause reads red under the title.
             if failed {
@@ -187,28 +193,32 @@ private struct DigestRow: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline) {
-                    // The list is the record, and for a row with no screen to open the only place its words show: never cut.
-                    Text(DigestScreen.title(row))
-                        .textStep(.title, weight: .medium)
-                    Spacer(minLength: 8)
-                    HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
-                        if row.sector != nil { SectorDot(sector: row.sector, size: Layout.dotSize) }
-                        // The stamp step, muted: a time is a fact, never faint.
-                        Text(DigestModel.when(row, now: now, day: day))
-                            .textStep(.stamp)
-                    }
-                    .fixedSize()
-                }
+                // The list is the record, and for a row with no screen to open the only place its words show: never cut.
+                Text(DigestScreen.title(row))
+                    .textStep(.title, weight: .medium)
                 if let detail = row.detail, !detail.isEmpty {
                     Text(detail)
                         .textStep(.meta, tint: failed ? Tint.destructiveText : nil)
                 }
+                if large { facts(alignment: .leading) }
+            }
+            if !large {
+                Spacer(minLength: 0)
+                facts(alignment: .trailing).fixedSize()
             }
         }
         .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight + 8)
         .contentShape(Rectangle())
+    }
+
+    private func facts(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
+            // The stamp step, muted: a time is a fact, never faint.
+            Text(DigestModel.when(row, now: now, day: day))
+                .textStep(.stamp)
+            if mixed, let job { JobMark(name: job, sector: row.sector) }
+        }
     }
 }
 

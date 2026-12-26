@@ -211,8 +211,9 @@ Measured by `src/main/server/promptBudget.test.ts` (src/shared/promptBudget.ts):
 
 ## The calls (src/shared/contract-sister.ts)
 
-Outside the Swift generator: the phone's contract is unchanged. Her id never reaches the window: every call names the
-master.
+The phone carries one of them, `sister.get`, read only and in a shape of its own (`SisterPhoneSchema`,
+src/shared/wireSchemas.ts): her answers are a page of the master's board there (`Rendering/SisterAnswer.swift`), and it
+takes no `sister` push. Her id never reaches the window: every call names the master.
 
 - `sister.get { masterId, before?, limit?, deltas?, warm? }` → `SisterView`: whether she exists, why not (`refusal`), his pick, what she
   runs on, the newest exchanges, his seen mark. The socket hears the `sister` push for that master from then on, and

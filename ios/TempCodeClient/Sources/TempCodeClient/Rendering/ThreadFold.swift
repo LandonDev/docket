@@ -266,7 +266,7 @@ public struct ThreadEntry: Sendable, Hashable, Identifiable {
 /// Rows → items and board state, one row at a time. The desktop's fold
 /// rules (src/renderer/src/lib/tcserver/fold.ts and session.ts): assistant
 /// text and thinking merge by (msgId, blockIndex) with deltas appended until
-/// the final row replaces them; a tool call and its result pair by callId;
+/// the final row replaces them (`place`: a final row may name another block); a tool call and its result pair by callId;
 /// questions and approvals pair by requestId; a compaction's done row
 /// updates its start; `turn-complete` closes the open user turns; a user
 /// message on a closed turn opens a new round; plan-tool calls move the
@@ -278,6 +278,10 @@ public struct ThreadFold: Sendable, Hashable {
     /// Highest persisted seq folded; ephemeral rows never move it.
     public private(set) var lastSeq = 0
     private var textIndex: [String: Int] = [:]      // "msgId/blockIndex/kind" → items index
+    /// The streamed blocks whose whole row has not come, oldest first, by message and kind ("msgId/kind").
+    private var unfinished: [String: [Int]] = [:]
+    /// The whole rows whose own key names another block than the one they finished: row seq → items index.
+    private var finished: [Int: Int] = [:]
     private var toolIndex: [String: Int] = [:]      // callId → items index
     private var questionIndex: [String: Int] = [:]  // requestId → items index
     private var approvalIndex: [String: Int] = [:]
@@ -325,10 +329,19 @@ public struct ThreadFold: Sendable, Hashable {
     /// the optimistic row was drawn under, now and in every refold.
     public mutating func rekeyEcho(seq: Int, key: Int) {
         keys.echoes[seq] = key
-        if let index = items.lastIndex(where: { $0.seq == seq }) {
-            items[index].key = key
-            changes.touch(index)
-        }
+        if let index = items.lastIndex(where: { $0.seq == seq }) { rekey(index, key) }
+    }
+
+    /// The one road for a key written to an item already folded.
+    private mutating func rekey(_ index: Int, _ key: Int) {
+        items[index].key = key
+        changes.touch(index)
+    }
+
+    /// The host's log was rewritten past `seq`: what later rows were known by goes with them.
+    mutating func forgetKeys(after seq: Int) {
+        keys.echoes = keys.echoes.filter { $0.key <= seq }
+        keys.wholes = keys.wholes.filter { $0.key <= seq }
     }
 
     /// How the fold holds a call: born from a streaming preview and still
@@ -354,6 +367,8 @@ public struct ThreadFold: Sendable, Hashable {
     public func entryID(for row: EventRow) -> Int? {
         let index: Int?
         switch row.event {
+        case .assistantText where finished[row.seq] != nil, .thinking where finished[row.seq] != nil:
+            index = finished[row.seq]
         case .assistantText(let event):
             index = event.msgId.flatMap { textIndex["\($0)/\(event.blockIndex ?? 0)/a"] }
         case .thinking(let event):
@@ -532,12 +547,7 @@ public struct ThreadFold: Sendable, Hashable {
             append(.system(SystemLine(seq: row.seq, ts: row.ts, kind: .error, text: event.message, detail: nil, stopped: event.stopped ?? false, failure: event.failure)))
             if event.stopped == true { board.stopped = true }
         case .errorsCleared:
-            // Every item after the first one gone moves down: the reader rebuilds from there.
-            if let first = items.firstIndex(where: { $0.item.isError }) {
-                items.removeAll { $0.item.isError }
-                changes.touch(first)
-            }
-            rebuildIndexes()
+            dropErrors()
             board.stopped = false
         case .status(let event):
             // A turn that ends or pauses with a compaction open: it stopped there.
@@ -707,7 +717,8 @@ public struct ThreadFold: Sendable, Hashable {
 
     private mutating func mergeText(row: EventRow, kind: String, text: String, delta: Bool, msgId: String?, blockIndex: Double?, parentCallId: String?, wrap: (TextBlock) -> TranscriptItem) {
         let key = msgId.map { "\($0)/\(blockIndex ?? 0)/\(kind)" }
-        if let key, let at = textIndex[key] {
+        let message = msgId.map { "\($0)/\(kind)" }
+        if let key, let message, let at = place(key: key, message: message, whole: !delta) {
             var block: TextBlock
             switch items[at].item {
             case .assistant(let b), .thinking(let b): block = b
@@ -720,6 +731,10 @@ public struct ThreadFold: Sendable, Hashable {
                 block.streaming = false
                 block.doneTs = row.ts
                 block.textHash = TextHash(text)
+                unfinished[message]?.removeAll { $0 == at }
+                if textIndex[key] == nil { textIndex[key] = at } else if textIndex[key] != at { finished[row.seq] = at }
+                // The key it was drawn under before its first pieces were held, else the one it has.
+                if let known = keys.wholes[row.seq] { rekey(at, known) } else { keys.wholes[row.seq] = items[at].key }
             }
             set(at, wrap(block))
             return
@@ -727,7 +742,29 @@ public struct ThreadFold: Sendable, Hashable {
         var block = TextBlock(seq: row.seq, ts: row.ts, text: text, streaming: delta, parentCallId: parentCallId, doneTs: delta ? nil : row.ts)
         if !delta { block.textHash = TextHash(text) }
         append(wrap(block))
-        if let key { textIndex[key] = items.count - 1 }
+        guard let key, let message else { return }
+        let at = items.count - 1
+        textIndex[key] = at
+        if delta {
+            unfinished[message, default: []].append(at)
+            if let known = keys.texts[key] { rekey(at, known) } else { keys.texts[key] = items[at].key }
+        } else if let known = keys.wholes[row.seq] {
+            rekey(at, known)
+        } else {
+            keys.wholes[row.seq] = items[at].key
+        }
+    }
+
+    /// The item a piece or a whole row of a message belongs to; nil for a block not seen yet. A piece names its
+    /// block by the block's place in the message. A whole row may not: Claude's comes one block at a time, each
+    /// numbered 0, so a reply after a thought streams as block 1 and ends as block 0. Matched by number alone it
+    /// was a second reply under the first. So a whole row ends the block it names while that one still waits for
+    /// its end, else the oldest block of its message and kind that does.
+    private func place(key: String, message: String, whole: Bool) -> Int? {
+        let named = textIndex[key]
+        guard whole, let waiting = unfinished[message], let oldest = waiting.first else { return named }
+        if let named, waiting.contains(named) { return named }
+        return oldest
     }
 
     /// Keeps a live edit by path (the newest 500, `LiveEdits.max`) and stamps
@@ -783,24 +820,26 @@ public struct ThreadFold: Sendable, Hashable {
         }
     }
 
-    private mutating func rebuildIndexes() {
-        textIndex = [:]
-        toolIndex = [:]
-        questionIndex = [:]
-        approvalIndex = [:]
-        openCompaction = nil
-        runningEdits = []
-        for (offset, entry) in items.enumerated() {
-            switch entry.item {
-            case .tool(let tool):
-                toolIndex[tool.callId] = offset
-                noteRunningEdit(tool, at: offset)
-            case .question(let q): questionIndex[q.request.requestId] = offset
-            case .approval(let a): approvalIndex[a.request.requestId] = offset
-            case .compaction(let c) where c.phase == .start: openCompaction = offset
-            default: break
-            }
+    /// The error lines go. Every item after the first one gone moves down, and every index moves with it: a reply
+    /// still streaming keeps its place, or its next piece would start it a second time.
+    private mutating func dropErrors() {
+        guard let first = items.firstIndex(where: { $0.item.isError }) else { return }
+        var next = 0
+        let moved = items.map { entry -> Int? in
+            guard !entry.item.isError else { return nil }
+            defer { next += 1 }
+            return next
         }
+        items.removeAll { $0.item.isError }
+        changes.touch(first)
+        textIndex = textIndex.compactMapValues { moved[$0] }
+        unfinished = unfinished.mapValues { $0.compactMap { moved[$0] } }
+        finished = finished.compactMapValues { moved[$0] }
+        toolIndex = toolIndex.compactMapValues { moved[$0] }
+        questionIndex = questionIndex.compactMapValues { moved[$0] }
+        approvalIndex = approvalIndex.compactMapValues { moved[$0] }
+        openCompaction = openCompaction.flatMap { moved[$0] }
+        runningEdits = runningEdits.compactMap { moved[$0] }
     }
 }
 
@@ -856,10 +895,14 @@ public struct FoldChanges: Sendable, Hashable {
 }
 
 /// The keys rows were first drawn under (`ThreadEntry.key`): a call's by its
-/// callId, an echoed message's by its seq. A refold starts from these, so a
-/// row on screen never changes key.
+/// callId, an echoed message's by its seq, a streamed text's by its block and
+/// by the seq of its whole row (older rows that hold its first pieces move
+/// its own seq). A refold starts from these, so a row on screen never changes
+/// key.
 public struct RowKeys: Sendable, Hashable {
     public var calls: [String: Int] = [:]
+    var texts: [String: Int] = [:]
+    var wholes: [Int: Int] = [:]
     public var echoes: [Int: Int] = [:]
 
     public init() {}

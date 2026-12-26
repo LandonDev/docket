@@ -30,9 +30,9 @@ struct PersonScreen: View {
 }
 
 private struct PersonPageView: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.openURL) private var openURL
     @Environment(ShellNavigator.self) private var navigator
-    @Bindable var host: WorkLifeHost
+    let host: WorkLifeHost
     let client: EnvironmentClient
     let workspaceId: String
     let sector: String
@@ -51,7 +51,7 @@ private struct PersonPageView: View {
 
     init(client: EnvironmentClient, host: WorkLifeHost, workspaceId: String, sector: String, personId: String) {
         self.client = client
-        _host = Bindable(host)
+        self.host = host
         self.workspaceId = workspaceId
         self.sector = sector
         self.personId = personId
@@ -109,23 +109,7 @@ private struct PersonPageView: View {
                 }
             }
             .holdingChats(store, keys: [directory?.key, query?.key].compactMap { $0 })
-            .sheet(item: $host.sheet) { presented in
-                if let store = host.store, let scene = host.scene {
-                    LifeSheetView(presented.sheet)
-                        .sheetPage(facing: presented.side, size: presented.sheet.size)
-                        .lifeChrome(store: store, scene: scene)
-                        .lifeHostLook()
-                        // A presentation starts its own styles: the root's three inks, neutral tint, spinner and switch again
-                        // (`tcSheet` carries them for our own sheets; the kit's sheet keeps its own presentation, `sheetPage`).
-                        .rootLook()
-                }
-            }
-            .sheet(item: $host.starting) { chip in StartThreadSheet(host: host, chip: chip) }
-            .onChange(of: host.started) {
-                guard let session = host.started else { return }
-                host.started = nil
-                navigator.open(.thread(environmentId: client.environment.id, sessionId: session.id, seq: nil))
-            }
+            .lifeSheets(host)
             .task(id: ObjectIdentifier(host)) { await host.prepare() } // a fresh session from a parent redraw is asked for too
             .onAppear { ShownLifeHost.shared.host = host }
             .task(id: client.work.guestsRev) { await readLinks() }
@@ -141,20 +125,21 @@ private struct PersonPageView: View {
                     Section { FailedRead(words: stale, retry: { retry() }, identifier: "person-failed", tint: Tint.destructiveText) }
                 }
                 Section {
-                    // Each address and number on its own line, never hyphenated inside an address (a wrapped one is:
-                    // "dana@cos-micgames"). At accessibility sizes it shrinks to fit whole, to half its size; past that,
-                    // or at any size, a long one keeps its two ends and gives up its middle.
-                    let reach = page.person.emails + page.person.phones
-                    if !reach.isEmpty {
-                        VStack(alignment: .leading, spacing: 2) {
-                            ForEach(reach, id: \.self) { way in
-                                Text(way).textStep(.meta).lineLimit(1).truncationMode(.middle)
-                                    .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.5 : 1)
-                            }
+                    // An address writes to them and a number calls them; a number's row also texts it. The long press
+                    // holds the same acts and Copy.
+                    ForEach(page.person.emails, id: \.self) { address in
+                        ReachRow(way: address, press: writes ? { write(to: address) } : nil) {
+                            if writes { Button("Write", icon: .squareAndPencil) { write(to: address) } }
                         }
-                        .textSelection(.enabled)
-                        .accessibilityElement(children: .combine)
-                        .pageRow()
+                        .accessibilityHint(writes ? "Writes to them" : "")
+                    }
+                    ForEach(page.person.phones, id: \.self) { number in
+                        let call = PeopleRules.dial(number, scheme: "tel"), text = PeopleRules.dial(number, scheme: "sms")
+                        ReachRow(way: number, press: call.map { url in { openURL(url) } }, text: text.map { url in { openURL(url) } }) {
+                            if let call { Button("Call", icon: .phone) { openURL(call) } }
+                            if let text { Button("Send Message", icon: .message) { openURL(text) } }
+                        }
+                        .accessibilityHint(call == nil ? "" : "Calls them")
                     }
                     let notes = page.person.notes.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !notes.isEmpty { Text(notes).textStep(.title).pageRow() }
@@ -176,16 +161,7 @@ private struct PersonPageView: View {
         } else {
             switch waiting {
             case .loading:
-                // The page on its way: its section rows laid out from a sample, drawn as bones.
-                Bones {
-                    VStack(spacing: 0) {
-                        ForEach(0..<5, id: \.self) { _ in LineRow.sample.padding(.vertical, Layout.rowVertical) }
-                    }
-                    .padding(.horizontal, Layout.textEdge)
-                }
-                .allowsHitTesting(false)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .tcGround()
+                PageBones(label: "Loading this person")
             case .missing:
                 EmptyState("Can’t Find This Person", icon: WorkPlace.people.icon)
                     .tcGround()
@@ -245,14 +221,20 @@ private struct PersonPageView: View {
         }
     }
 
+    private var writes: Bool { client.work.may(.lifeosJwt) }
+
+    private func write(to address: String) {
+        host.present(.compose(.new(to: [address])), facing: .trailing)
+    }
+
     @ViewBuilder private func verbs(_ person: PersonPage.Person) -> some View {
-        if let address = person.emails.first, client.work.may(.lifeosJwt) {
-            Button("Write", icon: .squareAndPencil) { host.present(.compose(.new(to: [address])), facing: .trailing) }
+        if let address = person.emails.first, writes {
+            Button("Write", icon: .squareAndPencil) { write(to: address) }
                 .accessibilityIdentifier("person-write")
         }
         if client.work.may(.sessionCreate) {
             Button("New Thread", icon: .plusBubble) {
-                host.startThread(about: ChipWords.lifeos(.person, table: .people, id: person.id, label: person.name), in: workspaceId)
+                host.startThread(about: ChipWords.lifeos(.person, table: .people, id: person.id, label: person.name), sector: host.sector)
             }
             .accessibilityIdentifier("person-thread")
         }
@@ -309,6 +291,52 @@ private struct PersonPageView: View {
         if PeopleFixtures.on { return PeopleFixtures.page(personId).map(Optional.some) }
         #endif
         return query?.value
+    }
+}
+
+/// One way to reach them: an address or a number on its own line, in the link's ink when it can be pressed. Never
+/// hyphenated inside an address (a wrapped one is: "dana@cos-micgames"): at accessibility sizes it shrinks to fit whole,
+/// to half its size; past that, or at any size, a long one keeps its two ends and gives up its middle.
+private struct ReachRow<Acts: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let way: String
+    let press: (() -> Void)?
+    var text: (() -> Void)?
+    @ViewBuilder let acts: () -> Acts
+
+    var body: some View {
+        HStack(spacing: Layout.rowGap) {
+            if let press {
+                Button(action: press) { words }.buttonStyle(.pressable)
+            } else {
+                words
+            }
+            if let text {
+                Button(action: text) {
+                    Glyph(.message)
+                        .foregroundStyle(Ink.muted)
+                        .frame(minWidth: Layout.rowHeight, minHeight: Layout.rowHeight)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressableControl)
+                .accessibilityLabel("Send Message")
+            }
+        }
+        .contextMenu {
+            acts()
+            Button("Copy", icon: .docOnDoc) { UIPasteboard.general.string = way }
+        }
+        .tcRow()
+    }
+
+    private var words: some View {
+        Text(way)
+            .textStep(.title, tint: press == nil ? nil : Tint.link)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.5 : 1)
+            .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
+            .contentShape(Rectangle())
     }
 }
 

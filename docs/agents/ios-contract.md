@@ -61,6 +61,10 @@
   `BuildFacts` and `NoticeKind` once, and `scripts/gen-swift-contract.test.ts`
   pins its rules; `DecoderRulesTests.swift` proves the decoder on
   hand-written JSON, so it passes before the fixtures are re-recorded.
+  Files anywhere (2026-12-26) added `attachment.readRange`, `fs.page`, `fs.pagePart`, `page.read`, `fs.list`,
+  `fs.projectFiles`, `resources.made.list`, `resources.made.change` and `resources.pictures.get`. The change's params
+  are a union, which has no struct of its own: `method(name, output, params)` takes the one branch the phone sends
+  (`open`).
   Plan two's J2 (the phone's Computers) added `hosts.facts` (`HostEntry`, which the `hosts` push now names too),
   `sync.status` and `sync.now` (`SyncAnswer`, `SyncComputer`, `SyncRecord`), `fleet.wants`, `fleet.update.run` and
   `fleet.update.cancel` (`FleetWantsAnswer`, `FleetWantView`, `FleetHold`), and `doctor.get` read as `DoctorApps`
