@@ -477,7 +477,8 @@ if (process.env.TC_IOS_SECOND_HOST === '1') {
     secondSweep.livenessTimer = null
   }
   const secondKey = await server.remoteAuth.createKey({ name: 'ios-test-second', audience: 'client', caps: [], createdBy: 'local' })
-  const secondPairing = server.remoteAuth.createPairing({ name: 'ios-sim-second', audience: 'client', caps: [], createdBy: 'local', ttlMs: PROOF_PAIRING_TTL_MS })
+  // TC_TEST_SECOND_OPERATE=1: the second host's phone key may start threads there too (a draft with two computers to pick from).
+  const secondPairing = server.remoteAuth.createPairing({ name: 'ios-sim-second', audience: 'client', caps: process.env.TC_TEST_SECOND_OPERATE === '1' ? ['operate', 'approve'] : [], createdBy: 'local', ttlMs: PROOF_PAIRING_TTL_MS })
   const stop = (): void => {
     void server.close().then(() => process.exit(0))
   }

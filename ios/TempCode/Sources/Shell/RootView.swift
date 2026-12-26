@@ -698,6 +698,8 @@ struct RootView: View {
                 client.work.canvas.warmTicket(pick)
                 home.open(.file(environmentId: environmentId, item: pick, sessionId: session.id))
             }
+        case "chats":
+            home.open(.workspace(key: HomeSections.chatsKey))
         case "work-chats":
             home.open(.workspace(key: HomeSections.workChatsKey))
         case "work-settings":
