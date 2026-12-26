@@ -93,7 +93,7 @@ export const CanvasSourceSchema = z.discriminatedUnion('at', [
     formId: z.string().regex(/^[A-Za-z0-9_.-]{20,200}$/, "a Microsoft form's id").describe("Microsoft's id for the form, from msform_list."),
     tenant: z.string().regex(/^[a-z0-9-]{1,63}$/, 'a tenant')
   }),
-  z.object({ at: z.literal('server'), serverId: z.string().min(1).max(64) })
+  z.object({ at: z.literal('server'), serverId: z.string().min(1).max(64).describe("The server's id, from server_list.") })
 ])
 
 /**

@@ -270,10 +270,15 @@ d('the Outlook on the web carrier, against a page in Outlook\'s shapes', () => {
     const hour = 3_600_000
     const base = Math.floor(Date.now() / hour) * hour + 3 * 86_400_000
     const op = (id: string, start: number) => ({ _id: id, kind: 'create', account: 'dana.lee@contoso.com', payload: { title: 'TempCode proof booking', startsAt: start, endsAt: start + hour / 2, attendees: [{ address: 'pat@example.com' }], meet: { kind: 'booking', id: 'bk-proof', check: true, quiet: true, span: { start: start - hour / 4, end: start + 0.75 * hour } } } })
-    const due = [op('m1', base), op('m2', base + 4 * hour)]
+    let due = [op('m1', base), op('m2', base + 4 * hour)]
     const lifeos: LifeosClient = {
-      query: async <T,>(fn: string) => (fn === 'calendarOps:localDue' ? due.splice(0) : []) as T,
-      mutation: async <T,>(fn: string, args: Record<string, unknown> = {}) => (calls.push([fn, args]), (fn === 'sources:register' ? 'src1' : fn.endsWith('localClaim') ? true : null) as T),
+      query: async <T,>(fn: string) => (fn === 'calendarOps:localDue' ? [...due] : []) as T,
+      mutation: async <T,>(fn: string, args: Record<string, unknown> = {}) => {
+        calls.push([fn, args])
+        // a claimed act is no longer due
+        if (fn === 'calendarOps:localClaim') due = due.filter((o) => o._id !== args.id)
+        return (fn === 'sources:register' ? 'src1' : fn.endsWith('localClaim') ? true : null) as T
+      },
       action: async () => null as never
     }
     // his own meeting fills the first booking's buffered span
