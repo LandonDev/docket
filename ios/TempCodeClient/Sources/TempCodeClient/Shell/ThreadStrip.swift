@@ -247,8 +247,7 @@ public enum ThreadStrip {
 
     /// The scope of a project by its key (`ProjectPairs.key`).
     public nonisolated static func scope(project key: String, hosts: [HomeHostInput]) -> StripScope? {
-        guard let screen = HomeSections.project(key, hosts: hosts) else { return nil }
-        let project = screen.project
+        guard let project = HomeSections.project(key, hosts: hosts) else { return nil }
         let lead = StripScope.Lead(environmentId: project.environmentId, workspaceId: project.project.workspaceId, projectId: project.project.id)
         let roots = project.threads.map { HostedItem(environmentId: $0.environmentId, item: $0.item) }
         return StripScope(kind: .project(project), roots: roots, lead: lead, key: key)

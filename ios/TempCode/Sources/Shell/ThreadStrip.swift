@@ -2,13 +2,13 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// The project shell's thread strip, the desktop's title-bar strip
+/// The shell's thread strip, the desktop's title-bar strip
 /// (ThreadHeaderStrip.tsx) at the shell's top in every pose: a 40 pt live row
-/// of the project's live roots in their saved order (`ThreadStripStore`), the
+/// of the live threads of the job and its repos, of the repo, or of Chats, in their saved order (`ThreadStripStore`), the
 /// outside chip last, then New Thread outside the row's scroll. At regular
 /// width the settled roots are a 32 pt shelf row under it, drawn only while it
 /// holds a chip; at compact width they are the Recent menu at the live row's
-/// end, freshest first, with the archived lists at its foot, and the thread
+/// end, freshest first, with the archived ones at its foot, and the thread
 /// on screen keeps a chip at the live row's end when it is settled
 /// (`StripModel.compact`). The rules are the
 /// client package's `ThreadStrip` and `StripChip.look`; this file draws them.
@@ -54,12 +54,12 @@ struct ThreadStripView: View {
                         chipRow(strip.live, onShelf: false, scopeKey: summary.key)
                             .padding(.trailing, Layout.textEdge / 2)
                     }
-                    newThread(words: strip.leadsWithNewThread, scopeKey: summary.key)
+                    newThread(words: strip.leadsWithNewThread, start: summary.start ?? summary.key)
                     // Split, the shelf is its own row, so the menu holds the archive alone; it stays, or the
-                    // project's archived threads would have no way in on the open Duo.
+                    // archived threads would have no way in on the open Duo.
                     let prototypes = prototypesRoute(summary.lead, registry: registry)
-                    if ThreadStripRules.showsRecent(split: pose.isSplit, shelf: !strip.shelf.isEmpty, archived: !summary.archived.isEmpty, prototypes: prototypes != nil) {
-                        RecentMenu(archived: summary.archived, shelf: pose.isSplit ? [] : strip.shelf, prototypes: prototypes) { open($0, scopeKey: summary.key) }
+                    if ThreadStripRules.showsRecent(split: pose.isSplit, shelf: !strip.shelf.isEmpty, archived: summary.hasArchived, prototypes: prototypes != nil) {
+                        RecentMenu(archived: summary.hasArchived ? summary.key : nil, shelf: pose.isSplit ? [] : strip.shelf, prototypes: prototypes) { open($0, scopeKey: summary.key) }
                     }
                 }
                 .frame(height: rowHeight)
@@ -76,7 +76,7 @@ struct ThreadStripView: View {
             // The drawn order is the order kept; the outside chip never is.
             .onChange(of: model.saveIds, initial: true) { ThreadStripStore.shared.save(summary.key, model: model) }
             // The iPad's Next, Previous and Thread 1 to 8 move through these chips as a tap does (Desk/DeskCommands.swift).
-            .deskStripKeys(stripKeys(model, scopeKey: summary.key))
+            .deskStripKeys(stripKeys(model, scopeKey: summary.key, start: summary.start ?? summary.key))
         }
     }
 
@@ -134,8 +134,8 @@ struct ThreadStripView: View {
 
     /// New Thread after the live row, outside its scroll: the glyph, or the
     /// words while the row holds no chip.
-    private func newThread(words: Bool, scopeKey: String) -> some View {
-        Button { presenter.start(in: scopeKey) } label: {
+    private func newThread(words: Bool, start: String) -> some View {
+        Button { presenter.start(in: start) } label: {
             if words {
                 Label("New Thread", icon: .squareAndPencil)
                     .labelStyle(.titleAndIcon)
@@ -158,9 +158,9 @@ struct ThreadStripView: View {
 
     /// The strip as the keys walk it: its chips in the drawn order, live then shelf, a send in flight left out; its own
     /// New Thread for ⌘N.
-    private func stripKeys(_ model: StripModel, scopeKey: String) -> StripKeys {
+    private func stripKeys(_ model: StripModel, scopeKey: String, start: String) -> StripKeys {
         let chips = (model.live + model.shelf).filter { !$0.sending }
-        return StripKeys(ids: chips.map(\.id), selected: chips.first(where: \.selected)?.id, open: { navigator.open(.project(key: scopeKey, thread: $0)) }, newThread: { presenter.start(in: scopeKey) })
+        return StripKeys(ids: chips.map(\.id), selected: chips.first(where: \.selected)?.id, open: { navigator.open(.project(key: scopeKey, thread: $0)) }, newThread: { presenter.start(in: start) })
     }
 
     private func open(_ chip: StripChip, scopeKey: String) {
@@ -183,12 +183,12 @@ private func prototypesRoute(_ lead: StripScope.Lead?, registry: ClientRegistry)
 }
 
 /// Compact width's shelf: the clock at the live row's end, a menu of the
-/// settled roots freshest first, "Archived Threads" at its foot pushing the
-/// archived list over the shell (one row per host copy that has any).
+/// settled roots freshest first, "Archived Threads" at its foot pushing
+/// their list over the shell.
 private struct RecentMenu: View {
-    @Environment(AppModel.self) private var model
     @Environment(ShellNavigator.self) private var navigator
-    let archived: [HomeSections.ArchivedThreads]
+    /// The row whose archived threads the foot opens; nil when it has none.
+    let archived: String?
     let shelf: [StripChip]
     /// The project's Prototypes page, when it has a prototype.
     var prototypes: Route?
@@ -210,12 +210,8 @@ private struct RecentMenu: View {
                     Label("Prototypes", icon: .rectangleSplit3x1)
                 }
             }
-            ForEach(archived) { copy in
-                Button {
-                    navigator.detailStack.append(Route.archivedThreads(environmentId: copy.environmentId, projectId: copy.projectId))
-                } label: {
-                    Label(label(copy, many: archived.count > 1), icon: .archivebox)
-                }
+            if let archived {
+                Button("Archived Threads", icon: .archivebox) { navigator.detailStack.append(Route.archived(key: archived)) }
             }
         } label: {
             Glyph(.clock, size: .small)
@@ -225,11 +221,6 @@ private struct RecentMenu: View {
         .foregroundStyle(.secondary)
         .accessibilityLabel("Recent Threads")
         .padding(.trailing, Layout.textEdge - (TranscriptMetrics.hitArea - StripMetrics.glyph) / 2)
-    }
-
-    private func label(_ copy: HomeSections.ArchivedThreads, many: Bool) -> String {
-        guard many, let name = model.registry.client(copy.environmentId)?.environment.name else { return "Archived Threads" }
-        return "Archived Threads on \(name)"
     }
 }
 
@@ -314,7 +305,7 @@ private struct StripChipView: View {
                 .frame(width: slot, height: slot)
                 .accessibilityHidden(true)
         case .status(let state):
-            CardMark(state: state, column: StripMetrics.glyph, dot: StripMetrics.dot, type: TranscriptType.line)
+            ChipMark(state: state)
         }
     }
 
@@ -337,6 +328,53 @@ private struct StripChipView: View {
         case .paused: "Paused"
         case .stopped: "Stopped"
         case .idle, .done: nil
+        }
+    }
+}
+
+/// A chip's status mark in its glyph's slot: the desktop's status table (`StatusMark`). Needs you and failed are the
+/// loud two; paused, queued, stopped, watching and plan ready are quiet glyphs in muted ink; done and idle draw nothing.
+private struct ChipMark: View {
+    let state: CardState
+    @ScaledMetric(relativeTo: .footnote) private var column = StripMetrics.glyph
+
+    var body: some View {
+        ZStack {
+            switch state {
+            case .working:
+                ProgressView().controlSize(.mini)
+            case .watching: glyph(.circle, Ink.muted)
+            case .waiting: glyph(.tcStatusNeedsYou, Tint.warning)
+            case .failed: glyph(.exclamationmarkCircle, Tint.destructive)
+            case .queued: glyph(.circleDashed, Ink.muted)
+            case .planReady: glyph(.tcStatusPlanReady, Ink.muted)
+            case .paused: glyph(.pause, Ink.muted)
+            case .stopped: glyph(.square, Ink.muted)
+            case .idle, .done:
+                EmptyView()
+            }
+        }
+        .frame(width: column, height: column)
+        .accessibilityHidden(label.isEmpty)
+        .accessibilityLabel(label)
+    }
+
+    private func glyph(_ icon: Icon, _ tint: Color) -> some View {
+        Glyph(icon, size: .card)
+            .foregroundStyle(tint)
+    }
+
+    private var label: String {
+        switch state {
+        case .working: "Working"
+        case .watching: "Watching"
+        case .waiting: "Needs you"
+        case .failed: "Failed"
+        case .queued: "Queued"
+        case .planReady: "Plan ready"
+        case .paused: "Paused"
+        case .stopped: "Stopped"
+        case .idle, .done: ""
         }
     }
 }

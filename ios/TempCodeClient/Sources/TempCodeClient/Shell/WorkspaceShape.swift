@@ -77,6 +77,8 @@ public struct WorkspaceShape: Sendable, Equatable {
     public let identity: WorkspaceIdentity
     public let threads: WorkspaceThreads
     public let workOn: Bool
+    /// Every computer in reach has listed: a row that is missing is not there, and the order may be kept.
+    public let settled: Bool
     let environmentIds: [String]
 
     public static let empty = WorkspaceShape(hosts: [])
@@ -85,6 +87,7 @@ public struct WorkspaceShape: Sendable, Equatable {
         identity = WorkspaceIdentity(hosts: hosts)
         threads = WorkspaceThreads(hosts: hosts, identity: identity, asking: asking)
         workOn = hosts.contains(where: \.workOn)
+        settled = hosts.allSatisfy { $0.hasShell || $0.troubled }
         environmentIds = hosts.map(\.environmentId)
     }
 
@@ -128,8 +131,8 @@ public final class WorkspaceOrderStore {
 
     /// Kept only once every computer in reach has listed: a first launch that heard one of them would put the others'
     /// rows last for good.
-    public func save(_ next: [String], hosts: [HomeHostInput]) {
-        guard next != order, !next.isEmpty, hosts.allSatisfy({ $0.hasShell || $0.troubled }) else { return }
+    public func save(_ next: [String], settled: Bool) {
+        guard settled, next != order, !next.isEmpty else { return }
         order = next
         defaults.set(next, forKey: Self.defaultsKey)
     }

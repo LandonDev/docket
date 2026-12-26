@@ -2,17 +2,12 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// A project's place in the detail column, the desktop's project home: the
-/// strip on top (every root of the project on every linked copy, or a
-/// workspace's loose chats), under it the thread its chip selects, or the
-/// project's draft when none is open. A chip's tap swaps the thread under
-/// the strip; the shell keeps its identity (`ShellPaths.identity(of:)`), so
-/// the strip keeps its scroll. A subagent pushes over the shell on the
-/// detail's stack. What the shell shows is remembered under the scope's key
-/// (`ShellLandingStore`), which a card's tap comes back to (`ShellPaths.land`).
-/// With no thread open the shell is the project's draft: an empty body and
-/// the draft composer at its foot (`DraftComposer`), on the transcript's
-/// column and edges.
+/// A thread's place in the detail column: the strip on top (every live thread of its job and that job's repos, of its
+/// repo, or of Chats), under it the thread its chip selects, or a draft when none is open. A chip's tap swaps the thread
+/// under the strip; the shell keeps its identity (`ShellPaths.identity(of:)`), so the strip keeps its scroll. A subagent
+/// pushes over the shell on the detail's stack. `key` is the row's (`WorkspaceTab.id`, `chats`), or with no thread open
+/// the scope its draft is kept under (`StripScope.key`): an empty body and the draft composer at its foot
+/// (`DraftComposer`), on the transcript's column and edges.
 struct ProjectShell: View {
     @Environment(AppModel.self) private var model
     @Environment(ShellNavigator.self) private var navigator
@@ -42,19 +37,18 @@ struct ProjectShell: View {
                 ThreadScreen(client: client, sessionId: shown.sessionId, targetSeq: seq, shellTitle: summary?.name)
                     .id(thread)
             } else if summary != nil {
-                ShellDraftBody(kept: kept, key: key, thread: thread, slots: slots)
+                ShellDraftBody(kept: kept, key: key, thread: thread, name: summary?.name ?? "", slots: slots)
             } else if registry.ordered.contains(where: { !$0.hasShell }) {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                EmptyState("Project Not Found", icon: .folder)
+                EmptyState("Not on Any Computer", icon: .folder)
             }
         }
         .background(Surface.background)
         // As on a thread: outside the split the tab bar gives the composer the screen's foot. On the container, so the
         // bar is gone while the scope is still coming and stays gone as the child changes (audit C5).
         .tabBarChrome(hidden: !pose.isSplit)
-        .onChange(of: thread, initial: true) { ShellLandingStore.shared.remember(.project(key: key, thread: thread)) }
         .task(id: "\(key)|\(thread ?? "")") { await kept.follow(key: key, thread: thread, registry: registry) }
     }
 }
@@ -65,22 +59,23 @@ private struct ShellDraftBody: View {
     let kept: KeptScope
     let key: String
     let thread: String?
+    let name: String
     let slots: HomeSlots
 
     var body: some View {
         if let scope = kept.scope(key: key, thread: thread, registry: model.registry) {
-            ShellDraft(scope: scope, slots: slots)
+            ShellDraft(scope: scope, name: name, slots: slots)
         }
     }
 }
 
-/// The shell with no thread open: the project's name in the bar with its
+/// The shell with no thread open: its job's or repo's name in the bar, a repo's
 /// plan chip and menu, an empty body that puts the keyboard away when touched,
 /// and the draft composer.
 private struct ShellDraft: View {
     @Environment(AppModel.self) private var model
-    @Environment(NewThreadPresenter.self) private var presenter
     let scope: StripScope
+    let name: String
     let slots: HomeSlots
 
     var body: some View {
@@ -94,8 +89,8 @@ private struct ShellDraft: View {
                     .frame(maxWidth: ReadingMeasure.columnFrame(width: .infinity))
                     .frame(maxWidth: .infinity)
             }
-        .navigationTitle(scope.name)
-        .tcTitle(scope.name)
+        .navigationTitle(name)
+        .tcTitle(name)
         .toolbar {
             if case .project(let project) = scope.kind, let lead {
                 if let trailing = slots.projectTrailing {
@@ -107,7 +102,7 @@ private struct ShellDraft: View {
                 if slots.hasProjectMenu {
                     ToolbarItem(placement: .primaryAction) {
                         Menu {
-                            ProjectMenuContent(project: project, slots: slots, newThread: presenter.compose)
+                            ProjectMenuContent(project: project, slots: slots)
                         } label: {
                             Image(icon: .ellipsis)
                         }

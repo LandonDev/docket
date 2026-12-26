@@ -12,6 +12,7 @@ struct WorkspaceScreen: View {
     @Environment(ShellNavigator.self) private var navigator
     /// A row's id, a job's or a repo's from an older save too (`WorkspaceIdentity.resolve`).
     let key: String
+    let slots: HomeSlots
     @State private var cues: [String: HomeModel.Cue] = [:]
     /// The page, followed off the body and kept only when it changed: a push to another workspace runs no body here.
     @State private var feed: Feed?
@@ -23,32 +24,41 @@ struct WorkspaceScreen: View {
         let current = feed.flatMap { $0.key == key ? $0 : nil } ?? read()
         let page = current.page
         let job = job(page)
-        ScrollViewReader { proxy in
-            List {
-                if let words = failedLists {
-                    FailedRead(words: words, retry: { await relist() }, identifier: "chats-failed", tint: Tint.destructiveText)
-                }
-                if let job {
-                    let note = lifeosNote(job.client)
-                    if let note {
-                        QuietNote(text: note)
-                            .frame(minHeight: Layout.rowHeight)
-                            .tcRow()
-                    }
-                    JobPlaces(client: job.client, workspace: job.workspace, dimmed: note != nil)
-                        .id(Self.top)
-                }
-                if let page { threads(page) }
+        List {
+            if let words = failedLists {
+                FailedRead(words: words, retry: { await relist() }, identifier: "chats-failed", tint: Tint.destructiveText)
             }
-            .tcList()
-            .listKeys(page.map(keyed) ?? [], takesFocus: true) { id in openKey(id, page) }
-            .listTop(navigator, of: .workspace(key: key), id: job == nil ? page.flatMap(keyed)?.first : Self.top, proxy)
+            if let job {
+                let note = lifeosNote(job.client)
+                if let note {
+                    QuietNote(text: note)
+                        .frame(minHeight: Layout.rowHeight)
+                        .tcRow()
+                }
+                JobPlaces(client: job.client, workspace: job.workspace, dimmed: note != nil)
+            }
+            if let page { threads(page, menus: current.menus) }
         }
+        .tcList()
+        .listKeys(page.map(keyed) ?? [], takesFocus: true) { id in openKey(id) }
+        .placeTop(.workspace(key: key), ids: page.map(keyed) ?? [])
         .overlay { if page?.isEmpty ?? true { empty(page, listed: current.listed) } }
-        .needsYouCues(page.map { ($0.needs + $0.places.flatMap(\.rows)).map(\.shellRow) } ?? [], into: $cues)
+        .needsYouCues(page.map { $0.needs + $0.places.flatMap(\.rows) } ?? [], into: $cues)
         .navigationTitle(page?.label ?? "")
         .modifier(WorkspaceTitle(key: page?.key ?? key, title: page?.label ?? "", entries: current.entries))
         .toolbar {
+            // A repo's settings, its plan and its switches; in a job each repo's stand at its heading.
+            if let page, page.tab?.job == nil, let project = page.places.first.flatMap({ current.menus[$0.id] }), slots.hasProjectMenu {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        ProjectMenuContent(project: project, slots: slots)
+                    } label: {
+                        Image(icon: .ellipsis)
+                    }
+                    .accessibilityLabel("\(page.label) menu")
+                    .accessibilityIdentifier("repo-menu")
+                }
+            }
             if let page, let start = start(page) {
                 ToolbarItem(placement: .primaryAction) {
                     Button("New Thread", icon: .squareAndPencil, action: start)
@@ -62,17 +72,15 @@ struct WorkspaceScreen: View {
         }
         .onChange(of: key) { whole = [] }
         #if DEBUG
-        .task { if key == HomeSections.chatsKey || key == HomeSections.workChatsKey, TestHooks.sheet == "new-thread-here" { try? await Task.sleep(for: .seconds(1)); presenter.start(in: key) } }
+        .task { if TestHooks.sheet == "new-thread-here" { try? await Task.sleep(for: .seconds(1)); if let page = read().page { start(page)?() } } }
         #endif
         .listOnScreen("workspace:\(key)")
     }
 
-    private static let top = "places"
-
     // MARK: The threads
 
     @ViewBuilder
-    private func threads(_ page: WorkspacePage) -> some View {
+    private func threads(_ page: WorkspacePage, menus: [String: HomeProject]) -> some View {
         if !page.needs.isEmpty {
             Section { rows(page.needs) } header: { SectionHeader("Needs you") }
         }
@@ -99,8 +107,15 @@ struct WorkspaceScreen: View {
                 } header: {
                     if headed {
                         SectionHeader(page.headed ? place.label : "Threads") {
-                            if page.headed, let scope = scope(place) {
-                                HeadingPlus(label: "New Thread in \(place.label)") { presenter.start(in: scope) }
+                            if page.headed {
+                                HStack(spacing: 0) {
+                                    if let project = menus[place.id], slots.hasProjectMenu {
+                                        HeaderMenu(icon: .ellipsis, label: "\(place.label) menu") { ProjectMenuContent(project: project, slots: slots) }
+                                    }
+                                    if mayStart(place) {
+                                        HeadingPlus(label: "New Thread in \(place.label)") { presenter.start(tab: page.key, place: place.id) }
+                                    }
+                                }
                             }
                         }
                     }
@@ -126,7 +141,7 @@ struct WorkspaceScreen: View {
         (page.needs + page.running + page.places.flatMap { $0.rows + (whole.contains($0.id) ? $0.rest : []) }).map(\.id)
     }
 
-    private func openKey(_ id: String, _ page: WorkspacePage?) {
+    private func openKey(_ id: String) {
         guard let thread = ShellPaths.split(id) else { return }
         navigator.open(.thread(environmentId: thread.environmentId, sessionId: thread.sessionId, seq: cues[id]?.seq))
     }
@@ -135,14 +150,13 @@ struct WorkspaceScreen: View {
 
     /// Null while no computer may take one.
     private func start(_ page: WorkspacePage) -> (() -> Void)? {
-        guard let scope = page.places.lazy.compactMap(scope).first else { return nil }
-        return { presenter.start(in: scope) }
+        guard let place = page.places.first(where: mayStart) else { return nil }
+        return { presenter.start(tab: page.key, place: place.id) }
     }
 
-    /// A place's draft scope: the job itself, the repo, or one half of Chats.
-    private func scope(_ place: WorkspacePage.Place) -> String? {
-        guard place.lead == nil else { return place.id }
-        return DraftComposer.chatHosts(work: place.id == HomeSections.workChatsKey, model.registry).isEmpty ? nil : place.id
+    /// One half of Chats needs a computer that may take one; a job's and a repo's draft says why it cannot be sent.
+    private func mayStart(_ place: WorkspacePage.Place) -> Bool {
+        place.lead != nil || !DraftComposer.chatHosts(work: place.id == HomeSections.workChatsKey, model.registry).isEmpty
     }
 
     // MARK: What it reads
@@ -151,6 +165,8 @@ struct WorkspaceScreen: View {
     private struct Feed: Equatable, Sendable {
         let key: String
         let page: WorkspacePage?
+        /// Each repo's project, for its menu, by the place's id.
+        let menus: [String: HomeProject]
         /// The title's menu: every row of the one list, as Home has them.
         let entries: [WorkspaceTitle.Entry]
         /// Every computer that answers has listed: a row that is missing is not there.
@@ -158,9 +174,12 @@ struct WorkspaceScreen: View {
 
         nonisolated init(key: String, input: Shapes.Input, shape: WorkspaceShape, order: [String]) {
             self.key = key
-            page = shape.identity.resolve(key, hosts: input.hosts).flatMap(shape.page)
+            let page = shape.identity.resolve(key, hosts: input.hosts).flatMap(shape.page)
+            self.page = page
+            let repos = page?.tab?.code ?? []
+            menus = Dictionary(uniqueKeysWithValues: repos.compactMap { repo in HomeSections.project(of: repo, hosts: input.hosts).map { (repo.id, $0) } })
             entries = ([shape.chats] + shape.rows(saved: order).rows).map { .init(id: $0.id, name: $0.label) }
-            listed = input.hosts.allSatisfy { $0.hasShell || $0.troubled }
+            listed = shape.settled
         }
     }
 
@@ -188,7 +207,7 @@ struct WorkspaceScreen: View {
 
     @ViewBuilder
     private func empty(_ page: WorkspacePage?, listed: Bool) -> some View {
-        if let page, page.tab?.job != nil {
+        if page?.tab?.job != nil {
             // The places are there, so the page is not blank; its first thread starts from the bar.
             EmptyView()
         } else if !listed, failedLists == nil {
@@ -214,20 +233,6 @@ struct WorkspaceScreen: View {
     private func relist() async {
         for client in model.registry.ordered where client.shellListFailed { await client.relistShell() }
     }
-}
-
-/// One thread on a page. Drawn again only when what it says changed: a push to another thread runs no row.
-private struct PageRow: View {
-    let row: WorkspacePage.Row
-    let cue: HomeModel.Cue?
-
-    var body: some View {
-        ShellRowView(row: row.shellRow, cue: cue, place: row.repo, batch: row.batch)
-    }
-}
-
-extension WorkspacePage.Row {
-    var shellRow: ShellRow { .thread(environmentId: environmentId, ThreadItem(meta: meta, unseen: unread), depth: 0) }
 }
 
 /// A heading's plus: 44 pt, in the heading's ink.

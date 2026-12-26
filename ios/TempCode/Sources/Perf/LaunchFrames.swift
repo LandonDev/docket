@@ -66,7 +66,7 @@ extension View {
     /// Home's row: marks the launch's first row and first cached row on
     /// screen. In a `work-perf` run it also counts the row's state makes and
     /// finds when the first cached row takes a touch (`LaunchRowProbe`).
-    func launchRow(_ entry: HomeSections.Entry, registry: ClientRegistry) -> some View {
+    func launchRow(_ entry: WorkspaceRow, registry: ClientRegistry) -> some View {
         modifier(LaunchRowMark(entry: entry, registry: registry))
     }
 
@@ -103,7 +103,7 @@ private struct LaunchTodayMark: ViewModifier {
 /// Reads no environment, and once the launch's rows are marked hangs no appear action on a row scrolled in
 /// (`onAppear(perform: nil)`, one shape either way, so the row's identity never changes as the marks land).
 private struct LaunchRowMark: ViewModifier {
-    let entry: HomeSections.Entry
+    let entry: WorkspaceRow
     let registry: ClientRegistry
 
     func body(content: Content) -> some View {
