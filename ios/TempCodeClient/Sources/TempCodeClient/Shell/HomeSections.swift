@@ -349,8 +349,9 @@ public enum HomeSections {
 
         var entries: [Entry] = []
         let chats = placed.roots(hosts.map(\.environmentId), workspaceId: nil)
-        if !chats.isEmpty {
-            entries.append(Entry(id: chatsKey, kind: .chats, status: placed.status(chats), environmentIds: Array(Set(chats.map(\.environmentId))).sorted()))
+        // Always, so a first chat outside every workspace has a place to start from, as Work Chats does.
+        if !hosts.isEmpty {
+            entries.append(Entry(id: chatsKey, kind: .chats, status: placed.status(chats), environmentIds: hosts.map(\.environmentId)))
         }
         for workspace in workspaces(of: hosts) {
             let threads = workspace.members.flatMap { placed.roots([$0.environmentId], workspaceId: $0.workspace.id) }

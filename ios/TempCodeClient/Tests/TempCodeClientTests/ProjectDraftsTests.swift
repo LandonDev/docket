@@ -370,6 +370,35 @@ import TempCodeContract
         #expect(picked.needs == .approve, "full access takes approve")
     }
 
+    @Test func `a draft of Chats names no workspace outright, and one of Work Chats asks for Work`() async throws {
+        let draft = ProjectDraft(text: "hi", title: "Named")
+        let chat = ProjectDrafts.threadDraft(draft, workspaceId: nil, projectId: nil, outside: .chats, provider: .claude, model: "m", reasoning: nil)
+        #expect(chat.params.workspaceId == .clear && chat.params.scope == nil)
+        let work = ProjectDrafts.threadDraft(draft, workspaceId: nil, projectId: nil, outside: .workChats, provider: .claude, model: "m", reasoning: nil)
+        #expect(work.params.workspaceId == .clear && work.params.scope == .work)
+        // The host files a create that says nothing by its folder; a null on the wire is what keeps it in Chats.
+        let rig = try ActingRig()
+        let fake = try await rig.open()
+        let sending = Task { try await rig.client.sendDraft(chat, text: "hi", photos: []) }
+        let create = try #require(await rig.request(fake, "session.create"))
+        guard case .object(let params) = create.params else { throw TransportError.notConnected }
+        #expect(params["workspaceId"] == .null)
+        #expect(params["projectId"] == nil && params["cwd"] == nil && params["title"] == .string("Named"))
+        sending.cancel()
+    }
+
+    @Test func `a chat starts on his pick, else the first computer that can take it, and stays there as others come up`() {
+        let hosts = [ChatSeat.Host(id: "mac", takes: false), .init(id: "box", takes: true), .init(id: "mini", takes: true)]
+        #expect(ChatSeat.host(picked: nil, settled: nil, among: hosts) == "box")
+        #expect(ChatSeat.host(picked: "mac", settled: "box", among: hosts) == "mac")
+        #expect(ChatSeat.host(picked: "gone", settled: nil, among: hosts) == "box")
+        let up = [ChatSeat.Host(id: "mac", takes: true), .init(id: "box", takes: true)]
+        #expect(ChatSeat.host(picked: nil, settled: "box", among: up) == "box")
+        // None can take it: the first stands, and the box says why.
+        #expect(ChatSeat.host(picked: nil, settled: nil, among: [.init(id: "mac", takes: false)]) == "mac")
+        #expect(ChatSeat.host(picked: nil, settled: nil, among: []) == nil)
+    }
+
     @Test func `New copy needs both link ids, the desktop's ensureLinkedArgs`() {
         let project = ProjectMeta(id: "p1", workspaceId: "w1", name: "temp-code", mode: .local, branch: "master", cwd: "/repo", archived: false, accountPins: nil, preamble: nil, preambleEnabled: nil, linkId: "pl_1", settingsUpdatedAt: nil, createdAt: 1)
         let workspace = WorkspaceMeta(id: "w1", name: "work", path: "/work", git: true, accountPins: nil, githubRepo: nil, githubRepoCheckedAt: nil, preamble: nil, preambleEnabled: nil, linkId: "wl_1", createdAt: 1)

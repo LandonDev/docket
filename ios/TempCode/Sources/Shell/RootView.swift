@@ -306,15 +306,12 @@ struct RootView: View {
                     return BesideLedger.shared.isOpen(navigator: navigator, environmentId: thread.environmentId, sessionId: thread.sessionId)
                 } }
             }
-            // New thread opens the project's shell with its draft focused: in the Work tab for a
-            // Work workspace, on Home for any other.
-            newThread.openDraft = { client, workspace, project, type in
-                let environmentId = client.environment.id
-                let key = project.map { ProjectPairs.key(environmentId, $0) }
-                    ?? ThreadStrip.scope(workspace: environmentId, workspaceId: workspace.id, hosts: HomeRows.inputs(registry.ordered, current: true))?.key
-                guard let key else { return }
-                ProjectDraftStore.shared.focus(key, type: type)
-                show(workspace.kind == .work ? .work : .home).open(.project(key: key, thread: nil, seq: nil))
+            // New thread opens its scope's shell with the draft focused: in the Work tab for Work's, on Home for any other.
+            newThread.hosts = { HomeRows.inputs(registry.ordered, current: true) }
+            newThread.openDraft = { scope, type in
+                let route = Route.project(key: scope, thread: nil, seq: nil)
+                ProjectDraftStore.shared.focus(scope, type: type)
+                show(ShellPaths.isWork(route, hosts: HomeRows.inputs(registry.ordered, current: true)) ? .work : .home).open(route)
             }
         }
         // The tab on screen writes the proofs' layout notes, and entering Work may open the day's first place.

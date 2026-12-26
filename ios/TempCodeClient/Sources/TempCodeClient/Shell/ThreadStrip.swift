@@ -15,12 +15,14 @@ public struct HostedItem: Sendable, Hashable, Identifiable {
 }
 
 /// What a strip holds, the desktop's `StripScope`: a project's roots (every
-/// linked copy mixed), or a workspace's loose chats (every linked copy).
-/// The chats outside every workspace have no strip: they are Home's Chats.
+/// linked copy mixed), a workspace's loose chats (every linked copy), or the
+/// chats outside every workspace on every host (Chats, and Work Chats).
 public struct StripScope: Sendable, Hashable {
     public enum Kind: Sendable, Hashable {
         case project(HomeProject)
         case workspaceChats(HomeWorkspace)
+        /// Chats, or Work Chats: the threads in no workspace and no project.
+        case chats(work: Bool)
     }
 
     /// Where New thread starts: the scope's lead copy.
@@ -51,6 +53,7 @@ public struct StripScope: Sendable, Hashable {
         switch kind {
         case .project(let project): project.project.name
         case .workspaceChats(let workspace): workspace.name
+        case .chats(let work): work ? "Work Chats" : "Chats"
         }
     }
 }
@@ -180,8 +183,9 @@ public enum ThreadStrip {
     // MARK: The scope
 
     /// The scope of the thread a route shows (a subagent's root's), or of a
-    /// project's shell; nil for any other route, an unknown thread or a chat
-    /// outside every workspace.
+    /// project's shell; nil for any other route or an unknown thread. A thread
+    /// that names a project or a workspace its host has not listed yet has none
+    /// until the lists land.
     public nonisolated static func scope(for route: Route?, hosts: [HomeHostInput]) -> StripScope? {
         if case .project(let key, _, _)? = route { return scope(key: key, hosts: hosts) }
         guard case .thread(let environmentId, let sessionId, _)? = route,
@@ -190,13 +194,28 @@ public enum ThreadStrip {
         if let projectId = meta.projectId, let project = host.projects.first(where: { $0.id == projectId }) {
             return scope(project: ProjectPairs.key(environmentId, project), hosts: hosts)
         }
-        guard let workspaceId = ThreadGroups.workspaceId(of: meta, projects: host.projects, workspaces: host.workspaces) else { return nil }
+        guard let workspaceId = ThreadGroups.workspaceId(of: meta, projects: host.projects, workspaces: host.workspaces) else {
+            return meta.projectId == nil ? scope(chats: HomeSections.isWork(meta), hosts: hosts) : nil
+        }
         return scope(workspace: environmentId, workspaceId: workspaceId, hosts: hosts)
     }
 
-    /// The scope a shell's key names (`StripScope.key`): a workspace's loose
-    /// chats for a `loose:` key, else a project.
+    /// Chats or Work Chats on every host: a new one starts on the computer its draft names.
+    nonisolated static func scope(chats work: Bool, hosts: [HomeHostInput]) -> StripScope? {
+        let halves = work ? hosts.compactMap(HomeSections.workHalf) : hosts.map(HomeSections.codeHalf)
+        guard !halves.isEmpty else { return nil }
+        return StripScope(
+            kind: .chats(work: work),
+            roots: HomeSections.mixed(halves.map { ($0.environmentId, chats($0, workspaceId: nil)) }).map { HostedItem(environmentId: $0.environmentId, item: $0.item) },
+            lead: nil,
+            key: work ? HomeSections.workChatsKey : HomeSections.chatsKey
+        )
+    }
+
+    /// The scope a shell's key names (`StripScope.key`): Chats, Work Chats, a
+    /// workspace's loose chats for a `loose:` key, else a project.
     public nonisolated static func scope(key: String, hosts: [HomeHostInput]) -> StripScope? {
+        if key == HomeSections.chatsKey || key == HomeSections.workChatsKey { return scope(chats: key == HomeSections.workChatsKey, hosts: hosts) }
         guard key.hasPrefix(looseKeyPrefix) else { return scope(project: key, hosts: hosts) }
         // Match the key first: only the workspace it names has its chats grouped.
         guard let member = HomeSections.workspaces(of: hosts).first(where: { looseKey($0) == key })?.members[0] else { return nil }
@@ -304,7 +323,7 @@ public enum ThreadStrip {
     }
 
     /// What `scope`'s strip is worked out from: each host as the hosts hold it, but with only the sessions the
-    /// strip can draw: a project's threads on every copy, or for loose chats every thread of no listed project,
+    /// strip can draw: a project's threads on every copy, or for chats every thread of no listed project,
     /// and the thread on screen and the draft's. Equal inputs make an equal scope and strip, so a meta of another
     /// project moves nothing (`KeptScope.follow`).
     public struct Inputs: Sendable, Equatable {
@@ -321,7 +340,7 @@ public enum ThreadStrip {
             case .project:
                 let ids = Set(host.projects.lazy.filter { ProjectPairs.key(env, $0) == scope.key || "\(env):\($0.id)" == scope.key }.map(\.id))
                 held = { $0.projectId.map(ids.contains) ?? false }
-            case .workspaceChats:
+            case .workspaceChats, .chats:
                 let listed = Set(host.projects.map(\.id))
                 held = { $0.projectId.map { !listed.contains($0) } ?? true }
             }

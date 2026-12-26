@@ -48,6 +48,7 @@ public enum ShellPaths {
             if let shown = thread.flatMap(split) {
                 return isWork(.thread(environmentId: shown.environmentId, sessionId: shown.sessionId, seq: nil), hosts: hosts)
             }
+            if key == HomeSections.workChatsKey { return true }
             guard let lead = ThreadStrip.scope(key: key, hosts: hosts)?.lead else { return false }
             return hosts.first { $0.environmentId == lead.environmentId }?.workspaces.first { $0.id == lead.workspaceId }?.kind == .work
         case .workspace(let key):
@@ -123,10 +124,10 @@ public enum ShellPaths {
         public var push: Route?
     }
 
-    /// Every root of a project or of a workspace's loose chats opens in its
-    /// shell; a subagent opens its root's shell and pushes over it; a chat
-    /// outside every workspace, or a thread no host lists, opens bare. Any
-    /// other route is itself.
+    /// Every root opens in its shell: its project's, its workspace's loose
+    /// chats', or Chats' (Work Chats') for one outside every workspace; a
+    /// subagent opens its root's shell and pushes over it; a thread no host
+    /// lists opens bare. Any other route is itself.
     public nonisolated static func place(_ route: Route, hosts: [HomeHostInput]) -> Placement {
         guard case .thread(let environmentId, let sessionId, let seq) = route,
               let host = hosts.first(where: { $0.environmentId == environmentId }),

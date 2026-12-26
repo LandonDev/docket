@@ -830,11 +830,6 @@ public final class WorkHost: CaptureHost {
         try await socket.request(Methods.WorkspaceCreate.self, .init(name: name, kind: .work, sector: sector.map { .set($0) }))
     }
 
-    /// A Work Chat: a Work thread in no workspace, started with its first message.
-    public func newWorkChat(firstMessage: String) async throws -> SessionMeta {
-        try await socket.request(Methods.SessionCreate.self, .init(workspaceId: .clear, threadType: .set(.chat), firstMessage: firstMessage, scope: .work))
-    }
-
     // MARK: - capture (docs/agents/work-capture.md "The phone")
 
     public var hostId: String { environment.id }

@@ -262,8 +262,9 @@ struct NewThreadTarget: Identifiable {
     var id: String { "\(client.environment.id):\(workspace.id):\(project?.id ?? "")" }
 }
 
-/// New thread, shared by every screen: it focuses the project's one
-/// remembered draft (or the workspace's chats' draft) in its shell on Home,
+/// New thread, shared by every screen: the one call is `start(in:)`, a scope
+/// in and its draft out. It focuses the scope's one remembered draft (a
+/// project's, a workspace's chats', Chats' or Work Chats') in its shell,
 /// setting the type when one is asked for and keeping the text (RootView
 /// supplies `openDraft`). `target` is the New thread sheet, which stays only
 /// for a prefilled brief (the Inbox's), presented from the root as project
@@ -271,18 +272,25 @@ struct NewThreadTarget: Identifiable {
 @MainActor @Observable
 final class NewThreadPresenter {
     var target: NewThreadTarget?
-    @ObservationIgnored var openDraft: ((EnvironmentClient, WorkspaceMeta, ProjectMeta?, ThreadType?) -> Void)?
+    @ObservationIgnored var openDraft: ((String, ThreadType?) -> Void)?
+    /// Every host's lists, for a workspace's scope; the root sets it.
+    @ObservationIgnored var hosts: () -> [HomeHostInput] = { [] }
+
+    /// `scope` is a `StripScope.key`: a project's key, a workspace's `loose:` key, `HomeSections.chatsKey` or
+    /// `workChatsKey`.
+    func start(in scope: String, type: ThreadType? = nil) {
+        openDraft?(scope, type)
+    }
 
     func compose(_ client: EnvironmentClient, _ workspace: WorkspaceMeta, _ project: ProjectMeta?) {
         compose(client, workspace, project, type: nil)
     }
 
     func compose(_ client: EnvironmentClient, _ workspace: WorkspaceMeta, _ project: ProjectMeta?, type: ThreadType?) {
-        if let openDraft {
-            openDraft(client, workspace, project, type)
-        } else {
-            target = NewThreadTarget(client: client, workspace: workspace, project: project)
-        }
+        let environmentId = client.environment.id
+        guard let key = project.map({ ProjectPairs.key(environmentId, $0) })
+            ?? ThreadStrip.scope(workspace: environmentId, workspaceId: workspace.id, hosts: hosts())?.key else { return }
+        start(in: key, type: type)
     }
 }
 

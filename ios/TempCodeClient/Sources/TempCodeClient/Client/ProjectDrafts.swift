@@ -4,9 +4,10 @@ import TempCodeContract
 
 /// One remembered draft per project, the desktop's lib/projectDrafts.ts:
 /// what the person was writing in a project before its thread existed.
-/// Nothing reaches the host until the first send. Keyed by the project's
-/// link key (`ProjectPairs.key`, so linked copies share it) or
-/// `loose:<workspace key>` for a workspace's chats.
+/// Nothing reaches the host until the first send. Keyed by the shell's scope
+/// key (`StripScope.key`): the project's link key (`ProjectPairs.key`, so
+/// linked copies share it), `loose:<workspace key>` for a workspace's chats,
+/// or Chats' and Work Chats' own (`HomeSections.chatsKey`, `workChatsKey`).
 public struct ProjectDraft: Codable, Sendable, Hashable {
     public var text: String
     public var threadType: ThreadType
@@ -130,8 +131,10 @@ public struct ProjectDrafts: Codable, Sendable, Hashable {
     /// effort the picker shows. The picker is the one source of the model:
     /// the draft's saved pick only seeds it, and after a host switch the
     /// picker settles on what that host runs, which is what goes out.
-    public static func threadDraft(_ draft: ProjectDraft, workspaceId: String, projectId: String?, provider: ProviderId, model: String, reasoning: Reasoning?) -> ThreadDraft {
+    /// `outside` is a draft of Chats or Work Chats: no workspace, said outright.
+    public static func threadDraft(_ draft: ProjectDraft, workspaceId: String?, projectId: String?, outside: ThreadDraft.Outside? = nil, provider: ProviderId, model: String, reasoning: Reasoning?) -> ThreadDraft {
         var thread = ThreadDraft.thread(type: draft.threadType, workspaceId: workspaceId, projectId: projectId, provider: provider, model: model, reasoning: reasoning, permission: draft.permission, title: draft.title)
+        thread.outside = outside
         thread.master = draft.bornMaster ? true : nil
         return thread
     }
@@ -142,6 +145,27 @@ public struct ProjectDrafts: Codable, Sendable, Hashable {
     public static func ensureLinkedParams(project: ProjectMeta, workspace: WorkspaceMeta) -> Methods.ProjectEnsureLinked.Params? {
         guard let projectLink = project.linkId, !projectLink.isEmpty, let workspaceLink = workspace.linkId, !workspaceLink.isEmpty else { return nil }
         return .init(projectLinkId: projectLink, workspaceLinkId: workspaceLink, name: project.name, branch: project.branch, mode: project.mode, callerWorkspacePath: workspace.path, callerProjectCwd: project.cwd)
+    }
+}
+
+/// The computer a chat outside every workspace starts on: his pick, else the
+/// first that can take it now. What a draft settled on stays while it is on
+/// screen, so a computer that comes up under his words moves nothing.
+public enum ChatSeat {
+    public struct Host: Sendable, Hashable {
+        public var id: String
+        /// Its link is up and its key may start a thread.
+        public var takes: Bool
+
+        public init(id: String, takes: Bool) {
+            self.id = id
+            self.takes = takes
+        }
+    }
+
+    public static func host(picked: String?, settled: String?, among hosts: [Host]) -> String? {
+        for id in [picked, settled] { if let id, hosts.contains(where: { $0.id == id }) { return id } }
+        return (hosts.first(where: \.takes) ?? hosts.first)?.id
     }
 }
 
@@ -194,8 +218,8 @@ public struct DraftPhoto: Sendable, Hashable {
 /// lands (`ThreadStrip.model`). `sessionId` arrives with the create's answer.
 public struct DraftSending: Sendable, Hashable {
     public var environmentId: String
-    /// The scope's lead workspace and project, for the stand-in meta.
-    public var workspaceId: String
+    /// The scope's lead workspace and project, for the stand-in meta; neither for Chats.
+    public var workspaceId: String?
     public var projectId: String?
     /// The draft's title, else the message's first line.
     public var title: String
@@ -206,7 +230,7 @@ public struct DraftSending: Sendable, Hashable {
     /// When the send began, ms.
     public var startedAt: Int
 
-    public init(environmentId: String, workspaceId: String, projectId: String?, title: String, threadType: ThreadType, provider: ProviderId, model: String, sessionId: String? = nil, startedAt: Int) {
+    public init(environmentId: String, workspaceId: String?, projectId: String?, title: String, threadType: ThreadType, provider: ProviderId, model: String, sessionId: String? = nil, startedAt: Int) {
         self.environmentId = environmentId
         self.workspaceId = workspaceId
         self.projectId = projectId

@@ -171,8 +171,9 @@ private let serverRoutes: [Route] = [
         let loose = ShellPaths.place(open("e", "loose"), hosts: hosts)
         #expect(loose.root == .project(key: "loose:e:wa", thread: "e:loose"))
         #expect(ThreadStrip.scope(key: "loose:e:wa", hosts: hosts)?.roots.map(\.item.meta.id) == ["loose"])
-        // A chat outside every workspace, and a thread no host lists, open bare.
-        #expect(ShellPaths.place(open("e", "stray"), hosts: hosts).root == open("e", "stray"))
+        // A chat outside every workspace opens in Chats' shell; a thread no host lists opens bare.
+        #expect(ShellPaths.place(open("e", "stray"), hosts: hosts).root == .project(key: HomeSections.chatsKey, thread: "e:stray"))
+        #expect(ThreadStrip.scope(key: HomeSections.chatsKey, hosts: hosts)?.roots.map(\.item.meta.id) == ["stray"])
         #expect(ShellPaths.place(open("e", "unknown"), hosts: hosts).root == open("e", "unknown"))
         #expect(ShellPaths.place(.settings, hosts: hosts).root == .settings)
     }
@@ -191,13 +192,13 @@ private let serverRoutes: [Route] = [
         #expect(settled == nil)
         #expect(awaits(open("e", "a"), lists: 1, hosts: listed))
         #expect(built == 3)
-        // A chat outside every workspace: one look after the list, then none on unrelated pushes.
-        #expect(!awaits(open("e", "stray"), lists: 1, hosts: listed))
-        #expect(settled?.root == open("e", "stray"))
-        for _ in 0..<5 { #expect(!awaits(open("e", "stray"), lists: 1, hosts: listed)) }
+        // A thread its host does not list: one look after the list, then none on unrelated pushes.
+        #expect(!awaits(open("e", "gone"), lists: 1, hosts: listed))
+        #expect(settled?.root == open("e", "gone"))
+        for _ in 0..<5 { #expect(!awaits(open("e", "gone"), lists: 1, hosts: listed)) }
         #expect(built == 4)
         // The host's next complete list looks once more.
-        #expect(!awaits(open("e", "stray"), lists: 2, hosts: listed))
+        #expect(!awaits(open("e", "gone"), lists: 2, hosts: listed))
         #expect(built == 5)
         // Another root is looked at again; something pushed over the root waits on nothing.
         #expect(awaits(open("e", "a"), lists: 2, hosts: listed))
@@ -253,9 +254,9 @@ private let serverRoutes: [Route] = [
         #expect(ShellPaths.place(tapped, hosts: [empty]).root == tapped)
         #expect(ShellPaths.relisted(tapped, hosts: [empty]) == nil)
         #expect(ShellPaths.relisted(tapped, hosts: [listed]) == .init(root: .project(key: "e:p1", thread: "e:a", seq: 7), push: nil))
-        // A subagent lands over its root's shell; a chat outside every workspace stays bare; a shell is no bare thread.
+        // A subagent lands over its root's shell; a chat outside every workspace over Chats; a shell is no bare thread.
         #expect(ShellPaths.relisted(open("e", "kid"), hosts: [listed])?.push == open("e", "kid"))
-        #expect(ShellPaths.relisted(open("e", "stray"), hosts: [listed]) == nil)
+        #expect(ShellPaths.relisted(open("e", "stray"), hosts: [listed])?.root == .project(key: HomeSections.chatsKey, thread: "e:stray"))
         #expect(ShellPaths.relisted(.project(key: "e:p1", thread: "e:a"), hosts: [listed]) == nil)
         #expect(ShellPaths.relisted(nil, hosts: [listed]) == nil)
     }

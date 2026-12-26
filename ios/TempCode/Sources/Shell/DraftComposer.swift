@@ -43,6 +43,8 @@ struct DraftComposer: View {
     @State private var sentCount = 0
     /// The host the picker was last seeded for from the draft's saved pick.
     @State private var seededHost: String?
+    /// Chats: the first computer that could take the draft, kept while it is on screen (`ChatSeat`).
+    @State private var settledHost: String?
     /// A focus asked for and not yet given, and when this composer came on screen (`pushSettle`).
     @State private var focusPending = false
     @State private var shownAt: ContinuousClock.Instant?
@@ -57,10 +59,10 @@ struct DraftComposer: View {
 
     private var key: String { scope.key }
 
-    /// One copy of the scope: the host it lives on, its workspace and its project (none for loose chats).
+    /// One copy of the scope: the host it lives on, its workspace (none for Chats) and its project (none for chats).
     struct Copy: Identifiable {
         let client: EnvironmentClient
-        let workspace: WorkspaceMeta
+        let workspace: WorkspaceMeta?
         let project: ProjectMeta?
         var id: String { client.environment.id }
     }
@@ -78,13 +80,29 @@ struct DraftComposer: View {
             return workspace.members.compactMap { member in
                 model.registry.client(member.environmentId).map { Copy(client: $0, workspace: member.workspace, project: nil) }
             }
+        case .chats(let work):
+            return Self.chatHosts(work: work, model.registry).map { Copy(client: $0, workspace: nil, project: nil) }
         }
     }
 
-    /// The copy the first send starts on: the draft's host when it has a copy there, else the lead.
+    /// The computers whose key may start a chat outside every workspace; a Work Chat asks Work to be on there.
+    static func chatHosts(work: Bool, _ registry: ClientRegistry) -> [EnvironmentClient] {
+        registry.ordered.filter { work ? $0.work.isOn && $0.work.may(.sessionCreate) : $0.environment.allows(.operate) }
+    }
+
+    /// Chats or Work Chats: the thread names no workspace.
+    private var outside: ThreadDraft.Outside? {
+        guard case .chats(let work) = scope.kind else { return nil }
+        return work ? .workChats : .chats
+    }
+
+    /// The copy the first send starts on: the draft's host when it has a copy there, else the lead; for Chats the
+    /// first computer that can take it (`ChatSeat`).
     private var target: Copy? {
         let copies = copies
-        return copies.first { $0.id == draft.environmentId } ?? copies.first
+        guard outside != nil else { return copies.first { $0.id == draft.environmentId } ?? copies.first }
+        let id = ChatSeat.host(picked: draft.environmentId, settled: settledHost, among: copies.map { ChatSeat.Host(id: $0.id, takes: $0.client.operateBlock == nil) })
+        return copies.first { $0.id == id }
     }
 
     /// Connected hosts with no copy of a linked project yet: "New copy" makes one there.
@@ -161,7 +179,7 @@ struct DraftComposer: View {
                 }
                 if let client = target?.client {
                     ComposerRowView(client: client, choice: choice, draftMode: mode, waiting: CatalogLoad.waitLine(hostName: client.environment.name, transport: client.status.transport, hasCatalog: choice.catalog != nil))
-                    DraftRow(pick: ThreadChoices.Pick(type: draft.threadType, master: draft.master), environmentId: draft.environmentId, title: title, copies: copies, newCopyHosts: newCopyHosts, setPick: setPick, setHost: setHost, newCopy: newCopy, titleDone: { focused = true })
+                    DraftRow(pick: ThreadChoices.Pick(type: draft.threadType, master: draft.master), first: outside == .chats ? ThreadChoices.outside : ThreadChoices.first, environmentId: target?.id, title: title, copies: copies, newCopyHosts: newCopyHosts, setPick: setPick, setHost: setHost, newCopy: newCopy, titleDone: { focused = true })
                 }
             }
         }
@@ -182,6 +200,7 @@ struct DraftComposer: View {
         .onChange(of: key, initial: true) {
             show(store.draft(key) ?? ProjectDraft())
             seededHost = nil
+            settledHost = nil
             // A person's edit is kept under the key shown now, and takes the refusal away.
             typed.onEdit = {
                 if failure != nil { failure = nil }
@@ -222,6 +241,9 @@ struct DraftComposer: View {
             }
             seededHost = client.environment.id
             await choice.load(client)
+        }
+        .onChange(of: target.flatMap { $0.client.operateBlock == nil ? $0.id : nil }, initial: true) { _, host in
+            if settledHost == nil { settledHost = host }
         }
         .onChange(of: choice.key) { keepChoice() }
         .onChange(of: choice.reasoning) { keepChoice() }
@@ -289,7 +311,7 @@ struct DraftComposer: View {
 
     /// A copy of the linked project on `client`'s host, found or made; the draft then starts there.
     private func newCopy(_ client: EnvironmentClient) {
-        guard let lead = copies.first, let project = lead.project, let params = ProjectDrafts.ensureLinkedParams(project: project, workspace: lead.workspace) else { return }
+        guard let lead = copies.first, let project = lead.project, let workspace = lead.workspace, let params = ProjectDrafts.ensureLinkedParams(project: project, workspace: workspace) else { return }
         Task {
             do {
                 let result = try await client.ensureLinked(params)
@@ -328,8 +350,8 @@ struct DraftComposer: View {
         // A keyboard action never animates: the field empties at once.
         Motion.withoutAnimation { show(store.draft(key) ?? sent.taken) }
         let client = target.client
-        let thread = ProjectDrafts.threadDraft(sent, workspaceId: target.workspace.id, projectId: target.project?.id, provider: choice.key.provider, model: choice.key.model, reasoning: choice.reasoning)
-        store.beginSending(key, DraftSending(environmentId: client.environment.id, workspaceId: target.workspace.id, projectId: target.project?.id, title: DraftSending.title(of: sent, text: text), threadType: sent.threadType, provider: thread.provider, model: thread.model, startedAt: Int(Date().timeIntervalSince1970 * 1_000)))
+        let thread = ProjectDrafts.threadDraft(sent, workspaceId: target.workspace?.id, projectId: target.project?.id, outside: outside, provider: choice.key.provider, model: choice.key.model, reasoning: choice.reasoning)
+        store.beginSending(key, DraftSending(environmentId: client.environment.id, workspaceId: target.workspace?.id, projectId: target.project?.id, title: DraftSending.title(of: sent, text: text), threadType: sent.threadType, provider: thread.provider, model: thread.model, startedAt: Int(Date().timeIntervalSince1970 * 1_000)))
         Task {
             defer { busy = false }
             do {
@@ -358,7 +380,9 @@ struct DraftComposer: View {
 /// the detail type and secondary, each touch reaching 44 pt.
 private struct DraftRow: View {
     let pick: ThreadChoices.Pick
-    /// The host the draft starts on; nil is the lead copy.
+    /// The choices over the menu's rule; the rarer types follow.
+    let first: [ThreadChoices.Pick]
+    /// The host the draft starts on.
     let environmentId: String?
     @Binding var title: String
     let copies: [DraftComposer.Copy]
@@ -411,7 +435,7 @@ private struct DraftRow: View {
     private var typeMenu: some View {
         Menu {
             Section {
-                ForEach(ThreadChoices.first) { choice in typeRow(choice) }
+                ForEach(first) { choice in typeRow(choice) }
             }
             Section {
                 ForEach(ThreadChoices.others) { choice in typeRow(choice) }
@@ -446,15 +470,19 @@ private struct DraftRow: View {
         let current = copies.first { $0.id == environmentId } ?? copies.first
         return Menu {
             ForEach(copies) { copy in
+                // One that cannot take the thread now stands with why.
+                let block = copy.client.operateBlock?.text(now: Date().timeIntervalSince1970 * 1000)
                 Button {
                     setHost(copy.id)
                 } label: {
-                    if copy.id == current?.id {
-                        Label(copy.client.environment.name, icon: .checkmark)
-                    } else {
+                    Label {
                         Text(copy.client.environment.name)
+                        if let block { Text(block) }
+                    } icon: {
+                        if copy.id == current?.id { Image(icon: .checkmark) }
                     }
                 }
+                .disabled(block != nil && copy.id != current?.id)
             }
             if !newCopyHosts.isEmpty {
                 Section {

@@ -17,8 +17,6 @@ struct WorkspaceScreen: View {
     let key: String
     var slots = HomeSlots()
     @State private var cues: [String: HomeModel.Cue] = [:]
-    /// New Work Chat, from Work Chats' bar.
-    @State private var newWorkChat = false
     /// The screen last worked out, for a body that runs again on the same hosts and the same thread on screen.
     @State private var made = LastAnswer<Made, HomeSections.WorkspaceScreen?>()
     /// The screen, its lead copy and the title's entries, followed off the body (`follow`) and kept only when they
@@ -35,6 +33,7 @@ struct WorkspaceScreen: View {
         let lead: Lead? = current.lead.flatMap { held in model.registry.client(held.environmentId).map { (client: $0, workspace: held.workspace) } }
         let lifeosNote = self.lifeosNote(lead)
         let workRows = self.workRows(lead)
+        let newThread = self.newThread(lead)
         // The needs-you and failed lines read their cue ("Approve: run bun test") as the rows did.
         let rows = (screen?.projects ?? []).flatMap(cueRows) + (screen?.chats ?? [])
         List {
@@ -103,8 +102,8 @@ struct WorkspaceScreen: View {
                 }
             }
             // Under a Work workspace's view rows the note is the list's last row, where its chats would start.
-            if let lead, screen?.emptyNoteIsRow == true {
-                QuietNote(text: "No threads here yet.", action: ("New thread", { presenter.compose(lead.client, lead.workspace, nil) }))
+            if let newThread, screen?.emptyNoteIsRow == true {
+                QuietNote(text: "No threads here yet.", action: ("New thread", newThread))
                     .frame(minHeight: Layout.rowHeight - foldGap)
                     .listRowInsets(EdgeInsets(top: foldGap, leading: Layout.textEdge, bottom: 0, trailing: Layout.textEdge))
                     .tcRow()
@@ -117,12 +116,12 @@ struct WorkspaceScreen: View {
         .listKeys(workRows.map(\.id) + (screen?.projects.map { "card:\($0.id)" } ?? []) + (screen?.chats.map(\.id) ?? []), takesFocus: true) { openKey($0, chats: screen?.chats ?? [], workRows: workRows) }
         .overlay {
             if screen?.isEmpty ?? true, screen?.emptyNoteIsRow != true {
-                if let lead {
-                    QuietNote(text: "No threads here yet.", action: ("New thread", { presenter.compose(lead.client, lead.workspace, nil) }))
+                if lead != nil || key == HomeSections.chatsKey {
+                    QuietNote(text: "No threads here yet.", action: newThread.map { ("New thread", $0) })
                         .padding(.horizontal, Layout.textEdge)
                 } else if key == HomeSections.workChatsKey {
-                    // A Work computer still connecting or listing is waited for; then the system's empty state, with
-                    // no button (New Work Chat is the toolbar's), naming the computers that cannot answer.
+                    // A Work computer still connecting or listing is waited for; then the same note, or the system's
+                    // empty state naming the computers that cannot answer.
                     switch HomeSections.workChatsEmpty(workChatsHosts) {
                     case .reading:
                         ProgressView()
@@ -131,7 +130,8 @@ struct WorkspaceScreen: View {
                         EmptyView()
                     case .empty(let away):
                         if away.isEmpty {
-                            EmptyState("No Work Chats", icon: .bubbleLeftAndBubbleRight)
+                            QuietNote(text: "No threads here yet.", action: newThread.map { ("New thread", $0) })
+                                .padding(.horizontal, Layout.textEdge)
                         } else {
                             EmptyState("No Work Chats", icon: .bubbleLeftAndBubbleRight,
                                        detail: "\(awayWords(away, of: model.registry.ordered)).")
@@ -149,24 +149,17 @@ struct WorkspaceScreen: View {
         // Omitted with one entry: a menu of one is a dead chevron.
         .modifier(WorkspaceTitle(key: key, title: title(screen), entries: current.titleEntries))
         .toolbar {
-            if key == HomeSections.workChatsKey, mayStartWorkChat {
+            if let newThread {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("New Chat", icon: .squareAndPencil) { newWorkChat = true }
-                        .accessibilityIdentifier("new-work-chat")
-                }
-                .highVisibility()
-            }
-            if let lead {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("New Thread", icon: .squareAndPencil) { presenter.compose(lead.client, lead.workspace, nil) }
+                    Button("New Thread", icon: .squareAndPencil, action: newThread)
+                        .accessibilityIdentifier("new-thread")
                 }
                 .highVisibility()
             }
         }
-        .sheet(isPresented: $newWorkChat) { NewWorkChatSheet() }
         .task(id: key) { await follow() }
         #if DEBUG
-        .task { if key == HomeSections.workChatsKey, TestHooks.sheet == "new-work-chat" { try? await Task.sleep(for: .seconds(1)); newWorkChat = true } }
+        .task { if key == HomeSections.chatsKey || key == HomeSections.workChatsKey, TestHooks.sheet == "new-thread-here" { try? await Task.sleep(for: .seconds(1)); presenter.start(in: key) } }
         #endif
         .listOnScreen("workspace:\(key)")
     }
@@ -262,8 +255,13 @@ struct WorkspaceScreen: View {
         }
     }
 
-    /// Some host's key may start a Work chat (`session.create`, operate; KeyMay).
-    private var mayStartWorkChat: Bool { model.registry.ordered.contains { $0.work.isOn && $0.work.may(.sessionCreate) } }
+    /// New Thread here: the workspace's, or Chats' and Work Chats' while some computer may take one.
+    private func newThread(_ lead: Lead?) -> (() -> Void)? {
+        if let lead { return { presenter.compose(lead.client, lead.workspace, nil) } }
+        guard key == HomeSections.chatsKey || key == HomeSections.workChatsKey,
+              !DraftComposer.chatHosts(work: key == HomeSections.workChatsKey, model.registry).isEmpty else { return nil }
+        return { presenter.start(in: key) }
+    }
 
     /// The copy a new thread starts on: the first host in registry order.
     /// A Work workspace's view rows and its house rules, as the list's keys walk them; none for a code workspace.
