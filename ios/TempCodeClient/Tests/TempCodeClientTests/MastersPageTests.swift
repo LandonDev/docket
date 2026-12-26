@@ -86,16 +86,19 @@ private func need(_ key: String, _ kind: Page.PageNeed.Kind, _ title: String, de
         #expect(rows(box(brief(status: "idle"), brief(id: "m2", status: "stopped"))).isEmpty)
     }
 
-    @Test("working is a turn on or a thread at work; queued or paused threads alone are quiet") func working() {
+    @Test("working is a turn on or a thread at work; a master at rest counts a queued thread; paused threads alone are quiet") func working() {
         func tier(_ held: HeldMaster) -> Page.Tier? { rows(box(held)).first?.tier }
         let queued = [thread("c1", "Lane A", "queued")]
         #expect(tier(brief(status: "running")) == .working)
         #expect(tier(brief(status: "idle", threads: running)) == .working)
         #expect(tier(brief(status: "idle", threads: [thread("c1", "Lane A", "watching")])) == .working)
-        #expect(tier(brief(status: "idle", threads: queued)) == .quiet)
+        #expect(tier(brief(status: "idle", threads: queued)) == .working)
         #expect(tier(brief(status: "paused")) == .quiet)
-        // a master that watches, watches its batch: paused and queued threads leave it still
-        #expect(tier(brief(status: "watching", threads: queued + [thread("c2", "Lane B", "paused")])) == .quiet)
+        // a master that watches, watches its batch: a queued thread is still to do, paused threads leave it still
+        #expect(tier(brief(status: "watching", threads: queued + [thread("c2", "Lane B", "paused")])) == .working)
+        #expect(tier(brief(status: "watching", threads: [thread("c2", "Lane B", "paused")])) == .quiet)
+        // his Stop is not rest: a stopped master over queued threads stands still
+        #expect(tier(brief(status: "stopped", threads: queued)) == .quiet)
         // with no thread out it watches work of its own
         #expect(tier(brief(status: "watching", threads: [])) == .working)
         // a thread on another host kept as that host's word that it is done is not out: the gate may be what it watches
@@ -252,8 +255,10 @@ private func need(_ key: String, _ kind: Page.PageNeed.Kind, _ title: String, de
 
     @Test("a master that stands still says how: paused, queued, stopped") func still() {
         #expect(mark(brief(status: "paused")) == .paused)
-        #expect(mark(brief(status: "idle", threads: [thread("c", "A", "paused"), thread("d", "B", "queued")])) == .paused)
-        #expect(mark(brief(status: "idle", threads: [thread("d", "B", "queued")])) == .queued)
+        #expect(mark(brief(status: "idle", threads: [thread("c", "A", "paused")])) == .paused)
+        #expect(mark(brief(status: "paused", threads: [thread("d", "B", "queued")])) == .paused)
+        // at rest over a queued thread it is at work (`masterRunning`)
+        #expect(mark(brief(status: "idle", threads: [thread("d", "B", "queued")])) == .working)
         #expect(mark(brief(status: "stopped", threads: [thread("d", "B", "queued")])) == .queued)
     }
 }

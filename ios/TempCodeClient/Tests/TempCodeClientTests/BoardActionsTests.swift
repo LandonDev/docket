@@ -51,7 +51,7 @@ private func rows(_ metas: [SessionMeta], remote: [MasterBoard.RemoteChild] = []
         ]
         let far = MasterBoard.RemoteChild(child: BatchChild(sessionId: "f", environmentId: "env_mac", title: "Far", status: "running", threadType: nil, provider: "claude", model: "m"), meta: nil)
         // Another on a computer this phone is paired with: its meta is here, so a switch reaches it there.
-        let near = MasterBoard.RemoteChild(child: BatchChild(sessionId: "g", environmentId: "env_pc", title: "Near", status: "running", threadType: nil, provider: "claude", model: "m"), meta: meta("g", status: .running))
+        let near = MasterBoard.RemoteChild(child: BatchChild(sessionId: "g", environmentId: "env_pc", title: "Near", status: "running", threadType: nil, provider: "claude", model: "m"), meta: meta("g", status: .running, createdAt: 6))
         let all = rows(metas, remote: [far, near])
         #expect(BoardActions.doneRows(all).map(\.key) == ["idle", "done"])
         #expect(BoardActions.pausedRows(all).map(\.key) == ["paused"])

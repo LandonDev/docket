@@ -187,7 +187,7 @@ private func rows(_ briefs: MasterBrief...) -> [MastersPage.PageRow] {
         let read = answer(
             threads: [planned("a", "r1", ran: "sa"), planned("b", "r1", ran: "sb"), planned("c", "r1", after: ["b"]), planned("d", "r2", after: ["c"])],
             host: [.init(id: "a", state: .landed, sessionId: "sa"), .init(id: "b", state: .running, sessionId: "sb", status: .running), .init(id: "c", state: .waiting, waits: .init(after: ["b"])), .init(id: "d", state: .waiting)],
-            rounds: [.init(id: "r1", state: .released, holding: ["b", "c"]), .init(id: "r2", state: .held, holding: [])]
+            rounds: [.init(id: "r1", state: .released, holding: []), .init(id: "r2", state: .held, holding: ["b", "c"])]
         )
         // The board knows more than the plan's host did when it answered: b asks him now.
         let plan = try #require(view(read, place([thread("sa", status: .idle), thread("sb", status: .waiting)], landed: ["sa"])))
