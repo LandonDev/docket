@@ -739,6 +739,9 @@ bun run gate [--tier commit|publish|all] [--since <ref>] [--full]
   `dateFrom(new Date(2026, 11, 7, 15, 0))` under the imports (src/shared/dateFrom.testkit.ts), or it fails at night.
 - One whose tasks write logs: `logFolder(name)` (src/main/server/logFolder.testkit.ts). On Linux a run's temp folder is in
   /dev/shm, and the host takes nothing under /dev for a log.
+- A script or helper that makes temp folders outside vitest: `moveIntoRunFolder()` first, or `mkdtempSync(join(ownRunFolder(), …))`
+  (scripts/lib/testRunFolder.ts); a command of another language runs behind `scripts/in-run-folder.sh`, as cargo's test
+  binaries do. Its folder goes when it ends, and a killed one's with the next run.
 - Not worth a test: what another test already turns red for, what the types prove, a copy of the source's own words,
   order or constants, a feature that is gone, zod or React themselves. Break the code by hand once and see the test go red.
 

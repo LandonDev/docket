@@ -2,3 +2,7 @@
 # dynamically linked one (STATUS_DLL_NOT_FOUND).
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# Every test binary gets a temp folder of its own, removed at its end: the tests left some 1,800 folders a day in /tmp.
+[target.'cfg(unix)']
+runner = "../../scripts/in-run-folder.sh"

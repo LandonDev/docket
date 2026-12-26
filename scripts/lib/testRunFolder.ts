@@ -53,6 +53,26 @@ export function openRunFolder(base: string, pid = process.pid): string {
   return dir
 }
 
+let own: string | undefined
+/**
+ * A run folder for a script or a test's helper that no vitest run holds: removed when this process ends, and a killed
+ * one's by the next run's sweep. That sweep also takes what a killed browser wrote after its folder was removed. In a
+ * vitest run it is that run's folder.
+ */
+export function ownRunFolder(base = tmpdir()): string {
+  if (process.env.VITEST_RUN_FOLDER) return tmpdir()
+  if (own) return own
+  const dir = (own = openRunFolder(base))
+  process.on('exit', () => drop(dir))
+  return dir
+}
+
+/** `ownRunFolder` as the temp folder of this whole process and its children. */
+export function moveIntoRunFolder(base = runBase()): void {
+  const dir = ownRunFolder(base)
+  for (const name of VARS) process.env[name] = dir
+}
+
 /**
  * A run that git started (a hook, `git bisect run`, `git rebase --exec`) is told which repo git is in (`GIT_DIR` and its
  * like), and every git command of every test would act there, wherever it stands: a fixture's `git init` made the shared

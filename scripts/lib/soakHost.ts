@@ -62,7 +62,6 @@
  */
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { configure } from 'aliax-core'
 import { startServer } from '../../src/main/server/index'
@@ -75,6 +74,7 @@ import { watchReconnectSocket } from './soakReconnectHost'
 import { playScenarios, type ScenarioStep } from './soakScenarios'
 import { batchRowMidRun, withShellLog } from './ios-seeds'
 import { perfThread } from './ios-perf-seeds'
+import { ownRunFolder } from './testRunFolder'
 import { liveTail, LONG_INDEX, LONG_STREAM_PROFILE, profileOf, RUNNING_THREADS, startLoad, TYPING_EDIT_PATHS, TYPING_FLOOD_POOL, TYPING_FLOOD_SIZE, TYPING_SETTLERS, type BurstCadence, type SoakClock, type SoakDriver, type SoakEmit, type SoakScene } from './soakLoad'
 
 export const SOAK_MASTER = 'soak-master'
@@ -176,7 +176,7 @@ export interface SoakHost {
 
 export async function startSoakHost(scene: SoakScene = 'board', opts: { history?: number; thought?: boolean } = {}): Promise<SoakHost> {
   const profile = profileOf(scene)
-  const root = mkdtempSync(join(tmpdir(), 'tc-soak-host-'))
+  const root = mkdtempSync(join(ownRunFolder(), 'tc-soak-host-'))
   process.env.TEMP_CODE_WARM_HARNESS = '0'
   // No catalog probe either: each boots a provider CLI's agent with the machine's MCP servers (catalogProbe.ts).
   process.env.TEMP_CODE_NO_PROVIDER_CLI = '1'

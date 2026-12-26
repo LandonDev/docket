@@ -16,6 +16,7 @@ import { parseArgs } from 'node:util'
 import { freePort, sleep } from './e2e-work-lib'
 import { Window } from './journeys/lib/window'
 import { chromiumForTests } from './lib/chromiumForTests'
+import { moveIntoRunFolder } from './lib/testRunFolder'
 import { typedIn } from './sheet-typing/typedIn'
 import { chromePath, freshStylesheet } from './ui-preview'
 
@@ -50,6 +51,7 @@ async function build(out: string): Promise<void> {
 interface Case { name: string; ref: string; want: string; within?: string }
 
 async function main(): Promise<number> {
+  moveIntoRunFolder()
   const { values } = parseArgs({ args: process.argv.slice(2), options: { keep: { type: 'string' } } })
   const chrome = guardChromium()
   if (!chrome) {

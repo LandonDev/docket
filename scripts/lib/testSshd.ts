@@ -27,9 +27,10 @@
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Server, type Socket } from 'node:net'
-import { tmpdir, userInfo } from 'node:os'
+import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { ownRunFolder } from './testRunFolder'
 
 const run = promisify(execFile)
 
@@ -154,9 +155,10 @@ const answers = (port: number): Promise<boolean> =>
 export async function startTestSshd(options: TestSshdOptions = {}): Promise<TestSshd> {
   if (!SSHD || !hasSshd) throw new Error('no sshd on this machine')
   endWithProcess()
-  const dir = mkdtempSync(join(tmpdir(), 'docket-sshd-'))
+  const dir = mkdtempSync(join(ownRunFolder(), 'docket-sshd-'))
   const at = (name: string): string => join(dir, name)
-  const sockets = mkdtempSync('/tmp/dsshd-')
+  // A Mac's temp path is too long for a socket's.
+  const sockets = mkdtempSync(process.platform === 'linux' ? join(ownRunFolder(), 'dsshd-') : '/tmp/dsshd-')
   let agent: string[] | null = null
   const home = at('home')
   const list = options.keysElsewhere ? at('authorized_keys') : join(home, '.ssh/authorized_keys')
