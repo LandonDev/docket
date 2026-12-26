@@ -52,7 +52,7 @@ import { actingKind, hostKind, mayAct, type Caller, type ComputerKind, type Host
 import { bindingsStatus } from '@shared/syncStatus'
 import type { CheckoutsList } from '@shared/checkouts'
 import { lifeosAddress } from '@shared/pagePolicy'
-import { networkRefusalOf, providerRefused, refusalCodeOf, refusalKey } from './failureKind'
+import { networkRefusalOf, providerRefused, refusalCodeOf, refusalKey, unansweredFor } from './failureKind'
 import { softRequest, withoutModes } from '@shared/softEfforts'
 import { ClientRequestSchema, type ClientRequest, type CreateSessionReply, type ServerFrame, type ServerPush, type ServerResponse } from '@shared/contract'
 import { hasCreateSteps, runCreateSteps, type ItemFailed } from './createSteps'
@@ -5154,7 +5154,10 @@ export async function startServer(
       onNetwork: (info) => {
         observed.onNetwork?.(info)
         const record = networkRefusalOf(info)
-        if (record) registry.noteRefusal(record.thread, record.refusal)
+        if (!record) return
+        registry.noteRefusal(record.thread, record.refusal)
+        const cut = unansweredFor(record.refusal)
+        if (cut) registry.noAnswer(record.thread, cut)
       },
       onResponse: (info) => {
         observed.onResponse?.(info)
@@ -5211,6 +5214,7 @@ export async function startServer(
       },
       // A scoped request answered under an account: the thread's row follows when it names another.
       onRouted: (info) => {
+        registry.providerAnswered(info.thread)
         if (registry.setAccount(info.thread, info.account)) console.log(`[gateway] ${info.service} ${info.thread}: now on ${info.account}`)
       }
     }

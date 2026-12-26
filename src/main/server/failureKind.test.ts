@@ -4,7 +4,7 @@ import { fallbackFailure } from '@shared/failureFallback'
 import { stopWhyOf } from '@shared/limitResume'
 import { UpstreamTimeout } from './upstream'
 import { AGY_FRESH_SESSION, AGY_REQUEST_REFUSED } from './drivers/harness/antigravityWords'
-import { classifyFailure, describeFailure, failureKindOf, networkRefusalOf, providerRefused, REFUSAL_SEEN_MS, refusalCodeOf, refusalKey, stopLimitOf, UNKNOWN_CAUSE, type FailureContext } from './failureKind'
+import { classifyFailure, describeFailure, failureKindOf, networkRefusalOf, providerRefused, REFUSAL_SEEN_MS, refusalCodeOf, refusalKey, stopLimitOf, unansweredFor, UNKNOWN_CAUSE, type FailureContext } from './failureKind'
 
 const ctx = (over: Partial<FailureContext> = {}): FailureContext => ({
   message: '',
@@ -292,6 +292,11 @@ describe('networkRefusalOf', () => {
     expect(networkRefusalOf({ ...info, error: 'credential_timeout: host did not reply' })?.refusal.code).toBe('credential_timeout')
     expect(networkRefusalOf({ ...info, error: 'fetch failed' })?.refusal).toEqual({ status: 502, account: 'acct', code: null })
     expect(networkRefusalOf({ ...info, path: '/codex/responses' })).toBeNull()
+  })
+  it("a send counts as unanswered only when a Codex turn's own wait for headers ran out", () => {
+    const of = (error: string): number | null => unansweredFor(networkRefusalOf({ ...info, error })!.refusal)
+    expect(of('Upstream headers timed out after 300000 ms')).toBe(300_000)
+    for (const other of ['Upstream headers timed out after 60000 ms', 'Upstream body timed out after 300000 ms', 'net::ERR_CONNECTION_CLOSED']) expect(of(other)).toBeNull()
   })
 })
 

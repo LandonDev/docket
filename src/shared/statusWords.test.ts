@@ -8,6 +8,7 @@ import {
   sessionTurnWords,
   ordinal,
   plainStatus,
+  noAnswerWords,
   retryWords} from './statusWords'
 
 describe('statusWords', () => {
@@ -58,6 +59,7 @@ describe('statusWords', () => {
   })
 
   it('words a retry with a comma: the wait, the count of tries, or neither', () => {
+    expect(noAnswerWords(300_000)).toBe('No answer in 5 minutes, sending again')
     expect(retryWords({ why: 'rate-limited', attempt: 3, delayMs: 32_000 })).toBe('Rate limited, retry 3 in 32s')
     expect(retryWords({ why: 'overloaded', attempt: 2, delayMs: 8_000 })).toBe('Provider overloaded, retry 2 in 8s')
     expect(retryWords({ why: 'reconnecting', attempt: 2, of: 5 })).toBe('Reconnecting, retry 2 of 5')

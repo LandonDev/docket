@@ -1745,7 +1745,17 @@ routed to (aliax-core's `forward`). Two listeners:
   meta like `context` (`phaseLine`). A provider request open past 15 s with
   nothing finer known (Thinking or the driver's own provider word) reads
   "Waiting for the provider, 25s", re-pushed every 5 s (`providerRequest`,
-  `PROVIDER_WAIT_MS`); only the turn's own requests count (a turn starting
+  `PROVIDER_WAIT_MS`). A Codex turn's send that the gateway cut after 300 s
+  without an answer (`unansweredFor`) reads "No answer in 5 minutes,
+  sending again" in the same place and under the same rule, so a finer
+  state is never hidden, until any call of the thread is answered or the
+  turn ends (`noAnswer`, `providerAnswered`): Codex says nothing itself for
+  its first five sends, 25 minutes. The second in a row leaves one notice a
+  turn in the transcript and a host line to a master on the same host
+  (`whisper`: no turn starts, and an unread one goes when an answer comes).
+  A call with no thread in its path (a terminal or the Codex app through
+  the shared port) has no row: it stays in the limits log alone. Of the
+  provider wait only the turn's own requests count (a turn starting
   forgets those still open), and the gateway ends a request the moment its
   client hangs up, cutting the upstream (`RelayResponse` in gatewayCore.ts:
   codex closes its stream at `response.completed`, and core's relay once
