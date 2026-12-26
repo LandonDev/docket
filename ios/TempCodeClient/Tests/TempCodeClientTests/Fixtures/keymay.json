@@ -544,6 +544,42 @@
       "relayedLocked": true
     },
     {
+      "method": "work.projects.overview",
+      "word": null,
+      "relay": "link",
+      "allowed": {
+        "read": false,
+        "operate": false,
+        "approve": true,
+        "admin": true,
+        "operateApprove": true,
+        "operateApproveAdmin": true,
+        "device": true,
+        "pending": false,
+        "revoked": false
+      },
+      "relayed": true,
+      "relayedLocked": true
+    },
+    {
+      "method": "work.project.open",
+      "word": null,
+      "relay": "link",
+      "allowed": {
+        "read": false,
+        "operate": true,
+        "approve": false,
+        "admin": true,
+        "operateApprove": true,
+        "operateApproveAdmin": true,
+        "device": true,
+        "pending": false,
+        "revoked": false
+      },
+      "relayed": true,
+      "relayedLocked": true
+    },
+    {
       "method": "session.create",
       "word": null,
       "relay": "link",
@@ -995,6 +1031,24 @@
     },
     {
       "method": "work.review.ready",
+      "word": null,
+      "relay": "link",
+      "allowed": {
+        "read": true,
+        "operate": true,
+        "approve": true,
+        "admin": true,
+        "operateApprove": true,
+        "operateApproveAdmin": true,
+        "device": true,
+        "pending": false,
+        "revoked": false
+      },
+      "relayed": true,
+      "relayedLocked": true
+    },
+    {
+      "method": "work.links.list",
       "word": null,
       "relay": "link",
       "allowed": {
