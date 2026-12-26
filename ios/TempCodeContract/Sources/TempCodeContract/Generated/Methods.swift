@@ -1984,6 +1984,34 @@ public enum Methods {
         public typealias Output = NoOutput
     }
 
+    public enum SessionClearNeed: ContractMethod {
+        public static let name = "session.clearNeed"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public struct Item: Codable, Hashable, Sendable {
+                public let sessionId: String
+                public let own: SessionStatus?
+                public let sends: [String]?
+
+                public init(sessionId: String, own: SessionStatus? = nil, sends: [String]? = nil) {
+                    self.sessionId = sessionId
+                    self.own = own
+                    self.sends = sends
+                }
+            }
+
+            public let items: [Item]
+            public let undo: Bool?
+
+            public init(items: [Item], undo: Bool? = nil) {
+                self.items = items
+                self.undo = undo
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
     public enum SessionStart: ContractMethod {
         public static let name = "session.start"
 
@@ -2274,34 +2302,6 @@ public enum Methods {
                 self.children = children
             }
         }
-    }
-
-    public enum SessionClearNeed: ContractMethod {
-        public static let name = "session.clearNeed"
-
-        public struct Params: Codable, Hashable, Sendable {
-            public struct Item: Codable, Hashable, Sendable {
-                public let sessionId: String
-                public let own: SessionStatus?
-                public let sends: [String]?
-
-                public init(sessionId: String, own: SessionStatus? = nil, sends: [String]? = nil) {
-                    self.sessionId = sessionId
-                    self.own = own
-                    self.sends = sends
-                }
-            }
-
-            public let items: [Item]
-            public let undo: Bool?
-
-            public init(items: [Item], undo: Bool? = nil) {
-                self.items = items
-                self.undo = undo
-            }
-        }
-
-        public typealias Output = NoOutput
     }
 
     public enum RunPlanGet: ContractMethod {

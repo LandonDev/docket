@@ -113,8 +113,11 @@ public enum MasterBoard {
     /// title. Remote children append as their own rows (never folded),
     /// oldest first with the locals by createdAt.
     public static func foldRows(children: [SessionMeta], all: [SessionMeta], masterId: String, remote: [RemoteChild] = []) -> [Row] {
+        // Found in one pass of the store: a search of it for each build costs a big batch a frame at every push.
+        let named = Set(children.compactMap(\.planThreadId))
+        let plans = named.isEmpty ? [:] : Dictionary(all.lazy.filter { named.contains($0.id) }.map { ($0.id, $0) }) { first, _ in first }
         func planOf(_ build: SessionMeta) -> SessionMeta? {
-            guard let planId = build.planThreadId, let plan = all.first(where: { $0.id == planId }) else { return nil }
+            guard let planId = build.planThreadId, let plan = plans[planId] else { return nil }
             return plan.masterId == masterId && plan.parentId == nil ? plan : nil
         }
         var taken = Set<String>()

@@ -371,10 +371,11 @@ extension MasterBoard {
         return (working, needs)
     }
 
-    static let gatePartWords = ["vitest": "Tests failed", "typecheck": "Typecheck failed", "build": "Build failed", "guards": "Guards failed"]
+    static let gatePartWords = ["vitest": "Failed", "typecheck": "Typecheck failed", "build": "Build failed", "guards": "Guards failed"]
 
     /// A failed step's line, in words (steps.ts `gateFailureWords`, then
-    /// `failureWords`): a gate says which part failed ("Tests failed") when
+    /// `failureWords`): a gate says which part failed ("Typecheck failed"; the
+    /// tests part "Failed" alone, since the row's title is "Tests" already) when
     /// its own log names that part failing, since the detail's path and
     /// test name are the log's to show; any other step its detail as
     /// written, a missing script as that. "" with nothing to say.
@@ -392,7 +393,7 @@ extension MasterBoard {
     }
 
     /// A failed step's line as the row draws it: "Failed" and what failed, or the words alone where they already
-    /// say failed ("Tests failed"), so the row never reads "Failed Tests failed".
+    /// say failed ("Guards failed"), so the row never reads "Failed Guards failed".
     public static func stepFailureLine(_ step: BatchSteps.LiveStep) -> (word: String?, detail: String) {
         let words = stepFailure(step)
         let says = words.range(of: #"\bfailed\b"#, options: [.regularExpression, .caseInsensitive]) != nil

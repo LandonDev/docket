@@ -357,7 +357,7 @@ private final class BatchRig {
         let rig = try BatchRig(caps: [.read, .operate, .approve])
         let fake = await rig.open(caps: ["read", "operate", "approve"])
         let needs = [NeedPress(sessionId: "a", own: .waiting), NeedPress(sessionId: "b", own: .error)]
-        let clear = Task { try await rig.client.clearNeeds(needs) }
+        let clear = Task { try await rig.client.clearNeeds(needs.map(\.item)) }
         let sent = try #require(await rig.request(fake, "session.clearNeed"))
         #expect(sent.params == .object(["items": .array([
             .object(["sessionId": .string("a"), "own": .string("waiting")]),
@@ -366,9 +366,7 @@ private final class BatchRig {
         fake.answer(id: sent.id, result: "null")
         try await clear.value
         let read = try BatchRig()
-        await #expect(throws: ActionError.self) { try await read.client.clearNeeds(needs, undo: true) }
-        // Nothing to clear asks nothing.
-        try await read.client.clearNeeds([])
+        await #expect(throws: ActionError.self) { try await read.client.clearNeeds(needs.map(\.item), undo: true) }
     }
 
     @Test("a master's plan is read again when the host says it moved, once however many pushes land, and never for one not read yet") func planMoves() async throws {

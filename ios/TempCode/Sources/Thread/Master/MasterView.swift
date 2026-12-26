@@ -47,6 +47,10 @@ struct MasterView: View, Equatable {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
+    #if DEBUG
+    /// A proof opens a page over the board as his press on its row does.
+    @Environment(ShellNavigator.self) private var navigator: ShellNavigator?
+    #endif
     @State private var opened: MasterBoard.Opened
     /// The master's account: its pages, its seen and unseen split, its folds.
     @State private var feed: BoardFeed
@@ -283,6 +287,9 @@ struct MasterView: View, Equatable {
             case "archive-done": sheet = .archive(.done)
             case "thread-lines": feed.lines = true
             case "seen-updates": feed.earlier = true
+            case "run-plan", "sister":
+                // The proof's pages of a master: pushed over its board, as a press on the row does.
+                navigator?.detailStack.append(Route.masterPage(environmentId: client.environment.id, masterId: sessionId, page: open == "sister" ? .sister : .plan))
             case "board-work":
                 // The proof's second shot: the work (Working, Waiting, Finished) at the list's top, once its rows are drawn.
                 Task {
@@ -505,7 +512,7 @@ struct MasterView: View, Equatable {
             dismiss(need)
         case .clear(let needs, let environmentId, let undo):
             guard let host = environmentId.map({ app.registry.client($0) }) ?? client else { return }
-            act { try await host.clearNeeds(needs, undo: undo) }
+            act { try await host.clearNeeds(needs.map(\.item), undo: undo) }
         case .limit(let limit, let which):
             pressLimit(limit, which)
         case .toggleStep(let id):

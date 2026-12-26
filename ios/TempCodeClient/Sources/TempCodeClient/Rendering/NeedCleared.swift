@@ -16,6 +16,9 @@ public struct NeedPress: Hashable, Sendable {
         self.sessionId = sessionId
         self.own = own
     }
+
+    /// As `session.clearNeed` takes it.
+    public var item: Methods.SessionClearNeed.Params.Item { .init(sessionId: sessionId, own: own) }
 }
 
 public enum NeedCleared {

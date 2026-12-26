@@ -451,6 +451,7 @@ export const SUBSET: SubsetEntry[] = [
   method('reviewPins.list', ReviewPinsSchema.nullable()),
   method('session.markRead', z.null()),
   method('session.markUnread', z.null()),
+  method('session.clearNeed', z.null()),
   method('session.start', W.SessionStartedSchema),
   method('session.batch', W.SessionBatchResultSchema),
   method('resources.list', z.object({ resources: z.array(W.ThreadResourceSchema) })),
@@ -463,8 +464,6 @@ export const SUBSET: SubsetEntry[] = [
   method('batch.board', W.BatchBoardSchema),
   method('batch.clearNeed', BatchStateSchema),
   method('batch.children', W.BatchChildrenSchema),
-  // his press on a thread's Needs you: it hides the need and answers nothing (needEnds.ts)
-  method('session.clearNeed', z.null()),
   // the master's run plan and its sister's answers, both read only
   type('RunPlanAnswer', W.RunPlanPhoneSchema),
   method('runPlan.get', W.RunPlanPhoneSchema),

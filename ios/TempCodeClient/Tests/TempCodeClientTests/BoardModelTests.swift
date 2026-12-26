@@ -268,7 +268,7 @@ private let evening = 1_796_614_260_000
         func failed(_ kind: BatchStepKind, _ detail: String, log: [String] = []) -> BatchSteps.LiveStep {
             BatchSteps.LiveStep(id: "s", name: "S", kind: kind, status: .failed, detail: detail, log: log)
         }
-        #expect(MasterBoard.stepFailure(failed(.gate, "vitest: src/total.test.ts > rounds the total", log: ["✓ typecheck 41s", "✗ vitest 3m 2s"])) == "Tests failed")
+        #expect(MasterBoard.stepFailure(failed(.gate, "vitest: src/total.test.ts > rounds the total", log: ["✓ typecheck 41s", "✗ vitest 3m 2s"])) == "Failed")
         #expect(MasterBoard.stepFailure(failed(.gate, "lint: no-console", log: ["gate failed: lint, 1 error"])) == "Lint failed")
         // A detail that merely starts "word:" keeps its words.
         #expect(MasterBoard.stepFailure(failed(.gate, "note: the tree is dirty.")) == "note: the tree is dirty")
@@ -277,7 +277,7 @@ private let evening = 1_796_614_260_000
         // The row's line: "Failed" before the words, unless the words say it.
         let tests = MasterBoard.stepFailureLine(failed(.gate, "vitest: src/total.test.ts > rounds the total", log: ["✗ vitest 3m 2s"]))
         #expect(tests.word == nil)
-        #expect(tests.detail == "Tests failed")
+        #expect(tests.detail == "Failed")
         let script = MasterBoard.stepFailureLine(failed(.shell, "Error: Cannot find module './smoke.ts'"))
         #expect(script.word == "Failed")
         #expect(script.detail == "The script is missing")
