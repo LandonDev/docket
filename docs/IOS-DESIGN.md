@@ -4167,12 +4167,11 @@ milestone 46 built, where it lives now:
   host's answer to an earlier pick is not applied over it (`EditGate`).
 - **A held notice** (the host's `needs_you` with `tc.held`) opens its item
   over the Outbox, and a request's notice opens its sheet over the Outbox.
-  Its category is Open alone: nothing sends from the lock screen.
-- **Away** is two check items in the host menu beside the fleet switches:
-  **Away for Code** (`house`) and **Away for Work** (`briefcase`), each with
-  the decisions its threads made this stretch as the item's second line
-  ("3 decisions", none while there are none). A host one release behind
-  keeps one item, "Away" (`moon`), for both. When the last kind ends: one note at the top of Home ("Away ended.
+  Send on the held one opens the app at the act, where the owner's check and
+  the seconds to undo are: nothing sends from the lock screen.
+- **Away** is one check item in the host menu beside the fleet switches
+  (`moon`), over every workspace, "In 2 workspaces" under it while only some
+  are away ("Settings" above has the page). When the last one ends: one note at the top of Home ("Away ended.
   7 held, 4 decided without you" and Review), and a notification "Away
   ended" when the end reaches the app while it is not in front (a
   suspended app hears nothing; the note is then the notice). Review is a document sheet "While

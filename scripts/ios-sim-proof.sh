@@ -56,7 +56,7 @@
 #           (`tc.work`) through the delegate's route (TC_TEST_ROUTE=payload): the day's digest, and an
 #           interrupt opening a held item, a thread and nothing. Light and dark; each notice's payload and
 #           the layout report after it land in $OUT/payloads/.
-#   shell   Home, a workspace's project cards, the archived list, Inbox,
+#   shell   Home, a workspace's project cards, the archived list, Needs You, GitHub's list,
 #           Search with results, Settings, Hosts, a thread in its project's
 #           shell and a project card's landing (route project), in light and
 #           dark, Home and the workspace once more at an accessibility text size, and Home with the host gone (the status row) when
@@ -684,7 +684,8 @@ shell_set() {
   shot 01-home-light home
   shot 01b-workspace-light workspace
   shot 02-archived-light archived
-  shot 03-inbox-light inbox
+  shot 03-needs-light inbox
+  shot 03-inbox-light inbox "" "" github
   shot 03b-inbox-item-light inbox "" "" item
   shot 03c-inbox-diff-light inbox "" "" item-diff
   shot 04-search-light search
@@ -696,7 +697,8 @@ shell_set() {
   shot 08-home-dark home
   shot 08b-workspace-dark workspace
   shot 09-archived-dark archived
-  shot 10-inbox-dark inbox
+  shot 10-needs-dark inbox
+  shot 10-inbox-dark inbox "" "" github
   shot 10b-inbox-item-dark inbox "" "" item
   shot 10c-inbox-diff-dark inbox "" "" item-diff
   shot 11-search-dark search
@@ -708,7 +710,8 @@ shell_set() {
   xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null
   shot 15-home-a11y home
   shot 15a-workspace-a11y workspace
-  shot 15b-inbox-a11y inbox
+  shot 15a-needs-a11y inbox
+  shot 15b-inbox-a11y inbox "" "" github
   shot 15c-project-a11y project
   xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
 }
