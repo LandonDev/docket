@@ -191,9 +191,9 @@ struct OutboxItemScreen: View {
                             .lineLimit(1)
                             .layoutPriority(1)
                         // Who made it: the thread, or a routine's run (the desktop's facts line, "from <thread>").
-                        // A thread this phone holds opens.
+                        // A thread this phone holds opens; not from Select's summary, whose sheet lies over it.
                         if let maker = maker(item, client: client) {
-                            if let thread = OutboxPick.thread(item, client: client) {
+                            if !readOnly, let thread = OutboxPick.thread(item, client: client) {
                                 Button { navigator.open(thread) } label: {
                                     Text(maker)
                                         .textStep(.meta, tint: Tint.link)

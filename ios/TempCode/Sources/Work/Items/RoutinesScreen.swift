@@ -7,7 +7,7 @@ import TempCodeContract
 /// trigger in plain words under it and when it next runs as the stamp; a watch
 /// carries the watching ring, a paused one the pause glyph. A tap unfolds its
 /// last runs, a run that started a thread opening it. Run Now is the leading
-/// swipe and the context menu; Pause or Resume the trailing swipe.
+/// swipe; Pause or Resume the trailing one; both are in the context menu.
 struct RoutinesScreen: View {
     @Environment(ShellNavigator.self) private var navigator
     let client: EnvironmentClient
@@ -84,15 +84,13 @@ struct RoutinesScreen: View {
                             }
                         }
                         .swipeActions(edge: .trailing) {
-                            if !row.ended, work.may(.routinesPause) {
-                                Button(row.enabled ? "Pause" : "Resume", icon: row.enabled ? .pause : .play) { Task { await pause(row) } }
-                                    .tcSwipe()
-                            }
+                            pauseButton(row).tcSwipe()
                         }
                         .contextMenu {
                             if runsNow(row) {
                                 Button("Run Now", icon: .playFill) { Task { await runNow(row) } }
                             }
+                            pauseButton(row)
                         }
                     }
                     .tcRow()
@@ -142,6 +140,12 @@ struct RoutinesScreen: View {
                 open.remove(row.id)
             }
         })
+    }
+
+    @ViewBuilder private func pauseButton(_ row: RoutinePhoneRow) -> some View {
+        if !row.ended, work.may(.routinesPause) {
+            Button(row.enabled ? "Pause" : "Resume", icon: row.enabled ? .pause : .play) { Task { await pause(row) } }
+        }
     }
 
     private func runsNow(_ row: RoutinePhoneRow) -> Bool {

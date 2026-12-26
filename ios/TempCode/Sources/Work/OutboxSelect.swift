@@ -192,7 +192,8 @@ private struct SummaryRow: View {
                 .buttonStyle(.plain)
                 .frame(width: Layout.rowHeight, height: Layout.rowHeight)
                 .contentShape(Rectangle())
-                .accessibilityLabel(ticked ? "Included" : "Left out")
+                .accessibilityLabel(words.title)
+                .accessibilityValue(ticked ? "Included" : "Left out")
                 .accessibilityHint("Double tap to change")
                 .accessibilityIdentifier("outbox-summary-tick")
             NavigationLink {

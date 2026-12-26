@@ -1632,8 +1632,13 @@ threads (a run by hand on the box).
   the places read per job, each on its own host's token, with no All Jobs; with no host
   that can sign, one line says why. `WorkLifeHost.every(client)` is the one every-job host
   per signing host: one `LifeClient`, a `LifeStore` and `LifeScene` kept per filter pick
-  (`narrow(to:)`), the store it leaves paused (`setAuthenticated(false)`); Start Thread on
-  an item starts in its sector's job on that host (`startIn`). The filter is
+  (`narrow(to:)`), the store it leaves paused (`setAuthenticated(false)`); Start Thread, Ask and Nudge on an item go to
+  the computer that holds its sector's job (`LifeReach.seats`: the signing host first, then an open one; a sector
+  LifeOS does not name is the signer's alone, since another host's same key is another job), by that computer's
+  own client (`WorkLifeHost.seat`). The sheet lists the item's threads from LifeOS's `workLinks:byEntity`
+  (`ItemThreads`: here, gone, not heard yet, or on a computer this phone does not hold). `.lifeSheets(host)` puts
+  the kit's sheet, New Thread and the thread it opens on any screen that has a `WorkLifeHost`; with two up, the
+  last one shows them (`WorkLifeHost.presents`). The filter is
   `WorkPlaceScreen`'s `JobFilter` (`all: false` per job). A job's own page shows its sector
   alone (`LifeReach.sectors(ofJob:)`); a workspace with no sector shows no sector's rows.
   Baseline w22, w27 and w29 saw other sectors' rows because the fixture store showed every
@@ -1781,7 +1786,7 @@ threads (a run by hand on the box).
   LifeKit on the place's session (`PeopleReads`, held while on screen), joined with
   `work.guests.list` and `work.msforms.byPerson` (`WorkHost.formsAnswered`). Write presents
   LifeKitUI's composer (`LifeSheet.compose(.new(to:))`, its send held as every send); New Thread
-  is `WorkLifeHost.startThread(about:in:)` with the person chip. The meeting's page reads
+  is `WorkLifeHost.startThread(about:sector:)` with the person chip. The meeting's page reads
   `work.prep.page` (a phone view, `PrepPagePhone`) on the job's host and again on its
   `work.prep` push; Prepare and Follow Up start their threads (`work.prep.brief`, `followUp`,
   operate); his notes go through `PrepNotesDesk` (500 ms of quiet, at once on leaving, `base`
@@ -1803,7 +1808,7 @@ threads (a run by hand on the box).
   `MailWaitingScreen` in the place (`WorkLifeHost.waitingOn`, kept through a fold): Nudge is `work.mail.nudge` and
   opens the thread that drafts it (`nudgesWaits` is KeyMay's `.mailNudge`); Dismiss and its Undo are LifeOS's
   `mailWaits:dismiss` and `putBack`, which `LifeWriteFence` passes. Ask in an open mail
-  (`asks(about:)`: `.mailChatAdopt`, the sector not in `MailRules.withheld`, a job of it on the host) opens the
+  (`asks(about:)`: `.mailChatAdopt`, the sector not in `MailRules.withheld`, a job of it on some computer: `MailRules.asks`) opens the
   chat `work.mail.chat.find` names, else `StartThreadSheet` as Ask, whose Send makes a mail chat with
   `session.create {mailAdopt}`; it opens in the detail, since a LifeOS mail thread is no canvas item the chat could
   sit beside. A mail he timed in Mail (the Outbox lists it on its way with `scheduledFor`,
