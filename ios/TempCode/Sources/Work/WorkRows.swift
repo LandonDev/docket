@@ -2,8 +2,8 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-// What Work's lists share that the share sheet does not: it compiles WorkStyles.swift, and has neither the kit's bones
-// nor the registry.
+// What Work's own lists share. WorkStyles.swift is compiled into the share sheet too, which has neither `LineRow` nor the
+// client registry.
 
 /// A page or a list on its way for the first time: its rows laid out from a sample at the top, where they land, drawn
 /// as bones on the page's ground. Never a spinner in the middle.

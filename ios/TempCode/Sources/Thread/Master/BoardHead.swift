@@ -292,7 +292,7 @@ private struct HeadLiveLine: View {
         let lives = onScreen ? meta.map { MasterLiveLine.lives(on: $0.status) } ?? false : drawn != nil
         ZStack(alignment: .leading) {
             if lives {
-                Text(drawn.map(\.line) ?? line ?? " ")
+                Text((drawn == nil ? line : drawn?.line) ?? " ")
                     .textStep(.stamp, tint: Ink.foreground)
                     .monospacedDigit()
                     .lineLimit(1)
