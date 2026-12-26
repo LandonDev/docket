@@ -1113,6 +1113,12 @@ thread that does not wake (its folder is gone) never undoes or repeats the
 act: the item reads "Its thread did not start" (`threadError`), said where he
 pressed and in Done. Its open request ends as before.
 
+The archive the app does by itself (cold.ts `sweepArchive`) leaves a thread
+while an item of its waits, failed, is timed or on its way, or a request of
+its is open (`outboxWaits`, awaited.ts); one sent, discarded or out of date
+holds nothing. While LifeOS has yet to say what it holds, a job's threads are
+left for that pass.
+
 **A grant** is made only from a held item (`work.outbox.grant({from,
 matcher})`), and its matcher must fit that item. It fits later acts of the
 same workspace and kind, made after it. A grant made from a routine's act
