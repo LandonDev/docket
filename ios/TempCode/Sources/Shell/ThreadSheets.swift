@@ -2,8 +2,9 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-// The sheets that make or name a thread: Start a build from a plan, New
-// thread from a workspace or a project, Rename. Each is the system sheet
+// The sheets that make or name a thread: Start a build from a plan, Rename.
+// A new thread has no sheet: it is a draft in its shell (DraftComposer.swift).
+// Each is the system sheet
 // at medium and large, 16 pt corners, on the popover ground (`tcSheet`),
 // Cancel on the left and the one confirming verb on the right, off until the
 // form is valid. Each form is a plain list (`tcList`) of bare rows; the type
@@ -101,68 +102,27 @@ extension ThreadChoices.Pick {
     var tint: Color { master ? Ink.muted : type.tint }
 }
 
-/// One thread type with its tinted glyph, title, and hint. A choice on the New thread
-/// sheet also draws its check on the title's line.
+/// One thread type with its tinted glyph, title, and hint.
 struct ThreadTypeRow: View {
-    let pick: ThreadChoices.Pick
-    let checked: Bool?
+    let type: ThreadType
     @ScaledMetric(relativeTo: .subheadline) private var glyphWidth = Layout.glyphWidth
-
-    init(type: ThreadType) {
-        self.init(pick: ThreadChoices.Pick(type: type))
-    }
-
-    init(pick: ThreadChoices.Pick, checked: Bool? = nil) {
-        self.pick = pick
-        self.checked = checked
-    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-            Glyph(pick.icon, label: pick.label)
-                .foregroundStyle(pick.tint)
+            Glyph(type.icon, label: type.label)
+                .foregroundStyle(type.tint)
                 .frame(width: glyphWidth)
             VStack(alignment: .leading, spacing: 2) {
-                Text(pick.label)
+                Text(type.label)
                     .textStep(.title)
-                Text(pick.hint)
+                Text(type.hint)
                     .textStep(.meta)
                     .lineLimit(2)
             }
             Spacer(minLength: 0)
-            if let checked {
-                Glyph(.checkmark)
-                    .foregroundStyle(Ink.foreground)
-                    .opacity(checked ? 1 : 0)
-                    .accessibilityHidden(true)
-            }
         }
         .padding(.vertical, Layout.rowVertical)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The row draws the check with its title so both marks share the first baseline.
-private struct ThreadTypeList: View {
-    let picks: [ThreadChoices.Pick]
-    @Binding var pick: ThreadChoices.Pick
-
-    var body: some View {
-        Section {
-            ForEach(picks) { candidate in
-                let chosen = candidate == pick
-                Button {
-                    pick = candidate
-                } label: {
-                    ThreadTypeRow(pick: candidate, checked: chosen)
-                        .frame(minHeight: Layout.rowHeight)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressable)
-                .accessibilityAddTraits(chosen ? .isSelected : [])
-                .tcRow()
-            }
-        }
     }
 }
 
@@ -244,140 +204,6 @@ struct StartBuildSheet: View {
             let built = try await client.implementPlan(plan.id, type: .implementation, provider: choice.key.provider, model: choice.key.model, reasoning: choice.reasoning)
             dismiss()
             onStarted(built)
-        } catch {
-            self.error = ActionError.wrap(error).message
-        }
-    }
-}
-
-// MARK: - New thread
-
-/// A thread from a workspace or a project: what it will be (the draft's
-/// choices: Chat, Master and Prototype, then the other types), the project (or none
-/// for a chat in the workspace), the model and reasoning the host offers,
-/// and the access policy when the key may grant it. Created, then pushed.
-/// Opened prefilled (the Inbox's "Start a thread from an issue": the
-/// item's repository as the project, its title, a one-line reference as
-/// the first message) it fills the name and shows the message as a row the
-/// person can still edit, and sends the message right after the create. The
-/// name row is always there, as the desktop draft row's is.
-struct NewThreadSheet: View {
-    let client: EnvironmentClient
-    let workspace: WorkspaceMeta
-    let onCreated: (SessionMeta) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var pick = ThreadChoices.chat
-    @State private var projectId: String?
-    @State private var permission: PermissionPolicy = .edits
-    @State private var choice: CatalogChoice
-    @State private var title: String
-    @State private var message: String
-    /// Which field holds the caret, so its edge takes the accent (`tcField(focused:)`).
-    @FocusState private var naming: Bool
-    @FocusState private var writing: Bool
-    @State private var busy = false
-    @State private var error: String?
-    /// The sheet opened with a title or a message: the message row shows.
-    private let prefilled: Bool
-
-    init(client: EnvironmentClient, workspace: WorkspaceMeta, project: ProjectMeta? = nil, title: String? = nil, message: String? = nil, onCreated: @escaping (SessionMeta) -> Void) {
-        self.client = client
-        self.workspace = workspace
-        self.onCreated = onCreated
-        prefilled = title != nil || message != nil
-        _projectId = State(initialValue: project?.id)
-        _pick = State(initialValue: ThreadChoices.Pick(type: project == nil ? .chat : .implementation))
-        _choice = State(initialValue: CatalogChoice(provider: .claude, model: "", reasoning: nil))
-        _title = State(initialValue: title ?? "")
-        _message = State(initialValue: message ?? "")
-    }
-
-    private var projects: [ProjectMeta] {
-        client.projects.filter { $0.workspaceId == workspace.id && !$0.archived }
-    }
-
-    static let picks = ThreadChoices.first + ThreadChoices.others
-    /// The desktop's DRAFT_TITLE_MAX.
-    static let titleMax = 80
-
-    var body: some View {
-        NavigationStack {
-            List {
-                ThreadTypeList(picks: Self.picks, pick: $pick)
-                Section {
-                    Picker("Project", selection: $projectId) {
-                        Text("None").tag(String?.none)
-                        ForEach(projects, id: \.id) { project in
-                            Text(project.name).tag(String?.some(project.id))
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .tcRow(.ruled)
-                    ModelReasoningRows(client: client, choice: choice)
-                        .tcRow(.ruled)
-                    if client.environment.allows(.approve) {
-                        Picker("Permission mode", selection: $permission) {
-                            ForEach(PermissionPolicy.choices, id: \.rawValue) { policy in
-                                Text(policy.label).tag(policy)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .tcRow(.ruled)
-                    }
-                } footer: {
-                    SheetFooter(error: error, hint: nil)
-                }
-                Section {
-                    // The desktop draft row's name, in step: empty leaves the host to name it.
-                    TextField("Name this thread", text: $title)
-                        .onChange(of: title) { if title.count > Self.titleMax { title = String(title.prefix(Self.titleMax)) } }
-                        .focused($naming)
-                        .tcField(focused: naming)
-                        .tcRow()
-                    if prefilled {
-                        TextField("First message", text: $message, axis: .vertical)
-                            .lineLimit(1...4)
-                            .focused($writing)
-                            .tcField(focused: writing)
-                            .tcRow()
-                    }
-                }
-            }
-            .tcList()
-            .navigationTitle("New thread")
-            .tcTitle("New thread")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if busy {
-                        ProgressView()
-                    } else {
-                        Button("Create") { Task { await create() } }
-                            .font(.body.weight(.semibold))
-                            .disabled(choice.model == nil)
-                    }
-                }
-                .highVisibility()
-            }
-            .interactiveDismissDisabled(busy)
-        }
-        .tcSheet(.form)
-    }
-
-    private func create() async {
-        guard !busy else { return }
-        busy = true
-        error = nil
-        defer { busy = false }
-        let policy: PermissionPolicy? = client.environment.allows(.approve) ? permission : nil
-        var draft = ThreadDraft.thread(type: pick.type, workspaceId: workspace.id, projectId: projectId, provider: choice.key.provider, model: choice.key.model, reasoning: choice.reasoning, permission: policy, title: title, brief: prefilled ? message : nil)
-        draft.master = pick.master ? true : nil
-        do {
-            let created = try await client.createThread(draft)
-            dismiss()
-            onCreated(created)
         } catch {
             self.error = ActionError.wrap(error).message
         }

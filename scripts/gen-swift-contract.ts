@@ -591,6 +591,10 @@ export const SUBSET: SubsetEntry[] = [
   method('project.settings.get', ProjectSettingsBundleSchema),
   method('project.settings.set', z.null()),
   method('project.ensureLinked', W.EnsureLinkedResultSchema),
+  // where a new thread files (docs/IOS-DESIGN.md "Where a new thread files"): a repo's own row, a job's LifeOS projects
+  method('project.create', W.ProjectMetaSchema),
+  method('work.projects.overview', W.WorkPlacesPhoneSchema),
+  method('work.project.open', W.ProjectMetaSchema),
   method('rules.get', z.object({ rules: OrchestrationRulesSchema, overridden: z.boolean() })),
   // Report to Docket's master (`reportTo`) rides the global thread defaults: read, and laid on the set as it stands
   type('ThreadDefaults', ThreadDefaultsSchema),

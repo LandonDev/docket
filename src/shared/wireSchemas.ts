@@ -30,6 +30,7 @@ import { WorkspaceLinkSchema, type LinksAnswer } from './contract-work-links'
 import type { ReviewKept, ReviewReady, ReviewSettled } from './contract-work-review'
 import type { ClashLeave, ClashMiles } from './contract-work-clashes'
 import type { ClashAnswered, ClashList } from './work/clashes'
+import type { TrackerOverview } from './work/tracker'
 import { CHAT_SOURCES } from './work/messages'
 import type { ReceiptFields } from './work/money'
 import { CanvasItemSchema, CanvasSourceSchema, type CanvasItem } from './work/canvas'
@@ -2259,6 +2260,17 @@ export const ClashAnsweredSchema = z.object({ queued: z.boolean() })
 /** `work.msforms.byPerson`: each address asked, with the job's forms it answered, newest answer first. */
 export const MsFormAnsweredSchema = z.object({ formId: z.string(), title: z.string(), tenant: z.string(), at: z.number().nullable() })
 export const MsFormsByPersonSchema = z.object({ email: z.string(), forms: z.array(MsFormAnsweredSchema) })
+/** `work.projects.overview`: a job's live LifeOS projects, as the places a new thread can file in name them. `mirrorId`
+ *  is the host's row that holds a project's threads, null until its first one. */
+export const WorkPlacesPhoneSchema = z.object({
+  jobs: z.array(
+    z.object({
+      workspaceId: z.string(),
+      projects: z.array(z.object({ id: z.string(), name: z.string(), targetDate: z.number().int().nullable(), mirrorId: z.string().nullable() })),
+      down: z.string().optional()
+    })
+  )
+})
 export const WorkMessagesPushSchema = push('work.messages', { workspaceId: z.string(), unread: z.number().int(), drafts: z.number().int().optional() })
 export const WorkMoneyPushSchema = push('work.money', { workspaceId: z.string(), toConfirm: z.number().int() })
 export const WorkPrepPushSchema = push('work.prep', { workspaceId: z.string(), eventId: z.string(), rev: z.number().int() })
@@ -2757,6 +2769,7 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof ClashMilesSchema, ClashMiles>>,
   Expect<Mirror<typeof ClashAnsweredSchema, ClashAnswered>>,
   Expect<Mirror<typeof WorkMessagesPushSchema, PushOf<'work.messages'>>>,
+  Expect<Reads<typeof WorkPlacesPhoneSchema, TrackerOverview>>,
   Expect<Mirror<typeof WorkMoneyPushSchema, PushOf<'work.money'>>>,
   Expect<Mirror<typeof WorkPrepPushSchema, PushOf<'work.prep'>>>,
   Expect<Mirror<typeof WorkClashesPushSchema, PushOf<'work.clashes'>>>,

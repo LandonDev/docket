@@ -430,8 +430,7 @@ WorkspaceScreen.swift, ProjectCardView.swift (the project card),
 ProjectShell.swift (the project's shell), ShellRows.swift (the rail mark, the working line, the
 thread rows, the project menu, the
 cue loader, `NewThreadPresenter`: New thread from any level focuses the
-scope's draft in its shell, one call, `start(in:type:)`; the new-thread sheet, kept for a prefilled
-brief, presents from the root), HomeRows.swift (the clients as
+scope's draft in its shell, one call, `start(in:type:)`), HomeRows.swift (the clients as
 `HomeHostInput` values), HomeSlots.swift (what sibling features plug in),
 ShellSplit.swift, ShellNavigator.swift, ShellPoseEnvironment.swift and
 ThreadStrip.swift (the split, its navigator, the pose seam, the strip).
@@ -1209,14 +1208,39 @@ row radius with its Remove, arriving on `appear`; a chip alone sends. A file, he
 act or person row dragged onto the box is the same chip. The sent bubble shows the
 chips over his words, as the box showed them.
 
+**Where a new thread files.** One line stands over the draft's box, on the
+box's edges and in the row's detail type (Shell/DraftWhere.swift over the
+client's `DraftPlaces`, `DraftSeat` and `DraftDestination`, the desktop's
+rules in [one-docket.md](agents/one-docket.md)). At the left the place: its
+mark (a job's dot, a repo's icon, Chats' bubbles) and its name, a LifeOS
+project after its job. Its menu holds every place at one press or two: the
+draft's own job first (No project, the job's LifeOS projects by target date,
+then its repos as they were linked), then Chats and Work Chats, then the
+other jobs, each a menu of its places, and the repos with no job. A repo is
+one place, whatever rows its computer keeps under it. A pick moves the draft
+whole, its words, photos, name and type with it, and the keyboard stays up;
+words that waited where it goes take the place it left. With two or more
+computers the right end names the one it runs on: a job's own threads run on
+the job's home; a repo's on that home where the repo is there or can be
+fetched, else on a computer that has it; a repo in no job where New threads
+start; a chat on the first computer that can take it. The menu lists every
+computer, and one that cannot take the thread stands greyed with why ("Only
+box runs Unify", "It doesn’t have web"). A repo's thread started from a job
+is that job's. A LifeOS project with no thread yet, a repo with no row and a
+repo the computer lacks are made ready at the send, so a pick reaches no
+host; one that fails keeps the words and says what to press. With no pick of
+his the model, the effort and the access shown are his settings for new
+threads on that computer, and the create leaves them to it
+(`DraftDefaults`, `ThreadDraft.hostPicks`).
+
 **The project's draft.** A project keeps one remembered draft, the
 desktop's new-chat screen (lib/projectDrafts.ts), and a workspace's loose
 chats keep one of their own (`loose:<workspace>`), as Chats and Work Chats
 do (`chats`, `work-chats`): the client's
 `ProjectDraftStore` (Client/ProjectDrafts.swift) keeps, per link key, so a
 linked project's copies share it, the text, the name, the type, the model and
-effort, the permission mode, the Master pick of a chat and the host of a
-linked project, 64 keys for 30 days in UserDefaults (`project.drafts.v1`);
+effort, the permission mode, the Master pick of a chat, where it files and
+the computer he picked, 64 keys for 30 days in UserDefaults (`project.drafts.v1`);
 its photos wait in memory for the run (a draft has no session to upload
 into) and go up once the thread exists. The shell with no thread open
 shows it (Shell/DraftComposer.swift): the strip, an empty body, and at the
@@ -1231,13 +1255,7 @@ as a type: its chip is the crown in muted and the word, and picking any
 other choice lets the pin go, so a draft is one thing at a time. No menu
 offers Orchestration, which is retired; an old orchestration thread still
 opens and draws. A read key's box already says why it cannot send. Chats offers no Master, whose batch
-needs a place to land. At the trailing edge stands the host of a project linked across hosts
-(every copy with a check on the one the send starts on, then "New copy on
-<host>" for a connected host without one, through `project.ensureLinked`;
-a host with no checkout says why in the line above the box). In Chats and
-Work Chats it is the computer the chat runs on, with two or more that he may
-start threads on: the first that can take it, which stays while the draft is
-on screen, or his pick; one that cannot take it stands greyed with why. Nothing
+needs a place to land. Nothing
 reaches the host until the first send: `session.create { firstMessage }`
 (`ThreadDraft.firstMessage`, `master`), or with photos the create, the
 uploads into the new thread, then the send, and `session.archive` when the
@@ -1279,8 +1297,8 @@ once when the draft leaves the screen or the app leaves the foreground
 (`ProjectDraftStore.flush`). New thread (the strip's button, the card's
 menu, the workspace's bar, Home's long press) opens the shell on its draft
 and focuses it, setting the type when one is asked for and keeping the
-text (`NewThreadPresenter.start(in:type:)`, `ProjectDraftStore.focus`). The New
-thread sheet stays only for a prefilled brief.
+text (`NewThreadPresenter.start(in:type:)`, `ProjectDraftStore.focus`). There is no
+new-thread sheet.
 
 The row under the box (`Thread/ComposerRow.swift` over the client's
 `ComposerRow`, the desktop's row under its box) is 24 pt, 4 pt under the box
@@ -5925,7 +5943,7 @@ keyboard action. Every animated change has a static cue as well.
   retry can help (`HostFix.fix` is `.retry`). Elapsed timers run from
   the host's `busySince`, so they are right on the first frame back and
   after a kill. The tab, each tab's stack, the thread's segment, the
-  new-thread and Start sheets (`SheetMemory`) survive a cold launch
+  Start sheet (`SheetMemory`) and every draft survive a cold launch
   (`NavigationMemory`; the clients exist before the first frame, so the
   restored thread paints from the cache at once). The transcript keeps no
   scroll memory: a thread opens at its newest row, from Home, from a list or

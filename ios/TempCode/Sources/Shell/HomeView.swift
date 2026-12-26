@@ -223,10 +223,6 @@ struct HomeView: View {
             // New thread: the workspace's chat draft in its shell.
             launched = true
             presenter.compose(client, workspace, nil)
-        } else if TestHooks.sheet == "new-thread", !launched {
-            // The New thread sheet itself (a prefilled brief opens it): its list of what a thread can be.
-            launched = true
-            presenter.target = NewThreadTarget(client: client, workspace: workspace, project: nil)
         } else if let sheet = TestHooks.sheet, sheet.hasPrefix("fleet:"), let action = TestHooks.batchAction(String(sheet.dropFirst(6))), !launched {
             // The fleet confirm for the shot, host scope (thread iOS 20).
             launched = true

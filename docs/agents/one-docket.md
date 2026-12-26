@@ -547,9 +547,7 @@ src/shared/projectPlan.ts); a chat outside every workspace gets the same.
 
 Still to do:
 
-- The phone offers Chat and Research for a job and for Work Chats
-  (ios/TempCodeClient/Sources/TempCodeClient/Rendering/ThreadChoices.swift).
-  Its `ProjectPlan.isPlanPath` (Rendering/ProjectPlan.swift) knows
+- The phone's `ProjectPlan.isPlanPath` (Rendering/ProjectPlan.swift) knows
   `plans/project.md` and not a thread's own `plans/project-<thread>.md`;
   nothing calls it today.
 

@@ -164,8 +164,8 @@
 #   orders  What lane P1 of the Docket Philosophy batch added to a master's board and the pickers, on the test
 #           server's second master ("Run the billing batch"): its board with the limit rows in the limits
 #           strip's words and their presses, the board while he selects (TC_TEST_OPEN=select), the add
-#           sheet, Home with the limits strip, a draft set to Master (TC_TEST_ACTION=draft-type:master), the
-#           New thread sheet (TC_TEST_SHEET=new-thread), and a set of questions with Take all recommended
+#           sheet, Home with the limits strip, a draft set to Master (TC_TEST_ACTION=draft-type:master),
+#           and a set of questions with Take all recommended
 #           under a card his message answered; light and dark, then the board and the questions at the
 #           accessibility size.
 #   masters The Masters page (docs/IOS-DESIGN.md "Masters") on its own seeds (TC_TEST_MASTERS_SEEDS, no relayed
@@ -177,7 +177,7 @@
 #           keyboard down (read key) and up (re-paired with the acting key,
 #           TC_TEST_OPEN=composer), a running, a paused, a queued and a stopped thread,
 #           Home, Search, Hosts, an implementation board, a master's board,
-#           the subagent list and the New thread sheet, light and dark, then
+#           the subagent list and a new thread's draft, light and dark, then
 #           the chat and Home at the accessibility size. The bottom dock's
 #           height lands in dock-*.json (tenths of a point).
 #   return  A thread's transcript always comes back at its bottom: the
@@ -1213,13 +1213,10 @@ orders_shots() {
   shot "orders-board-$mode" thread "Run the billing batch" board
   shot "orders-select-$mode" thread "Run the billing batch" board select
   shot "orders-add-thread-$mode" thread "Run the billing batch" board add-thread
-  # Before the Home shots: after the draft and New thread shots the questions launch came up under the New thread
-  # sheet (both themes, phone and pad), which neither shot alone reproduced.
   # Opened on the card his message answered (seq 3): its quiet line, his message, then the open card under it.
   TC_TARGET_SEQ=3 shot "orders-questions-$mode" thread "Pick the export options" chat
   shot "orders-home-$mode" home
   TC_SHEET=new TC_ACTION=draft-type:master shot "orders-draft-master-$mode" home
-  TC_SHEET=new-thread shot "orders-new-thread-$mode" home
 }
 orders_set() {
   for mode in light dark; do

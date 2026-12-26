@@ -253,34 +253,37 @@ struct ProjectMenuContent: View {
     }
 }
 
-/// Where a new thread goes: the workspace, and the project when one was chosen.
-struct NewThreadTarget: Identifiable {
-    let client: EnvironmentClient
-    let workspace: WorkspaceMeta
-    let project: ProjectMeta?
-
-    var id: String { "\(client.environment.id):\(workspace.id):\(project?.id ?? "")" }
-}
-
 /// New thread, shared by every screen: the one call is `start(in:)`, a scope
 /// in and its draft out. It focuses the scope's one remembered draft (a
 /// project's, a workspace's chats', Chats' or Work Chats') in its shell,
 /// setting the type when one is asked for and keeping the text (RootView
-/// supplies `openDraft`). `target` is the New thread sheet, which stays only
-/// for a prefilled brief (the Inbox's), presented from the root as project
-/// settings are: a sheet on a pushed screen's menu item never shows.
+/// supplies `openDraft`).
 @MainActor @Observable
 final class NewThreadPresenter {
-    var target: NewThreadTarget?
-    @ObservationIgnored var openDraft: ((String, ThreadType?) -> Void)?
+    @ObservationIgnored var openDraft: ((String, ThreadType?, ProjectDraft.Filed?) -> Void)?
+    /// Opens a scope's shell on its draft as it stands: a draft that just moved there.
+    @ObservationIgnored var openShell: ((String) -> Void)?
     /// Every host's lists, for a workspace's scope; the root sets it.
     @ObservationIgnored var hosts: () -> [HomeHostInput] = { [] }
 
     /// `scope` is a `StripScope.key`: a project's key, a workspace's `loose:` key, `HomeSections.chatsKey` or
     /// `workChatsKey`.
     func start(in scope: String, type: ThreadType? = nil) {
-        openDraft?(scope, type)
+        openDraft?(scope, type, nil)
     }
+
+    /// The plus of a place on a job's or a repo's page: `tab` is the row of the one list (`WorkspaceTab.id`), `place`
+    /// a place of it (`WorkspacePage.Place.id`), the job's own when nil. Chats' and Work Chats' keys are rows too.
+    func start(tab: String, place: String?, type: ThreadType? = nil) {
+        guard tab != HomeSections.chatsKey, tab != HomeSections.workChatsKey else { return start(in: place ?? tab, type: type) }
+        guard let shell = shellOf(tab, place ?? tab) else { return }
+        openDraft?(shell, type, .init(tab: tab, place: place ?? tab))
+    }
+
+    /// The shell a place's draft lives in; the root sets it.
+    @ObservationIgnored var shellOf: (_ tab: String, _ place: String) -> String? = { _, _ in nil }
+
+    func show(_ scope: String) { openShell?(scope) }
 
     func compose(_ client: EnvironmentClient, _ workspace: WorkspaceMeta, _ project: ProjectMeta?) {
         compose(client, workspace, project, type: nil)

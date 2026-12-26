@@ -259,6 +259,11 @@ public struct ThreadDraft: Sendable, Hashable {
 
     public enum Outside: Sendable, Hashable { case chats, workChats }
 
+    /// The job a thread in its repo was started from: a Work thread, stamped by the job's home (approve).
+    public var fromJob: WorkspaceRef?
+    /// He picked no model: the host's settings for new threads name the provider, the model and the effort.
+    public var hostPicks = false
+
     public init(threadType: ThreadType, provider: ProviderId, model: String, reasoning: Reasoning? = nil, projectId: String? = nil, workspaceId: String? = nil, cwd: String? = nil, permission: PermissionPolicy? = nil, planPath: String? = nil, goal: String? = nil, title: String? = nil, brief: String? = nil, masterId: String? = nil, after: String? = nil, startedBy: String? = nil, context1m: Bool? = nil, firstMessage: String? = nil, master: Bool? = nil, outside: Outside? = nil) {
         self.threadType = threadType
         self.provider = provider
@@ -289,14 +294,14 @@ public struct ThreadDraft: Sendable, Hashable {
     /// The capability the create needs: a full-access thread skips every
     /// prompt, so it takes `approve`; anything else, a master too, `operate`.
     public var needs: Capability {
-        permission == .auto ? .approve : .operate
+        permission == .auto || fromJob != nil ? .approve : .operate
     }
 
     public var params: Methods.SessionCreate.Params {
         .init(
-            provider: provider,
-            model: model,
-            reasoning: reasoning,
+            provider: hostPicks ? nil : provider,
+            model: hostPicks ? nil : model,
+            reasoning: hostPicks ? nil : reasoning,
             agentType: Self.agentType(for: threadType),
             cwd: cwd,
             title: title,
@@ -312,7 +317,8 @@ public struct ThreadDraft: Sendable, Hashable {
             after: after,
             master: master == true ? true : nil,
             firstMessage: firstMessage,
-            scope: outside == .workChats ? .work : nil
+            scope: outside == .workChats || fromJob != nil ? .work : nil,
+            fromJob: fromJob.map { .init(host: $0.host, workspaceId: $0.workspaceId) }
         )
     }
 

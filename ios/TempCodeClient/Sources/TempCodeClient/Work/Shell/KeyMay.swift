@@ -158,6 +158,9 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
     /// He opened a Work screen (`ScreenUse`).
     case useOpened = "work.use.opened"
     case workspaceCreate = "workspace.create"
+    /// A new thread's places in a job: its LifeOS projects, and the row one gets with its first thread.
+    case projectsOverview = "work.projects.overview"
+    case projectOpen = "work.project.open"
     case sessionCreate = "session.create"
     case sessionCreateAuto = "session.create?permission=auto"
     /// Ask about an item or a file in its own thread.
@@ -387,7 +390,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
         // A guest link's people are the owner's alone to read, so his alone to press on (guests/index.ts).
         case .workSet, .workspaceSet, .digestSet, .guestsRemovePerson, .guestsAllowPerson:
             KeyRule(.admin)
-        case .guestsCreate, .guestsRekey, .guestsSetRole, .guestsSetAccess, .guestsAttempt, .sessionCreateAuto, .tasksDone, .prepDecide, .meetingsDecide:
+        case .projectsOverview, .guestsCreate, .guestsRekey, .guestsSetRole, .guestsSetAccess, .guestsAttempt, .sessionCreateAuto, .tasksDone, .prepDecide, .meetingsDecide:
             KeyRule(.approve)
         // Review's every call asks the person's own approve (review/settle.ts `mustBePerson`): admin does not stand in.
         case .reviewWeek, .reviewList, .reviewSettle, .reviewUndo, .reviewSeen:
@@ -416,7 +419,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
             KeyRule(.operate, word: .operate, relay: .screen)
         case .filesRead, .filesPreview, .filesThumbs:
             KeyRule(.read, relay: .screen)
-        case .workspaceCreate, .sessionCreate, .sessionSend, .captureFile, .moneyReceive, .useOpened,
+        case .workspaceCreate, .projectOpen, .sessionCreate, .sessionSend, .captureFile, .moneyReceive, .useOpened,
              .guestsRevoke, .guestsTicket, .digestSeen, .routinesPause,
              .canvasOpen, .canvasClose, .canvasKeep, .canvasReorder, .browserDrive, .docsThread, .historyDecide,
              .sheetsReview, .slidesReview, .mediaNote, .formatsPreview,

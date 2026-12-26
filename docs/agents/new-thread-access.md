@@ -27,6 +27,9 @@ carries a fallback of its own. The table of every path and what it did before is
   `accessParams`, carried by `ensureCreated`). The host then decides from its own copy of his
   defaults: right host, right workspace, whatever the window had loaded. A remembered draft
   (lib/projectDrafts.ts) keeps a pick; a mode only seeded is re-read at rebuild.
+- **The phone** does the same: a draft shows `defaults.get` for the computer and workspace it files in
+  (`DraftDefaults`, kept across launches; `auto` reads as `edits` for a key without approve) and sends
+  an access only when he picked one, and a provider, model and effort only when he picked a model.
 
 ## What inherits, and why
 

@@ -187,8 +187,14 @@
   empty body and Shell/DraftComposer.swift: the A10 box as `ComposerBox`,
   the A11 row with the draft's own mode, and the draft row with the type,
   "Name this thread" (80 characters, `ProjectDraft.title`, sent as
-  `session.create { title }`), Master for a chat (operate) and the host of a
-  linked project with New copy through `project.ensureLinked`; the client's
+  `session.create { title }`) and Master for a chat (operate); over the box
+  Shell/DraftWhere.swift, where it files and the computer it runs on
+  (`DraftPlaces`, `DraftSeat`, `DraftDestination` in Client/DraftPlaces.swift,
+  pure; the calls in Client/DraftHost.swift). A repo's draft in a job sends
+  `scope: work` with `fromJob`, which asks approve of the key; a pick in the
+  same shell sets `ProjectDraft.filed`, one in another moves the draft to
+  that shell's key (`ProjectDrafts.move`). `NewThreadPresenter.start(tab:place:)`
+  starts one from a page's heading; the client's
   `ProjectDraftStore`, one draft per link key or `loose:<workspace>`, 64
   keys for 30 days in UserDefaults `project.drafts.v1` written after 500 ms
   of quiet (`flush` when the draft leaves the screen or the app the
@@ -225,8 +231,7 @@
   `masters`/`batchHome`), pure over `HomeHostInput` values (ProjectCardTests
   holds the card); the app's `HomeRows` adapts the clients,
   Shell/ShellRows.swift holds the shared rows and `NewThreadPresenter` (New
-  thread focuses the project's draft; the new-thread sheet, kept for a
-  prefilled brief, presents from the root), and `HomeSlots`
+  thread focuses the place's draft), and `HomeSlots`
   (Shell/HomeSlots.swift) is where sibling features plug in (host notes,
   host and project menus, project settings, the plan chip and the menu's
   Project Plan row, the host's trailing mark). On the iPhone Duo (plan 1) Home and Search are each one
@@ -863,9 +868,8 @@
   threadTypes.ts: `startable`, the draft's `first` and `others`, `Pick`, a
   type with its pin, `addTypes(work:)`), read by the draft row's one type
   menu (Shell/DraftComposer.swift: Chat, Master, Prototype, then the
-  others; Master is a chat born pinned, `ProjectDraft.master`), the New
-  thread sheet and the add sheet (Shell/ThreadSheets.swift
-  `ThreadTypeRow(pick:)`, Thread/Master/AddThreadSheet.swift). No picker
+  others; Master is a chat born pinned, `ProjectDraft.master`) and the add
+  sheet (Shell/ThreadSheets.swift `ThreadTypeRow(type:)`, Thread/Master/AddThreadSheet.swift). No picker
   offers Orchestration: the plan's Start builds an implementation thread,
   and a milestone's second start is `ThreadDraft.MilestoneKind.build`
   ("Build milestone N", `ProjectPlan.buildBrief`, no `planPath`). An old
@@ -918,7 +922,7 @@
   kept by the fold) turns a card his message answered into one line
   (`answeredByMessage`). The phone's composer has no Ask switch and sends
   no `ask`.
-  DEBUG hooks: `TC_TEST_OPEN=select`, `TC_TEST_SHEET=new-thread`,
+  DEBUG hooks: `TC_TEST_OPEN=select`,
   `TC_TEST_ACTION=draft-type:<chat|master|prototype|planning|…>`. The test
   server seeds a second master, `ios-orders` "Run the billing batch" (two
   threads in a review, two stopped on Fable with Opus free, one on a Sol
@@ -2725,8 +2729,7 @@ and the iPad.
   NewMasterDialog cases in MasterSuccessorTests), `EnvironmentClient.successorPlan` and `.createSuccessor`
   (Actions.swift), the sheet Thread/Master/NewMasterSheet.swift, the row in Frame/ThreadToolbar.swift under the
   pin. The new thread opens as a notification tap does (`router.pending`), never pushed over the old master. The
-  desktop's dialog has no first-message field (its first line goes into a draft); the phone's sheet takes it, as
-  its New thread sheet does.
+  desktop's dialog has no first-message field (its first line goes into a draft); the phone's sheet takes it.
 - **Work: screen use and the batch Undo.** Work/Shell/ScreenUse.swift says what one open sends and to which host
   (docs/agents/work.md "Screen use"); WorkListView.swift and RootView.swift send it. Work/Outbox/ResultRules.swift
   reads a Result's word ("Undone", "Partly undone" where the summary holds ". Not undone: ", "Not undone" where `ref.went` is false) and `WorkHost.undo`
