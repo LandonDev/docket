@@ -6,7 +6,7 @@ The app (TC_TEST_DRAWN_ROWS, ios/TempCode/Sources/Thread/DrawnRows.swift) notes,
 list draws: where its top is on the screen, how tall it is and how tall its content is. Held while the app is on the
 glass (phase active or inactive):
 
-  - no cell's bottom passes the next one's top, no content is taller than its cell, and no cell the list has let go of
+  - no cell's bottom passes the next one's top, every cell has the height its row asks for now, and no cell the list has let go of
     is still drawn, each for no longer than one look (two looks in a row are a person's to see);
   - nothing a cell draws reaches past the cell (a table still fading in a cell that has shrunk to one line);
   - the rows run down the screen in the list's order;
@@ -24,7 +24,7 @@ SLACK = 1.0  # points: half-pixel rounding on both sides
 path, label, place = sys.argv[1:4]
 samples = json.load(open(path))
 failures = []
-worst = {'over': 0.0, 'past': 0.0, 'spill': 0.0, 'again': 0, 'left': 0, 'moved': 0.0, 'gap': 0.0}
+worst = {'over': 0.0, 'past': 0.0, 'short': 0.0, 'spill': 0.0, 'again': 0, 'left': 0, 'moved': 0.0, 'gap': 0.0}
 
 
 def rows_over(sample):
@@ -36,7 +36,12 @@ def rows_over(sample):
 
 
 def content_past(sample):
-    return max([c['content'] - c['height'] for c in sample['cells']] or [0.0])
+    """How far the tallest content passes its cell: as laid out, or as the row would be if the list asked it again."""
+    return max([max(c['content'], c.get('want', c['height'])) - c['height'] for c in sample['cells']] or [0.0])
+
+
+def content_short(sample):
+    return max([c['height'] - c.get('want', c['height']) for c in sample['cells']] or [0.0])
 
 
 def held(name, seen, words):
@@ -57,7 +62,8 @@ glass = [s for s in samples if s['phase'] != 'background']
 if len(glass) < 5:
     failures.append(f'only {len(glass)} looks at the list')
 held('over', [(s, rows_over(s)) for s in glass], 'a row was over the next')
-held('past', [(s, content_past(s)) for s in glass], "a row's content ran past its cell")
+held('past', [(s, content_past(s)) for s in glass], "a row's content was taller than its cell")
+held('short', [(s, content_short(s)) for s in glass], "a cell was taller than its row's content")
 held('spill', [(s, max([c.get('spill', 0.0) for c in s['cells']] or [0.0])) for s in glass], 'a row drew over the ones round it')
 held('left', [(s, sum(1 for c in s['cells'] if c['item'] < 0)) for s in glass], 'cells the list let go of were still drawn,')
 held('again', [(s, s['again']) for s in glass], 'replies stood twice')

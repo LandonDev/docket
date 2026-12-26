@@ -1224,10 +1224,10 @@ final class ListScroll: NSObject, UIGestureRecognizerDelegate {
         if pass.over { joined() } else { watchWake() }
     }
 
-    /// No row draws past its cell. A row's content and its cell change height on two clocks: a tool group that folds by
-    /// itself gives its cell one line at once while its table still fades, and the table stood over the reply under it
-    /// (every group whose hold ran out while the app slept folds the moment it is back). Cells are reused, so each is
-    /// told once.
+    /// The second guard: no row draws past its cell. A card that closes on its own animation gives its cell the new
+    /// height at once while what it drops still fades, and it stood over the rows under it. A cell that keeps a wrong
+    /// height is a fault this hides, so the replies proof reads heights under it (`DrawnRows.want`). Cells are reused:
+    /// each is told once.
     func clipRows() {
         for case let cell as UICollectionViewCell in scroll?.subviews ?? [] where !cell.clipsToBounds { cell.clipsToBounds = true }
     }

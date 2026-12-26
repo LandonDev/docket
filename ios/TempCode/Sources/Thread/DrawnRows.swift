@@ -26,7 +26,9 @@ extension View {
 /// `t` ms since the launch, `phase` (active, inactive, background), `offset`, `end` (points from the list's bottom
 /// edge to its content's end), `bottom` (the reader is at the bottom), `count` rows in the window, `again` how many
 /// replies stand in it twice, and `cells`: item, row key, top on the screen, height, the height of its content, and
-/// `spill`, how far what it draws reaches past the cell.
+/// `want`, the height the list would give the row if it asked again now: a cell that kept an old height differs from
+/// it, whether its words hang over or were cut short. `spill` is how far what the cell draws reaches past it. Both are
+/// read under the cell's own clip, which would hide the fault they look for.
 /// A cell the list no longer counts among its rows and still draws has item -1. scripts/lib/drawn_rows_check.py reads it.
 @MainActor
 final class DrawnRows {
@@ -38,6 +40,7 @@ final class DrawnRows {
         var top: Double
         var height: Double
         var content: Double
+        var want: Double
         /// How far what the cell draws reaches past it, above or below.
         var spill: Double
     }
@@ -97,6 +100,7 @@ final class DrawnRows {
             let row = rows.indices.contains(item - lead) ? rows[item - lead] : nil
             cells.append(Cell(item: item, key: row?.id.key ?? -1, top: tenths(frame.minY - offset), height: tenths(frame.height),
                               content: tenths(row.flatMap { content[$0.id] } ?? 0),
+                              want: tenths(Self.want(cell, in: list) ?? frame.height),
                               spill: tenths(Self.spill(cell.layer.presentation() ?? cell.layer))))
         }
         cells.sort { ($0.top, $0.item) < ($1.top, $1.item) }
@@ -118,6 +122,13 @@ final class DrawnRows {
                       bottom: atBottom, count: rows.count, again: again, cells: cells)
     }
 
+    /// What the list's own sizing answers for the cell as it is now; nil for a cell the list has let go of.
+    private static func want(_ cell: UICollectionViewCell, in list: UICollectionView) -> CGFloat? {
+        guard let path = list.indexPath(for: cell), let held = list.layoutAttributesForItem(at: path)?.copy() as? UICollectionViewLayoutAttributes else { return nil }
+        // The cell's own frame against what it wants: a glide under way shows in the layer, not here.
+        return cell.preferredLayoutAttributesFitting(held).size.height - cell.bounds.height + (cell.layer.presentation() ?? cell.layer).frame.height
+    }
+
     /// Read from the layers as they stand on the glass: a table still fading in a cell that has shrunk to one line is
     /// drawn over the rows below it, which no cell's frame shows. A clip on the way cuts what it holds.
     private static func spill(_ cell: CALayer) -> CGFloat {
@@ -135,7 +146,7 @@ final class DrawnRows {
             for child in layer.sublayers ?? [] { worst = max(worst, reach(child, clip: inner, opacity: opacity)) }
             return max(0, worst)
         }
-        return reach(cell, clip: .infinite, opacity: 1)
+        return (cell.sublayers ?? []).map { reach($0, clip: .infinite, opacity: 1) }.max() ?? 0
     }
 
     private func tenths(_ value: CGFloat) -> Double { (Double(value) * 10).rounded() / 10 }

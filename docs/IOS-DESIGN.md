@@ -1584,9 +1584,9 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   written before the reader came back (`BornMotion`, `BornRows.landed`).
   The fade is the row's own: it never runs in a transaction the `List`
   sees, which slid the rows under it. Every cell of the transcript clips
-  (`ListScroll.clipRows`): a row folding or fading on its own clock is cut
-  at its cell and never drawn over the next. A new row therefore draws
-  nothing past its own bounds. A steer (a message sent
+  (`ListScroll.clipRows`) as a second guard, not the cure: a cell holds the
+  height its row asks for, and the replies proof measures that under the
+  clip. A new row draws nothing past its own bounds. A steer (a message sent
   into a running turn) carries one word under the bubble at its trailing
   edge in the detail type (12 on 16, its row 16 pt) in muted: Sent,
   Received, Queued for the next turn, or Not delivered in red; a change
@@ -1772,7 +1772,9 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   on (`GroupFold.hold`, one wait per hold, cancelled when the work comes
   back), and only with the reader at the bottom: a reader scrolled up
   keeps the group open until they are back there (`GroupFold.release`),
-  so a fold never moves what they read. A person's tap on the line or
+  so a fold never moves what they read. The cell and the table in it
+  shrink as one motion (`TranscriptFollow.resize`, as for a tap); a hold
+  that ran out while the app was away is folded with no motion. A person's tap on the line or
   opening a row's body decides it from then on, kept by the group's key
   outside the row (`GroupHands`, `ThreadCaches.hands`: the newest 512
   choices per thread, 64 threads), so a remount, a fold of the phone or a
@@ -5965,8 +5967,10 @@ keyboard action. Every animated change has a static cue as well.
   text size, puts the keyboard up and, on a Duo, folds and turns it. The app
   notes what the list draws twenty times a second (`TC_TEST_DRAWN_ROWS`,
   `Thread/DrawnRows.swift`), and scripts/lib/drawn_rows_check.py fails on a
-  row over the next, content past its cell, a cell left behind, a reply that
-  stands twice or a reader whose row moved.
+  row over the next, a cell whose height is not the one its row asks for now
+  (read under the cell's clip), a cell left behind, a reply that stands twice
+  or a reader whose row moved. Two of its runs play whole turns with tool
+  groups, one of them while the app is away.
 - **The transcript proof** (`TC_PROOF_SET=transcript`, `stream` and
   `scroll` in scripts/ios-sim-proof.sh, run through
   `bun scripts/ios-sim-proof-local.ts`). `transcript` plays the no-jerk
