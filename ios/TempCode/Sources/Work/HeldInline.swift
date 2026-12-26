@@ -17,6 +17,12 @@ struct HeldInline: View {
     /// Inside a group's table the table is already the frame: the line takes the table's inset and the
     /// opened act draws no frame of its own (never a card in a card).
     var inTable = false
+    /// Drawn in the sheet of a thread's waiting sends (`HeldSheet`): the act stands open from the start, and Edit, which
+    /// opens the item's own page, puts the sheet away first (`leaving`). A row of the transcript has neither.
+    var opened = false
+    var leaving: (() -> Void)? = nil
+    /// The key this row told `HeldInView` it shows.
+    @State private var inView: String?
     @Environment(ShellNavigator.self) private var navigator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
@@ -96,6 +102,17 @@ struct HeldInline: View {
             let view = await Task.detached(priority: .userInitiated) { OutboxModel.actView(item) }.value
             if !Task.isCancelled { made = Made(item: item, view: view) }
         }
+        .onAppear {
+            if opened { open = true }
+            guard leaving == nil, inView == nil, let item else { return }
+            let key = OutboxModel.key(item.ref)
+            inView = key
+            HeldInView.shared.enter(key)
+        }
+        .onDisappear {
+            if let inView { HeldInView.shared.leave(inView) }
+            inView = nil
+        }
         #if DEBUG
         .task { if TestHooks.open == "held", waiting != nil { open = true } }
         #endif
@@ -135,6 +152,12 @@ struct HeldInline: View {
     /// The failure mark stands for the lead word: a send that did not go, and not one that may have gone.
     private func markSays(_ item: OutboxItem?) -> Bool { item?.state == .failed && item?.outcomeUnknown != true }
 
+    /// The item's own page, over the Outbox, as a notice opens it.
+    private func page(_ entry: OutboxModel.Entry) {
+        leaving?()
+        Task { await navigator.openHeld(.outboxItem(environmentId: entry.environmentId, ref: OutboxModel.key(entry.item.ref))) }
+    }
+
     /// The act as it will go, in a hairline frame (radius 12, no fill), and its three buttons.
     private func frame(_ item: OutboxItem, entry: OutboxModel.Entry) -> some View {
         // The kept view when it is of this very item; else, for the draw before the task lands, made here.
@@ -163,17 +186,17 @@ struct HeldInline: View {
                     Spacer(minLength: 0)
                     if OutboxModel.editable(item.kind) {
                         // Edit is the detail's own sheet: the item over the Outbox, as a notice opens it.
-                        PillButton("Edit") { Task { await navigator.openHeld(.outboxItem(environmentId: entry.environmentId, ref: OutboxModel.key(item.ref))) } }
+                        PillButton("Edit") { page(entry) }
                     }
                     let verb = OutboxModel.pressWord(item, fallback: item.verb)
                     if item.state == .stale {
                         // Out of date: nothing to send; its own page asks the thread again.
-                        PillButton("Open…") { Task { await navigator.openHeld(.outboxItem(environmentId: entry.environmentId, ref: OutboxModel.key(item.ref))) } }
+                        PillButton("Open…") { page(entry) }
                     } else if OutboxModel.inlineOpens(item) {
                         // A failed send's reason and "Check Sent first", a LifeOS reply's quote and a computer act's
                         // picture show only in the detail: "Send Again…" or the verb opens it, never sends from here.
                         // The kit's pill in the primary: one line at its own width, so the verb never wraps beside Edit.
-                        PillButton("\(verb)…", tint: Tint.primary) { Task { await navigator.openHeld(.outboxItem(environmentId: entry.environmentId, ref: OutboxModel.key(item.ref))) } }
+                        PillButton("\(verb)…", tint: Tint.primary) { page(entry) }
                     } else {
                         PillButton(verb, tint: Tint.primary) {
                             guard !sending else { return }

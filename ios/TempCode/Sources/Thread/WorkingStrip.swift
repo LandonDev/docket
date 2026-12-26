@@ -216,7 +216,7 @@ struct WorkingStripView: View {
 /// content: a glyph and a word on the kit's floating glass at the small size,
 /// the prominent `primary` glass when it is the one thing to do; a 44 pt
 /// touch around it.
-private struct StripButton: View {
+struct StripButton: View {
     let title: String
     let icon: Icon
     var prominent = false

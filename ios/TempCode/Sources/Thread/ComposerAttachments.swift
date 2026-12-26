@@ -16,9 +16,10 @@ import UniformTypeIdentifiers
 /// shows, how far the upload is, and what the host answered.
 @Observable
 final class ComposerUpload: Identifiable {
-    /// Where the bytes come from: the photo library, or a sound picked in Files.
+    /// Where the bytes come from: the photo library, a picture pasted into the field, or a sound picked in Files.
     enum Source {
         case photo(PhotosPickerItem)
+        case pasted(NSItemProvider, UTType)
         case sound(URL)
     }
 
@@ -49,6 +50,17 @@ final class ComposerUpload: Identifiable {
         let ext = type?.preferredFilenameExtension ?? "jpeg"
         name = "photo-\(number).\(ext)"
         mime = type?.preferredMIMEType ?? "image/\(ext)"
+    }
+
+    /// A picture pasted into the field, as it was copied; nil for one that is no picture.
+    init?(pasted provider: NSItemProvider, number: Int) {
+        let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }.filter { $0.conforms(to: .image) }
+        // The kinds a model reads come first: a copied screenshot offers several.
+        guard let type = [UTType.png, .jpeg, .webP, .gif].first(where: types.contains) ?? types.first else { return nil }
+        source = .pasted(provider, type)
+        let ext = type.preferredFilenameExtension ?? "png"
+        name = "photo-\(number).\(ext)"
+        mime = type.preferredMIMEType ?? "image/\(ext)"
     }
 
     /// A sound from Files, sent as a file with its audio mime: the host stamps it `audio`, and a model that takes no
@@ -112,6 +124,12 @@ final class ComposerUpload: Identifiable {
         case .photo(let item):
             guard let loaded = try await item.loadTransferable(type: Data.self) else { throw ReadError.photo }
             return loaded
+        case .pasted(let provider, let type):
+            return try await withCheckedThrowingContinuation { answer in
+                _ = provider.loadDataRepresentation(for: type) { data, _ in
+                    answer.resume(with: data.map(Result.success) ?? .failure(ReadError.photo))
+                }
+            }
         case .sound(let url):
             let loaded = await Task.detached {
                 let granted = url.startAccessingSecurityScopedResource()

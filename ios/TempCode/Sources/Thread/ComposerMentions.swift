@@ -77,6 +77,8 @@ struct ComposerChipRow: View {
 struct MentionPanel: View {
     let draft: ComposerDraft
     let ask: MentionAsk
+    /// A thread that may be in no job: only rows show, so a plain `@` in his words opens nothing.
+    var quiet = false
     let pick: (ContextChip) -> Void
     /// Four rows and a half show, so a longer answer is seen to scroll.
     private static let rowsShown: CGFloat = 4.5
@@ -84,6 +86,17 @@ struct MentionPanel: View {
     var body: some View {
         if let query = draft.mention {
             let rows = ask.rows(for: query)
+            if quiet, rows.isEmpty {
+                Color.clear
+                    .frame(maxWidth: .infinity, maxHeight: .zero)
+                    .task(id: query) { await ask.ask(query) }
+            } else {
+                panel(query, rows)
+            }
+        }
+    }
+
+    private func panel(_ query: String, _ rows: [MentionHit]) -> some View {
             VStack(alignment: .leading, spacing: 0) {
                 if ask.loading {
                     HStack(spacing: Layout.rowGap) {
@@ -125,7 +138,6 @@ struct MentionPanel: View {
             .holdsDeskKeys(.mentionList)
             // Keyed on the words: a new key cancels the ask before it, and the first ask goes at once.
             .task(id: query) { await ask.ask(query) }
-        }
     }
 }
 

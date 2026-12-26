@@ -33,7 +33,7 @@ struct NotesButton: View {
                         Circle()
                             .fill(Ink.foreground)
                             .frame(width: NotesStyles.dot, height: NotesStyles.dot)
-                            .offset(x: 3, y: -2)
+                            .offset(x: NotesStyles.dotX, y: NotesStyles.dotY)
                             .transition(.identity)
                     }
                 }
