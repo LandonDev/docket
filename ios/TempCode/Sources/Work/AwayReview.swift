@@ -4,52 +4,9 @@ import TempCodeContract
 import UserNotifications
 
 /// Away from computer on the phone (phone-outbox.html, "Back from Away"):
-/// a check item in the host menu, one notice when it ends, and the review,
-/// sorted by what he must do: held sends with their verb, what failed, each
-/// thread's decisions, then each write on his files with Undo.
-
-/// Away as check items in the host menu, beside the fleet switches: Away for Code and Away for Work, each
-/// with the decisions its threads made this stretch under its name; one Away for a host one release behind
-/// (`AwayKinds.switches`).
-struct AwayMenuItem: View {
-    let client: EnvironmentClient
-
-    var body: some View {
-        let threads = client.listedSessions
-        ForEach(client.work.awaySwitches { id in threads.first { $0.id == id }?.scope }) { item in
-            Toggle(isOn: Binding(
-                get: { item.on },
-                set: { on in
-                    Task {
-                        do { try await client.work.setAway(item.kind, on) } catch {
-                            FleetToastCenter.shared.post(message: "Away not changed: \(ActionError.wrap(error).message)")
-                        }
-                    }
-                }
-            )) {
-                // A menu draws a second line of the label as the item's subtitle.
-                Label {
-                    Text(item.title)
-                    if let tally = item.tally { Text(tally) }
-                } icon: {
-                    Image(icon: Self.glyph(item.kind))
-                }
-            }
-            .disabled(!client.work.may(.awaySet))
-            .accessibilityIdentifier("away-\(item.id)")
-        }
-    }
-
-    /// The kind's glyph, as the tab its threads live in draws it: Home's house for Code, Work's briefcase; the
-    /// moon for an older host's one switch.
-    private static func glyph(_ kind: AwayKinds.Kind?) -> Icon {
-        switch kind {
-        case .code: .house
-        case .work: .briefcase
-        case nil: .moon
-        }
-    }
-}
+/// one notice when it ends, and the review, sorted by what he must do: held
+/// sends with their verb, what failed, each thread's decisions, then each
+/// write on his files with Undo. The switches are Shell/AwaySettings.swift.
 
 /// What every host's ended stretch adds up to, for the notice.
 @MainActor

@@ -5,23 +5,13 @@ import Foundation
 /// names are the Settings 2 glossary, the desktop's
 /// src/renderer/src/lib/settings/map.ts).
 
-/// Settings → Away: a computer's switches, in the desktop's row names.
+/// Settings → Away: how each computer's answer stands, and the page's words.
 public enum AwayWords {
-    /// One switch's row: "Code threads", "Work threads", or an older
-    /// computer's one switch for both.
-    public static func title(_ kind: AwayKinds.Kind?) -> String {
-        switch kind {
-        case .code: "Code threads"
-        case .work: "Work threads"
-        case nil: "Code and Work threads"
-        }
-    }
-
     /// One computer's Away as Settings shows it, on its page and in the root's count. Its switches only once this
     /// link's `away.get` answered: a held answer from before a drop or a failed read is not shown as his setting (the
     /// council's round 4).
     public enum Section: Sendable, Hashable {
-        /// The answer: whether any kind is away.
+        /// The answer: whether any workspace is away.
         case switches(on: Bool)
         /// The read is out: bones.
         case waiting
@@ -40,7 +30,7 @@ public enum AwayWords {
     }
 
     /// - Parameters:
-    ///   - away: whether any kind is away in the answer the phone holds; nil when it holds none.
+    ///   - away: whether any workspace is away in the answer the phone holds; nil when it holds none.
     ///   - read: how this link's `away.get` stands (`WorkHost.awayRead`).
     ///   - transport: the link.
     public static func section(away: Bool?, read: AwayRead, transport: TransportState) -> Section {
@@ -56,18 +46,31 @@ public enum AwayWords {
         }
     }
 
-    /// The root row's trailing word, or nil for its bones while a read is out and none is away. "On" while any
-    /// computer is away; "Off" once every computer answered Off; "Off, 4 not read" when some could not be read (never
+    /// The root row's trailing word, or nil for its bones while a read is out and none is away. "On" while every
+    /// workspace is away, "2 workspaces" while some are; "Off" once every computer answered Off; "Off, 4 not read" when some could not be read (never
     /// "Off on 1 of 5", which reads as on for the rest); "Not read" when every read settled and none answered, so
     /// the bones end.
-    public static func summary(_ computers: [Section]) -> String? {
-        if computers.contains(.switches(on: true)) { return "On" }
+    public static func summary(_ computers: [Section], sheet: AwaySheet? = nil) -> String? {
+        if computers.contains(.switches(on: true)) {
+            guard let sheet, !sheet.all, sheet.some > 0 else { return "On" }
+            return sheet.some == 1 ? "1 workspace" : "\(sheet.some) workspaces"
+        }
         if computers.contains(.waiting) { return nil }
         let off = computers.count { $0 == .switches(on: false) }
         if off == 0 { return "Not read" }
         let unread = computers.count - off
         return unread == 0 ? "Off" : "Off, \(unread) not read"
     }
+
+    /// "Since 4:10 PM, 3 decisions" while he is away, "Ended 6:40 PM, no decisions" after; nil when he never was.
+    public static func stretch(_ sheet: AwaySheet, now: Int, zone: TimeZone = .autoupdatingCurrent) -> String? {
+        guard let at = sheet.at else { return nil }
+        let decisions = sheet.decided == 0 ? "no decisions" : sheet.decided == 1 ? "1 decision" : "\(sheet.decided) decisions"
+        return "\(sheet.on ? "Since" : "Ended") \(EtaWords.clockWords(at, now: now, zone: zone)), \(decisions)"
+    }
+
+    /// Why no workspace can be set alone (src/shared/awayKinds.ts `AWAY_SPACE_HELD`).
+    public static let held = "A linked computer runs an older Docket. Until it is updated, Away is set for all workspaces at once."
 
     /// The screen's one footer: what Away does (the plan's section 3).
     public static let footer = "While on, a thread that would wait for you decides for itself."

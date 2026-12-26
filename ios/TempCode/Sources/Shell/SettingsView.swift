@@ -71,12 +71,12 @@ struct SettingsView: View {
                     case .hidden:
                         EmptyView()
                     }
-                    // Away (the host menu's switches, `away.get` and `away.set`): Code and Work threads per computer.
+                    // Away (`away.get` and `away.set`): one state over every computer, a switch per workspace on its page.
                     // Its value is the computers' answers: bones while one is still out, never Off before it is known.
                     NavigationLink {
                         AwaySettingsScreen().sidebarButtonPage()
                     } label: {
-                        let word = AwayWords.summary(clients.map(Self.awaySection))
+                        let word = AwayWords.summary(clients.map(Self.awaySection), sheet: AwayPresses.sheet(clients))
                         PageRow("Away") {
                             if let word {
                                 Text(word)
@@ -160,7 +160,7 @@ struct SettingsView: View {
 
     /// One computer's Away as Settings shows it: its switches only once this link's read answered.
     static func awaySection(_ client: EnvironmentClient) -> AwayWords.Section {
-        AwayWords.section(away: client.work.away.map { AwayKinds.any($0.state) }, read: client.work.awayRead, transport: client.status.transport)
+        AwayWords.section(away: client.work.away.map { _ in client.work.awayOn }, read: client.work.awayRead, transport: client.status.transport)
     }
 
     /// A link that has answered or stopped trying: its Work settings will not come by waiting.
@@ -209,88 +209,6 @@ struct SettingsView: View {
     private func openSystemSettings() {
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
         openURL(url)
-    }
-}
-
-/// Settings → Away: each computer's switches, the host menu's own
-/// (`AwayMenuItem`, `away.get` and `away.set`): Code threads, and Work
-/// threads while Work is on there. A flip goes to that computer alone, as the
-/// menu's does; a refusal puts the switch back and says so in a toast.
-struct AwaySettingsScreen: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let clients = model.registry.ordered
-        List {
-            ForEach(clients, id: \.environment.id) { client in
-                AwayComputerSection(client: client, named: clients.count > 1, last: client.environment.id == clients.last?.environment.id)
-            }
-        }
-        .tcList()
-        .pageMeasure(.page)
-        .navigationTitle("Away")
-        .tcTitle("Away")
-        .accessibilityIdentifier("away-settings")
-    }
-}
-
-/// One computer's Away: its switches once `away.get` has answered, their shape while it has not, and a line when it
-/// will not (out of reach, or a computer from before Away).
-private struct AwayComputerSection: View {
-    let client: EnvironmentClient
-    let named: Bool
-    /// The last section carries the screen's one footer, what Away does.
-    let last: Bool
-
-    var body: some View {
-        let work = client.work
-        // A thread's scope is stamped once at create: read untracked, so a session publish never redraws Away.
-        let switches = work.awaySwitches { id in client.currentSession(id)?.scope }
-            .filter { $0.kind != .work || work.isOn }
-        Section {
-            // Switches only once this link's read answered; old-release words only for a reply that says so; a read
-            // still out is bones; a failed one keeps its line and Retry, whatever was held before (the council's rounds
-            // 3 and 4).
-            switch SettingsView.awaySection(client) {
-            case .switches:
-                ForEach(switches) { item in
-                    let title = AwayWords.title(item.kind)
-                    PageRow(title, detail: item.tally) {
-                        Toggle(title, isOn: Binding(get: { item.on }, set: { on in Task { await flip(item.kind, on) } }))
-                            .labelsHidden()
-                            .disabled(!work.may(.awaySet))
-                            .accessibilityIdentifier("away-settings-\(item.id)")
-                    }
-                    .tcRow(.ruled)
-                }
-            case .unreachable:
-                SectionNote(ConnectionSentence.text(name: client.environment.name, status: client.status, now: .now))
-            case .unsupported:
-                SectionNote("Away needs a newer Docket on \(nameInLine(client.environment.name)).")
-            case .failed:
-                HStack(spacing: Layout.pageRowGap) {
-                    Text("\(nameAtStart(client.environment.name)) did not answer.")
-                        .textStep(.meta, tint: Tint.destructiveText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Retry") { Task { await work.readAway() } }
-                        .tcButton(.secondary, size: .small)
-                }
-                .padding(.vertical, Layout.pageRowVertical)
-                .tcRow(.ruled)
-            case .waiting:
-                SettingsPlaceholderRows(labels: [AwayWords.title(.code)], toggles: true, look: .ruled)
-            }
-            let lines = (SettingsView.awaySection(client).answered && !work.may(.awaySet) ? ["\(ThisDevice.Opening.thisPhone) may not change Away on \(nameInLine(client.environment.name))."] : []) + (last ? [AwayWords.footer] : [])
-            SectionNote(lines: lines)
-        } header: {
-            if named { SectionHeader(client.environment.name) }
-        }
-    }
-
-    private func flip(_ kind: AwayKinds.Kind?, _ on: Bool) async {
-        do { try await client.work.setAway(kind, on) } catch {
-            FleetToastCenter.shared.post(message: "Away not changed: \(ActionError.wrap(error).message)")
-        }
     }
 }
 

@@ -59,7 +59,7 @@ extension HomeSlots {
         let fleet = slots.hostMenu
         slots.hostMenu = { client in
             AnyView(Group {
-                AwayMenuItem(client: client)
+                AwayMenuItem()
                 fleet?(client)
             })
         }

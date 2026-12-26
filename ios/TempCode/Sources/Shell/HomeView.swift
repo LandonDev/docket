@@ -313,6 +313,7 @@ struct WorkspaceEntryRow: View {
             .contextMenu {
                 if let lead {
                     Button("New Thread", icon: .squareAndPencil) { presenter.compose(lead.client, lead.workspace, nil) }
+                    AwaySpaceItem(client: lead.client, workspaceId: lead.workspace.id)
                 }
             }
             .accessibilityElement(children: .combine)

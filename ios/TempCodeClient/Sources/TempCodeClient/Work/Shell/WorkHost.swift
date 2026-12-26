@@ -165,8 +165,10 @@ public final class WorkHost: CaptureHost {
     private var switchKey: String { "work.on.\(environment.id)" }
 
     public var isOn: Bool { settings?.enabled == true }
-    /// Some kind of thread is away on this host (`AwayKinds`).
-    public var awayOn: Bool { away.map { AwayKinds.any($0.state) } == true }
+    /// Any workspace is away, as this host has it (`AwayRecords`).
+    public var awayOn: Bool { away.map { AwayRecords($0.state).any } == true }
+    /// This host's workspaces by the key Away knows them by, from its last whole answer.
+    public private(set) var awayPlaces: [AwaySnapshot.Place] = []
     /// How this host's `away.get` stands, for Settings' Away rows: waiting from the connect until it answers;
     /// `unsupported` only when the host said it does not know the method (a release from before Away); `failed` with
     /// the words of any other failure. A read still out is never taken for an old release.
@@ -412,7 +414,7 @@ public final class WorkHost: CaptureHost {
             showPushed = (value.showId, value.live)
             showsRev += 1
         case .away(let value):
-            take(AwaySnapshot(state: value.state, decided: value.decided), live: true)
+            take(AwaySnapshot(state: value.state, decided: value.decided, spacesHeld: value.spacesHeld), live: true)
         default:
             break
         }
@@ -558,7 +560,7 @@ public final class WorkHost: CaptureHost {
         away = snapshot
         let state = snapshot.state
         // A new stretch: an end not yet reviewed belongs to the stretch before; the next end brings its own.
-        guard !AwayKinds.any(state) else { awayEnd = nil; return }
+        guard !AwayRecords(state).any else { awayEnd = nil; return }
         let at = Int(state.at)
         // The same end heard again (the push after the phone's own press, which may carry the stretch's
         // tally the press's answer did not): the end keeps its span and takes the newer tally.
@@ -567,12 +569,12 @@ public final class WorkHost: CaptureHost {
             return
         }
         let reviewed = defaults.object(forKey: reviewedKey) as? Int
-        let ended = live ? previous.map { AwayKinds.any($0.state) } == true : (reviewed.map { at > $0 } ?? false)
+        let ended = live ? previous.map { AwayRecords($0.state).any } == true : (reviewed.map { at > $0 } ?? false)
         if reviewed == nil { defaults.set(at, forKey: reviewedKey) }
         guard ended else { return }
-        // The stretch began when the first kind went on. A tally from before that stretch (the press's answer can
+        // The stretch began at the first press still on. A tally from before that stretch (the press's answer can
         // land before the push that resets it) is not this one's: then the span is from the on.
-        let onAt = previous.flatMap { AwayKinds.since($0.state) }
+        let onAt = previous.flatMap { AwayRecords($0.state).since }
         let tallied = Int(snapshot.decided.since)
         let current = onAt.map { tallied >= $0 } ?? (tallied > 0)
         let since = current ? tallied : (onAt ?? 0)
@@ -586,9 +588,23 @@ public final class WorkHost: CaptureHost {
         awayEnd = nil
     }
 
-    /// Both kinds at once (`enabled`), as every host takes it.
-    public func setAway(_ enabled: Bool) async throws {
-        try await setAway(nil, enabled)
+    /// Every workspace at once, or the one `space` names. The answer is the host's, and a linked one passes the press
+    /// on to the others.
+    public func setAway(_ on: Bool, space: String? = nil) async throws {
+        let params = space.map { Methods.AwaySet.Params(space: .init(key: $0, on: on)) } ?? .init(enabled: on)
+        let answer = try await socket.request(Methods.AwaySet.self, params)
+        take(AwaySnapshot(state: answer.state, decided: away?.decided ?? AwayDecided(since: 0, threads: []), spacesHeld: away?.spacesHeld), live: true)
+    }
+
+    /// The Away page came on screen: a workspace made since the link came up has its row too.
+    public func readAwayPlaces() async {
+        guard awayRead == .answered, let answer = try? await socket.request(Methods.AwayGet.self, .init(places: true)) else { return }
+        awayPlaces = answer.places ?? []
+    }
+
+    /// A page of what was decided without him here (`away.history`), newest first.
+    public func awayHistory(before: AwayHistory.Cursor? = nil) async throws -> AwayHistory.Page {
+        try await socket.request(Methods.AwayHistory.self, .init(before: before))
     }
 
     /// Settings' Retry on a failed Away read: asks once more and takes the answer.
@@ -600,27 +616,14 @@ public final class WorkHost: CaptureHost {
     private func askAway() async -> AwaySnapshot? {
         awayRead = .waiting
         do {
-            let answer = try await socket.request(Methods.AwayGet.self, .init())
+            let answer = try await socket.request(Methods.AwayGet.self, .init(places: true))
             awayRead = .answered
+            awayPlaces = answer.places ?? []
             return answer
         } catch {
             awayRead = HostCan.saysUnknown(error) ? .unsupported : .failed(ActionError.wrap(error).message)
             return nil
         }
-    }
-
-    /// One kind's switch; nil, or a host one release behind that names no kind, sets both (`AwayKinds.params`).
-    public func setAway(_ kind: AwayKinds.Kind?, _ on: Bool) async throws {
-        let byKind = away.map { AwayKinds.byKind($0.state) } ?? false
-        let answer = try await socket.request(Methods.AwaySet.self, AwayKinds.params(kind, on: on, byKind: byKind))
-        take(AwaySnapshot(state: answer.state, decided: away?.decided ?? AwayDecided(since: 0, threads: [])), live: true)
-    }
-
-    /// The host menu's Away switches, each with its stretch's tally: a decided thread is counted under its
-    /// row's kind as the lists hold it.
-    public func awaySwitches(scope: (String) -> SessionScope?) -> [AwayKinds.Switch] {
-        guard let away else { return [] }
-        return AwayKinds.switches(away, scope: scope)
     }
 
     /// "Open on <computer>": this host's own window goes to a place the key can already read
