@@ -150,7 +150,11 @@ final class HostFileModel {
         do {
             let (client, head) = try await find(file, place: place, clients: clients)
             guard mine == round else { return }
-            let next = try await head.map { try await open(file, on: client, head: $0, cwd: place.cwd) } ?? .folder(try await client.folder(file.path))
+            let next: Face = if let head {
+                try await open(file, on: client, head: head, cwd: place.cwd)
+            } else {
+                .folder(try await client.folder(file.path))
+            }
             guard mine == round, !Task.isCancelled else { return }
             face = next
         } catch let failure as Failure {
