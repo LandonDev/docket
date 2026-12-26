@@ -14,5 +14,5 @@ keepUtilityCompileCache()
 process.parentPort.once('message', (e) => {
   const [port] = e.ports
   if (!port) process.exit(1)
-  runGatewayChild(portWire(port as unknown as PortLike), { chromiumFetch: (input, init) => net.fetch(input, init) })
+  runGatewayChild(portWire(port as unknown as PortLike), { chromiumFetch: (input, init) => net.fetch(input, init), chromiumRequest: (options) => net.request(options) })
 })

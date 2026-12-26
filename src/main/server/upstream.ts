@@ -4,6 +4,7 @@ import { subscribe } from 'node:diagnostics_channel'
 import type { ClientHttp2Stream } from 'node:http2'
 import { Pool, fetch as undiciFetch, type Dispatcher } from 'undici'
 import { GzipBodies } from './gzipBodies'
+import { longUpload, type ChromiumRequest } from './longUpload'
 
 /**
  * The gateway's upstream connections. aliax-core's `forward` calls one
@@ -20,6 +21,8 @@ import { GzipBodies } from './gzipBodies'
  *     sockets, nobody else's.
  *   - chatgpt.com stays on Electron's `net.fetch`: Cloudflare refuses Node's
  *     TLS there, and Chromium keeps its own pool (and `ses.preconnect`).
+ *     A Codex turn's send of `LONG_UPLOAD_BYTES` and more goes by `net.request`,
+ *     the same stack, which says how much of it has left (longUpload.ts).
  *
  * Every pooled request learns whether its socket had carried a request
  * before: undici publishes `undici:request:create` synchronously inside
@@ -65,6 +68,8 @@ export const upstreamTrace = new AsyncLocalStorage<UpstreamTrace>()
 export interface UpstreamOptions {
   /** Electron's `net.fetch`, for the origins Node's TLS cannot reach (chatgpt.com); Chromium pools those itself. */
   chromiumFetch: Fetch
+  /** Electron's `net.request`, for a Codex turn's large sends (`LONG_UPLOAD_BYTES`); without it they go by `chromiumFetch` too. */
+  chromiumRequest?: ChromiumRequest
   /** Electron's `ses.preconnect` for the same origins; nothing when absent. */
   chromiumPreconnect?: (origin: string) => void
   /** The URL as this instance reaches it (TEMP_CODE_FAKE_PROVIDERS swaps the origin). Identity by default. */
@@ -81,8 +86,8 @@ export interface UpstreamOptions {
   idlePoolMs?: number
   /** Least time between two pre-connects of one account. Default 60 s. */
   preconnectEveryMs?: number
-  /** Time to response headers, from the last piece of the body that left (`inPieces`) or, before any, from the send, the
-   *  pool queue included. Default 60 s; a Codex turn's stream waits at least `CODEX_STREAM_HEADERS_MS`. */
+  /** Time to response headers, from the last piece of the body that left (`inPieces`, `longUpload`) or, before any, from
+   *  the send, the pool queue included. Default 60 s; a Codex turn's stream waits at least `CODEX_STREAM_HEADERS_MS`. */
   headersTimeoutMs?: number
   /** Longest gap between body chunks. Default 120 s; a Codex turn's stream is given at least `CODEX_STREAM_IDLE_MS`. */
   bodyIdleMs?: number
@@ -105,6 +110,13 @@ export interface UpstreamOptions {
  */
 export const CODEX_STREAM_HEADERS_MS = 300_000
 export const CODEX_STREAM_IDLE_MS = 300_000
+
+/**
+ * From this size, as sent, a Codex turn's body is watched on its way out, and the wait for headers starts again while it
+ * leaves. A history full of pictures reaches 25 MB and more: on a slow line the 300 s ran out while it was still leaving,
+ * and Codex sent it all again, up to 30 times.
+ */
+export const LONG_UPLOAD_BYTES = 4 * 1024 * 1024
 
 /** Whether a request is a Codex turn's stream, by its path alone (the origin may be a stand-in). */
 export function isCodexStream(url: string): boolean {
@@ -305,7 +317,7 @@ export class Upstream {
     if (hangup) init = { ...init, signal: init?.signal ? AbortSignal.any([init.signal, hangup]) : hangup }
     const origin = originOf(input)
     const target = this.rewrite(input)
-    if (!origin || !this.pooled(origin)) return this.withDeadlines(this.options.chromiumFetch, target, init)
+    if (!origin || !this.pooled(origin)) return this.withDeadlines(this.chromium(target, init?.body), target, init)
     // The pool is asked for at the send: another may have taken over while the body was made smaller.
     const trace = upstreamTrace.getStore()
     const askedAt = performance.now()
@@ -322,6 +334,13 @@ export class Upstream {
       return this.send(this.entryFor(new URL(target).origin, authKey(now?.headers)), target, now)
     }
     return this.gzip ? this.gzip.send(init, go) : go(init)
+  }
+
+  /** Chromium's way for one call: `net.fetch`, or `net.request` for a Codex turn's large send (TEMP_CODE_LONG_UPLOADS=0: never). */
+  private chromium(url: string, body: unknown): Fetch {
+    const request = this.options.chromiumRequest
+    if (!request || process.env.TEMP_CODE_LONG_UPLOADS === '0' || !(body instanceof Uint8Array) || body.byteLength < LONG_UPLOAD_BYTES || !isCodexStream(url)) return this.options.chromiumFetch
+    return (input, init) => longUpload(request, input, { ...init, body }, uploading.getStore()!.left)
   }
 
   /**

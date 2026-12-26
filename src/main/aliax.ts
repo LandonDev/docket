@@ -62,6 +62,7 @@ export function upstream(): Upstream {
   if (!upstreamInstance) {
     upstreamInstance = new Upstream({
       chromiumFetch: (input, init) => net.fetch(input, init),
+      chromiumRequest: (options) => net.request(options),
       chromiumPreconnect: (origin) => session.defaultSession.preconnect({ url: origin, numSockets: 1 }),
       rewrite: providerUrl
     })
