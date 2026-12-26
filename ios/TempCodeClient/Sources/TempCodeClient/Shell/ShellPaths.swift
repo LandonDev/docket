@@ -8,7 +8,7 @@ public enum ShellColumn: Sendable, Hashable {
 }
 
 /// Which column each route opens in, and where a thread lives. The lists
-/// stay in the sidebar; a project's shell, a bare thread, Settings and Hosts
+/// stay in the sidebar; a thread, a new one's draft, Settings and Hosts
 /// take the detail (a 320 pt sidebar is no place for a settings form), and so
 /// do LifeOS's places (`lifePlaces`), which carry their own lists.
 /// Collapsed, both push as one stack.
@@ -17,48 +17,33 @@ public enum ShellPaths {
         switch route {
         case .place(let place, _):
             return lifePlaces.contains(place) ? .detail : .sidebar
-        case .workspace, .archivedThreads, .archivedProjects, .outbox, .digest, .computers, .folder, .servers, .github:
+        case .workspace, .masters, .archivedThreads, .archivedProjects, .outbox, .digest, .computers, .folder, .servers, .github:
             return .sidebar
-        case .project, .thread, .prototypes, .look, .settings, .masters, .masterPage, .hosts, .server, .serverTerminal, .serverFolder, .serverFile, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeTask, .lifeProject, .prep, .clash, .filesFile, .msformAnswers, .githubItem:
+        case .project, .thread, .prototypes, .look, .settings, .masterPage, .hosts, .server, .serverTerminal, .serverFolder, .serverFile, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeTask, .lifeProject, .prep, .clash, .filesFile, .msformAnswers, .githubItem:
             return .detail
         }
     }
 
-    /// The tab a route opens in when something outside a tab names it (a notice, a link, a new
-    /// thread, an old save): Work's places and screens in Work, the rest on Home. A thread, a
-    /// project's shell and a workspace are Work's when the lists say so (`isWork`).
-    public static func tab(of route: Route, isWork: (Route) -> Bool) -> AppTab {
+    /// The tab a route opens in when something outside a tab names it (a notice, a link, an old
+    /// save): the places and what is in them in Today; every thread, job and repo on Home.
+    public static func tab(of route: Route) -> AppTab {
         switch route {
         case .place, .outbox, .digest, .computers, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeTask, .lifeProject, .prep, .clash, .folder, .filesFile, .msformAnswers:
             return .work
-        case .thread, .project, .workspace:
-            return isWork(route) ? .work : .home
-        case .archivedThreads, .archivedProjects, .prototypes, .look, .settings, .masters, .masterPage, .hosts, .servers, .server, .serverTerminal, .serverFolder, .serverFile:
+        case .thread, .project, .workspace, .archivedThreads, .archivedProjects, .prototypes, .look, .settings, .masters, .masterPage, .hosts, .servers, .server, .serverTerminal, .serverFolder, .serverFile:
             return .home
         case .github, .githubItem:
             return .inbox
         }
     }
 
-    /// Whether the lists put a thread, a project's shell or a workspace in Work: a thread by its
-    /// scope, a shell by its workspace's kind, a workspace by its own. False while no host lists it.
-    public nonisolated static func isWork(_ route: Route, hosts: [HomeHostInput]) -> Bool {
-        switch route {
-        case .thread(let environmentId, let sessionId, _):
-            return hosts.first { $0.environmentId == environmentId }?.sessions.first { $0.id == sessionId }?.scope == .work
-        case .project(let key, let thread, _):
-            if let shown = thread.flatMap(split) {
-                return isWork(.thread(environmentId: shown.environmentId, sessionId: shown.sessionId, seq: nil), hosts: hosts)
-            }
-            if key == HomeSections.workChatsKey { return true }
-            guard let lead = ThreadStrip.scope(key: key, hosts: hosts)?.lead else { return false }
-            return hosts.first { $0.environmentId == lead.environmentId }?.workspaces.first { $0.id == lead.workspaceId }?.kind == .work
-        case .workspace(let key):
-            if key == HomeSections.workChatsKey { return true }
-            return hosts.contains { host in host.workspaces.contains { $0.kind == .work && ProjectPairs.key(host.environmentId, $0) == key } }
-        default:
-            return false
-        }
+    /// The page a thread stands on when nothing he did led to it (a notice, a link, a widget, the switcher): its job's,
+    /// its repo's or Chats'. Nil while no list holds it, and for any other route.
+    public nonisolated static func page(under route: Route, hosts: [HomeHostInput]) -> Route? {
+        guard let shown = thread(of: route), let host = hosts.first(where: { $0.environmentId == shown.environmentId }),
+              let root = ThreadStrip.root(of: shown.sessionId, in: host.sessions),
+              let tab = WorkspaceIdentity(hosts: hosts).tab(of: root, on: host) else { return nil }
+        return .workspace(key: tab == HomeSections.workChatsKey ? HomeSections.chatsKey : tab)
     }
 
     /// The list a route from outside stands on, so Back from it is that list: a held item over
@@ -127,19 +112,18 @@ public enum ShellPaths {
         public var push: Route?
     }
 
-    /// Every root opens in its shell: its project's, its workspace's loose
-    /// chats', or Chats' (Work Chats') for one outside every workspace; a
-    /// subagent opens its root's shell and pushes over it; a thread no host
-    /// lists opens bare. Any other route is itself.
+    /// Every root opens in the shell of the row it belongs to (`WorkspaceIdentity.tab`): its job's, its repo's, or
+    /// Chats'; a subagent opens its root's shell and pushes over it; a thread no host lists opens bare. Any other
+    /// route is itself.
     public nonisolated static func place(_ route: Route, hosts: [HomeHostInput]) -> Placement {
         guard case .thread(let environmentId, let sessionId, let seq) = route,
               let host = hosts.first(where: { $0.environmentId == environmentId }),
               let root = ThreadStrip.root(of: sessionId, in: host.sessions),
-              let scope = ThreadStrip.scope(for: route, hosts: hosts) else { return Placement(root: route, push: nil) }
+              case .workspace(let key)? = page(under: route, hosts: hosts) else { return Placement(root: route, push: nil) }
         if root.id == sessionId {
-            return Placement(root: .project(key: scope.key, thread: "\(environmentId):\(sessionId)", seq: seq), push: nil)
+            return Placement(root: .project(key: key, thread: "\(environmentId):\(sessionId)", seq: seq), push: nil)
         }
-        return Placement(root: .project(key: scope.key, thread: "\(environmentId):\(root.id)"), push: route)
+        return Placement(root: .project(key: key, thread: "\(environmentId):\(root.id)"), push: route)
     }
 
     /// A thread that opened bare because its host had not listed it yet (a
@@ -171,76 +155,6 @@ public enum ShellPaths {
         if relisted(root, hosts: hosts()) != nil { return true }
         if now.lists > 0 { settled = now }
         return false
-    }
-
-    /// A project's tap (its card, a search's project row): the shell with
-    /// its landing. Already in that shell, nothing moves (a thread turning
-    /// active never takes the person's place). Else the landing:
-    /// `ProjectLanding`'s active thread, else the remembered one (a project
-    /// left on its draft comes back on it), else the draft.
-    public nonisolated static func land(key: String, current: Route?, hosts: [HomeHostInput], remembered: ShellLanding?) -> Route {
-        if case .project(let open, _, _)? = current, open == key, let current { return current }
-        guard let scope = ThreadStrip.scope(key: key, hosts: hosts) else { return .project(key: key) }
-        if let active = ProjectLanding.active(scope: scope, hosts: hosts) {
-            return .project(key: key, thread: "\(active.environmentId):\(active.meta.id)")
-        }
-        guard case .thread(let thread)? = remembered,
-              scope.roots.contains(where: { $0.id == thread && !$0.item.meta.archived }) else { return .project(key: key) }
-        return .project(key: key, thread: thread)
-    }
-}
-
-/// What a project's shell showed last: one of its threads, or its draft.
-public enum ShellLanding: Codable, Sendable, Hashable {
-    case thread(String)
-    case draft
-}
-
-/// The thread last on screen in each shell, keyed by the scope's key (a
-/// linked project's copies share their link id), so a card's tap comes back
-/// where the person left. Persisted in UserDefaults by `ShellLandingStore`.
-public struct ShellLandings: Codable, Sendable, Hashable {
-    public static let maxEntries = 256
-    public var entries: [String: ShellLanding] = [:]
-    /// Most recent last, for the cap.
-    public var order: [String] = []
-
-    public init() {}
-
-    public subscript(key: String) -> ShellLanding? { entries[key] }
-
-    /// True when anything changed.
-    @discardableResult
-    public mutating func remember(_ landing: ShellLanding, for key: String) -> Bool {
-        guard entries[key] != landing || order.last != key else { return false }
-        entries[key] = landing
-        order.removeAll { $0 == key }
-        order.append(key)
-        while order.count > Self.maxEntries { entries[order.removeFirst()] = nil }
-        return true
-    }
-}
-
-@MainActor
-public final class ShellLandingStore {
-    public static let defaultsKey = "shell.landing.v1"
-    public static let shared = ShellLandingStore()
-    private let defaults: UserDefaults
-    public private(set) var landings: ShellLandings
-
-    public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        landings = defaults.data(forKey: Self.defaultsKey).flatMap { try? JSONDecoder().decode(ShellLandings.self, from: $0) } ?? ShellLandings()
-    }
-
-    public subscript(key: String) -> ShellLanding? { landings[key] }
-
-    /// The shell at `route` is on screen: remember what it shows.
-    public func remember(_ route: Route) {
-        guard case .project(let key, let thread, _) = route else { return }
-        guard landings.remember(thread.map(ShellLanding.thread) ?? .draft, for: key),
-              let data = try? JSONEncoder().encode(landings) else { return }
-        defaults.set(data, forKey: Self.defaultsKey)
     }
 }
 
@@ -314,7 +228,7 @@ public struct NavigationSnapshot: Codable, Hashable, Sendable {
             var sidebarShown: Bool?
         }
         guard let v2, let old = try? JSONDecoder().decode(Old.self, from: v2) else { return nil }
-        return NavigationSnapshot(tab: old.tab, sidebarShown: old.sidebarShown ?? true, hasWorkTab: nil)
+        return NavigationSnapshot(tab: old.tab, sidebarShown: old.sidebarShown ?? true, hasWorkTab: nil, oneList: nil)
     }
 
     public var tab: AppTab
@@ -325,47 +239,78 @@ public struct NavigationSnapshot: Codable, Hashable, Sendable {
     /// True in a save made with the Work tab. One without it keeps Work's screens on Home, and
     /// `movingWork` moves them once the lists can say which are Work's.
     public var hasWorkTab: Bool?
+    /// True in a save made since jobs and repos are one list. One without it can keep a job's page and its threads in
+    /// the Work tab, and `joining` moves them once the lists can say whose they are.
+    public var oneList: Bool?
 
-    public init(tab: AppTab = .home, columns: [AppTab: ColumnMemory] = [:], sidebarShown: Bool = true, hasWorkTab: Bool? = true) {
+    public init(tab: AppTab = .home, columns: [AppTab: ColumnMemory] = [:], sidebarShown: Bool = true, hasWorkTab: Bool? = true, oneList: Bool? = true) {
         self.tab = tab
         self.columns = columns
         self.sidebarShown = sidebarShown
         self.hasWorkTab = hasWorkTab
+        self.oneList = oneList
     }
 
     /// A tab's sidebar toggle: its own, else the old save's one toggle.
     public func sidebarShown(in tab: AppTab) -> Bool { self[tab].sidebarShown ?? sidebarShown }
 
-    /// A save from before the Work tab, with what Home held of Work moved to the Work tab: the
-    /// sidebar when its first list is Work's (the Outbox, the Digest, Computers, a Work workspace,
-    /// Work Chats), the detail and what it pushed when its root is. A place saved under its old
-    /// route becomes its place. The tab follows what he was looking at: the detail when one was
-    /// open, else the sidebar. `isWork` answers for a thread, a shell and a workspace from the
-    /// lists, so the move waits for them. A save made with the Work tab comes back as it is.
-    public func movingWork(isWork: (Route) -> Bool) -> NavigationSnapshot {
-        guard hasWorkTab != true else { return self }
+    /// A save from before jobs and repos were one list, in the new shape (docs/IOS-DESIGN.md "Saved places move over").
+    /// Each tab's place moves whole, by where it starts: one that starts at a place (Mail, the Outbox) is Today's; one
+    /// that starts at a job, a repo or a thread is Home's. The tab follows him. Where both tabs held a place of Home's,
+    /// the one he was looking at stays and `left` is the thread the other had open. `resolve` names the row that holds a
+    /// key now (`WorkspaceIdentity.resolve`), so this waits for the lists; a key no list holds stays as it was.
+    public func joining(resolve: (String) -> String?) -> (snapshot: NavigationSnapshot, left: Route?) {
+        guard oneList != true else { return (self, nil) }
         var next = self
+        next.oneList = true
         next.hasWorkTab = true
-        var home = self[.home]
-        home.sidebar = home.sidebar.map(\.current)
-        func works(_ route: Route) -> Bool { ShellPaths.tab(of: route, isWork: isWork) == .work }
-        let sidebarWorks = home.sidebar.first.map(works) ?? false
-        let detailWorks = home.detailRoot.map(works) ?? false
-        var work = ColumnMemory(sidebarShown: home.sidebarShown)
-        if sidebarWorks {
-            work.sidebar = home.sidebar
-            home.sidebar = []
+        func renamed(_ route: Route) -> Route {
+            switch route.current {
+            case .workspace(let key): return .workspace(key: resolve(key) ?? key)
+            // A thread's shell takes its row's key; a draft keeps its own, which its words are saved under.
+            case .project(let key, let thread?, let seq): return .project(key: resolve(key) ?? key, thread: thread, seq: seq)
+            case let route: return route
+            }
         }
-        if detailWorks {
-            work.detailRoot = home.detailRoot
-            work.detailStack = home.detailStack
-            home.detailRoot = nil
-            home.detailStack = nil
+        func moved(_ column: ColumnMemory) -> ColumnMemory {
+            var column = column
+            column.sidebar = column.sidebar.map(renamed)
+            column.detailRoot = column.detailRoot.map(renamed)
+            // Masters is a list now: it stands in the list's column.
+            if column.detailRoot == .masters {
+                column.sidebar = [.masters]
+                column.detailRoot = nil
+                column.detailStack = nil
+            }
+            return column
         }
-        next[.home] = home
-        if sidebarWorks || detailWorks { next[.work] = work }
-        if tab == .home, self[.home].detailRoot == nil ? sidebarWorks : detailWorks { next.tab = .work }
-        return next
+        func start(_ column: ColumnMemory) -> AppTab? { (column.sidebar.first ?? column.detailRoot).map(ShellPaths.tab) }
+        let home = moved(self[.home]), work = moved(self[.work])
+        let homeStays = start(home) != .work, workMoves = start(work) == .home
+        switch (homeStays, workMoves) {
+        case (true, false):
+            next[.home] = home
+            if columns[.work] != nil { next[.work] = work }
+            return (next, nil)
+        case (false, true):
+            // Each held the other's: they change places.
+            next[.home] = work
+            next[.work] = home
+            next.tab = tab == .home ? .work : tab == .work ? .home : tab
+            return (next, nil)
+        case (true, true):
+            let keepsWork = tab == .work || home.isRoot
+            next[.home] = keepsWork ? work : home
+            next.columns[.work] = nil
+            if tab == .work { next.tab = .home }
+            return (next, keepsWork ? home.detailRoot : work.detailRoot)
+        case (false, false):
+            // Home held one of Work's places (a save from before that tab): Work's own, when it has one, is newer.
+            next[.home] = ColumnMemory(sidebarShown: home.sidebarShown)
+            next[.work] = work.isRoot ? home : work
+            if tab == .home { next.tab = .work }
+            return (next, nil)
+        }
     }
 
     public subscript(tab: AppTab) -> ColumnMemory {

@@ -23,8 +23,11 @@ public struct HomeHostInput: Sendable, Hashable {
     public var via: String?
     /// The host's Work switch (`WorkHost.isOn`): its Work workspaces and Work Chats show only while it is on.
     public var workOn: Bool
+    /// The jobs' links to repos as this host tells them (`WorkHost.links`).
+    public var links: [WorkspaceLink] = []
 
-    public init(environmentId: String, name: String, troubled: Bool = false, hasShell: Bool = true, floor: Int = 0, workspaces: [WorkspaceMeta] = [], projects: [ProjectMeta] = [], sessions: [SessionMeta] = [], seen: [String: SeenMark] = [:], notes: [HomeNote] = [], via: String? = nil, workOn: Bool = false) {
+    public init(environmentId: String, name: String, troubled: Bool = false, hasShell: Bool = true, floor: Int = 0, workspaces: [WorkspaceMeta] = [], projects: [ProjectMeta] = [], sessions: [SessionMeta] = [], seen: [String: SeenMark] = [:], notes: [HomeNote] = [], via: String? = nil, workOn: Bool = false, links: [WorkspaceLink] = []) {
+        self.links = links
         self.via = via
         self.workOn = workOn
         self.environmentId = environmentId

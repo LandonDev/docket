@@ -214,12 +214,34 @@ public enum ThreadStrip {
 
     /// The scope a shell's key names (`StripScope.key`): Chats, Work Chats, a
     /// workspace's loose chats for a `loose:` key, else a project.
+    /// A row of the one list (`WorkspaceTab.id`) is a draft in the job itself,
+    /// or in the repo's own project.
     public nonisolated static func scope(key: String, hosts: [HomeHostInput]) -> StripScope? {
+        if key.hasPrefix("job:") || key.hasPrefix("code:") { return scope(tab: key, hosts: hosts) }
         if key == HomeSections.chatsKey || key == HomeSections.workChatsKey { return scope(chats: key == HomeSections.workChatsKey, hosts: hosts) }
         guard key.hasPrefix(looseKeyPrefix) else { return scope(project: key, hosts: hosts) }
         // Match the key first: only the workspace it names has its chats grouped.
         guard let member = HomeSections.workspaces(of: hosts).first(where: { looseKey($0) == key })?.members[0] else { return nil }
         return scope(workspace: member.environmentId, workspaceId: member.workspace.id, hosts: hosts)
+    }
+
+    /// Where a new thread of a row starts: its home copy, in the repo's project at its own folder, the oldest.
+    private nonisolated static func scope(tab key: String, hosts: [HomeHostInput]) -> StripScope? {
+        let identity = WorkspaceIdentity(hosts: hosts)
+        guard let tab = identity.tab(key) ?? identity.owner(key).flatMap(identity.tab) else { return nil }
+        let group = tab.places.first { $0.id == key } ?? tab.group
+        return scope(place: group, hosts: hosts)
+    }
+
+    /// Where a new thread of a job, or of a repo in it, starts.
+    public nonisolated static func scope(place group: WorkspaceGroup, hosts: [HomeHostInput]) -> StripScope? {
+        let home = group.lead
+        let host = hosts.first { $0.environmentId == home.environmentId }
+        let project = group.isJob ? nil : host?.projects
+            .filter { !$0.archived && $0.workspaceId == home.workspace.id && $0.mode == .local && ProjectPairs.normalize($0.cwd) == ProjectPairs.normalize(home.workspace.path) }
+            .min { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+        if let project { return scope(project: ProjectPairs.key(home.environmentId, project), hosts: hosts) }
+        return scope(workspace: home.environmentId, workspaceId: home.workspace.id, hosts: hosts)
     }
 
     static let looseKeyPrefix = "loose:"
@@ -291,6 +313,11 @@ public enum ThreadStrip {
     /// row's end, its glyph the working mark, never saved, selected once
     /// the new thread is on screen, gone the moment its meta lands.
     public nonisolated static func model(scope: StripScope, shown: (environmentId: String, sessionId: String)?, order: [String], hosts: [HomeHostInput], sending: DraftSending? = nil) -> StripModel {
+        model(roots: scope.roots, shown: shown, order: order, hosts: hosts, sending: sending)
+    }
+
+    /// The strip of a row of the one list: every live thread of the job and its repos, or of Chats (`TabStrip.roots`).
+    public nonisolated static func model(roots all: [HostedItem], shown: (environmentId: String, sessionId: String)?, order: [String], hosts: [HomeHostInput], sending: DraftSending? = nil) -> StripModel {
         var shownRoot: (environmentId: String, meta: SessionMeta, unseen: Bool)?
         if let shown, let host = hosts.first(where: { $0.environmentId == shown.environmentId }), let meta = root(of: shown.sessionId, in: host.sessions) {
             shownRoot = (shown.environmentId, meta, ThreadGroups.isUnseen(meta, seen: host.seen, floor: host.floor))
@@ -298,7 +325,7 @@ public enum ThreadStrip {
         func isShown(_ environmentId: String, _ id: String) -> Bool {
             shownRoot.map { $0.environmentId == environmentId && $0.meta.id == id } ?? false
         }
-        let roots = scope.roots.filter { !$0.item.meta.archived && $0.item.meta.parentId == nil }.sorted(by: freshestFirst)
+        let roots = all.filter { !$0.item.meta.archived && $0.item.meta.parentId == nil }.sorted(by: freshestFirst)
         var live: [StripChip] = []
         var shelf: [StripChip] = []
         let held = Set(order)
@@ -320,37 +347,6 @@ public enum ThreadStrip {
             row.append(StripChip(environmentId: sending.environmentId, meta: sending.standIn, selected: selected, unseen: false, live: true, outside: true, sending: true))
         }
         return StripModel(live: row, shelf: shelf)
-    }
-
-    /// What `scope`'s strip is worked out from: each host as the hosts hold it, but with only the sessions the
-    /// strip can draw: a project's threads on every copy, or for chats every thread of no listed project,
-    /// and the thread on screen and the draft's. Equal inputs make an equal scope and strip, so a meta of another
-    /// project moves nothing (`KeptScope.follow`).
-    public struct Inputs: Sendable, Equatable {
-        public var hosts: [HomeHostInput]
-        public var order: [String]
-        public var sending: DraftSending?
-    }
-
-    public nonisolated static func inputs(of scope: StripScope, hosts: [HomeHostInput], shown: (environmentId: String, sessionId: String)?, order: [String], sending: DraftSending?) -> Inputs {
-        let narrowed = hosts.map { host -> HomeHostInput in
-            let env = host.environmentId
-            let held: (SessionMeta) -> Bool
-            switch scope.kind {
-            case .project:
-                let ids = Set(host.projects.lazy.filter { ProjectPairs.key(env, $0) == scope.key || "\(env):\($0.id)" == scope.key }.map(\.id))
-                held = { $0.projectId.map(ids.contains) ?? false }
-            case .workspaceChats, .chats:
-                let listed = Set(host.projects.map(\.id))
-                held = { $0.projectId.map { !listed.contains($0) } ?? true }
-            }
-            var out = host
-            out.sessions = host.sessions.filter { meta in
-                held(meta) || (shown?.environmentId == env && shown?.sessionId == meta.id) || (sending?.environmentId == env && sending?.sessionId == meta.id)
-            }
-            return out
-        }
-        return Inputs(hosts: narrowed, order: order, sending: sending)
     }
 
     /// The sent draft's thread is in its host's list: its own chip takes over.
@@ -391,6 +387,81 @@ public enum ThreadStrip {
 
     private nonisolated static func chats(_ host: HomeHostInput, workspaceId: String?) -> [ThreadItem] {
         ThreadGroups.group(host.sessions, projects: host.projects, workspaces: host.workspaces, workspaceId: workspaceId, seen: host.seen, floor: host.floor).chats
+    }
+}
+
+/// What a thread's strip holds: every root of the row of the one list it is in, and what they were read from.
+/// Pure over the hosts' lists; two equal ones draw the same strip, so a push to another job's thread moves nothing
+/// (`KeptScope`).
+public struct TabStrip: Sendable, Equatable {
+    /// The row's key, which the strip's order is saved under.
+    public var key: String
+    public var name: String
+    /// The row's threads, a batch's left to its master, with the thread on screen and the draft's own.
+    public var hosts: [HomeHostInput]
+    public var order: [String]
+    public var sending: DraftSending?
+    /// Every master, wherever it runs: its batch's threads are on its board, not in a strip.
+    private var masters: Set<String>
+
+    /// `key` is whatever the shell was opened by; the thread on screen says its own row.
+    public init?(key: String, shown: (environmentId: String, sessionId: String)?, hosts: [HomeHostInput], identity: WorkspaceIdentity, order: (String) -> [String], sending: DraftSending? = nil) {
+        let own = shown.flatMap { shown -> String? in
+            guard let host = hosts.first(where: { $0.environmentId == shown.environmentId }), let root = ThreadStrip.root(of: shown.sessionId, in: host.sessions) else { return nil }
+            return identity.tab(of: root, on: host)
+        }
+        guard let tab = own ?? identity.resolve(key, hosts: hosts) else { return nil }
+        let chats = tab == HomeSections.chatsKey || tab == HomeSections.workChatsKey
+        self.key = chats ? HomeSections.chatsKey : tab
+        name = chats ? "Chats" : identity.tab(tab)?.label ?? ""
+        self.order = order(self.key)
+        self.sending = sending
+        masters = Set(hosts.lazy.flatMap(\.sessions).filter { $0.isMaster == true && !$0.archived }.map(\.id))
+        let row = self.key
+        self.hosts = hosts.map { host in
+            var out = host
+            let index = Dictionary(host.projects.map { ($0.id, $0.workspaceId) }, uniquingKeysWith: { a, _ in a })
+            out.sessions = host.sessions.filter { meta in
+                if shown?.environmentId == host.environmentId, shown?.sessionId == meta.id { return true }
+                if sending?.environmentId == host.environmentId, sending?.sessionId == meta.id { return true }
+                guard meta.parentId == nil else { return false }
+                let workspaceId = meta.projectId.flatMap { index[$0] } ?? meta.workspaceId
+                let at = identity.tab(ofWorkspace: workspaceId.map { WorkspaceRef(host: host.environmentId, workspaceId: $0) },
+                                      from: meta.linkFrom.map { WorkspaceRef(host: $0.host, workspaceId: $0.workspaceId) }, scope: meta.scope, hasProject: meta.projectId != nil)
+                return at == row || (chats && at == HomeSections.workChatsKey && host.workOn)
+            }
+            return out
+        }
+        // A subagent on screen stands in its root's strip: the climb needs the rows between.
+        if let shown, let at = self.hosts.firstIndex(where: { $0.environmentId == shown.environmentId }), let all = hosts.first(where: { $0.environmentId == shown.environmentId })?.sessions {
+            var held = Set(self.hosts[at].sessions.map(\.id))
+            var next = all.first { $0.id == shown.sessionId }?.parentId
+            while let id = next, held.insert(id).inserted, let meta = all.first(where: { $0.id == id }) {
+                self.hosts[at].sessions.append(meta)
+                next = meta.parentId
+            }
+        }
+    }
+
+    public var roots: [HostedItem] {
+        hosts.flatMap { host in
+            host.sessions.lazy.filter { meta in
+                meta.parentId == nil && !(meta.masterId.map { $0 != meta.id && masters.contains($0) } ?? false)
+            }.map { HostedItem(environmentId: host.environmentId, item: ThreadItem(meta: $0, unseen: ThreadGroups.isUnseen($0, seen: host.seen, floor: host.floor))) }
+        }
+    }
+
+    public func model(shown: (environmentId: String, sessionId: String)?) -> StripModel {
+        ThreadStrip.model(roots: roots, shown: shown, order: order, hosts: hosts, sending: sending)
+    }
+
+    /// Each project's finished threads he archived, for the Recent menu's foot: one row a repo and computer that has any.
+    public var archived: [HomeSections.ArchivedThreads] {
+        hosts.flatMap { host in
+            Dictionary(grouping: host.sessions.lazy.filter { $0.archived && $0.parentId == nil }.compactMap(\.projectId)) { $0 }
+                .map { HomeSections.ArchivedThreads(environmentId: host.environmentId, projectId: $0.key, count: $0.value.count) }
+                .sorted { ($0.count, $0.projectId) > ($1.count, $1.projectId) }
+        }
     }
 }
 

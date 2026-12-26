@@ -297,6 +297,13 @@ extension WorkspaceThreads {
         return page(key, tab.label, tab, places.map { ($0.id, $0.label, $0.lead, threads[$0.id] ?? []) })
     }
 
+    /// Every row's threads that wait on him, a repo's named by its repo, longest waiting first.
+    func needing(_ identity: WorkspaceIdentity) -> [WorkspacePage.Row] {
+        roots.values.joined().filter(Self.shows).flatMap { thread in Self.needs(thread).map { (since: $0.meta.busySince ?? thread.meta.busySince ?? 0, thread: $0) } }
+            .sorted { ($0.since, $0.thread.id) < ($1.since, $1.thread.id) }
+            .map { row($0.thread, repo: nil) }
+    }
+
     private func page(_ key: String, _ label: String, _ tab: WorkspaceTab?, _ sources: [(id: String, label: String, lead: HomeWorkspace.Member?, roots: [TabThread])]) -> WorkspacePage {
         var out = WorkspacePage(key: key, label: label, tab: tab, needs: [], running: [], places: [])
         let names = Dictionary(tab?.code.map { ($0.id, $0.label) } ?? [], uniquingKeysWith: { a, _ in a })

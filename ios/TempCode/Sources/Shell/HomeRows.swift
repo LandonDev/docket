@@ -27,7 +27,8 @@ enum HomeRows {
                 seen: current ? client.currentSeen : client.seen,
                 notes: notes(client),
                 via: client.environment.via,
-                workOn: client.work.isOn
+                workOn: client.work.isOn,
+                links: client.work.links
             )
         }
     }
