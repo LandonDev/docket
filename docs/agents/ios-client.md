@@ -316,8 +316,8 @@
   (`CompactionItem.stoppedTs`) and draws no row for `background-tasks`; `threads[id].fold`
   stays current incrementally. The transcript's two seams for sibling
   threads: `StreamingAssistantRow` (`Thread/StreamingRow.swift`, the
-  streaming reveal) and `MediaImage.hostOf(_:)` (the host of an `fs.media`
-  URL). The implementation board is
+  streaming reveal) and `MediaImage` (a picture by its path, read as
+  "Files anywhere" says). The implementation board is
   `Thread/ImplementationBoardView.swift` with `BoardStyles.swift` and
   `BoardOutcomes.swift` (gate and review rows from `RoundData.outcomes`,
   the words from `BoardSections.swift`'s `GateLine` and `ReviewLine`);
@@ -326,8 +326,8 @@
   (`Thread/HtmlRenderView.swift`: `HtmlRenderRow`, a touchless WKWebView
   sized by the client package's `Rendering/HtmlRender.swift`
   `frameHeight`, themed from the phone's colours; a tap pushes
-  `HtmlRenderScreen` with Share and links in Safari), fetched from the
-  host's `/asset/page/…` with the key (`HtmlPages`); the test server seeds
+  `HtmlRenderScreen` with Share and links in Safari), read by
+  `EnvironmentClient.page` ("Files anywhere") and kept by `HtmlPages`; the test server seeds
   one in "Why is the build slow?" and `TC_PROOF_SET=page` shoots it.
   The diff screen's model and parsers are the client package's
   `Rendering/DiffDocument.swift` (`DiffDocument.from(edits:)`,
@@ -578,7 +578,7 @@
 - Steering (L5): `ios/TempCode/Sources/Thread/Composer.swift` (the
   desktop's composer box on every segment, drawn as one Liquid Glass shape
   at radius 12 floating over the transcript on
-  the transcript's column edges: `+` at the left (28 pt, 44 pt hit; Add photos and Add audio as a menu;
+  the transcript's column edges: `+` at the left (28 pt, 44 pt hit; Add photos, Take photo and Add files as a menu;
   it and the button grow with the type up to 44 pt, `ComposerHeight.control`), the
   field in the prose type, the one button at the right, a 28 pt circle on
   prominent glass; 46 pt empty, 22 pt more a line up to six lines (160 pt),
@@ -621,8 +621,8 @@
   hierarchy")
   with `ComposerStyles.swift` (the catalog choice, the menus, the chip, the
   card button) and `ComposerAttachments.swift` (`ComposerUpload`: photos from the system
-  picker and sounds from Files (wav, mp3, m4a, webm, ogg, sent as a file
-  with its audio mime, which the host stamps `audio`; the chip a waveform
+  picker, a photo just taken, and any file from Files (a sound goes with
+  its audio mime, which the host stamps `audio`; the chip a waveform
   over the file's name, the sent row's glyph a waveform), four per turn, uploaded through `attachment.begin/chunk/commit`
   as they are picked, a chip with a bar each); `WorkingStrip.swift` (the
   slot above the box, the desktop's `composerSlotOf` as the client
@@ -2189,6 +2189,47 @@ threads (a run by hand on the box).
   only. On the Mac `bun run ios:test:client` passes (1,633 tests,
   2026-11-23) and the Files steps ran on the simulator in both themes
   (docs/agents/work-files.md "Unproven").
+
+## Files anywhere (2026-12-26)
+
+A thread's pages, pictures, clips, PDFs and files open whichever computer the thread runs on.
+
+- **One rule.** Every read goes over that computer's own `EnvironmentClient`. For a computer behind the box that is its
+  relayed lane. The box's `/asset/…` address serves the box's own files and pages alone: asking it for another
+  computer's was why far pages and pictures never drew. `HostFiles.swift` (client package Client/) holds the reads:
+  `filePart` (`attachment.readRange`, else `fs.media` with `media.read` for a picture outside that fence), `file` (512 KB
+  parts, three at once, so a streaming reply on the same socket is not held), `page` (`/asset/page` on the paired
+  computer, `page.read` on a lane), `livePage` and `livePageFile` (`fs.page`, `fs.pagePart`), `folder` (`fs.list` in a
+  project, else `fs.projectFiles` read one level deep).
+- **Which Docket answers.** `attachment.readRange`, `fs.media`, `fs.page` and `resources.made.*` cross a lane from
+  1.0.572; `page.read` from 1.0.574 at both ends. An older one refuses, and `HostFileProblem.needsNewest` says "GamingPC
+  needs the newest Docket to show this". `HostFileProblem` is the one place a failed read becomes words: away (asleep,
+  offline, trying, locked), older, missing, outside the fence, a folder, too large. A view that failed with
+  `waitsForLink` reads again when a computer comes back, with no tap.
+- **A tap on a link.** `LinkTarget` (Rendering/LinkTarget.swift) reads an address as the desktop does (`parseLinkHref`,
+  `threadMentions`): web, mail or phone, a thread, a file with its line, or nothing. `AttributedString.linkFiles`
+  makes a link of inline code only when it can hardly be anything but a file (`src/app.ts:12` yes, `console.log` and
+  `origin/master` no). `View.opensLinks(client:sessionId:)` sets what each opens for a whole screen, so a reply, a plan
+  and a note need no code of their own; a file's own words use `opensLinks(client:cwd:)`.
+- **The viewer** (ios/TempCode/Sources/HostFiles/). `AppCover` presents over whatever is in front (a sheet over a sheet),
+  since a link sits on any of them. `HostFileScreen` asks the thread's own computer, then the computer the address
+  names, then the others that are up (`HostPath.askOrder`); when the thread's own is away the search stops there, since
+  the same path elsewhere is another file. Then by `FileKind`: Quick Look for pictures, PDFs, Office files and sound; a
+  clip through `RecordingLoader` by range; `CodeReader` for text up to 2 MB, at its line; `MarkdownPage` for `.md`;
+  `LivePageView` for HTML; a folder's rows. A name that does not say is read by its first bytes.
+- **The live page's fence.** The web view holds no key and no store. Its own scheme (`docket-page:`) asks `fs.pagePart`
+  with the page's token, and the host judges every address. Where the host's answer says `web: false` a content rule
+  list refuses every other address before the first byte loads.
+- **Resources** (`Client/MadeResources.swift`, `HostFiles/MadeThings.swift`). `MadeAsk.thread` asks a thread's project
+  (else workspace) and keeps the rows of the thread and its subagents; a master is asked as `{master}` on its computer and
+  every computer holding a thread of its batch; `MadeAsk.job` asks each copy of the job. `MadeList` merges newest first
+  down to the newest edge a list with a page left has read. `MadeOpener` opens a row by what its computer answers.
+  Boards are not drawn on the phone and say so.
+- **Files from the phone.** `ComposerUpload` takes a photo, a shot (`CameraPicker`) or any file, in parts of 512 KB at most
+  (`Client/Attachments.swift`), its digest worked out off the main actor.
+- **The proof.** `TC_PROOF_SET=files-anywhere` on `bun scripts/ios-sim-proof-local.ts`: the seeds are
+  scripts/lib/ios-files-seeds.ts (one file of every kind), the taps `UITests/FilesAnywhereTests.swift`.
+  `TC_COMPUTER="Studio Mac"` opens a shot's route on that computer, `TC_LINK=<address>` follows a link.
 
 ## Files and the editors on the phone (2026-11-23)
 
