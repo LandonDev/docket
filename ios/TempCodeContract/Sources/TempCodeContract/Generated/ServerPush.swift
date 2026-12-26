@@ -395,6 +395,64 @@ public struct BoardSeenPush: Codable, Hashable, Sendable {
     }
 }
 
+public struct RunPlanPush: Codable, Hashable, Sendable {
+    public enum State: RawRepresentable, Codable, Hashable, Sendable {
+        case proposed
+        case edited
+        case started
+        case running
+        case done
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "proposed": self = .proposed
+            case "edited": self = .edited
+            case "started": self = .started
+            case "running": self = .running
+            case "done": self = .done
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .proposed: "proposed"
+            case .edited: "edited"
+            case .started: "started"
+            case .running: "running"
+            case .done: "done"
+            case .unknown(let value): value
+            }
+        }
+    }
+
+    public let masterId: String
+    public let rev: Int
+    public let seq: Int
+    public let state: State
+    public let toApprove: Int
+
+    public init(masterId: String, rev: Int, seq: Int, state: State, toApprove: Int) {
+        self.masterId = masterId
+        self.rev = rev
+        self.seq = seq
+        self.state = state
+        self.toApprove = toApprove
+    }
+}
+
+public struct RunPlanLivePush: Codable, Hashable, Sendable {
+    public let masterId: String
+    public let shown: String
+
+    public init(masterId: String, shown: String) {
+        self.masterId = masterId
+        self.shown = shown
+    }
+}
+
 public struct BootResumePush: Codable, Hashable, Sendable {
     public let count: Int
     public let at: Int
@@ -940,6 +998,8 @@ public enum ServerPush: Codable, Hashable, Sendable {
     case masterEta(MasterEtaPush)
     case masterLine(MasterLinePush)
     case boardSeen(BoardSeenPush)
+    case runPlan(RunPlanPush)
+    case runPlanLive(RunPlanLivePush)
     case bootResume(BootResumePush)
     case resources(ResourcesPush)
     case accounts(AccountsPush)
@@ -1010,6 +1070,8 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case "master-eta": self = .masterEta(try MasterEtaPush(from: decoder))
         case "master-line": self = .masterLine(try MasterLinePush(from: decoder))
         case "board-seen": self = .boardSeen(try BoardSeenPush(from: decoder))
+        case "run-plan": self = .runPlan(try RunPlanPush(from: decoder))
+        case "run-plan-live": self = .runPlanLive(try RunPlanLivePush(from: decoder))
         case "boot-resume": self = .bootResume(try BootResumePush(from: decoder))
         case "resources": self = .resources(try ResourcesPush(from: decoder))
         case "accounts": self = .accounts(try AccountsPush(from: decoder))
@@ -1076,6 +1138,8 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case .masterEta(let value): try Self.encode(tag: "master-eta", value, to: encoder)
         case .masterLine(let value): try Self.encode(tag: "master-line", value, to: encoder)
         case .boardSeen(let value): try Self.encode(tag: "board-seen", value, to: encoder)
+        case .runPlan(let value): try Self.encode(tag: "run-plan", value, to: encoder)
+        case .runPlanLive(let value): try Self.encode(tag: "run-plan-live", value, to: encoder)
         case .bootResume(let value): try Self.encode(tag: "boot-resume", value, to: encoder)
         case .resources(let value): try Self.encode(tag: "resources", value, to: encoder)
         case .accounts(let value): try Self.encode(tag: "accounts", value, to: encoder)

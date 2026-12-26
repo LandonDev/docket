@@ -9022,6 +9022,483 @@ public struct ServerFileWritten: Codable, Hashable, Sendable {
     }
 }
 
+public struct RunPlanAnswer: Codable, Hashable, Sendable {
+    public struct Plan: Codable, Hashable, Sendable {
+        public struct Round: Codable, Hashable, Sendable {
+            public enum Begins: RawRepresentable, Codable, Hashable, Sendable {
+                case landed
+                case rest
+                case press
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "landed": self = .landed
+                    case "rest": self = .rest
+                    case "press": self = .press
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .landed: "landed"
+                    case .rest: "rest"
+                    case .press: "press"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+
+            public let id: String
+            public let name: String?
+            public let note: String?
+            public let begins: Begins
+
+            public init(id: String, name: String? = nil, note: String? = nil, begins: Begins) {
+                self.id = id
+                self.name = name
+                self.note = note
+                self.begins = begins
+            }
+        }
+        public struct Thread: Codable, Hashable, Sendable {
+            public struct Held: Codable, Hashable, Sendable {
+                public let why: String
+
+                public init(why: String) {
+                    self.why = why
+                }
+            }
+            public struct Dropped: Codable, Hashable, Sendable {
+                public let at: Int
+
+                public init(at: Int) {
+                    self.at = at
+                }
+            }
+            public struct Run: Codable, Hashable, Sendable {
+                public let sessionId: String
+                public let host: String
+                public let at: Int
+
+                public init(sessionId: String, host: String, at: Int) {
+                    self.sessionId = sessionId
+                    self.host = host
+                    self.at = at
+                }
+            }
+
+            public let id: String
+            public let round: String
+            public let title: String
+            public let threadType: ThreadType
+            public let master: Bool?
+            public let after: [String]?
+            public let thenBuild: Bool?
+            public let holdAt: Int?
+            public let held: Held?
+            public let dropped: Dropped?
+            public let runs: [Run]
+
+            public init(id: String, round: String, title: String, threadType: ThreadType, master: Bool? = nil, after: [String]? = nil, thenBuild: Bool? = nil, holdAt: Int? = nil, held: Held? = nil, dropped: Dropped? = nil, runs: [Run]) {
+                self.id = id
+                self.round = round
+                self.title = title
+                self.threadType = threadType
+                self.master = master
+                self.after = after
+                self.thenBuild = thenBuild
+                self.holdAt = holdAt
+                self.held = held
+                self.dropped = dropped
+                self.runs = runs
+            }
+        }
+
+        public let seq: Int
+        public let note: String?
+        public let itself: Bool?
+        public let rounds: [Round]
+        public let threads: [Thread]
+
+        public init(seq: Int, note: String? = nil, itself: Bool? = nil, rounds: [Round], threads: [Thread]) {
+            self.seq = seq
+            self.note = note
+            self.itself = itself
+            self.rounds = rounds
+            self.threads = threads
+        }
+    }
+    public struct View: Codable, Hashable, Sendable {
+        public enum State: RawRepresentable, Codable, Hashable, Sendable {
+            case proposed
+            case edited
+            case started
+            case running
+            case done
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "proposed": self = .proposed
+                case "edited": self = .edited
+                case "started": self = .started
+                case "running": self = .running
+                case "done": self = .done
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .proposed: "proposed"
+                case .edited: "edited"
+                case .started: "started"
+                case .running: "running"
+                case .done: "done"
+                case .unknown(let value): value
+                }
+            }
+        }
+        public struct Thread: Codable, Hashable, Sendable {
+            public enum State: RawRepresentable, Codable, Hashable, Sendable {
+                case proposed
+                case changed
+                case waiting
+                case due
+                case starting
+                case held
+                case queued
+                case running
+                case rest
+                case landed
+                case dropped
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "proposed": self = .proposed
+                    case "changed": self = .changed
+                    case "waiting": self = .waiting
+                    case "due": self = .due
+                    case "starting": self = .starting
+                    case "held": self = .held
+                    case "queued": self = .queued
+                    case "running": self = .running
+                    case "rest": self = .rest
+                    case "landed": self = .landed
+                    case "dropped": self = .dropped
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .proposed: "proposed"
+                    case .changed: "changed"
+                    case .waiting: "waiting"
+                    case .due: "due"
+                    case .starting: "starting"
+                    case .held: "held"
+                    case .queued: "queued"
+                    case .running: "running"
+                    case .rest: "rest"
+                    case .landed: "landed"
+                    case .dropped: "dropped"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+            public struct Waits: Codable, Hashable, Sendable {
+                public let after: [String]?
+                public let atOnce: Bool?
+
+                public init(after: [String]? = nil, atOnce: Bool? = nil) {
+                    self.after = after
+                    self.atOnce = atOnce
+                }
+            }
+
+            public let id: String
+            public let state: State
+            public let waits: Waits?
+            public let sessionId: String?
+            public let host: String?
+            public let title: String?
+            public let status: SessionStatus?
+            public let landed: Bool?
+            public let stale: Bool?
+            public let gone: Bool?
+            public let archived: Bool?
+
+            public init(id: String, state: State, waits: Waits? = nil, sessionId: String? = nil, host: String? = nil, title: String? = nil, status: SessionStatus? = nil, landed: Bool? = nil, stale: Bool? = nil, gone: Bool? = nil, archived: Bool? = nil) {
+                self.id = id
+                self.state = state
+                self.waits = waits
+                self.sessionId = sessionId
+                self.host = host
+                self.title = title
+                self.status = status
+                self.landed = landed
+                self.stale = stale
+                self.gone = gone
+                self.archived = archived
+            }
+        }
+        public struct Round: Codable, Hashable, Sendable {
+            public enum State: RawRepresentable, Codable, Hashable, Sendable {
+                case released
+                case ready
+                case held
+                case press
+                case paused
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "released": self = .released
+                    case "ready": self = .ready
+                    case "held": self = .held
+                    case "press": self = .press
+                    case "paused": self = .paused
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .released: "released"
+                    case .ready: "ready"
+                    case .held: "held"
+                    case .press: "press"
+                    case .paused: "paused"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+
+            public let id: String
+            public let state: State
+            public let holding: [String]
+
+            public init(id: String, state: State, holding: [String]) {
+                self.id = id
+                self.state = state
+                self.holding = holding
+            }
+        }
+        public struct WaitLine: Codable, Hashable, Sendable {
+            public let title: String
+
+            public init(title: String) {
+                self.title = title
+            }
+        }
+
+        public let state: State
+        public let threads: [Thread]
+        public let rounds: [Round]
+        public let waitLine: WaitLine?
+
+        public init(state: State, threads: [Thread], rounds: [Round], waitLine: WaitLine? = nil) {
+            self.state = state
+            self.threads = threads
+            self.rounds = rounds
+            self.waitLine = waitLine
+        }
+    }
+    public enum Begins: RawRepresentable, Codable, Hashable, Sendable {
+        case now
+        case starter
+        case ask
+        /// A value this build does not know; `rawValue` keeps it.
+        case unknown(String)
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "now": self = .now
+            case "starter": self = .starter
+            case "ask": self = .ask
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        public var rawValue: String {
+            switch self {
+            case .now: "now"
+            case .starter: "starter"
+            case .ask: "ask"
+            case .unknown(let value): value
+            }
+        }
+    }
+    public struct Joined: Codable, Hashable, Sendable {
+        public let sessionId: String
+        public let host: String
+        public let title: String
+        public let threadType: ThreadType
+        public let master: Bool?
+        public let round: String?
+        public let status: SessionStatus?
+        public let landed: Bool?
+        public let stale: Bool?
+        public let gone: Bool?
+        public let archived: Bool?
+
+        public init(sessionId: String, host: String, title: String, threadType: ThreadType, master: Bool? = nil, round: String?, status: SessionStatus? = nil, landed: Bool? = nil, stale: Bool? = nil, gone: Bool? = nil, archived: Bool? = nil) {
+            self.sessionId = sessionId
+            self.host = host
+            self.title = title
+            self.threadType = threadType
+            self.master = master
+            self.round = round
+            self.status = status
+            self.landed = landed
+            self.stale = stale
+            self.gone = gone
+            self.archived = archived
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case sessionId, host, title, threadType, master, round, status, landed, stale, gone, archived
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(sessionId, forKey: .sessionId)
+            try container.encode(host, forKey: .host)
+            try container.encode(title, forKey: .title)
+            try container.encode(threadType, forKey: .threadType)
+            try container.encodeIfPresent(master, forKey: .master)
+            try container.encode(round, forKey: .round)
+            try container.encodeIfPresent(status, forKey: .status)
+            try container.encodeIfPresent(landed, forKey: .landed)
+            try container.encodeIfPresent(stale, forKey: .stale)
+            try container.encodeIfPresent(gone, forKey: .gone)
+            try container.encodeIfPresent(archived, forKey: .archived)
+        }
+    }
+
+    public let plan: Plan?
+    public let view: View?
+    public let shown: String?
+    public let begins: Begins?
+    public let joined: [Joined]?
+
+    public init(plan: Plan?, view: View?, shown: String? = nil, begins: Begins? = nil, joined: [Joined]? = nil) {
+        self.plan = plan
+        self.view = view
+        self.shown = shown
+        self.begins = begins
+        self.joined = joined
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case plan, view, shown, begins, joined
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(plan, forKey: .plan)
+        try container.encode(view, forKey: .view)
+        try container.encodeIfPresent(shown, forKey: .shown)
+        try container.encodeIfPresent(begins, forKey: .begins)
+        try container.encodeIfPresent(joined, forKey: .joined)
+    }
+}
+
+public struct SisterAnswers: Codable, Hashable, Sendable {
+    public struct Exchange: Codable, Hashable, Sendable {
+        public enum State: RawRepresentable, Codable, Hashable, Sendable {
+            case queued
+            case reading
+            case answering
+            case done
+            case stopped
+            case failed
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "queued": self = .queued
+                case "reading": self = .reading
+                case "answering": self = .answering
+                case "done": self = .done
+                case "stopped": self = .stopped
+                case "failed": self = .failed
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .queued: "queued"
+                case .reading: "reading"
+                case .answering: "answering"
+                case .done: "done"
+                case .stopped: "stopped"
+                case .failed: "failed"
+                case .unknown(let value): value
+                }
+            }
+        }
+        public struct Unknown: Codable, Hashable, Sendable {
+            public let settle: String
+
+            public init(settle: String) {
+                self.settle = settle
+            }
+        }
+
+        public let id: Int
+        public let question: String
+        public let askedAt: Double
+        public let answer: String
+        public let state: State
+        public let unknown: Unknown?
+        public let error: String?
+
+        public init(id: Int, question: String, askedAt: Double, answer: String, state: State, unknown: Unknown?, error: String?) {
+            self.id = id
+            self.question = question
+            self.askedAt = askedAt
+            self.answer = answer
+            self.state = state
+            self.unknown = unknown
+            self.error = error
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, question, askedAt, answer, state, unknown, error
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(question, forKey: .question)
+            try container.encode(askedAt, forKey: .askedAt)
+            try container.encode(answer, forKey: .answer)
+            try container.encode(state, forKey: .state)
+            try container.encode(unknown, forKey: .unknown)
+            try container.encode(error, forKey: .error)
+        }
+    }
+
+    public let exchanges: [Exchange]
+    public let more: Bool
+
+    public init(exchanges: [Exchange], more: Bool) {
+        self.exchanges = exchanges
+        self.more = more
+    }
+}
+
 public struct ProjectPlanMilestone: Codable, Hashable, Sendable {
     public let index: Int
     public let title: String

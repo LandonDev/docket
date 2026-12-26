@@ -2276,6 +2276,72 @@ public enum Methods {
         }
     }
 
+    public enum SessionClearNeed: ContractMethod {
+        public static let name = "session.clearNeed"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public struct Item: Codable, Hashable, Sendable {
+                public let sessionId: String
+                public let own: SessionStatus?
+                public let sends: [String]?
+
+                public init(sessionId: String, own: SessionStatus? = nil, sends: [String]? = nil) {
+                    self.sessionId = sessionId
+                    self.own = own
+                    self.sends = sends
+                }
+            }
+
+            public let items: [Item]
+            public let undo: Bool?
+
+            public init(items: [Item], undo: Bool? = nil) {
+                self.items = items
+                self.undo = undo
+            }
+        }
+
+        public typealias Output = NoOutput
+    }
+
+    public enum RunPlanGet: ContractMethod {
+        public static let name = "runPlan.get"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let masterId: String
+            public let since: Int?
+
+            public init(masterId: String, since: Int? = nil) {
+                self.masterId = masterId
+                self.since = since
+            }
+        }
+
+        public typealias Output = RunPlanAnswer
+    }
+
+    public enum SisterGet: ContractMethod {
+        public static let name = "sister.get"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let masterId: String
+            public let before: Int?
+            public let limit: Int?
+            public let deltas: Bool?
+            public let warm: Bool?
+
+            public init(masterId: String, before: Int? = nil, limit: Int? = nil, deltas: Bool? = nil, warm: Bool? = nil) {
+                self.masterId = masterId
+                self.before = before
+                self.limit = limit
+                self.deltas = deltas
+                self.warm = warm
+            }
+        }
+
+        public typealias Output = SisterAnswers
+    }
+
     public enum BatchTimeline: ContractMethod {
         public static let name = "batch.timeline"
 

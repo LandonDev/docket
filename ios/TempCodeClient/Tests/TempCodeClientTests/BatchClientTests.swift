@@ -340,7 +340,7 @@ private final class BatchRig {
         #expect(await rig.wait { rig.client.batchState("m")?.rules.summary == "whole" })
     }
 
-    @Test("Dismiss sends batch.clearNeed and keeps the host's answer; a read key is refused before the wire") func clearsANeed() async throws {
+    @Test("Clear on a raised item sends batch.clearNeed and keeps the host's answer; a read key is refused before the wire") func clearsANeed() async throws {
         let rig = try BatchRig()
         let fake = await rig.open()
         let clear = Task { try await rig.client.clearNeed("m", id: "n1") }
@@ -351,6 +351,50 @@ private final class BatchRig {
         #expect(rig.client.batchState("m")?.rules.summary == "cleared")
         let read = try BatchRig(caps: [.read])
         await #expect(throws: ActionError.blocked(.readOnly)) { try await read.client.clearNeed("m", id: "n1") }
+    }
+
+    @Test("Clear on threads names each at the status he saw, and the way back says undo; a key that cannot approve is refused before the wire") func clearsThreads() async throws {
+        let rig = try BatchRig(caps: [.read, .operate, .approve])
+        let fake = await rig.open(caps: ["read", "operate", "approve"])
+        let needs = [NeedPress(sessionId: "a", own: .waiting), NeedPress(sessionId: "b", own: .error)]
+        let clear = Task { try await rig.client.clearNeeds(needs) }
+        let sent = try #require(await rig.request(fake, "session.clearNeed"))
+        #expect(sent.params == .object(["items": .array([
+            .object(["sessionId": .string("a"), "own": .string("waiting")]),
+            .object(["sessionId": .string("b"), "own": .string("error")])
+        ])]))
+        fake.answer(id: sent.id, result: "null")
+        try await clear.value
+        let read = try BatchRig()
+        await #expect(throws: ActionError.self) { try await read.client.clearNeeds(needs, undo: true) }
+        // Nothing to clear asks nothing.
+        try await read.client.clearNeeds([])
+    }
+
+    @Test("a master's plan is read again when the host says it moved, once however many pushes land, and never for one not read yet") func planMoves() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        let plan = { (seq: Int) in RunPlanAnswer(plan: .init(seq: seq, rounds: [], threads: []), view: nil, shown: "s\(seq)") }
+        let moved = { (seq: Int) in json(ServerPush.runPlan(RunPlanPush(masterId: "m", rev: seq, seq: seq, state: .running, toApprove: 0))) }
+        fake.deliver(moved(1))
+        let first = Task { await rig.client.loadPlan("m") }
+        fake.answer(id: try #require(await rig.request(fake, "runPlan.get")).id, result: json(plan(1)))
+        await first.value
+        #expect(rig.client.pages(of: "m").plan?.plan?.seq == 1)
+        #expect(fake.sentRequests.filter { $0.method == "runPlan.get" }.count == 1)
+        // The plan he holds, said again: nothing is asked.
+        fake.deliver(moved(1))
+        fake.deliver(moved(2))
+        #expect(await rig.wait { fake.sentRequests.filter { $0.method == "runPlan.get" }.count == 2 })
+        fake.answer(id: fake.sentRequests.last { $0.method == "runPlan.get" }!.id, result: json(plan(2)))
+        #expect(await rig.wait { rig.client.pages(of: "m").plan?.plan?.seq == 2 })
+        // A refusal keeps the plan as last read.
+        let last = Task { await rig.client.loadPlan("m") }
+        #expect(await rig.wait { fake.sentRequests.filter { $0.method == "runPlan.get" }.count == 3 })
+        fake.refuse(id: fake.sentRequests.last { $0.method == "runPlan.get" }!.id, error: "no")
+        await last.value
+        #expect(rig.client.pages(of: "m").plan?.plan?.seq == 2)
+        #expect(!rig.client.pages(of: "m").failed)
     }
 
     @Test("a timeline page is asked with its cursor") func timelinePage() async throws {

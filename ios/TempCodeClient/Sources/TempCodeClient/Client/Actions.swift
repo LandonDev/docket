@@ -699,10 +699,19 @@ extension EnvironmentClient {
         try await acting(.operate) { try await self.request(Methods.BatchStopStep.self, .init(masterId: masterId, stepId: stepId)).stopped }
     }
 
-    /// Clear a needs-you item himself (`batch.clearNeed`, the board's Dismiss); the answer lands as the batch's state.
+    /// Clear a needs-you item himself (`batch.clearNeed`, the board's Clear); the answer lands as the batch's state.
     public func clearNeed(_ masterId: String, id: String) async throws {
         let state = try await acting(.operate) { try await self.request(Methods.BatchClearNeed.self, .init(masterId: masterId, id: id)) }
         publishBatch(state)
+    }
+
+    /// Put threads' own Needs you away, or bring them back (`session.clearNeed`): it hides each need at the status he
+    /// saw and answers nothing. The host keeps the record on the thread, so it holds on every computer of his.
+    public func clearNeeds(_ needs: [NeedPress], undo: Bool = false) async throws {
+        guard !needs.isEmpty else { return }
+        try await act(.approve) {
+            try await self.request(Methods.SessionClearNeed.self, .init(items: needs.map { .init(sessionId: $0.sessionId, own: $0.own) }, undo: undo ? true : nil))
+        }
     }
 
     /// Bring existing root threads into the batch; refusals come back with their reasons.

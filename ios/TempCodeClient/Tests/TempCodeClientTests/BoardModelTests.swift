@@ -787,16 +787,16 @@ private let evening = 1_796_614_260_000
         BoardDigest(looks: BoardDigest.Looks(count: count, round: 1, showing: showing, picked: picked, thumbs: [.init(id: "a", title: "Two modes", thumb: "/t/a.thumb.png")]))
     }
 
-    @Test("a prototype showing looks sits under Needs you and says how many, toned as a question is") func showing() {
+    @Test("a prototype showing looks sits under Needs you and says what is asked, toned as a question is") func showing() {
         let row = one(thread("p", status: .idle, type: .prototype), digest: digest(showing: true))
         #expect(row.group == .needs)
         let line = MasterBoard.line(row, time: clock)
-        #expect(line == MasterBoard.BoardLine(state: .waiting, word: nil, detail: "Showing you 4 looks", toned: true))
+        #expect(line == MasterBoard.BoardLine(state: .waiting, word: nil, detail: "Pick a look, 3 more in the thread", toned: true))
         #expect(MasterBoard.clock(row, now: evening) == "")
         // Watching the preview it left running, still showing.
         let watching = one(thread("p", status: .watching, type: .prototype), digest: digest(showing: true, count: 1))
         #expect(watching.group == .needs)
-        #expect(MasterBoard.line(watching, time: clock).detail == "Showing you 1 look")
+        #expect(MasterBoard.line(watching, time: clock).detail == "Pick a look")
         #expect(MasterBoard.group(status: .idle, wait: nil, blocked: false, showing: true) == .needs)
     }
 

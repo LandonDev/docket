@@ -364,6 +364,9 @@ public final class EnvironmentClient {
     public internal(set) var batches: [String: BatchState] = [:]
     /// Each master's board as last heard (`batch.board`, then the `board` and `board-status` pushes), by the master's id.
     public internal(set) var boards: [String: BoardHeld] = [:]
+    /// What a master's board leads to beyond its threads, one a master (Client/MasterPages.swift). Each is observed on
+    /// its own; the dictionary is no part of what a view observes.
+    @ObservationIgnored var masterPages: [String: MasterPages] = [:]
     /// This host's masters as last heard (`batch.masters`, Client/Masters.swift), kept for the app's run.
     public internal(set) var masters = MastersHeard()
     /// His orders to this host's masters, one receipt per order, read by the board and the Masters page alike
@@ -1589,6 +1592,10 @@ public final class EnvironmentClient {
             changeBoard(value.masterId) { $0.eta = value.eta } // when the batch is done, what has not started
         case .boardSeen(let value):
             takeSeen(value.masterId, value.seen) // what he has seen of the account, from any of his screens
+        case .runPlan(let value):
+            planMoved(value.masterId) { $0.plan?.seq != value.seq } // a master's run plan (Client/MasterPages.swift)
+        case .runPlanLive(let value):
+            planMoved(value.masterId) { $0.shown != value.shown }
         case .masterEta, .masterLine:
             break // the Masters page asks again (Client/Masters.swift `mastersHeard`)
         case .work, .workOutbox, .workOutboxResult, .workOutboxRequest, .workLifeos, .away, .workRules, .workGuests, .workCanvas, .workCanvasFetch, .workRoutines, .workFiles, .workDigest, .workDocs, .workSheets:

@@ -19,7 +19,7 @@ public enum ShellPaths {
             return lifePlaces.contains(place) ? .detail : .sidebar
         case .workspace, .archivedThreads, .archivedProjects, .outbox, .digest, .computers, .folder, .servers:
             return .sidebar
-        case .project, .thread, .prototypes, .look, .settings, .masters, .hosts, .server, .serverTerminal, .serverFolder, .serverFile, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeTask, .lifeProject, .prep, .clash, .filesFile, .msformAnswers:
+        case .project, .thread, .prototypes, .look, .settings, .masters, .masterPage, .hosts, .server, .serverTerminal, .serverFolder, .serverFile, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeTask, .lifeProject, .prep, .clash, .filesFile, .msformAnswers:
             return .detail
         }
     }
@@ -33,7 +33,7 @@ public enum ShellPaths {
             return .work
         case .thread, .project, .workspace:
             return isWork(route) ? .work : .home
-        case .archivedThreads, .archivedProjects, .prototypes, .look, .settings, .masters, .hosts, .servers, .server, .serverTerminal, .serverFolder, .serverFile:
+        case .archivedThreads, .archivedProjects, .prototypes, .look, .settings, .masters, .masterPage, .hosts, .servers, .server, .serverTerminal, .serverFolder, .serverFile:
             return .home
         }
     }
