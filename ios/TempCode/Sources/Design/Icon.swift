@@ -38,6 +38,7 @@ nonisolated enum Icon: String, CaseIterable, Sendable {
     case bucket = "bucket"
     case calendar = "calendar"
     case calendarBadgeExclamationmark = "calendar.badge.exclamationmark"
+    case camera = "camera"
     case chartBarDocHorizontal = "chart.bar.doc.horizontal"
     case checklist = "checklist"
     case checklistChecked = "checklist.checked"

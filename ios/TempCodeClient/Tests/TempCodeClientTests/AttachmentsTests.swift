@@ -22,9 +22,9 @@ import TempCodeContract
         #expect(AttachmentUpload.sha256Hex(Data("abc".utf8)) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
     }
 
-    @Test func `begin declares the name, size, mime and digest; the chunk size is the host's, capped at one frame`() {
+    @Test func `begin declares the name, size, mime and digest; the chunk size is the host's, capped at one frame`() async {
         let data = Data("hello".utf8)
-        let params = AttachmentUpload.beginParams(sessionId: "s1", name: "photo-1.jpeg", mime: "image/jpeg", data: data)
+        let params = await AttachmentUpload.beginParams(sessionId: "s1", name: "photo-1.jpeg", mime: "image/jpeg", data: data)
         #expect(params.sessionId == "s1")
         #expect(params.name == "photo-1.jpeg")
         #expect(params.size == 5)
@@ -115,15 +115,11 @@ import TempCodeContract
 @Suite struct AudioAttachmentTests {
     @Test func `a sound from Files is declared with an audio mime, so the host stamps it audio`() {
         // The host's own table (attachments.ts MIME) for the four it names, and webm as a sound.
-        #expect(AttachmentUpload.audioExtensions == ["wav", "mp3", "m4a", "webm", "ogg"])
         #expect(AttachmentUpload.audioMime("memo.wav") == "audio/wav")
         #expect(AttachmentUpload.audioMime("memo.mp3") == "audio/mpeg")
         #expect(AttachmentUpload.audioMime("Voice Memo.M4A") == "audio/mp4")
         #expect(AttachmentUpload.audioMime("call.webm") == "audio/webm")
         #expect(AttachmentUpload.audioMime("a.b.ogg") == "audio/ogg")
-        for ext in AttachmentUpload.audioExtensions {
-            #expect(AttachmentUpload.audioMime("x.\(ext)")?.hasPrefix("audio/") == true)
-        }
     }
 
     @Test func `any other file has no sound's mime`() {
@@ -137,5 +133,6 @@ import TempCodeContract
         #expect(AttachmentWords.failedLine(count: 2) == "2 photos didn't upload")
         #expect(AttachmentWords.failedLine(count: 1, photos: false) == "A file didn't upload")
         #expect(AttachmentWords.failedLine(count: 3, photos: false) == "3 files didn't upload")
+        #expect(AttachmentWords.failedLine(count: 1, photos: false, why: "GamingPC is offline.") == "A file didn't upload: GamingPC is offline")
     }
 }

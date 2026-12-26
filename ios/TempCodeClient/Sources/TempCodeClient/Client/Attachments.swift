@@ -6,9 +6,9 @@ import TempCodeContract
 /// digest `attachment.begin` declares, and the begin params. Tested without
 /// a host; `EnvironmentClient.upload` is built on it.
 public enum AttachmentUpload {
-    /// Raw bytes per `attachment.chunk` frame at most, the host's own ceiling
-    /// (contract-attachments.ts `ATTACHMENT_CHUNK_BYTES`).
-    public static let maxChunkBytes = 2 * 1024 * 1024
+    /// Raw bytes per `attachment.chunk` frame at most: a quarter of the host's own ceiling (contract-attachments.ts
+    /// `ATTACHMENT_CHUNK_BYTES`), so the bar moves on a slow link and a reply on the same socket comes in between.
+    public static let maxChunkBytes = 512 * 1024
 
     /// One chunk: its index on the wire and the bytes it carries.
     public struct Range: Hashable, Sendable {
@@ -44,10 +44,8 @@ public enum AttachmentUpload {
         min(max(1, answered), maxChunkBytes)
     }
 
-    /// The sounds the composer takes from Files, in the picker's order, and the mime each is declared with: the
-    /// host stamps a file whose mime is `audio/` as kind `audio` (`withAudioKind`), and a model that takes no audio
-    /// gets it as a file. The phone never asks which models take it.
-    public static let audioExtensions = ["wav", "mp3", "m4a", "webm", "ogg"]
+    /// The mime each sound a model may take is declared with: the host stamps a file whose mime is `audio/` as kind
+    /// `audio` (`withAudioKind`), and a model that takes no audio gets it as a file. The phone never asks which take it.
     static let audioMimes = ["wav": "audio/wav", "mp3": "audio/mpeg", "m4a": "audio/mp4", "webm": "audio/webm", "ogg": "audio/ogg"]
 
     /// The mime a sound named `name` is declared with; nil for any other file.
@@ -55,7 +53,8 @@ public enum AttachmentUpload {
         audioMimes[(name as NSString).pathExtension.lowercased()]
     }
 
-    public static func beginParams(sessionId: String, name: String, mime: String?, data: Data) -> Methods.AttachmentBegin.Params {
+    /// Off the caller's actor: the digest of a long recording takes the better part of a second.
+    @concurrent public static func beginParams(sessionId: String, name: String, mime: String?, data: Data) async -> Methods.AttachmentBegin.Params {
         .init(sessionId: sessionId, name: name, size: data.count, mime: mime, sha256: sha256Hex(data))
     }
 }
@@ -72,7 +71,7 @@ extension EnvironmentClient {
         if let block = operateBlock { throw ActionError.blocked(block) }
         let begun: AttachmentBeginAnswer
         do {
-            begun = try await request(Methods.AttachmentBegin.self, AttachmentUpload.beginParams(sessionId: sessionId, name: name, mime: mime, data: data))
+            begun = try await request(Methods.AttachmentBegin.self, await AttachmentUpload.beginParams(sessionId: sessionId, name: name, mime: mime, data: data))
         } catch {
             throw ActionError.wrap(error)
         }
@@ -99,8 +98,10 @@ extension EnvironmentClient {
 /// The attachment strip's words.
 public enum AttachmentWords {
     /// Under the strip while any upload failed; a tap on its chip tries again. `photos`: every failed one is a photo.
-    public static func failedLine(count: Int, photos: Bool = true) -> String {
+    /// `why`: what stopped it, said where one failed.
+    public static func failedLine(count: Int, photos: Bool = true, why: String? = nil) -> String {
         let noun = photos ? "photo" : "file"
-        return count == 1 ? "A \(noun) didn't upload" : "\(count) \(noun)s didn't upload"
+        guard count == 1 else { return "\(count) \(noun)s didn't upload" }
+        return "A \(noun) didn't upload" + (why.map { ": \($0.hasSuffix(".") ? String($0.dropLast()) : $0)" } ?? "")
     }
 }

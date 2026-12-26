@@ -305,6 +305,7 @@ struct ThreadScreen: View {
             starting = true
         }
         .environment(\.markdownScope, MarkdownScope(environmentId: client.environment.id, sessionId: sessionId))
+        .opensLinks(client: client, sessionId: sessionId)
         // A prototype's looks: read as its screen shows, so the frame opens on Looks once it has one.
         .task(id: kind == .prototype && client.status.transport == .open) {
             guard kind == .prototype, client.status.transport == .open else { return }
@@ -336,6 +337,7 @@ struct ThreadScreen: View {
         .navigationDestination(for: ReportRoute.self) { route in
             ReportScreen(route: route)
                 .environment(\.markdownScope, MarkdownScope(environmentId: client.environment.id, sessionId: route.sessionId))
+                .opensLinks(client: client, sessionId: route.sessionId)
                 .sidebarButtonPage()
         }
         .navigationDestination(for: ThreadScreenRoute.self) { route in

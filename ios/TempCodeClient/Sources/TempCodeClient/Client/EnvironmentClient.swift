@@ -1425,11 +1425,11 @@ public final class EnvironmentClient {
         cacheWrites.write { try? await $0.storeIcon(env, workspaceId: workspaceId, icon) }
     }
 
-    /// A `GET` the host answers for `tempcode-asset://<host>/<path>` content
-    /// (logos, media, agent pages), with the key as the bearer.
-    public func assetRequest(host: String, path: String) -> URLRequest? {
-        // A relayed host's media is out of scope for this slice; the request carries the carrier's key.
-        guard let key = try? keys.key(for: environment.keyOwner) else { return nil }
+    /// A `GET` the paired computer answers for its own `tempcode-asset://<host>/<path>` content (an agent's page), with
+    /// the key as the bearer. Nil for a computer behind the box: the address is the box's, which has nothing of that
+    /// computer's. `Client/HostFiles.swift` reads those on the computer's lane.
+    func assetRequest(host: String, path: String) -> URLRequest? {
+        guard !environment.isRelayed, let key = try? keys.key(for: environment.keyOwner) else { return nil }
         var request = URLRequest(url: environment.origin.appending(path: "/asset/\(host)/\(path)"))
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         return request

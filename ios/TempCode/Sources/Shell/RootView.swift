@@ -511,12 +511,22 @@ struct RootView: View {
         return client.workspaces.first { $0.kind == .work && $0.name.localizedCaseInsensitiveContains(want) }
     }
 
+    /// DEBUG only: the computer a proof route opens on: the one `TC_TEST_COMPUTER` names once it is listed, else the first.
+    private func proofComputer() async -> EnvironmentClient? {
+        guard let want = TestHooks.computer else { return model.registry.ordered.first }
+        for _ in 0..<300 {
+            if let client = model.registry.ordered.first(where: { $0.environment.name == want }), !client.currentSessions.isEmpty { return client }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return nil
+    }
+
     /// DEBUG only: the proof script launches with `TC_TEST_ROUTE` and reads
     /// the screen off the simulator, so the app walks there itself once the
     /// first host has listed its threads (or painted them from the cache).
     private func followLaunchRoute() async {
         guard let route = model.launchRoute, !routed, model.ready else { return }
-        guard let client = model.registry.ordered.first else { return }
+        guard let client = await proofComputer() else { return }
         // Work's routes, and the sheets the Work list owns, wait for the host's Work switch: a fresh device has none cached.
         let workRoutes: Set<String> = ["work", "work-day", "today", "computers", "digest", "outbox", "outbox-item", "house-rules", "work-view", "work-workspace", "place", "reader", "work-chats", "work-settings", "outbox-request", "request-notice"]
         let workSheets: Set<String> = ["new-work", "voice-note", "receipt"]

@@ -648,8 +648,16 @@ harness on the transcript). A paused master's strip says ", and 2 batch
 threads with it". A host that resumed threads after a restart shows "7
 threads resumed after restart" once per boot as one quiet line at the top
 of Home for fifteen seconds. Resources… in a thread's menu opens the
-Resources sheet (ios/TempCode/Sources/Thread/ResourcesSheet.swift): one
-group per host the rows live on, each row the label, its path or UDID in
+Resources sheet (ios/TempCode/Sources/Thread/ResourcesSheet.swift). First
+what the thread, or the master and its batch, made for him, on every
+computer they ran on: one group, newest first, each row the thing's small
+picture (44 pt; its kind's glyph where its computer drew none), its name,
+its kind and its maker when that is another thread, and the time. A press
+turns the time into a spinner, then opens it over the app; a refusal takes
+the kind's line in the destructive ink. A computer that gave nothing is one
+quiet line over Try Again ("Studio Mac is asleep", "GamingPC needs the newest
+Docket to show this"), and the list fills when it is back. Under them the
+things to clean up: one group per host the rows live on, each row the label, its path or UDID in
 mono, the state word, and Remove (a spinner while the removal is out,
 "Waiting for box", the row's host by name, only while that host is away,
 and then no state word beside it, neither "removing…" nor the host's
@@ -1145,7 +1153,9 @@ keyboard are the text view's own presses, by the same rule as before
 longer hold the Send button, and the row under the box opens on the thread's
 own model with no spinner first.
 
-On a master the `+` is a menu: Add photos, then Also send to, a submenu of
+The `+` is a menu: Add photos, Take photo (where there is a camera), Add
+files. Each stands as a chip over the field with its progress until it is on the
+thread's computer. A master's menu goes on with Also send to, a submenu of
 the other masters by name, each a tick that keeps the menu open, the
 computer under the name where it is not this thread's ("No other masters"
 when none). The picks are one line inside the box over the field, on the
@@ -1873,14 +1883,27 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   useHtmlRenderTheme.ts), in the fragment the page's bootstrap reads
   before first paint and in a message when the appearance changes, never a
   reload. The
-  bytes come from the host's `/asset/page/<sid>/<pid>.html` with the key,
-  one copy per launch for the row and the screen (`HtmlPages`). Tap (the
+  bytes come from the computer the thread runs on, over its own lane, one
+  copy per launch for the row and the screen (`HtmlPages`). Tap (the
   pressed dim, no scale) pushes it full screen: the page scrolls under the
   title on the transcript's 16 pt text edges, links open in Safari, Share
   hands out `<title>.html`; a spinner while it loads, the `EmptyState`
-  "Couldn't load the page" with Try Again (a small secondary button) when
+  "Can’t Open This Page" over the reason, with Try Again (a small secondary button) when
   it fails; the row's failure is one quiet line
-  naming the page.
+  naming the page and why ("Studio Mac is asleep"). Both fill by themselves
+  when the computer is back.
+- **A file a reply names** (`HostFiles/`): one tap on a link, a path or inline
+  code that names a file opens it over the app, whichever computer it is on. A
+  picture, a PDF, an Office file and sound stand in the system's viewer; a clip
+  plays as it is read; text in mono with its named line in view and tinted; a
+  `.md` as its document; HTML as its live page; a folder as its rows, each
+  opening in the same place. The bar holds the name, Close at the left and one
+  Share at the right, whose sheet has the system's Copy and Save. A web address
+  opens in Safari over the app, a thread as that thread. While it loads: a
+  spinner, or a linear bar once the size is known. When it cannot: "Can’t Open
+  map.png" over the reason in plain words, with Try Again; a computer that is
+  away fills it by itself on its return. Inline code wears the link's colour
+  only when it can hardly be anything but a file.
 - **Approval** and **question** cards: the desktop's question card, `card`
   with an `Edge.border` hairline at the 12 pt corner, 12 in, no wash; only
   the card's own mark (the shield, the question) turns amber while he is
@@ -1984,9 +2007,9 @@ rows above (rows compare by value and keep their identity by the row
 model's ids); the list stays pinned to the bottom while the user is at the
 bottom and shows a "Jump to latest" pill (one, a glass capsule that answers the
 touch, 36 pt with a 44 pt hit area, `fast` opacity and 4 pt of travel) once they scroll up. Turn completion turns the working
-line into the closing line and adds nothing. Nothing animates on first paint from cache. Images reach
-the phone through `fs.media` and the `/asset` GET; the host an image lives
-on is `MediaImage.hostOf(_:)` (the media-host thread's seam). A picture
+line into the closing line and adds nothing. Nothing animates on first paint from cache. A picture
+is read from the thread's own computer over its lane (docs/agents/ios-client.md
+"Files anywhere"). It
 decodes off the main actor at 1,200 pixels on its long side at most, two rows
 of one picture share one load, and one that failed tries again when the link
 comes back.
@@ -4378,8 +4401,11 @@ Files (the files pillar's F9, docs/agents/work-files.md "The phone"):
   filter narrows it to one (All Jobs, then each job). A band holds Recent
   and Starred, the job's places, the folders of his other computers the
   job's host reaches for the phone (`desktopcomputer`, the computer's name
-  as the stamp; one that did not answer is its name in muted with
-  "Not reachable", a press asks again), From Mail, then Trash, each only
+  as the stamp; all are asked at once, so one asleep holds none back; one that
+  did not answer is its name in muted with why: Asleep, Offline, Needs the
+  newest Docket, else Not reachable; it is asked again when it comes back, or on a
+  press), Resources (the job's made things, from each of its computers, as the
+  Resources sheet shows them), From Mail, then Trash, each only
   when the host lists it (a remote key is told only what it could name). A
   place two computers hold is one row. A row is the house row with no rule
   under it: the glyph in the 28 pt mark slot, the name, one fact as the stamp
@@ -5894,8 +5920,8 @@ keyboard action. Every animated change has a static cue as well.
   time while the reader is within 25 rows of its top, or near it by
   distance and speed (`TranscriptWindow.reaches`).
   The row count, not turns, bounds every window.
-- **Images** go through `/asset` with the system URL cache and a memory
-  cost cap; thumbnails are decoded at display size.
+- **Images** are read over the thread's own lane, in parts, and kept under a
+  memory cost cap; thumbnails are decoded at display size.
 - **Nothing on the main actor waits on the network.** Every RPC is an async
   call off a detached task; the UI reads the observable models only.
 - **Background.** Leaving: the socket closes after a 10 s grace (iOS usually

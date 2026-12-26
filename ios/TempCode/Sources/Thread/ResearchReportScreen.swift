@@ -13,6 +13,7 @@ struct ResearchReportScreen: View {
     let running: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.markdownScope) private var scope
+    @Environment(\.openURL) private var openURL
     @State private var page: WebPage?
 
     var body: some View {
@@ -49,7 +50,8 @@ struct ResearchReportScreen: View {
                     page = WebPage(url: url)
                     return .handled
                 }
-                return .systemAction
+                openURL(url)
+                return .handled
             })
             .safariCover($page)
         }

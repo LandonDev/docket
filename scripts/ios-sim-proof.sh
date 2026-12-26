@@ -192,6 +192,9 @@
 #           for 60 s and brought back, then killed and cold-launched plainly
 #           so it restores that thread from its saved stack. Each step's
 #           transcript-report.json (atBottom) lands in return-*.json.
+#   files-anywhere  Every link of the seeded thread tapped on this run's server and on a computer behind it, a file that
+#           waits for a sleeping computer, and Resources (UITests/FilesAnywhereTests.swift; files-anywhere/files.log).
+#           TC_TEST_CLIP names an .mp4 for its clip.
 #   keys    The iPad's keys with a hardware keyboard (UITests/KeysTests.swift through xcodebuild test): the shell's,
 #           ⌘[ over a pushed diff, ⇧⌘R and Escape, ↑ ↓ Return in the lists, Return and ⌘, under the flags they
 #           prove (TC_TEST_DESK_FLAGS), and on a phone nothing; keys/keys.log and a shot a key. TC_KEYS_PART picks.
@@ -401,11 +404,14 @@ else
   # Release first: the proof machinery is DEBUG only, so a probe call outside
   # #if DEBUG compiles here and breaks the build that ships. Signed as the Debug
   # build is (project.yml's ad hoc settings); its products sit beside Debug's.
-  echo "ios-sim-proof: compiling Release for $SIM ($TC_SIM_UDID)"
-  xcodebuild build -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -configuration Release \
-    -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
-    -derivedDataPath "$DERIVED" -quiet 2>&1 | scrub
-  [ -d "$DERIVED/Build/Products/Release-iphonesimulator/TempCode.app" ] || { echo "ios-sim-proof: the Release build failed" >&2; exit 1; }
+  # TC_PROOF_RELEASE=0 leaves it out, for a set shot again over a build that already compiled in Release.
+  if [ "${TC_PROOF_RELEASE:-1}" != 0 ]; then
+    echo "ios-sim-proof: compiling Release for $SIM ($TC_SIM_UDID)"
+    xcodebuild build -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -configuration Release \
+      -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
+      -derivedDataPath "$DERIVED" -quiet 2>&1 | scrub
+    [ -d "$DERIVED/Build/Products/Release-iphonesimulator/TempCode.app" ] || { echo "ios-sim-proof: the Release build failed" >&2; exit 1; }
+  fi
   if [ "$SET" = perf ] || [ "$SET" = work-perf ]; then
     # The Measure build: what Release compiles, optimized as Release is, with the
     # launch hooks (DEBUG) in. Its own derived data, so the Release check stays what ships.
@@ -610,6 +616,8 @@ launch_app() {
   SIMCTL_CHILD_TC_TEST_PLACE_TOP="${TC_PLACE_TOP:-}" \
   SIMCTL_CHILD_TC_TEST_CHIP="${TC_CHIP:-}" \
   SIMCTL_CHILD_TC_TEST_JOB="${TC_JOB:-}" \
+  SIMCTL_CHILD_TC_TEST_COMPUTER="${TC_COMPUTER:-}" \
+  SIMCTL_CHILD_TC_TEST_LINK="${TC_LINK:-}" \
   SIMCTL_CHILD_TC_TEST_CONTROL_URL="$control" \
     xcrun simctl launch --terminate-running-process "$TC_SIM_UDID" "$BUNDLE" >/dev/null
 }
@@ -644,8 +652,8 @@ pair() {
   return 3
 }
 # The Duo set types into the composer (the keyboard shots, the fold run's draft): it pairs with the key that may act.
-# The perf set's typing runs do too.
-if { [ "$SET" = duo ] || [ "$SET" = perf ]; } && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
+# The perf set's typing runs do too, and the files-anywhere set opens Resources, which asks for one.
+if { [ "$SET" = duo ] || [ "$SET" = perf ] || [ "$SET" = files-anywhere ]; } && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 # The work set presses Send, Edit and Away and reads Settings → Work: it pairs with the admin key. Its fold cycle
 # (TC_WORK_ONLY=fold) presses nothing and pairs as the duo set does, with the key that may act.
 if [ "$SET" = work ] && [ "${TC_WORK_ONLY:-}" = fold ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE
@@ -2131,25 +2139,66 @@ work_m46() {
 # keyboard and no window. Each part is one launch against this run's server; each key is a line in keys/keys.log and
 # a shot beside it. TC_KEYS_PART=shell,back,panel,lists,return,phone picks parts (all when unset). xcodebuild test can
 # stay up after its suite has ended (Xcode 27.1): 20 s after the suite's last line it is stopped by its own pid.
-keys_set() {
-  local dir="$OUT/keys" xb waited=0
-  mkdir -p "$dir"
-  TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
-  TEST_RUNNER_TC_KEYS_OUT="$dir" TEST_RUNNER_TC_KEYS_PART="${TC_KEYS_PART:-}" TEST_RUNNER_TC_KEYS_KEYLOG="$dir/keylog.txt" \
-    xcodebuild test -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
-      -derivedDataPath "$DERIVED" -only-testing:TempCodeUITests/KeysTests -resultBundlePath "$dir/result.xcresult" \
-      > "$dir/xcodebuild.log" 2>&1 &
+ui_tests() {
+  local dir=$1 suite=$2 xb waited=0
+  xcodebuild test -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
+    -derivedDataPath "$DERIVED" -only-testing:"TempCodeUITests/$suite" -resultBundlePath "$dir/result.xcresult" \
+    > "$dir/xcodebuild.log" 2>&1 &
   xb=$!
   while kill -0 "$xb" 2>/dev/null; do
-    if /usr/bin/grep -qE "Test Suite '(KeysTests|Selected tests)' (passed|failed)" "$dir/xcodebuild.log"; then
+    if /usr/bin/grep -qE "Test Suite '($suite|Selected tests)' (passed|failed)" "$dir/xcodebuild.log"; then
       sleep 20; kill "$xb" 2>/dev/null; break
     fi
     sleep 5; waited=$((waited + 5))
-    [ "$waited" -gt 2700 ] && { kill "$xb" 2>/dev/null; echo "ios-sim-proof: keys stopped at 2700 s" >&2; break; }
+    [ "$waited" -gt 2700 ] && { kill "$xb" 2>/dev/null; echo "ios-sim-proof: $suite stopped at 2700 s" >&2; break; }
   done
   wait "$xb" 2>/dev/null || true
   /usr/bin/grep -E "Executed [0-9]+ test|error:" "$dir/xcodebuild.log" | tail -3
+}
+keys_set() {
+  local dir="$OUT/keys"
+  mkdir -p "$dir"
+  TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
+  TEST_RUNNER_TC_KEYS_OUT="$dir" TEST_RUNNER_TC_KEYS_PART="${TC_KEYS_PART:-}" TEST_RUNNER_TC_KEYS_KEYLOG="$dir/keylog.txt" \
+    ui_tests "$dir" KeysTests
   [ -s "$dir/keys.log" ] || { echo "ios-sim-proof: the keys set wrote no keys.log" >&2; return 1; }
+}
+
+# The files-anywhere set (TC_PROOF_SET=files-anywhere), all on the computer behind this run's server. On a phone:
+# ios/TempCode/UITests/FilesAnywhereTests.swift taps every link of the seeded thread there and on the server itself, a
+# line each in files-anywhere/files.log; then the looks: dark, and the largest text. Under TC_DUO_POSE: a file of each
+# reader opened folded, unfolded over and folded back in one launch.
+files_anywhere_set() {
+  local dir="$OUT/files-anywhere" far="Studio Mac" guide="Trail guide files" kind failed=0
+  mkdir -p "$dir"
+  if [ -n "$POSE" ]; then
+    for kind in handbook.pdf site/index.html loader.ts:42 README.md map.png; do
+      local name=${kind%%[.:/]*}
+      fold folded
+      TC_COMPUTER=$far TC_LINK=trail-guide/$kind shot "files-$name-1-folded" thread "$guide" "" "" 14 || failed=1
+      fold unfolded live; sleep 3; snap "files-$name-2-open" || failed=1
+      fold folded live; sleep 3; snap "files-$name-3-folded" || failed=1
+    done
+    fold unfolded
+    TC_COMPUTER=$far TC_SHEET=resources shot files-resources thread "Ship the stats pipeline" "" "" 14 || failed=1
+    TC_COMPUTER=$far shot files-thread thread "$guide" "" "" 12 || failed=1
+    return $failed
+  fi
+  TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
+  TEST_RUNNER_TC_TEST_CONTROL_URL="${TC_TEST_CONTROL_URL:-}" TEST_RUNNER_TC_FILES_OUT="$dir" \
+    ui_tests "$dir" FilesAnywhereTests
+  for kind in dark a11y; do
+    if [ "$kind" = dark ]; then appearance dark; else appearance light; xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null; fi
+    TC_COMPUTER=$far shot "files-thread-$kind" thread "$guide" "" "" 12
+    TC_COMPUTER=$far TC_LINK=trail-guide/README.md shot "files-readme-$kind" thread "$guide" "" "" 14
+    TC_COMPUTER=$far TC_LINK=trail-guide/loader.ts:42 shot "files-code-$kind" thread "$guide" "" "" 14
+    TC_COMPUTER=$far TC_LINK=trail-guide shot "files-folder-$kind" thread "$guide" "" "" 14
+    TC_COMPUTER=$far TC_LINK=trail-guide/gone.txt shot "files-gone-$kind" thread "$guide" "" "" 14
+    TC_COMPUTER=$far TC_SHEET=resources shot "files-resources-$kind" thread "$guide" "" "" 14
+  done
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
+  appearance light
+  [ -s "$dir/files.log" ] && ! /usr/bin/grep -qE "WRONG|NO LINK" "$dir/files.log" || { echo "ios-sim-proof: see $dir/files.log" >&2; return 1; }
 }
 
 return_set() {
@@ -3122,6 +3171,7 @@ case "$SET" in
   glass) glass_set ;;
   return) return_set ;;
   keys) keys_set ;;
+  files-anywhere) files_anywhere_set ;;
   work) work_set ;;
   all) shell_set; threads_set; scroll_set; actions_set; computer_set; push_set; host_gone_set ;;
   *) echo "ios-sim-proof: unknown TC_PROOF_SET $SET" >&2; exit 2 ;;

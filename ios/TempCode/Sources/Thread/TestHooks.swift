@@ -135,6 +135,10 @@ enum TestHooks {
     static let chip = env["TC_TEST_CHIP"].flatMap { $0.isEmpty ? nil : $0 }
     /// The proof parts m2 to m5: the Work workspace a `place` or `work-view` route narrows to, by a part of its name.
     static let job = env["TC_TEST_JOB"].flatMap { $0.isEmpty ? nil : $0 }
+    /// The files-anywhere set: the computer the route opens on, by its whole name (`TC_TEST_COMPUTER`), and an address
+    /// followed three seconds after the thread shows, as a tap on it in a reply would (`TC_TEST_LINK`).
+    static let computer = env["TC_TEST_COMPUTER"].flatMap { $0.isEmpty ? nil : $0 }
+    static let link = env["TC_TEST_LINK"].flatMap { $0.isEmpty ? nil : URL(string: $0) }
     // MARK: The iPad's Frame piece (pad axis): read only inside #if DEBUG callers.
     /// `TC_TEST_SIDEBAR=guest`: the list called as a guest over the standing panel once a screen offers one.
     static let sidebarGuest = env["TC_TEST_SIDEBAR"] == "guest"
@@ -186,6 +190,8 @@ enum TestHooks {
     static let hardwareKeyboard = env["TC_TEST_HARDWARE_KEYBOARD"].map { $0 == "1" }
     // MARK: end of the Keys piece's hooks.
     #else
+    static let computer: String? = nil
+    static let link: URL? = nil
     static let segment: ThreadSegment? = nil
     static let open: String? = nil
     static let sidebar: Bool? = nil

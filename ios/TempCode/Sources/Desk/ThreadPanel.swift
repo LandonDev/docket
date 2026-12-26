@@ -74,6 +74,7 @@ struct ThreadPanel: View {
         }
         // An agent's route resolves at the detail stack's root (Shell/ShellSplit.swift), which no resize removes.
         .environment(\.markdownScope, MarkdownScope(environmentId: client.environment.id, sessionId: rootSessionId))
+        .opensLinks(client: client, sessionId: rootSessionId)
         // Everything inside stands on the sidebar's ground: the kit's rows, headers and empty states draw for it.
         .environment(\.columnGround, .sidebar)
         .accessibilityElement(children: .contain)

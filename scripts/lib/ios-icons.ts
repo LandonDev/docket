@@ -218,6 +218,7 @@ export const IOS_ICONS: Record<string, Drawing> = {
   'envelope.badge': 'Mail01Icon',
   'calendar': 'Calendar03Icon',
   'calendar.badge.exclamationmark': 'CalendarRemove01Icon',
+  'camera': 'Camera01Icon',
   'newspaper': 'News01Icon',
   'chart.bar.doc.horizontal': 'CalendarCheckIn01Icon',
   'dollarsign.circle': 'ReceiptIcon',
