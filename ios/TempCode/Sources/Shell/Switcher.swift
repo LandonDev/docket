@@ -83,12 +83,12 @@ private struct SwitcherSheet: View {
             List {
                 if !list.recent.isEmpty {
                     Section {
-                        ForEach(list.recent) { PageRow(row: $0, cue: cues[$0.id]) }
+                        ForEach(list.recent) { ThreadPageRow(row: $0, cue: cues[$0.id]) }
                     } header: { SectionHeader("Recent") }
                 }
                 if !list.needs.isEmpty {
                     Section {
-                        ForEach(list.needs.prefix(cut)) { PageRow(row: $0, cue: cues[$0.id]) }
+                        ForEach(list.needs.prefix(cut)) { ThreadPageRow(row: $0, cue: cues[$0.id]) }
                         if cut < list.needs.count {
                             Button { whole = true } label: { DimRow("\(list.needs.count - cut) more") }
                                 .buttonStyle(.pressable)

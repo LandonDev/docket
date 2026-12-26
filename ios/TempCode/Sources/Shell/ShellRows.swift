@@ -36,7 +36,7 @@ struct RailMark: View {
 /// One thread of a workspace's page. A thread that needs him reads its cue as the second line ("Approve: run bun test")
 /// and its mark is the one loud thing on the row; the row itself is bare. In the split the row the detail shows sits on
 /// the selected step. Drawn again only when what it says changed: a push to another thread runs no row.
-struct PageRow: View {
+struct ThreadPageRow: View {
     @Environment(AppModel.self) private var model
     @Environment(ShellNavigator.self) private var navigator
     @Environment(\.shellPose) private var pose

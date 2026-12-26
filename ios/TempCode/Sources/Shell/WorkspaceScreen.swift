@@ -133,7 +133,7 @@ struct WorkspaceScreen: View {
     }
 
     private func rows(_ rows: [WorkspacePage.Row]) -> some View {
-        ForEach(rows) { row in PageRow(row: row, cue: cues[row.id]) }
+        ForEach(rows) { row in ThreadPageRow(row: row, cue: cues[row.id]) }
     }
 
     /// The rows as the list's keys walk them, in the drawn order.

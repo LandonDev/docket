@@ -7,7 +7,7 @@ public enum WorkspaceLooks {
     /// The workspace of what a tab shows; nil for a place in none (Settings, a list over every computer).
     public nonisolated static func key(of route: Route?, hosts: [HomeHostInput]) -> String? {
         switch route {
-        case .workspace(let key): key
+        case .workspace(let key), .archived(let key): of(row: key, hosts)
         case .place(_, let job): job
         case .project(let key, let thread, _):
             if let shown = thread.flatMap(ShellPaths.split) { of(session: shown.sessionId, on: shown.environmentId, hosts) ?? of(shell: key, hosts) } else { of(shell: key, hosts) }
@@ -40,6 +40,12 @@ public enum WorkspaceLooks {
         guard let host = hosts.first(where: { $0.environmentId == environmentId }), let root = ThreadStrip.root(of: id, in: host.sessions),
               let workspaceId = ThreadGroups.workspaceId(of: root, projects: host.projects, workspaces: host.workspaces) else { return nil }
         return of(workspace: workspaceId, on: environmentId, hosts)
+    }
+
+    /// A row of the one list: its job's, or its repo's.
+    private nonisolated static func of(row key: String, _ hosts: [HomeHostInput]) -> String? {
+        let identity = WorkspaceIdentity(hosts: hosts)
+        return identity.resolve(key, hosts: hosts).flatMap(identity.tab).map { ProjectPairs.key($0.group.lead.environmentId, $0.group.lead.workspace) }
     }
 
     private nonisolated static func of(shell key: String, _ hosts: [HomeHostInput]) -> String? {

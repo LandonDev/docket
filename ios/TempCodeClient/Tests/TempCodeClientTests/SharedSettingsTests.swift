@@ -64,7 +64,7 @@ import TempCodeContract
         let hosts = hosts
         for route: Route in [
             .thread(environmentId: "h1", sessionId: "build", seq: nil), .thread(environmentId: "h1", sessionId: "helper", seq: 4),
-            .project(key: "h1:p1", thread: nil), .project(key: "h1:p1", thread: "h1:build"), .workspace(key: "link:L"),
+            .project(key: "h1:p1", thread: nil), .project(key: "h1:p1", thread: "h1:build"), .workspace(key: "link:L"), .workspace(key: "code:L"), .archived(key: "code:L"),
             .archivedThreads(environmentId: "h1", projectId: "p1"), .archivedProjects(environmentId: "h2", workspaceId: "copy")
         ] {
             #expect(WorkspaceLooks.key(of: route, hosts: hosts) == "link:L", "\(route)")
