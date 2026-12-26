@@ -126,6 +126,7 @@ import { dirname, join, resolve } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { configure } from 'aliax-core'
 import { startServer } from '../src/main/server/index'
+import { asOwner, ownerKey } from './lib/ownerKey'
 import { attachmentDir } from '../src/main/server/attachmentDir'
 import { looksRowKey, type Look, type LookNote, type ThreadLooks } from '../src/shared/looks'
 import { FABLE_FALLBACK_SETTING, LIMIT_RESUME_SETTING } from '../src/main/server/sessions'
@@ -357,6 +358,7 @@ if (process.env.TC_TEST_WORK_SERVICE === '1') {
 const server = await startServer(dbPath, {
   claimShim: false,
   remotePort: 0,
+  ownerKey: ownerKey(),
   assets,
   spawnExecBroker,
   devices: new MacDevices(fakeMacDevicesDeps(environmentId, { session: (id) => (id === 'ios-resources' ? { title: 'Clean up after the simulator run', status: 'idle' } : null) })),
@@ -2170,6 +2172,21 @@ const operatePairing = server.remoteAuth.createPairing({ name: 'ios-sim-operate'
 const operateOnly = await server.remoteAuth.createKey({ name: 'ios-test-operate-only', audience: 'client', caps: ['operate'], createdBy: 'local' })
 // An admin key and pairing: the host detail's deploy row, log sheet and sync lines (iOS thread 21).
 const admin = await server.remoteAuth.createKey({ name: 'ios-test-admin', audience: 'client', caps: ['operate', 'approve', 'admin'], createdBy: 'local' })
+// The work sets run as the box (TEMP_CODE_HEADLESS): a job is made only there or by one of his own computers, so the
+// seeds' key is the giver's, said on the local socket as its owner.
+if (process.env.TEMP_CODE_HEADLESS === '1')
+  await new Promise<void>((done, fail) => {
+    const ws = asOwner(new WebSocket(`ws://127.0.0.1:${server.port}/`))
+    ws.addEventListener('open', () => ws.send(JSON.stringify({ id: 'giver', method: 'devices.setGiver', params: { keyId: admin.key.id, name: 'Test Mac' } })))
+    ws.addEventListener('message', (event) => {
+      const frame = JSON.parse(String(event.data)) as { id?: string; ok?: boolean; error?: string }
+      if (frame.id !== 'giver') return
+      ws.close()
+      if (frame.ok) done()
+      else fail(new Error(`devices.setGiver: ${frame.error}`))
+    })
+    ws.addEventListener('error', () => fail(new Error('devices.setGiver: the local socket did not open')))
+  })
 const adminPairing = server.remoteAuth.createPairing({ name: 'ios-sim-admin', audience: 'client', caps: ['operate', 'approve', 'admin'], createdBy: 'local', ttlMs: PROOF_PAIRING_TTL_MS })
 
 // ── the Mac bridge's calls for the host detail (iOS thread 21) ──────────
