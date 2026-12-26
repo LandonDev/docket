@@ -221,8 +221,11 @@ public struct AwayHistory: Sendable {
     /// The rows that are surely in order: none older than what a computer with more to say has given so far.
     public var rows: [Row] {
         let floor = hosts.values.compactMap { $0.next == nil ? nil : $0.rows.last?.ts }.max() ?? 0
-        return hosts.flatMap { id, host in host.rows.filter { $0.ts >= floor }.map { Row(environmentId: id, row: $0) } }
-            .sorted { $0.row.ts == $1.row.ts ? $0.id < $1.id : $0.row.ts > $1.row.ts }
+        var out: [Row] = []
+        for (id, host) in hosts {
+            for row in host.rows where row.ts >= floor { out.append(Row(environmentId: id, row: row)) }
+        }
+        return out.sorted { a, b in a.row.ts == b.row.ts ? a.id < b.id : a.row.ts > b.row.ts }
     }
 
     /// The computers with an older page, and where it starts.
