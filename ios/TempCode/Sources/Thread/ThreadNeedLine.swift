@@ -16,7 +16,7 @@ struct ThreadNeedLine: View {
     var body: some View {
         let held = held
         Group {
-            if let need = ThreadNeed.asks(ThreadNeed.waiting(under: sessionId) { client.children(of: $0) }) ?? ThreadNeed.sends(held.filter { !HeldInView.shared.shows($0.item) }.map(\.item)) {
+            if let need = need(held) {
                 row(need)
             }
         }
@@ -29,20 +29,29 @@ struct ThreadNeedLine: View {
         #endif
     }
 
+    private func need(_ held: [HeldSheet.Entry]) -> ThreadNeed? {
+        if let asks = ThreadNeed.asks(ThreadNeed.waiting(under: sessionId, children: { client.children(of: $0) })) { return asks }
+        return ThreadNeed.sends(held.map(\.item).filter { !HeldInView.shared.shows($0) })
+    }
+
     /// The waiting sends of the thread's tree on whichever computer holds them, the failed first, then the oldest: a
     /// job's send waits at the job's home while its thread runs on another.
     private var held: [HeldSheet.Entry] {
         let hosts = app.registry.ordered
-        return hosts.flatMap { host in
-            host.work.items.filter { item in
-                item.n != nil && OutboxModel.needsHim(item) && ThreadNeed.written(item.sessionId, under: sessionId) { id in
-                    client.session(id)?.parentId ?? hosts.lazy.compactMap { $0.session(id)?.parentId }.first
-                }
-            }
-            .map { HeldSheet.Entry(client: host, item: $0) }
+        func parent(_ id: String) -> String? {
+            if let own = client.session(id)?.parentId { return own }
+            for host in hosts { if let far = host.session(id)?.parentId { return far } }
+            return nil
         }
-        .sorted { a, b in
-            (a.item.state == .failed ? 0 : 1, a.item.createdAt) < (b.item.state == .failed ? 0 : 1, b.item.createdAt)
+        var out: [HeldSheet.Entry] = []
+        for host in hosts {
+            for item in host.work.items where item.n != nil && OutboxModel.needsHim(item) {
+                if ThreadNeed.written(item.sessionId, under: sessionId, parent: parent) { out.append(HeldSheet.Entry(client: host, item: item)) }
+            }
+        }
+        return out.sorted { a, b in
+            let (aFailed, bFailed) = (a.item.state == .failed, b.item.state == .failed)
+            return aFailed == bFailed ? a.item.createdAt < b.item.createdAt : aFailed
         }
     }
 
