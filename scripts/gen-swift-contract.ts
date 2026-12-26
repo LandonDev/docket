@@ -85,7 +85,6 @@ import {
   SimulatorStateSchema,
   XcodeInfoSchema
 } from '../src/shared/contract-hostdevices'
-import { RunningReportSchema, RunningThingSchema } from '../src/shared/running'
 import {
   AudienceSchema,
   CapabilitySchema,
@@ -304,7 +303,6 @@ export const SUBSET: SubsetEntry[] = [
   type('MasterBriefs', MasterBriefsSchema),
   // a thread's things: what it runs, its review's seats
   type('RunningScope', RunningScopeSchema),
-  type('RunningThing', RunningThingSchema),
   type('ReviewSeatView', ReviewSeatViewSchema),
   // notes, the project plan, reviews, plans, resources, the launch mirror
   type('ReviewSettings', ReviewSettingsSchema),
@@ -539,8 +537,7 @@ export const SUBSET: SubsetEntry[] = [
   method('session.stopTask', z.null()),
   // the composer's meter: compact now, as the desktop's does
   method('session.compact', z.null()),
-  // what a thread runs, thing by thing, and his Stop on one (docs/agents/what-is-running.md)
-  method('running.get', RunningReportSchema.pick({ at: true, host: true, things: true })),
+  // his Stop on one thing a thread runs (docs/agents/what-is-running.md)
   method('running.stop', z.object({ stopped: z.boolean(), why: z.string().optional() })),
   // a thread's review with its rounds, the files it changed with his Undo and Keep
   method('reviews.view', ReviewViewSchema.nullable()),
@@ -1621,6 +1618,13 @@ export interface GenerateOptions {
 }
 
 export function generate(subset: readonly SubsetEntry[] = SUBSET, options: GenerateOptions = {}): Record<string, string> {
+  const met = new Set<string>()
+  for (const entry of subset) {
+    const key = JSON.stringify([entry.kind, entry.name])
+    // Two branches that each add a method merge without a conflict, and Swift would hold it twice.
+    if (met.has(key)) throw new Error(`gen:swift: ${entry.name} is in the subset twice`)
+    met.add(key)
+  }
   const { defs, methods } = jsonSchemas(subset, options.methods)
   const em: Emitter = { defs, enumNames: new Map(), branchKeys: new Map(), shadowed: new Set() }
   for (const entry of subset) {
