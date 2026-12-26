@@ -163,6 +163,7 @@ struct DraftWhereRow: View {
     let file: (DraftWhereRow.Pick) -> Void
     let setHost: (String) -> Void
     @ScaledMetric(relativeTo: .caption) private var mark: CGFloat = TranscriptMetrics.glyphSlot
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     enum Pick {
         case chats(work: Bool)
@@ -172,6 +173,8 @@ struct DraftWhereRow: View {
     var body: some View {
         HStack(spacing: TranscriptMetrics.glyphGap * 2) {
             placeMenu
+                // At the largest text sizes the place keeps its words and the computer is its glyph alone.
+                .layoutPriority(typeSize.isAccessibilitySize ? 2 : 0)
             Spacer(minLength: 0)
             if at.clients.count > 1 {
                 hostMenu

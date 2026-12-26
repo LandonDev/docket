@@ -5,9 +5,7 @@ import Testing
 
 @Suite struct NoticeKeepTests {
     private func meta(_ id: String, _ status: SessionStatus, parentId: String? = nil, archived: Bool = false, serverAsks: Bool? = nil, isMaster: Bool? = nil, cleared: SessionMeta.ClearedNeed? = nil, readAt: Int? = nil, at: Int = 200) -> SessionMeta {
-        var meta = SessionMeta(id: id, parentId: parentId, projectId: nil, workspaceId: nil, threadType: .chat, planPath: nil, provider: .claude, model: "m", reasoning: .low, agentType: .implementer, title: id, cwd: "/repo", status: status, pinned: false, archived: archived, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, serverAsks: serverAsks, isMaster: isMaster, clearedNeed: cleared, createdAt: 1, updatedAt: at)
-        meta.readAt = readAt
-        return meta
+        SessionMeta(id: id, parentId: parentId, projectId: nil, workspaceId: nil, threadType: .chat, planPath: nil, provider: .claude, model: "m", reasoning: .low, agentType: .implementer, title: id, cwd: "/repo", status: status, pinned: false, archived: archived, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, serverAsks: serverAsks, isMaster: isMaster, clearedNeed: cleared, createdAt: 1, updatedAt: at, readAt: readAt)
     }
 
     private func notice(_ event: String, kind: String? = nil, extra: [String: Any] = [:], body: String = "Which one?") -> Notice {

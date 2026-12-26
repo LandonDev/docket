@@ -244,7 +244,8 @@ struct DraftComposer: View {
         #if DEBUG
         .task {
             // The proof's `draft:` on a shell with no thread open: the text lands as if typed; nothing sends.
-            // `new-chat`: the chat draft New thread focused types its message and sends it, once.
+            // `new-chat`: the chat draft New thread focused types its message and sends it, once. `draft-send` is
+            // the same on the draft that is open, wherever it files (Home opens a workspace's for `new-chat`).
             // `draft-type:master`: the draft takes that choice, as a pick in its type menu would.
             guard !Self.launchActed, let action = TestHooks.action else { return }
             if action.hasPrefix("draft-type:") {
@@ -264,7 +265,7 @@ struct DraftComposer: View {
                 typed.seed(String(action.dropFirst(6)))
                 keep()
                 focused = true
-            } else if action == "new-chat" {
+            } else if action == "new-chat" || action == "draft-send" {
                 Self.launchActed = true
                 typed.seed("A chat started from its draft")
                 keep()
@@ -402,7 +403,6 @@ private struct DraftRow: View {
     let setPick: (ThreadChoices.Pick) -> Void
     /// Return in the name: back to the message.
     let titleDone: () -> Void
-    @ScaledMetric(relativeTo: .caption) private var titleMin = ComposerMetrics.titleMin
 
     var body: some View {
         // One row and one name field, whatever fits: a second copy of the field would take the focus from
@@ -429,7 +429,7 @@ private struct DraftRow: View {
             .submitLabel(.next)
             .onSubmit(titleDone)
             .textInputAutocapitalization(.sentences)
-            .frame(minWidth: titleMin)
+            .frame(minWidth: ComposerMetrics.titleMin)
             .rowHit()
             // It gives way first: the pickers keep their words.
             .layoutPriority(-1)
