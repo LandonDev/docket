@@ -12,7 +12,8 @@ private struct World {
     let saved: [String]
     let answer: [String: Any]
 
-    static let all: [World] = {
+    // Written once, read by every test.
+    nonisolated(unsafe) static let all: [World] = {
         let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/identity.json")
         let worlds = try! JSONSerialization.jsonObject(with: Data(contentsOf: file)) as! [[String: Any]]
         return worlds.map(World.init)
@@ -22,7 +23,8 @@ private struct World {
         try! JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: base.merging(value) { $1 }))
     }
 
-    static let thread: [String: Any] = [
+    // Written once, read by every test.
+    nonisolated(unsafe) static let thread: [String: Any] = [
         "provider": "claude", "model": "m", "reasoning": "high", "agentType": "implementer", "cwd": "/", "status": "idle",
         "pinned": false, "archived": false, "permission": "edits", "fast": false, "ultrafast": false, "context1m": false,
         "createdAt": 1, "updatedAt": 10,
