@@ -1593,7 +1593,7 @@ public final class EnvironmentClient {
             break // the Masters page asks again (Client/Masters.swift `mastersHeard`)
         case .work, .workOutbox, .workOutboxResult, .workOutboxRequest, .workLifeos, .away, .workRules, .workGuests, .workCanvas, .workCanvasFetch, .workRoutines, .workFiles, .workDigest, .workDocs, .workSheets:
             work.applyPush(push) // milestone 46: Work on the phone (Work/Shell/WorkHost.swift)
-        case .workMessages, .workMoney, .workPrep, .workClashes, .workReview, .workMsforms, .workSlidesShow, .workRoutinesPlays, .workWinvm:
+        case .workMessages, .workMoney, .workPrep, .workClashes, .workLinks, .workReview, .workMsforms, .workSlidesShow, .workRoutinesPlays, .workWinvm:
             // Free of order: each push only marks a Work list for a fresh read, replaces a running show by its rev, or
             // replaces the Windows VM's whole state, independent of queued thread and session rows.
             work.applyPush(push)

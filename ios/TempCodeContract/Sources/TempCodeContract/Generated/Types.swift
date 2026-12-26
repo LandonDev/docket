@@ -9507,6 +9507,53 @@ public struct ThreadDefaults: Codable, Hashable, Sendable {
     }
 }
 
+public struct WorkspaceLink: Codable, Hashable, Sendable {
+    public let id: String
+    public let workHost: String
+    public let workWorkspaceId: String
+    public let workName: String
+    public let workSector: String?
+    public let sectorOwner: String?
+    public let codeHost: String
+    public let codeWorkspaceId: String
+    public let codeLinkId: String?
+    public let codeName: String
+    public let madeAt: Int
+
+    public init(id: String, workHost: String, workWorkspaceId: String, workName: String, workSector: String?, sectorOwner: String? = nil, codeHost: String, codeWorkspaceId: String, codeLinkId: String?, codeName: String, madeAt: Int) {
+        self.id = id
+        self.workHost = workHost
+        self.workWorkspaceId = workWorkspaceId
+        self.workName = workName
+        self.workSector = workSector
+        self.sectorOwner = sectorOwner
+        self.codeHost = codeHost
+        self.codeWorkspaceId = codeWorkspaceId
+        self.codeLinkId = codeLinkId
+        self.codeName = codeName
+        self.madeAt = madeAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, workHost, workWorkspaceId, workName, workSector, sectorOwner, codeHost, codeWorkspaceId, codeLinkId, codeName, madeAt
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(workHost, forKey: .workHost)
+        try container.encode(workWorkspaceId, forKey: .workWorkspaceId)
+        try container.encode(workName, forKey: .workName)
+        try container.encode(workSector, forKey: .workSector)
+        try container.encodeIfPresent(sectorOwner, forKey: .sectorOwner)
+        try container.encode(codeHost, forKey: .codeHost)
+        try container.encode(codeWorkspaceId, forKey: .codeWorkspaceId)
+        try container.encode(codeLinkId, forKey: .codeLinkId)
+        try container.encode(codeName, forKey: .codeName)
+        try container.encode(madeAt, forKey: .madeAt)
+    }
+}
+
 public enum HeldRef: Codable, Hashable, Sendable {
     public struct Case0: Codable, Hashable, Sendable {
         public let id: String

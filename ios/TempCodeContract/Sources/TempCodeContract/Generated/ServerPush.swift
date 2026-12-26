@@ -791,6 +791,14 @@ public struct WorkClashesPush: Codable, Hashable, Sendable {
     public init() {}
 }
 
+public struct WorkLinksPush: Codable, Hashable, Sendable {
+    public let links: [WorkspaceLink]
+
+    public init(links: [WorkspaceLink]) {
+        self.links = links
+    }
+}
+
 public struct WorkReviewPush: Codable, Hashable, Sendable {
     public let from: Double
     public let madeAt: Double
@@ -971,6 +979,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
     case workMoney(WorkMoneyPush)
     case workPrep(WorkPrepPush)
     case workClashes(WorkClashesPush)
+    case workLinks(WorkLinksPush)
     case workReview(WorkReviewPush)
     case workMsforms(WorkMsformsPush)
     case workSlidesShow(WorkSlidesShowPush)
@@ -1041,6 +1050,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case "work.money": self = .workMoney(try WorkMoneyPush(from: decoder))
         case "work.prep": self = .workPrep(try WorkPrepPush(from: decoder))
         case "work.clashes": self = .workClashes(try WorkClashesPush(from: decoder))
+        case "work.links": self = .workLinks(try WorkLinksPush(from: decoder))
         case "work.review": self = .workReview(try WorkReviewPush(from: decoder))
         case "work.msforms": self = .workMsforms(try WorkMsformsPush(from: decoder))
         case "work.slides.show": self = .workSlidesShow(try WorkSlidesShowPush(from: decoder))
@@ -1107,6 +1117,7 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case .workMoney(let value): try Self.encode(tag: "work.money", value, to: encoder)
         case .workPrep(let value): try Self.encode(tag: "work.prep", value, to: encoder)
         case .workClashes(let value): try Self.encode(tag: "work.clashes", value, to: encoder)
+        case .workLinks(let value): try Self.encode(tag: "work.links", value, to: encoder)
         case .workReview(let value): try Self.encode(tag: "work.review", value, to: encoder)
         case .workMsforms(let value): try Self.encode(tag: "work.msforms", value, to: encoder)
         case .workSlidesShow(let value): try Self.encode(tag: "work.slides.show", value, to: encoder)

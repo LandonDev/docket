@@ -26,6 +26,7 @@ import type { MoneyActed, MoneyOwed, MoneyPicture, MoneyRead, MoneyReceived, Mon
 import type { TasksDone } from './contract-work-tasks'
 import type { MessagesAttemptAnswer, MessagesDraftsAnswer, MessagesSearchAnswer, MessagesSendAnswer, MessagesUnansweredAnswer, MessagesUnread } from './contract-work-messages'
 import type { PrepPage, PrepUpcoming } from './contract-work-prep'
+import { WorkspaceLinkSchema, type LinksAnswer } from './contract-work-links'
 import type { ReviewKept, ReviewReady, ReviewSettled } from './contract-work-review'
 import type { ClashLeave, ClashMiles } from './contract-work-clashes'
 import type { ClashAnswered, ClashList } from './work/clashes'
@@ -2262,6 +2263,9 @@ export const WorkMessagesPushSchema = push('work.messages', { workspaceId: z.str
 export const WorkMoneyPushSchema = push('work.money', { workspaceId: z.string(), toConfirm: z.number().int() })
 export const WorkPrepPushSchema = push('work.prep', { workspaceId: z.string(), eventId: z.string(), rev: z.number().int() })
 export const WorkClashesPushSchema = push('work.clashes', {})
+/** The links between jobs and repos (contract-work-links.ts): the phone lists a job's repos inside it. */
+export const WorkLinksPhoneSchema = z.object({ links: z.array(WorkspaceLinkSchema) })
+export const WorkLinksPushSchema = push('work.links', { links: z.array(WorkspaceLinkSchema) })
 export const WorkReviewPushSchema = push('work.review', { from: z.number(), madeAt: z.number(), seen: z.boolean() })
 export const WorkMsformsPushSchema = push('work.msforms', { workspaceId: z.string(), formId: z.string(), view: MsFormPhoneRowSchema.nullable() })
 
@@ -2551,6 +2555,7 @@ export const RemotePushSchema = z.discriminatedUnion('push', [
   WorkMoneyPushSchema,
   WorkPrepPushSchema,
   WorkClashesPushSchema,
+  WorkLinksPushSchema,
   WorkReviewPushSchema,
   WorkMsformsPushSchema,
   WorkSlidesShowPushSchema,
@@ -2755,6 +2760,8 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof WorkMoneyPushSchema, PushOf<'work.money'>>>,
   Expect<Mirror<typeof WorkPrepPushSchema, PushOf<'work.prep'>>>,
   Expect<Mirror<typeof WorkClashesPushSchema, PushOf<'work.clashes'>>>,
+  Expect<Reads<typeof WorkLinksPhoneSchema, LinksAnswer>>,
+  Expect<Mirror<typeof WorkLinksPushSchema, PushOf<'work.links'>>>,
   Expect<Mirror<typeof WorkReviewPushSchema, PushOf<'work.review'>>>,
   Expect<Reads<typeof WorkMsformsPushSchema, PushOf<'work.msforms'>>>,
   Expect<Mirror<typeof WorkFilesPushSchema, PushOf<'work.files'>>>,

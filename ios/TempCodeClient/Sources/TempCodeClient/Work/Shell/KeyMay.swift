@@ -188,6 +188,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
     case moneyOwed = "work.money.owed"
     case prepUpcoming = "work.prep.upcoming"
     case reviewReady = "work.review.ready"
+    case linksList = "work.links.list"
     case clashesList = "work.clashes.list"
     case clashesLeave = "work.clashes.leave"
     // Review: each host's part of a week, its kept weeks, a slipped row settled and taken back, the week seen
@@ -429,7 +430,7 @@ public enum KeyMethod: String, CaseIterable, Sendable, Hashable {
             KeyRule(.operate)
         case .outboxList, .outboxGet, .outboxResults, .outboxGrants, .outboxRules,
              .workGet, .workspaceGet, .lifeosStatus, .captureState, .moneyState, .moneyParse,
-             .messagesUnanswered, .messagesSearch, .messagesUnread, .messagesDrafts, .moneyOwed, .prepUpcoming, .reviewReady, .clashesList, .clashesLeave,
+             .messagesUnanswered, .messagesSearch, .messagesUnread, .messagesDrafts, .moneyOwed, .prepUpcoming, .reviewReady, .linksList, .clashesList, .clashesLeave,
              .rulesList, .rulesForDraft, .guestsList, .guestsForItem, .slidesShowState, .digestGet, .digestList, .routinesList,
              .canvasList, .browserState, .dashboardsOpen, .docsOpen, .docsThreads,
              .historyBranches, .historyCompare, .historyVersions, .sheetsOpen, .slidesOpen,

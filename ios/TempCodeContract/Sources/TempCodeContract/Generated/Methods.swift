@@ -5506,6 +5506,28 @@ public enum Methods {
         public typealias Output = WorkSettings
     }
 
+    public enum WorkLinksList: ContractMethod {
+        public static let name = "work.links.list"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let refresh: Bool?
+            public let proposalId: String?
+
+            public init(refresh: Bool? = nil, proposalId: String? = nil) {
+                self.refresh = refresh
+                self.proposalId = proposalId
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let links: [WorkspaceLink]
+
+            public init(links: [WorkspaceLink]) {
+                self.links = links
+            }
+        }
+    }
+
     public enum WorkOutboxList: ContractMethod {
         public static let name = "work.outbox.list"
 

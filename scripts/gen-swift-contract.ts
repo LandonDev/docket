@@ -131,6 +131,7 @@ import { FrameTableSchema } from '../src/shared/contract-work-media'
 import { CanvasItemSchema, CanvasSourceSchema, ContextChipSchema } from '../src/shared/work/canvas'
 import { SessionScopeSchema, WorkspaceKindSchema } from '../src/shared/work/ids'
 import { WorkSettingsSchema } from '../src/shared/work/scope'
+import { WorkspaceLinkSchema } from '../src/shared/contract-work-links'
 import { DecisionResultSchema, OutboxItemSchema, OutboxRequestRowSchema, OutboxRequestSchema } from '../src/shared/contract-work-outbox'
 import { HeldRefSchema } from '../src/shared/work/acts'
 import { TellGroupSchema, TellLevelSchema } from '../src/shared/work/tell'
@@ -607,6 +608,9 @@ export const SUBSET: SubsetEntry[] = [
   // Work: the switch on a host (Settings → Work on the phone writes it to every host it is linked to)
   method('work.get', WorkSettingsSchema),
   method('work.set', WorkSettingsSchema),
+  // Which repos are part of which job: one list of workspaces, as the desktop's tabs (docs/IOS-DESIGN.md "The shape")
+  type('WorkspaceLink', WorkspaceLinkSchema),
+  method('work.links.list', W.WorkLinksPhoneSchema),
   // Work on the phone (milestone 46): the Outbox, Results, grants and tool rules, LifeOS's state, Away
   type('HeldRef', HeldRefSchema),
   type('AwayState', AwayStateSchema),
