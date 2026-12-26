@@ -251,9 +251,10 @@ enum OutboxPick {
         .outboxItem(environmentId: entry.environmentId, ref: OutboxModel.key(entry.item.ref))
     }
 
-    /// The thread a held item came from, when this phone holds it.
+    /// The thread a held item came from, when this phone holds it. Read with nothing tracked: a thread that streams
+    /// must not draw the whole list again.
     static func thread(_ item: OutboxItem, client: EnvironmentClient?) -> Route? {
-        guard let client, let id = item.sessionId, client.session(id) != nil else { return nil }
+        guard let client, let id = item.sessionId, client.currentSession(id) != nil else { return nil }
         return .thread(environmentId: client.environment.id, sessionId: id, seq: nil)
     }
 
