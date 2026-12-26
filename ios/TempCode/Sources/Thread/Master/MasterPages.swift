@@ -193,7 +193,7 @@ private struct RunPlanList: View {
                                 .tcPageRow()
                         }
                     } header: {
-                        SectionHeader(section.title ?? (section.phase == .now ? "Now" : "")) {
+                        SectionHeader(section.title ?? (section.phase == .now ? "Now" : StatusWord.done)) {
                             if let aside = section.aside {
                                 Text(aside).textStep(.stamp).monospacedDigit().lineLimit(1)
                             }
