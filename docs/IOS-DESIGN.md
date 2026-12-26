@@ -4116,9 +4116,10 @@ What milestone 47 added (approved pages `phone-life.html` and
   name of the job it starts in, then his words, Cancel and Start. Nothing
   runs until Start; the thread opens. The job may be on any computer he
   has: the thread starts there (`LifeReach.seats`). Under the field,
-  "Threads about this": the threads LifeOS holds for the item, newest
-  first, each opening on a press, one on a computer this phone does not
-  hold as a muted row; the section shows only when there is one.
+  "Threads about this": the threads LifeOS holds for the item, the
+  open ones first, then the newest, each opening on a press; a deleted
+  one, and one on a computer not paired here, is left out, and with none
+  the section is not there.
   Messages, a conversation, a person and a meeting's page open the same
   sheet.
 - **Item | Chat**: a Work thread with an open item is two segments, the

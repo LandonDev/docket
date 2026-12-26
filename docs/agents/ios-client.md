@@ -1636,7 +1636,7 @@ threads (a run by hand on the box).
   the computer that holds its sector's job (`LifeReach.seats`: the signing host first, then an open one; a sector
   LifeOS does not name is the signer's alone, since another host's same key is another job), by that computer's
   own client (`WorkLifeHost.seat`). The sheet lists the item's threads from LifeOS's `workLinks:byEntity`
-  (`ItemThreads`: here, gone, not heard yet, or on a computer this phone does not hold). `.lifeSheets(host)` puts
+  (`ItemThreads.rows`: a deleted thread, and one on a computer not paired here, is left out). `.lifeSheets(host)` puts
   the kit's sheet, New Thread and the thread it opens on any screen that has a `WorkLifeHost`; with two up, the
   last one shows them (`WorkLifeHost.presents`). The filter is
   `WorkPlaceScreen`'s `JobFilter` (`all: false` per job). A job's own page shows its sector
