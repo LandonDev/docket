@@ -2475,7 +2475,8 @@ host that has not yet said its platform is of no known kind.
   master's meta (`HeadLiveLine`), so a tool call draws one line again and
   never the board; a line stands 2.5 s at least, and one that would only
   repeat the sentence leaves its room empty, so the head keeps its
-  height. It is not there while the master is at rest. Under it the
+  height. A master at rest says since when ("Idle since 3:40 PM"); one
+  stopped or failed has no such line. Under it the
   update's **age** ("Updated
   20 min ago", muted; past a day "Updated 26 hr ago", past two "Updated
   3 days ago"; "Summarized 2 min ago" for a summary), at every width,
