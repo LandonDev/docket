@@ -250,11 +250,12 @@ struct HomeView: View {
 struct MastersEntryRow: View {
     @Environment(AppModel.self) private var model
     @Environment(ShellNavigator.self) private var navigator
+    @Environment(\.openRoute) private var openRoute
     @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = Layout.glyphWidth
 
     var body: some View {
         let needs = MastersPage.anyNeeds(model.registry.mastersForShell, now: Int(Date().timeIntervalSince1970 * 1000))
-        Button { navigator.open(.masters) } label: {
+        Button { (openRoute ?? navigator.open)(.masters) } label: {
             HStack(alignment: .top, spacing: Layout.rowGap) {
                 Glyph(.star)
                     .foregroundStyle(.secondary)
@@ -312,13 +313,14 @@ struct WorkspaceEntryRow: View {
     @Environment(AppModel.self) private var model
     @Environment(NewThreadPresenter.self) private var presenter
     @Environment(ShellNavigator.self) private var navigator
+    @Environment(\.openRoute) private var openRoute
     let row: WorkspaceRow
     var hint: String?
     /// The detail belongs to this row (an iPad's alone).
     var marked = false
 
     var body: some View {
-        Button { navigator.open(.workspace(key: row.id)) } label: {
+        Button { (openRoute ?? navigator.open)(.workspace(key: row.id)) } label: {
             WorkspaceRowLabel(row: row, hint: hint, offline: row.isAway(model.registry)).equatable()
         }
         .buttonStyle(.pressable)

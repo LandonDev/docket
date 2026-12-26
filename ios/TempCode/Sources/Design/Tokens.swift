@@ -458,13 +458,6 @@ enum Layout {
     static let emptyActionGap: CGFloat = 12
 }
 
-/// Home's furniture lengths (Shell/HomeStyles.swift).
-enum HomeMetrics {
-    /// A project's sub-header: this far below what precedes it, at least this tall.
-    static let projectHeaderTop: CGFloat = 10
-    static let projectHeader: CGFloat = 36
-}
-
 /// The button ladder (`tcButton`): 44 pt tall at the field corner, 32 pt at
 /// the row corner; the words this far from the sides; a small button's touch
 /// reaching 44 pt.

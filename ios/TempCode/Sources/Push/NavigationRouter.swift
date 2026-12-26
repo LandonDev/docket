@@ -28,6 +28,8 @@ final class NavigationRouter {
     /// The needs-you item the last tapped notice named, until its master's board took it.
     private(set) var pendingNeed: PendingNeed?
     var visible: ThreadKey?
+    /// The switcher's sheet is up (Shell/Switcher.swift).
+    var switching = false
     // The tab can change under a LifeKit sheet. Only the uncovered thread is visible.
     var lifeSheets = LifeSheetVisibility()
     /// A sheet the last run had up, published once after the first frame of

@@ -328,7 +328,6 @@ final class DeskKeyBoard {
         case .computers:
             open(.place(.computers))
         case .goHome: acts.select(.home)
-        case .goWork: acts.select(.work)
         case .goInbox: acts.select(.inbox)
         case .settings:
             acts.select(.home)

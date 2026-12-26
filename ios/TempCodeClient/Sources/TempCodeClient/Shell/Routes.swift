@@ -42,7 +42,7 @@ public enum Route: Hashable, Codable, Sendable {
     case serverFolder(serverId: String, path: String?)
     /// A file on a server: its text to read and edit, or its Quick Look.
     case serverFile(serverId: String, path: String)
-    /// A place of the Work tab: its list, in the sidebar column. `job` narrows it to one Work
+    /// A place of the Today tab: its list, in the sidebar column. `job` narrows it to one Work
     /// workspace (an entry's key, `HomeSections.Entry.id`); nil is every job at once.
     case place(WorkPlace, job: String? = nil)
     /// The Outbox, the Digest and Computers as a save from before the Work tab named them. Nothing
@@ -107,7 +107,7 @@ public enum MasterPage: String, Hashable, Codable, Sendable {
     case sister
 }
 
-/// The places of the Work tab, in the Work list's order. Each is a list in the sidebar column;
+/// The places of the Today tab, in its list's order. Each is a list in the sidebar column;
 /// what he picks there opens in the detail.
 public enum WorkPlace: String, Hashable, Codable, Sendable, CaseIterable {
     case today

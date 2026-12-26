@@ -9,7 +9,8 @@ import TempCodeClient
 /// go at once when the app leaves the front, since the background has no reliable last moment.
 struct NavigationMemoryWriter: ViewModifier {
     let tab: AppTab
-    let movedWork: Bool
+    /// False until an older save has been moved into the one list's shape (`RootView.join`): it keeps its old mark.
+    let joined: Bool
     let navigators: [ShellNavigator]
     @Environment(\.scenePhase) private var scenePhase
     @State private var waiting: Task<Void, Never>?
@@ -34,19 +35,19 @@ struct NavigationMemoryWriter: ViewModifier {
     }
 
     private var key: Key {
-        Key(tab: tab, movedWork: movedWork, columns: navigators.map(\.memoryKey))
+        Key(tab: tab, joined: joined, columns: navigators.map(\.memoryKey))
     }
 
     private struct Key: Equatable {
         let tab: AppTab
-        let movedWork: Bool
+        let joined: Bool
         let columns: [ShellNavigator.MemoryKey]
     }
 
     private func save() {
         waiting?.cancel()
         waiting = nil
-        NavigationMemory.save(NavigationSnapshot.of(tab: tab, movedWork: movedWork, navigators: navigators))
+        NavigationMemory.save(NavigationSnapshot.of(tab: tab, joined: joined, navigators: navigators))
     }
 
     #if DEBUG
@@ -62,9 +63,9 @@ struct NavigationMemoryWriter: ViewModifier {
 
 extension NavigationSnapshot {
     /// The tabs as they are now, for the memory.
-    @MainActor static func of(tab: AppTab, movedWork: Bool, navigators: [ShellNavigator]) -> NavigationSnapshot {
+    @MainActor static func of(tab: AppTab, joined: Bool, navigators: [ShellNavigator]) -> NavigationSnapshot {
         let homeShown = navigators.first { $0.tab == .home }?.sidebarShown ?? true
-        var snapshot = NavigationSnapshot(tab: tab, sidebarShown: homeShown, hasWorkTab: movedWork ? true : nil)
+        var snapshot = NavigationSnapshot(tab: tab, sidebarShown: homeShown, hasWorkTab: joined ? true : nil, oneList: joined ? true : nil)
         for navigator in navigators { snapshot[navigator.tab] = navigator.memory }
         return snapshot
     }
@@ -102,16 +103,23 @@ struct ListedWatcher: ViewModifier {
     }
 }
 
-/// The Work workspace open now, for Save to TempCode's first check (`ShareTargets.preselected`).
+/// The job open now, on Home or in Today, for Save to TempCode's first check (`ShareTargets.preselected`).
 struct ShareOpenWatcher: ViewModifier {
-    let work: ShellNavigator
+    let tab: AppTab
+    let navigators: [ShellNavigator]
     @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
-        content.onChange(of: [work.detailRoot, work.sidebarPath.last]) {
+        content.onChange(of: shown) {
             let registry = model.registry
-            ShareBridge.noteOpen(ShareBridge.open(work.detailRoot, registry: registry) ?? ShareBridge.open(work.sidebarPath.last, registry: registry))
+            ShareBridge.noteOpen(shown.lazy.compactMap { ShareBridge.open($0, registry: registry) }.first)
         }
+    }
+
+    /// The detail's route, then the list's, of the tab on screen.
+    private var shown: [Route] {
+        guard let on = navigators.first(where: { $0.tab == tab }) else { return [] }
+        return [on.detailRoot, on.sidebarPath.last].compactMap { $0 }
     }
 }
 
@@ -135,14 +143,11 @@ struct RouteDestination: View {
             WorkspaceScreen(key: key, slots: slots)
         case .project(let key, let thread, let seq):
             ProjectShell(key: key, thread: thread, seq: seq, slots: slots)
-        case .archivedThreads(let environmentId, let projectId):
-            if let client = model.registry.client(environmentId) {
-                ArchivedThreadsView(client: client, projectId: projectId)
-            }
-        case .archivedProjects(let environmentId, let workspaceId):
-            if let client = model.registry.client(environmentId) {
-                ArchivedProjectsView(client: client, workspaceId: workspaceId)
-            }
+        case .archived(let key):
+            ArchivedThreadsView(key: key)
+        // An older save's, a project's or a workspace's: the same page (`WorkspaceIdentity.resolve`).
+        case .archivedThreads(let environmentId, let id), .archivedProjects(let environmentId, let id):
+            ArchivedThreadsView(key: "\(environmentId):\(id)")
         case .prototypes(let environmentId, let projectId):
             if let client = model.registry.client(environmentId) {
                 PrototypesPage(client: client, projectId: projectId)

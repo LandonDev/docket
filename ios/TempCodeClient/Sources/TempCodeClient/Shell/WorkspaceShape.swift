@@ -112,8 +112,8 @@ public struct WorkspaceShape: Sendable, Equatable {
         threads.page(key == HomeSections.workChatsKey ? HomeSections.chatsKey : key, identity: identity, workOn: workOn)
     }
 
-    /// Every thread that waits on him, longest waiting first.
-    public var needs: [WorkspacePage.Row] { threads.needing(identity) }
+    /// The rows of threads named by id (`<host>:<id>`), each saying the job or repo it is in.
+    public func rows(of ids: [String]) -> [WorkspacePage.Row] { threads.rows(of: ids, identity: identity) }
 }
 
 /// The saved order of the one list (`WorkspaceOrder`).
@@ -154,18 +154,6 @@ public struct ThreadTrail: Codable, Sendable, Hashable {
         ids.insert(id, at: 0)
         if ids.count > Self.maxEntries { ids.removeLast(ids.count - Self.maxEntries) }
         return true
-    }
-
-    /// The last threads but the one on screen: those a computer still lists and has not archived.
-    public func recent(except shown: String?, hosts: [HomeHostInput], limit: Int = 4) -> [HostedSession] {
-        var out: [HostedSession] = []
-        for id in ids where id != shown {
-            guard let ref = ShellPaths.split(id), let host = hosts.first(where: { $0.environmentId == ref.environmentId }),
-                  let meta = host.sessions.first(where: { $0.id == ref.sessionId }), !meta.archived else { continue }
-            out.append(HostedSession(environmentId: ref.environmentId, meta: meta))
-            if out.count == limit { break }
-        }
-        return out
     }
 }
 

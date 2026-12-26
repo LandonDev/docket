@@ -40,12 +40,13 @@ struct PageRow: View {
     @Environment(AppModel.self) private var model
     @Environment(ShellNavigator.self) private var navigator
     @Environment(\.shellPose) private var pose
+    @Environment(\.openRoute) private var openRoute
     let row: WorkspacePage.Row
     let cue: HomeModel.Cue?
 
     var body: some View {
         if let client = model.registry.client(row.environmentId) {
-            Button { navigator.open(.thread(environmentId: row.environmentId, sessionId: row.meta.id, seq: cue?.seq)) } label: {
+            Button { (openRoute ?? navigator.open)(.thread(environmentId: row.environmentId, sessionId: row.meta.id, seq: cue?.seq)) } label: {
                 ThreadRow(row: rowModel) { HostGlyph(environmentId: row.environmentId) }
             }
             .buttonStyle(.pressable)

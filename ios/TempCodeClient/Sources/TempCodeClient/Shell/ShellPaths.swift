@@ -38,8 +38,11 @@ public enum ShellPaths {
     }
 
     /// The page a thread stands on when nothing he did led to it (a notice, a link, a widget, the switcher): its job's,
-    /// its repo's or Chats'. Nil while no list holds it, and for any other route.
+    /// its repo's or Chats'; a draft on the row its scope is in. Nil while no list holds it, and for any other route.
     public nonisolated static func page(under route: Route, hosts: [HomeHostInput]) -> Route? {
+        if case .project(let scope, nil, _) = route {
+            return WorkspaceIdentity(hosts: hosts).resolve(scope, hosts: hosts).map { .workspace(key: $0) }
+        }
         guard let shown = thread(of: route), let host = hosts.first(where: { $0.environmentId == shown.environmentId }),
               let root = ThreadStrip.root(of: shown.sessionId, in: host.sessions),
               let tab = WorkspaceIdentity(hosts: hosts).tab(of: root, on: host) else { return nil }

@@ -34,6 +34,7 @@ struct NeedsYouView: View {
             }
         }
         .tcList()
+        .placeTop(nil, ids: rows.map(\.id))
         .animation(Motion.rowAppear, value: rows.map(\.id))
         .overlay {
             if rows.isEmpty {

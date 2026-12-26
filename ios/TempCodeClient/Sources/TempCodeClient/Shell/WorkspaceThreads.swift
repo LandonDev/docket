@@ -305,11 +305,21 @@ extension WorkspaceThreads {
         return page(key, tab.label, tab, places.map { ($0.id, $0.label, $0.lead, threads[$0.id] ?? []) })
     }
 
-    /// Every row's threads that wait on him, a repo's named by its repo, longest waiting first.
-    func needing(_ identity: WorkspaceIdentity) -> [WorkspacePage.Row] {
-        roots.values.joined().filter(Self.shows).flatMap { thread in Self.needs(thread).map { (since: $0.meta.busySince ?? thread.meta.busySince ?? 0, thread: $0) } }
-            .sorted { ($0.since, $0.thread.id) < ($1.since, $1.thread.id) }
-            .map { row($0.thread, repo: nil) }
+    /// The rows of the threads he names by id, in that order, each saying the job or repo it is in; one no list holds, or
+    /// that he archived, is left out.
+    func rows(of ids: [String], identity: WorkspaceIdentity) -> [WorkspacePage.Row] {
+        let wanted = Set(ids)
+        var found: [String: WorkspacePage.Row] = [:]
+        for (tab, threads) in roots {
+            var family = threads, at = 0
+            while at < family.count {
+                let thread = family[at]
+                if wanted.contains(thread.id) { found[thread.id] = row(thread, repo: identity.tab(tab)?.label ?? "Chats") }
+                family += thread.children
+                at += 1
+            }
+        }
+        return ids.compactMap { found[$0] }
     }
 
     private func page(_ key: String, _ label: String, _ tab: WorkspaceTab?, _ sources: [(id: String, label: String, lead: HomeWorkspace.Member?, roots: [TabThread])]) -> WorkspacePage {

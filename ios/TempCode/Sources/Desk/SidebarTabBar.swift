@@ -201,7 +201,7 @@ extension AppTab {
     var footIcon: Icon {
         switch self {
         case .home: .house
-        case .work: .briefcase
+        case .work: .sunMax
         case .inbox: .tray
         case .search: .magnifyingglass
         }
@@ -211,7 +211,7 @@ extension AppTab {
     var footLabel: LocalizedStringKey {
         switch self {
         case .home: "Home"
-        case .work: "Work"
+        case .work: "Today"
         case .inbox: "Needs You"
         case .search: "Search"
         }

@@ -2,8 +2,8 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// Four tabs: Home, Work, Needs You, Search. Settings is a button in the Home bar;
-/// Work is absent while every host has Work off (`WorkTab.shows`).
+/// Four tabs: Home (every thread, job and repo), Today (the places for every job at once), Needs You, Search. Settings
+/// is a button in the Home bar; Today is absent while every host has Work off (`WorkTab.shows`).
 /// Each is one `ShellSplit` on its own `ShellNavigator`: the stacks of
 /// the phone in compact width, a sidebar beside (or over) the detail in
 /// regular width, the same values under both. The pose (`ShellPose`) is
@@ -21,9 +21,9 @@ struct RootView: View {
     @State private var handoff: ContinuityLink?
     @State private var home: ShellNavigator
     @State private var work: ShellNavigator
-    /// False for a save from before the Work tab until its Work screens have moved there (`moveWork`).
-    @State private var movedWork: Bool
-    /// A place was saved for the Work tab, by the last run or this one (`WorkTab.opensFirstPlace`).
+    /// False for a save from before jobs and repos were one list, until its places have moved (`join`).
+    @State private var joined: Bool
+    /// A place was saved for the Today tab, by the last run or this one (`WorkTab.opensFirstPlace`).
     @State private var workSaved: Bool
     @State private var needs: ShellNavigator
     @State private var search: ShellNavigator
@@ -58,7 +58,7 @@ struct RootView: View {
         _desk = State(initialValue: desk)
         _home = State(initialValue: home)
         _work = State(initialValue: work)
-        _movedWork = State(initialValue: snapshot.hasWorkTab == true)
+        _joined = State(initialValue: snapshot.oneList == true)
         _workSaved = State(initialValue: snapshot.columns[.work] != nil)
         _needs = State(initialValue: needs)
         _search = State(initialValue: search)
@@ -92,18 +92,17 @@ struct RootView: View {
 
     private var navigators: [ShellNavigator] { [home, work, needs, search] }
 
-    /// The bar has the Work tab while a host has Work on (`WorkTab.shows`).
+    /// The bar has the Today tab while a host has Work on (`WorkTab.shows`).
     private var showsWork: Bool {
         WorkTab.shows(anyOn: model.registry.ordered.contains { $0.work.isOn }, ready: model.ready, selected: tab)
     }
 
-    /// The bar's selection. A press on the Work tab while it shows goes back to the Work list.
+    /// The bar's selection. A press on the tab he is on goes to its top (`ShellNavigator.toTop`).
     private var selection: Binding<AppTab> {
         Binding(
             get: { tab },
             set: { pressed in
-                // The Work list, seen: over a hidden sidebar too (`landOnList`).
-                if WorkTab.popsToList(selected: tab, pressed: pressed) { work.landOnList() }
+                if pressed == tab { navigators.first { $0.tab == tab }?.toTop() }
                 tab = pressed
             }
         )
@@ -114,8 +113,8 @@ struct RootView: View {
         // is past what the type checker answers in reasonable time.
         shell
         .task(id: model.ready) {
-            // An old save's Work screens move to the Work tab once the cached lists say which they are.
-            moveWork()
+            // An older save's places move once the cached lists say whose they are.
+            join()
             // The restored stacks are built by now; anything pushed from here keeps the row it names.
             LaunchRestore.end()
             #if DEBUG
@@ -132,11 +131,11 @@ struct RootView: View {
             router.restoredSheet = sheet
         }
         // Where he is, kept for the next launch; what the clients are told is on screen; a bare thread placed once its
-        // host lists it; the Work workspace open now. Each a leaf, so none of it runs this body (RootWatchers.swift).
-        .modifier(NavigationMemoryWriter(tab: tab, movedWork: movedWork, navigators: navigators))
+        // host lists it; the job open now. Each a leaf, so none of it runs this body (RootWatchers.swift).
+        .modifier(NavigationMemoryWriter(tab: tab, joined: joined, navigators: navigators))
         .modifier(VisibilityReporter(tab: tab))
         .modifier(ListedWatcher(navigators: navigators))
-        .modifier(ShareOpenWatcher(work: work))
+        .modifier(ShareOpenWatcher(tab: tab, navigators: navigators))
         .onChange(of: scenePhase) {
             // A Send waiting its five seconds is cancelled and its item put back: nothing goes while the app is away.
             // A request's Send too; a reply's goes back by MessagesPresses' own ear.
@@ -145,7 +144,7 @@ struct RootView: View {
                 RequestPresses.wait.leftScreen()
                 wentAway = true
             }
-            // The first foreground of a local day on the Work tab opens its first place.
+            // The first foreground of a local day on the Today tab opens its first place.
             if scenePhase == .active, wentAway {
                 wentAway = false
                 enterWork()
@@ -161,28 +160,16 @@ struct RootView: View {
             guard !ends.isEmpty, scenePhase != .active else { return }
             AwayEnds.notify(OutboxModel.awayLine(AwayEnds.counts(model.registry.ordered)) ?? "Nothing waits for you.")
         }
-        // A notification or Live Activity tap: its tab's sidebar at its root, the thread in its
-        // project's shell in the detail, on its card. Work's places, screens and threads land in
-        // the Work tab (`ShellPaths.tab`), the rest on Home.
+        // A notification, a link, a Live Activity's tap or the switcher: its tab (`ShellPaths.tab`), the thread over its
+        // job's or repo's page, on its card (`ShellNavigator.arrive`).
         // A notification or legacy thread link can arrive over a task the person is editing.
         // Keep the current tab until the sheet itself closes.
         .onChange(of: router.lifeSheets.uncovered ? router.pending : nil) { _, route in
             guard let route else { return }
             // A tap names its card: it lands there even this early in a cold launch.
             LaunchRestore.end()
-            let hosts = HomeRows.inputs(model.registry.ordered, current: true)
-            let navigator = show(ShellPaths.tab(of: route) { ShellPaths.isWork($0, hosts: hosts) })
-            // A held act's notice: the item over the Outbox, so Back is the list (a list already there stays).
-            if let list = ShellPaths.list(under: route) {
-                Task { await navigator.openNotice(route, over: list) }
-            } else if WorkTab.noticeLands(route) {
-                // A list (the Digest): seen where he looks, over wide Mail or a hidden sidebar (`landOnList`).
-                navigator.landOnList(route)
-            } else {
-                // The sidebar at its root; written only when it moves, since a write notifies even when equal.
-                if !navigator.sidebarPath.isEmpty { navigator.sidebarPath = [] }
-                navigator.open(route)
-            }
+            let navigator = show(ShellPaths.tab(of: route))
+            Task { await navigator.arrive(route) }
             router.pending = nil
         }
         .onOpenURL(perform: open)
@@ -220,11 +207,11 @@ struct RootView: View {
                 .tabRootChrome()
             }
             if showsWork {
-                Tab("Work", image: Icon.briefcase.assetName, value: AppTab.work) {
-                    ShellSplit(navigator: work, slots: slots, placeholder: DetailPlaceholder(title: "Nothing Selected", symbol: "briefcase")) {
+                Tab("Today", image: Icon.sunMax.assetName, value: AppTab.work) {
+                    ShellSplit(navigator: work, slots: slots, placeholder: DetailPlaceholder(title: "Nothing Selected", symbol: "sun.max")) {
                         WorkListView()
                     }
-                    // One host for the sticky outcome over every route Work pushes (a person's page, Today, a job's
+                    // One host for the sticky outcome over every route this tab pushes (a person's page, Today, a job's
                     // place), not only the list at the stack's root: a Mail send stopped while he was there is seen.
                     .fleetToastInset()
                     // The Outbox's Undo, while neither its list nor an item's page is on screen (another tab's, too).
@@ -306,11 +293,13 @@ struct RootView: View {
                     return BesideLedger.shared.isOpen(navigator: navigator, environmentId: thread.environmentId, sessionId: thread.sessionId)
                 } }
             }
-            // New thread opens its scope's shell with the draft focused: in the Work tab for Work's, on Home for any other.
+            // New thread opens its scope's shell on Home with the draft focused; from another tab, over its row's page.
             newThread.hosts = { HomeRows.inputs(registry.ordered, current: true) }
             newThread.openShell = { scope in
                 let route = Route.project(key: scope, thread: nil, seq: nil)
-                show(ShellPaths.isWork(route, hosts: HomeRows.inputs(registry.ordered, current: true)) ? .work : .home).open(route)
+                let away = tab != .home
+                let home = show(.home)
+                if away { Task { await home.arrive(route) } } else { home.open(route) }
             }
             newThread.openDraft = { scope, type, filed in
                 ProjectDraftStore.shared.focus(scope, type: type, filed: filed)
@@ -318,12 +307,12 @@ struct RootView: View {
             }
             newThread.shellOf = { tab, place in DraftWhere.shellKey(tab: tab, place: place, clients: registry.ordered) }
         }
-        // The tab on screen writes the proofs' layout notes, and entering Work may open the day's first place.
+        // The tab on screen writes the proofs' layout notes, and entering Today may open the day's first place.
         .onChange(of: tab, initial: true) {
             for navigator in navigators { navigator.focused = navigator.tab == tab }
             enterWork()
         }
-        // Work went off on every host while he stood on its tab.
+        // Work went off on every host while he stood on the Today tab.
         .onChange(of: showsWork) { if !showsWork, tab == .work { tab = .home } }
         .modifier(WornLook(tab: tab, navigators: navigators)) // the workspace's own light or dark (AppearanceSettings.swift)
         .modifier(layoutProbe) // DEBUG: the layout report the Duo proof reads (LayoutProbe.swift)
@@ -332,15 +321,17 @@ struct RootView: View {
         .fleetSwitchHost()
         // Send to thread… and Report to Docket…: one picker for every transcript's message menu.
         .modifier(ForwardSheetHost())
+        // The switcher, from any composer's row.
+        .modifier(SwitcherHost(navigator: navigators.first { $0.tab == tab } ?? home))
         .onChange(of: model.registry.ordered.map { $0.bootResume }) { BootResumeNotes.shared.observe(model.registry.ordered) }
         .environment(projectSettings)
         // A thread's request for his press, over every tab: from the Outbox, its notice and the thread's card (Outbox 2).
         .modifier(OutboxRequestSheetHost())
         .environment(newThread)
-        // Capture over every tab: the Work list's and Today's plus, and the App Shortcuts (Work/Capture).
-        // A thread his Save started opens in the Work tab.
+        // Capture over every tab: the places' and Today's plus, and the App Shortcuts (Work/Capture).
+        // A thread his Save started opens over its job's page.
         .modifier(CaptureSheetHost { environmentId, sessionId in
-            show(.work).open(.thread(environmentId: environmentId, sessionId: sessionId, seq: nil))
+            router.pending = .thread(environmentId: environmentId, sessionId: sessionId, seq: nil)
         })
         // A target whose host has left since never presents: the sheet would rise empty and fall again (audit C12).
         .sheet(item: projectSettingsTarget) { target in
@@ -356,27 +347,20 @@ struct RootView: View {
     }
 
     /// What the iPad's keys reach (Desk/DeskCommands.swift): the foot's selection, a route opened as a notice's tap
-    /// opens it, and New Thread on the tab's first workspace where no strip offers its project's.
+    /// opens it, and New Thread where no strip offers its own: the page on screen, else the list's first row.
     private var deskKeyActs: DeskKeyActs {
         let registry = model.registry
         return DeskKeyActs(
             select: { selection.wrappedValue = $0 },
-            show: { route in
-                let hosts = HomeRows.inputs(registry.ordered, current: true)
-                return show(ShellPaths.tab(of: route) { ShellPaths.isWork($0, hosts: hosts) })
-            },
+            show: { show(ShellPaths.tab(of: $0)) },
             newThread: {
-                let work = tab == .work
-                for client in registry.ordered {
-                    if let workspace = client.workspaces.first(where: { ($0.kind == .work) == work }) {
-                        return newThread.compose(client, workspace, nil)
-                    }
+                if tab == .home, case .workspace(let key)? = home.sidebarPath.last {
+                    let hosts = HomeRows.inputs(registry.ordered, current: true)
+                    if let row = WorkspaceIdentity(hosts: hosts).resolve(key, hosts: hosts) { return newThread.start(tab: row, place: nil) }
                 }
+                if let first = HomeFeed.now(registry).rows.first { newThread.start(tab: first.id, place: nil) }
             },
-            canStartThread: {
-                let work = tab == .work
-                return registry.ordered.contains { $0.workspaces.contains { ($0.kind == .work) == work } }
-            }
+            canStartThread: { registry.ordered.contains { !$0.workspaces.isEmpty } }
         )
     }
 
@@ -401,12 +385,12 @@ struct RootView: View {
             router.open(target)
         } else if url.scheme == "tempcode", url.host == "home" {
             tab = .home
-            home.popToRoot()
+            home.toTop()
         }
     }
 
     /// The tab a route from outside opens in, selected, and its navigator. With Work off the
-    /// route opens on Home. Being brought to Work is the day's first entry: what brought him
+    /// route opens on Home. Being brought to Today is the day's first entry: what brought him
     /// stays on screen (`WorkTab.opensFirstPlace`).
     @discardableResult
     private func show(_ wanted: AppTab) -> ShellNavigator {
@@ -424,10 +408,10 @@ struct RootView: View {
         return work
     }
 
-    /// His own entry into the Work tab (a press on it, a launch on it, the first foreground of
+    /// His own entry into the Today tab (a press on it, a launch on it, the first foreground of
     /// a day): the day's first place, or where he was (`WorkTab.opensFirstPlace`).
     private func enterWork() {
-        guard tab == .work, movedWork else { return }
+        guard tab == .work, joined else { return }
         let today = WorkTab.day(Date())
         let stamp = UserDefaults.standard.string(forKey: WorkTab.dayKey)
         // Never over words he has not sent: a project's draft, or an open thread's composer (`UnsentThreads`).
@@ -443,21 +427,22 @@ struct RootView: View {
         if stamp != today { UserDefaults.standard.set(today, forKey: WorkTab.dayKey) }
     }
 
-    /// A save from before the Work tab kept Work's screens on Home. Once the hosts' cached
-    /// lists are read they move to the Work tab, and the tab follows what he was looking at
-    /// (`NavigationSnapshot.movingWork`). Until then the save keeps its old shape.
-    private func moveWork() {
-        guard !movedWork, model.ready else { return }
+    /// A save from before jobs and repos were one list can hold a job's page and its threads in the Work tab, under
+    /// names from then. Once the hosts' cached lists are read each place moves to where it is now, and the tab follows
+    /// what he was looking at (`NavigationSnapshot.joining`). Until then the save keeps its old mark.
+    private func join() {
+        guard !joined, model.ready else { return }
         let hosts = HomeRows.inputs(model.registry.ordered, current: true)
-        let moved = NavigationSnapshot.of(tab: tab, movedWork: movedWork, navigators: navigators).movingWork { ShellPaths.isWork($0, hosts: hosts) }
-        movedWork = true
+        let identity = WorkspaceIdentity(hosts: hosts)
+        let (moved, left) = NavigationSnapshot.of(tab: tab, joined: joined, navigators: navigators).joining { identity.resolve($0, hosts: hosts) }
+        joined = true
+        // The other tab's open thread is the one before this: the switcher's first row.
+        ThreadTrailStore.shared.opened(left)
         home.restore(moved[.home])
         work.restore(moved[.work])
-        if moved.tab == .work, showsWork {
-            workSaved = true
-            UserDefaults.standard.set(WorkTab.day(Date()), forKey: WorkTab.dayKey)
-            tab = .work
-        }
+        workSaved = moved.columns[.work] != nil
+        guard moved.tab != tab else { return }
+        if moved.tab == .work { _ = show(.work) } else { tab = moved.tab }
     }
 
     /// How deep the selected tab is: the sidebar's routes, the detail's root and its stack
@@ -530,11 +515,11 @@ struct RootView: View {
     private func followLaunchRoute() async {
         guard let route = model.launchRoute, !routed, model.ready else { return }
         guard let client = await proofComputer() else { return }
-        // Work's routes, and the sheets the Work list owns, wait for the host's Work switch: a fresh device has none cached.
-        let workRoutes: Set<String> = ["work", "work-day", "today", "computers", "digest", "outbox", "outbox-item", "house-rules", "work-view", "work-workspace", "place", "reader", "work-chats", "work-settings", "outbox-request", "request-notice"]
-        let workSheets: Set<String> = ["new-work", "voice-note", "receipt"]
-        let inWork = workRoutes.contains(route) || workSheets.contains(TestHooks.sheet ?? "")
-        if inWork {
+        // The places' routes, a job's page and the sheets they own wait for the host's Work switch: a fresh device has none cached.
+        let placeRoutes: Set<String> = ["work", "work-day", "today", "computers", "digest", "outbox", "outbox-item", "house-rules", "work-view", "place", "reader", "work-settings", "outbox-request", "request-notice"]
+        let placeSheets: Set<String> = ["voice-note", "receipt"]
+        let inPlaces = placeRoutes.contains(route) || placeSheets.contains(TestHooks.sheet ?? "")
+        if inPlaces || route == "work-workspace" || TestHooks.sheet == "new-work" {
             for _ in 0..<100 where !client.work.isOn {
                 try? await Task.sleep(for: .milliseconds(100))
             }
@@ -545,7 +530,7 @@ struct RootView: View {
                 UserDefaults.standard.removeObject(forKey: WorkTab.dayKey)
                 workSaved = false
                 if tab == .work { enterWork() } else { tab = .work }
-            } else {
+            } else if inPlaces {
                 show(.work)
             }
         }
@@ -572,8 +557,8 @@ struct RootView: View {
         guard !Task.isCancelled, !routed else { return }
         routed = true
         let environmentId = client.environment.id
-        // Work's routes open in the Work tab, as a tap on its rows would.
-        let home = inWork && tab == .work ? work : self.home
+        // The places' routes open in the Today tab, as a tap on its rows would.
+        let home = inPlaces && tab == .work ? work : self.home
         switch route {
         case "work", "work-day":
             break
@@ -658,7 +643,7 @@ struct RootView: View {
             guard let workspace = proofJob(client) ?? client.workspaces.first(where: { $0.kind == .work }) else { return }
             home.open(.workView(environmentId: environmentId, workspaceId: workspace.id, view: TestHooks.workView ?? "mail"))
         case "place":
-            // The proof parts m2 to m5: a place of the Work tab (`TC_TEST_WORK_VIEW`: mail, messages, people, files,
+            // The proof parts m2 to m5: a place of the Today tab (`TC_TEST_WORK_VIEW`: mail, messages, people, files,
             // review, …) for every job, or for the one `TC_TEST_JOB` names. `TC_TEST_OPEN=chat:<sector>:<id>` or
             // `person:<sector>:<id>` then opens that conversation or person in the detail, in the job of that sector,
             // as a tap on its row does.
@@ -673,13 +658,9 @@ struct RootView: View {
             default: break
             }
         case "work-workspace":
-            // Milestone 47's work set: the first Work workspace's screen, with Mail, Tasks, Agenda and Routines at its head.
-            guard let workspace = client.workspaces.first(where: { $0.kind == .work }) else { return }
-            // A Work workspace is an entry of Home's Work band, not of its code entries.
-            let entry = HomeSections.home(hosts: HomeRows.inputs([client], current: true)).work.first {
-                if case .workspace(let home) = $0.kind { home.members.contains { $0.workspace.id == workspace.id } } else { false }
-            }
-            if let entry { home.open(.workspace(key: entry.id)) }
+            // A job's page, its places at its head: the one `TC_TEST_JOB` names, else the first.
+            guard let workspace = proofJob(client) ?? client.workspaces.first(where: { $0.kind == .work }) else { return }
+            home.open(.workspace(key: ProjectPairs.key(environmentId, workspace)))
         case "reader":
             // The reader's set: a Work thread's item (`TC_TEST_THREAD`, `TC_TEST_ITEM`) on its own page. The named thread
             // and its items can land after the first list: wait for each, as the outbox and computers routes wait, or a
@@ -710,31 +691,16 @@ struct RootView: View {
                 if let names = model.launchThread, let found = DraftWhere.named(names, clients: model.registry.ordered) { return newThread.start(tab: found.tab.id, place: found.place.id) }
                 try? await Task.sleep(for: .milliseconds(100))
             }
-        case "chats":
+        case "chats", "work-chats":
             home.open(.workspace(key: HomeSections.chatsKey))
-        case "work-chats":
-            home.open(.workspace(key: HomeSections.workChatsKey))
         case "work-settings":
             home.open(.workSettings)
         case "hosts":
             home.open(.settings)
             home.detailStack.append(Route.hosts)
         case "archived":
-            for workspace in client.workspaces {
-                let groups = ThreadGroups.group(client.currentSessions, projects: client.projects, workspaces: client.workspaces, workspaceId: workspace.id)
-                if let group = groups.projects.first(where: { $0.archivedCount > 0 }) {
-                    home.open(.archivedThreads(environmentId: environmentId, projectId: group.id))
-                    return
-                }
-            }
-        case "archived-projects":
-            for workspace in client.workspaces {
-                let groups = ThreadGroups.group(client.currentSessions, projects: client.projects, workspaces: client.workspaces, workspaceId: workspace.id)
-                if !groups.archived.isEmpty {
-                    home.open(.archivedProjects(environmentId: environmentId, workspaceId: workspace.id))
-                    return
-                }
-            }
+            let shape = Shapes.now(model.registry)
+            if let row = shape.rows(saved: []).rows.first(where: { (shape.page($0.id)?.archived ?? 0) > 0 }) { home.open(.archived(key: row.id)) }
         case "thread":
             let candidates = client.currentSessions.filter { $0.parentId == nil }
             let wanted = model.launchThread.map { needle in candidates.filter { $0.title.localizedCaseInsensitiveContains(needle) } } ?? candidates
@@ -758,34 +724,24 @@ struct RootView: View {
                 if let shown = TestHooks.sidebar { home.sidebarShown = shown }
             }
         case "thread-in-project":
-            // The thread in its shell with its workspace open in the sidebar: the split's selected card.
+            // The thread over its row's page, as a link opens it: beside the page on the open Duo.
             let candidates = client.currentSessions.filter { $0.parentId == nil && $0.projectId != nil }
             let wanted = model.launchThread.map { needle in candidates.filter { $0.title.localizedCaseInsensitiveContains(needle) } } ?? candidates
-            guard let session = wanted.first ?? candidates.first,
-                  let project = client.projects.first(where: { $0.id == session.projectId }),
-                  let workspace = client.workspaces.first(where: { $0.id == project.workspaceId }) else { return }
-            home.open(.workspace(key: ProjectPairs.key(environmentId, workspace)))
+            guard let session = wanted.first ?? candidates.first else { return }
             #if DEBUG
             BesideLaunch.shared.target = "\(environmentId):\(session.id)"
             #endif
-            home.open(.thread(environmentId: environmentId, sessionId: session.id, seq: nil))
-        case "project":
-            // A project card's tap: the workspace in the sidebar, the project's shell on its landing
-            // (TC_TEST_THREAD names a thread whose project it is, else the first project).
-            let candidates = client.currentSessions.filter { $0.parentId == nil && $0.projectId != nil }
-            let session = model.launchThread.flatMap { needle in candidates.first { $0.title.localizedCaseInsensitiveContains(needle) } } ?? candidates.first
-            guard let project = client.projects.first(where: { $0.id == session?.projectId }) ?? client.projects.first,
-                  let workspace = client.workspaces.first(where: { $0.id == project.workspaceId }) else { return }
-            home.open(.workspace(key: ProjectPairs.key(environmentId, workspace)))
-            home.openProject(ProjectPairs.key(environmentId, project))
+            await home.arrive(.thread(environmentId: environmentId, sessionId: session.id, seq: nil))
         case "workspace":
-            // The sidebar at the Workspace level with nothing open: the split's empty detail.
-            // A workspace, not the Chats entry: the project cards are what the shot shows.
-            let entries = HomeSections.home(hosts: HomeRows.inputs([client], current: true)).entries
-            let workspace = entries.first { if case .workspace = $0.kind { true } else { false } }
-            if let entry = workspace ?? entries.first {
-                home.open(.workspace(key: entry.id))
-            }
+            // A row's page with nothing open: the split's empty detail. The row `TC_TEST_JOB` names, else the first repo.
+            let rows = Shapes.now(model.registry).rows(saved: []).rows
+            let named = TestHooks.job.flatMap { want in rows.first { $0.label.localizedCaseInsensitiveContains(want) } }
+            if let row = named ?? rows.first(where: { $0.tab?.job == nil }) ?? rows.first { home.open(.workspace(key: row.id)) }
+        case "switcher":
+            // The switcher over the named thread, for its shot.
+            guard let session = client.currentSessions.first(where: { $0.parentId == nil && $0.title.localizedCaseInsensitiveContains(model.launchThread ?? "") }) else { return }
+            await home.arrive(.thread(environmentId: environmentId, sessionId: session.id, seq: nil))
+            router.switching = true
         case "payload":
             // The digest set's taps: a notice exactly as the host sends it (`tc.work`), through the delegate's one route.
             guard let data = TestHooks.payload?.data(using: .utf8),

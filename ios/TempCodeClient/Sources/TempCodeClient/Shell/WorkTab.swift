@@ -2,7 +2,7 @@ import Foundation
 
 /// The Today tab's own rules (`AppTab.work`): when the bar has it and where it opens.
 public enum WorkTab {
-    /// The bar has the Work tab while any host has Work on. A launch on the tab keeps it until the
+    /// The bar has the Today tab while any host has Work on. A launch on the tab keeps it until the
     /// hosts are read, so the place he left is not lost to a first frame that knows no host.
     public static func shows(anyOn: Bool, ready: Bool, selected: AppTab) -> Bool {
         anyOn || (!ready && selected == .work)
@@ -30,7 +30,7 @@ public enum WorkTab {
     }
 
     /// What his own entry into the tab opens (`opensFirstPlace`): the day's first place, a place's list pushed over the
-    /// Work list in the sidebar column (`ShellPaths.column`), whose pick fills the empty detail on the tiled open Duo
+    /// places in the sidebar column (`ShellPaths.column`), whose pick fills the empty detail on the tiled open Duo
     /// (`ShellSelection.decide`); nil where he goes back to where he was.
     public static func entryRoute(stamp: String?, today: String, saved: ColumnMemory?, draft: Bool) -> Route? {
         opensFirstPlace(stamp: stamp, today: today, saved: saved, draft: draft) ? .place(firstPlace) : nil
@@ -43,9 +43,9 @@ public enum WorkTab {
         ShellPaths.list(under: route) == nil && ShellPaths.column(of: route) == .sidebar
     }
 
-    /// A landing on a list he must see: the day's first place opened by his entry, or the Work list after a press on the
+    /// A landing on a list he must see: the day's first place opened by his entry, or the places' list after a press on the
     /// tab he is on. Both clear the detail, so with his sidebar hidden the split would show "Nothing Selected" alone
-    /// (council 16, Sol 3). `top` is the sidebar's top route the landing put there (nil: the Work list itself).
+    /// (council 16, Sol 3). `top` is the sidebar's top route the landing put there (nil: the places' list itself).
     public struct ListLanding: Hashable, Sendable, Codable {
         public var top: Route?
         public init(top: Route?) { self.top = top }
@@ -58,7 +58,7 @@ public enum WorkTab {
             pose.isSplit && !wide && (now == top || detailEmpty)
         }
 
-        /// He moved within the column the landing showed (a place tapped in the Work list, Back from Today): the landing
+        /// He moved within the column the landing showed (a place tapped in the places' list, Back from Today): the landing
         /// follows him, so the list he is using stays on screen (council 17, Opus 2.1). It ends only by his press on the
         /// sidebar button, or where the pose closes the column on its own (a pick in the overlay pose).
         public mutating func followed(to now: Route?) {
@@ -88,7 +88,7 @@ public enum ComposerDraftText {
 }
 
 /// Which open thread composers hold something he has not sent (text, a chip, a photo), by host and thread: each
-/// composer says so as it changes, and the Work tab's day start reads it (`WorkTab.holdsDraft`).
+/// composer says so as it changes, and the Today tab's day start reads it (`WorkTab.holdsDraft`).
 @MainActor
 public final class UnsentThreads {
     public static let shared = UnsentThreads()
