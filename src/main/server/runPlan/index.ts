@@ -29,7 +29,7 @@ export class RunPlans {
     readonly store: RunPlanStore,
     private readonly deps: Omit<RunnerDeps, 'store' | 'changed'> & Pick<ToolDeps, 'check' | 'readFile' | 'word'>
   ) {
-    this.runner = new RunPlanRunner({ ...deps, store, changed: (id) => this.push(id) })
+    this.runner = new RunPlanRunner({ ...deps, store, changed: (id) => this.push(id), log: (line) => { if (!this.closed) deps.log?.(line) } })
     store.digest = (plan) => this.runner.digest(plan)
     store.onChange((plan) => this.push(plan.masterId, plan))
   }
@@ -62,10 +62,40 @@ export class RunPlans {
   async touch(masterId: string): Promise<void> {
     if (this.store.has(masterId)) await this.runner.tick(masterId)
     if (!this.pushListeners.size) return void this.shown.delete(masterId)
-    const { shown } = this.read(masterId)
-    if (this.shown.get(masterId) === shown) return
-    this.shown.set(masterId, shown)
-    for (const l of this.pushListeners) l({ push: 'run-plan-live', masterId, shown })
+    await this.runner.part(masterId, 'card', () => {
+      const { shown } = this.read(masterId)
+      if (this.shown.get(masterId) === shown) return
+      this.shown.set(masterId, shown)
+      for (const l of this.pushListeners) l({ push: 'run-plan-live', masterId, shown })
+    })
+  }
+
+  /** the round of looks under way, and whether the host is closing */
+  private round: Promise<void> | null = null
+  private closed = false
+
+  /**
+   * A look at every plan, one in each turn of the loop: all of them in one turn held the host for a fifth of a second.
+   * A look is asked for and not waited on (it waits for its own starts, which must not hold the plans after it), and
+   * reads its plan as it stands in its own turn. Asked for while a round goes, that round is the answer.
+   */
+  touchAll(): Promise<void> {
+    return (this.round ??= this.inTurn().finally(() => (this.round = null)))
+  }
+
+  private async inTurn(): Promise<void> {
+    for (const id of this.store.masters()) {
+      if (this.closed) return
+      // Deleted since the round began: nothing is said of it.
+      if (!this.store.has(id)) continue
+      void this.touch(id)
+      await new Promise<void>((resolve) => setImmediate(resolve))
+    }
+  }
+
+  /** The host closes: a round under way ends before its next plan. */
+  close(): void {
+    this.closed = true
   }
 
   get(masterId: string, since?: number): RunPlanResult {

@@ -4536,6 +4536,7 @@ export async function startServer(
     // A report of the host's own: it starts a turn of a master at rest, as a child's settle does.
     wake: (masterId, line) => void registry.deliverAgentReport(masterId, { agentId: 'run-plan', title: 'Run plan', status: 'notice', text: line }),
     need: (masterId, need) => batchRuns.planNeed(masterId, need),
+    log: (line) => console.log(line),
     check: (caller, t) => planStartCheck(registry.get(caller.id) ?? (caller as SessionMeta), t, runPlanPickOf(caller.id, t)),
     readFile: (path, root) => readBriefFile(path, root, { holds: (real) => ownerHolds(real, ownerReadRules), secret: isOwnerSecret })
   })
@@ -4584,9 +4585,7 @@ export async function startServer(
     for (const m of registry.list()) if (m.isMaster && !m.archived && crossHostAgents.batchChildren(m.id).length) lookSoon(m.id)
   }
   peers.onLinkUp(() => runPlansMoved?.())
-  const runPlanTick = setInterval(() => {
-    for (const id of runPlans.store.masters()) void runPlans.touch(id)
-  }, 20_000)
+  const runPlanTick = setInterval(() => void runPlans.touchAll(), 20_000)
   runPlanTick.unref?.()
   // A master deleted for good takes its plan, briefs and log with it.
   const offRunPlanRemoved = registry.onRemoved((ids) => {
@@ -10005,6 +10004,7 @@ export async function startServer(
       offGateRuns()
       setEtas(null)
       clearInterval(runPlanTick)
+      runPlans.close()
       for (const timer of runPlanPokes.values()) clearTimeout(timer)
       offRunPlanMeta()
       offRunPlanBatch()

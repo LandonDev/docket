@@ -146,6 +146,10 @@ and the host never starts the same work again. A thread started again elsewhere 
 the card draws, is another one. server/index.ts asks for it when a batch thread's status, name, archive or batch moves
 (never on the rest of its meta), when the batch counts a landing, when a far thread's record moves, when a computer
 comes or goes, and each 20 s: one look per master a quarter second after the first of them.
+The look each 20 s is `RunPlans.touchAll`: one plan in each turn of the loop, never two rounds at once. All of them in
+one turn held the host for a fifth of a second, three times a minute.
+A look or a card that fails stops nothing else and is one line in the host's log (`[run-plan]`), once until the plan's rev
+moves, the error is another, or it succeeds (`RunPlanRunner.part`).
 
 **Rounds.** Each round says when it begins: with the plan (the first), when round N is done (`rest`, or `landed` where
 the batch lands), on his word (`press`). The host lets a round go by its rule (`roundsToRelease`). The master may

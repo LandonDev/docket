@@ -87,6 +87,8 @@ export interface RunnerDeps {
   need(masterId: string, need: { title: string; detail?: string } | null): void
   /** the plan or how it reads moved */
   changed?(masterId: string): void
+  /** one line in the host's log */
+  log?(line: string): void
 }
 
 const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
@@ -98,6 +100,35 @@ export class RunPlanRunner {
   private held = true
 
   constructor(private readonly deps: RunnerDeps) {}
+
+  /** What failed of each master's look, as last logged. */
+  private failing = new Map<string, string>()
+
+  /**
+   * One part of a look at a plan. A failure stops nothing else and is said in the host's log, once until the plan
+   * changes, another failure comes, or that part succeeds: a thread that never starts must leave a word of why.
+   */
+  async part(masterId: string, what: 'look' | 'card', run: () => unknown): Promise<void> {
+    const at = `${what} ${masterId}`
+    try {
+      await run()
+      this.failing.delete(at)
+    } catch (err) {
+      const why = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').slice(0, 300)
+      const said = `${this.revOf(masterId)}|${why}`
+      if (this.failing.get(at) === said) return
+      this.failing.set(at, said)
+      this.deps.log?.(`[run-plan] the ${what === 'look' ? 'look at the plan' : "plan's card"} of master ${masterId} failed: ${why}`)
+    }
+  }
+
+  private revOf(masterId: string): number | undefined {
+    try {
+      return this.deps.store.get(masterId)?.rev
+    } catch {
+      return undefined
+    }
+  }
 
   /** The facts the pure rules read, for one master. */
   facts(masterId: string, plan: RunPlan): PlanFacts {
@@ -280,9 +311,8 @@ export class RunPlanRunner {
     const next = before
       .then(() => {
         this.queued.delete(masterId)
-        return this.look(masterId)
+        return this.part(masterId, 'look', () => this.look(masterId))
       })
-      .catch(() => {})
     this.queued.set(masterId, next)
     this.chains.set(masterId, next)
     void next.finally(() => {
