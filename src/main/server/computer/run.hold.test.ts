@@ -747,14 +747,6 @@ describe('the words beside a control are part of what he presses', () => {
       })
     }
 
-  it('two rows alike when he was shown the card, one of them gone since: out of date', async () => {
-    useHold()
-    const { h, shown } = await thread('work', 'auto', { beside: people(['Dana', 'Dana']) })
-    await click(h, 37)
-    shown.beside = people(['Dana'])
-    expect(await press(h, false)).toMatchObject({ stale: true, body: HELD_STALE })
-    expect(acts(h)).toBe(0)
-  })
 })
 
 describe('what is selected is part of what he presses, where a step acts on that', () => {
@@ -789,12 +781,73 @@ describe('what is selected is part of what he presses, where a step acts on that
         }
       })
 
-  it('Select all in a list longer than the window: out of date with nothing changed', async () => {
+  for (const kind of ['access', 'files'] as const)
+    it(`the flag of ${kind} is bound the same way: a menu pick by what is selected, a button by its row`, async () => {
+      const confirm = { confirm: { kind, what: 'Dana' } }
+      const inRow = (names: string[]): string => people(names, 'Change')
+      for (const [step, was, others] of [
+        [{ action: 'left_click', menu: 'Edit > Change', ...confirm }, team(['*Dana', 'Sam']), team(['Dana', '*Sam'])],
+        [{ action: 'left_click', element: 37, ...confirm }, inRow(['Dana', 'Sam']), inRow(['Lee', 'Sam'])]
+      ] as const)
+        for (const now of [was, others]) {
+          useHold()
+          const { h, shown } = await thread('work', 'auto', { beside: was })
+          expect(await h.run('computer_act', { app: 'TextEdit', ...step })).toMatchObject({ body: 'Held as item 1' })
+          shown.beside = now
+          expect([now, !!(await press(h, false)).stale, acts(h)]).toEqual([now, now !== was, now === was ? 1 : 0])
+        }
+    })
+
+  it('a drag takes the row it was shown for, and every row selected with it', async () => {
+    const drag = { action: 'left_click_drag', start_element: 71, element: 73, confirm: { kind: 'files', what: 'Move Dana' } }
+    for (const [was, now, goes] of [
+      [['Dana', 'Sam', 'Docs'], ['Dana', 'Sam', 'Docs'], true],
+      [['Dana', 'Sam', 'Docs'], ['Lee', 'Sam', 'Docs'], false],
+      [['*Dana', '*Sam', 'Docs'], ['*Dana', '*Sam', 'Docs'], true],
+      [['*Dana', '*Sam', 'Docs'], ['*Dana', 'Sam', 'Docs'], false]
+    ] as const) {
+      useHold()
+      const { h, shown } = await thread('work', 'auto', { beside: team([...was]) })
+      expect(await h.run('computer_act', { app: 'TextEdit', ...drag })).toMatchObject({ body: 'Held as item 1' })
+      shown.beside = team([...now])
+      expect([now, !(await press(h, false)).stale, acts(h)]).toEqual([now, goes, goes ? 1 : 0])
+    }
+  })
+})
+
+describe('a step no press could ever run is refused, and no card is made of it', () => {
+  const list = (names: string[], more = ''): string => ['  [70] table "People"', ...names.map((n, i) => `    [${71 + i}] row "${n.replace('*', '')}"${n.startsWith('*') ? ' selected' : ''}`), ...(more ? [`    … ${more}`] : [])].join('\n')
+  const pick = { action: 'left_click', menu: 'File > Remove' }
+  const button = { action: 'left_click', element: 37 }
+  for (const [name, beside, step, words] of [
+    ['none in view selected, and rows out of view', list(['Dana', 'Sam'], '90 more below'), pick, 'none in view is, and rows are out of view. Select the rows in a call of their own'],
+    ['Select all in a long list', list(['*Dana', '*Sam', '*Lee'], '90 more below'), pick, 'the selection reaches the edge of the view'],
+    ['a selected row that another row reads like', list(['*Dana', 'Dana']), pick, 'two rows or controls say the same'],
+    ['two rows alike, each with the button', people(['Dana', 'Dana']), button, 'two rows or controls say the same'],
+    ['a selected row that says nothing', '  [70] table\n    [71] row selected\n      [72] image "avatar"', pick, 'nothing beside the control or in the selected row says whose it is'],
+    ['a button with nothing beside it but others like it', '  [70] group\n    [71] text "Dana"\n    [72] text "Sam"\n    [73] button "Remove"\n    [37] button "Remove"', button, 'two rows or controls say the same'],
+    ['a drag by position', list(['Dana', 'Sam']), { action: 'left_click_drag', start_coordinate: [5, 5], coordinate: [9, 9], confirm: { kind: 'files', what: 'Move Dana' } }, 'it drags by position']
+  ] as [string, string, Record<string, unknown>, string][])
+    it(`${name}: one step and a batch alike`, async () => {
+      useHold()
+      const { h } = await thread('work', 'auto', { beside })
+      const { confirm, ...bare } = step as { confirm?: unknown }
+      for (const [tool, args] of [['computer_act', step], ['computer_batch', { actions: [{ action: 'wait', duration: 0.01 }, { action: 'key', text: 'Escape' }, bare], ...(confirm ? { confirm } : {}) }]] as const) {
+        const out = await h.run(tool, { app: 'TextEdit', ...args })
+        expect([tool, out.isError, out.steps]).toEqual([tool, true, []])
+        expect(out.body).toMatch(/^refused: nothing of this call was carried out, and it was not kept for the owner's press: /)
+        expect(out.body).toContain(words)
+      }
+      expect([held, acts(h)]).toEqual([[], 0])
+    })
+
+  it('the button of a question whose list goes on out of view is left open for him, with no second item', async () => {
     useHold()
-    const { h } = await thread('work', 'auto', { beside: team(['*Dana', '*Sam', '*Lee'], '90 more below') })
-    await h.run('computer_act', { app: 'TextEdit', ...STEPS[0]![1] })
-    expect(await press(h, false)).toMatchObject({ stale: true, body: HELD_STALE })
-    expect(acts(h)).toBe(0)
+    const { h } = await thread('work', 'auto', { beside: people(['Dana', 'Lee']), dialog: '  [38] dialog "Remove Sam?"\n    [39] list\n      [41] row "Sam"\n      … 9 more below\n    [40] button "Remove"' })
+    expect((await click(h, 37)).body).toBe('Held as item 1')
+    const out = await held[0].carryOut()
+    expect(out.left).toBe('The question it opened acts on rows that could not be told from the window as read. Press it yourself in the window.')
+    expect([elements(h), held.length]).toEqual([[37], 1])
   })
 })
 

@@ -37,7 +37,9 @@
 import { sha256Hex } from '../sha256'
 import { FORMS_HOSTS, isFormsHost } from '../work/msforms'
 import { parseKeyCombo, parseObservation, type Modifier } from './observation'
+import { CONFIRM_KIND_INFO } from './policy'
 import { OBSERVATION_TEXT, type ComputerAction } from './protocol'
+import { dropApp } from './stepLines'
 import { menuPathSegments } from './tools'
 
 /**
@@ -1261,7 +1263,9 @@ export interface HeldNear {
 
 /** The outward verbs that say nothing of whose they are: "Remove" sits on every row. What stands round a Send or a Pay is in the window's mark (`sendContext`); a Reply sits beside messages that come and go. */
 const BESIDE_VERBS: readonly string[] = OUTWARD_VERBS.filter((v) => !RETURN_VERBS.includes(v))
-const besideVerb = (name: string | undefined | null): boolean => outwardVerb(name, BESIDE_VERBS) !== null
+/** The model's flags that say no more of whose: the card's words for them (policy.ts), which no control bears. */
+const BESIDE_FLAGS: readonly string[] = [CONFIRM_KIND_INFO.access.label, CONFIRM_KIND_INFO.files.label]
+const besideVerb = (name: string | undefined | null): boolean => outwardVerb(name, BESIDE_VERBS) !== null || (!!name && BESIDE_FLAGS.includes(name))
 
 /** A target of such an act with no words kept: held before they were, or read by an older Docket on another computer. It never runs. */
 export function lacksNear(label: string, targets: readonly HeldTarget[]): boolean {
@@ -1332,10 +1336,11 @@ function nearOf(screen: Screen, index: number): HeldNear {
   return { ...near, count: apart ? 1 : here.length }
 }
 
-/** Why the confirm of a question at `index` cannot be bound to the screen as read, so he presses it himself; null when it can. */
-export function unbound(screen: Screen, index: number, targets: readonly HeldTarget[] | null): string | null {
+/** Why the confirm of a question at `index` cannot be bound to the screen as read, so he presses it himself; null when it can. `label`: it is to wait as an item of its own. */
+export function unbound(screen: Screen, index: number, targets: readonly HeldTarget[] | null, label = ''): string | null {
   if (targets && (cutFields(screen, targets).length || (targets.some((t) => t.near) && around(screen, index).scope.some(isCut)))) return 'is too long to be read whole'
-  return !targets || targets.some((t) => t.near && t.near.count !== 1) ? 'could not be told from what stands beside it' : null
+  if (!targets || nearFails(targets)) return 'could not be told from what stands beside it'
+  return label && unkept([{ action: 'left_click', element: index }], targets, label, screen) ? 'acts on rows that could not be told from the window as read' : null
 }
 
 const saysSame = (screen: Screen, index: number, near: Pick<HeldNear, 'in' | 'mark'>): boolean => {
@@ -1626,6 +1631,11 @@ export function asksOther(before: Screen, after: Screen, index: number, label: s
 const LIST_ROLES = ['table', 'outline', 'list']
 /** Chosen, but no row an act takes: where the window stands, one answer of several, the item under the pointer. */
 const NO_ROW_ROLES = ['tab', 'radio', 'menu item']
+const chosen = (e: ScreenElement): boolean => e.states.includes('selected') && !NO_ROW_ROLES.includes(e.role)
+
+/** What a step acts on among its targets: of a drag, what it drags and not where it lands. */
+const takenBy = (a: ComputerAction, step: number, targets: readonly HeldTarget[]): HeldTarget[] =>
+  targets.filter((t) => t.step === step && (a.action !== 'left_click_drag' || t.param === 'start_element'))
 
 /**
  * Whether a held step shares, deletes, invites and the like (`BESIDE_VERBS`) with no row of its own: a menu pick, a
@@ -1635,8 +1645,8 @@ const NO_ROW_ROLES = ['tab', 'radio', 'menu item']
 export function actsOnSelected(steps: readonly ComputerAction[], targets: readonly HeldTarget[], label: string): boolean {
   return steps.some((a, step) => {
     if (PASSIVE.includes(a.action)) return false
-    const own = targets.filter((t) => t.step === step)
-    return own.length ? own.some((t) => t.near && !hasRow(a, t, t.near)) : besideVerb(label)
+    const own = takenBy(a, step, targets)
+    return own.length ? own.some((t) => (t.near ? !hasRow(a, t, t.near) : besideVerb(label))) : besideVerb(label)
   })
 }
 
@@ -1647,12 +1657,46 @@ function hasRow(a: ComputerAction, t: HeldTarget, near: HeldNear): boolean {
   return near.in === 'row' || (near.in === 'group' && roles.slice(1, Math.max(list, 1)).includes('group'))
 }
 
-/** A window kept for his press: `screenMark`, and what is selected when a step acts on that (`actsOnSelected`). It stays one text, as an item keeps it. */
-export function heldMark(steps: readonly ComputerAction[], targets: readonly HeldTarget[], label: string, screen: Screen): string {
+/** `actsOnSelected`, and a drag of a selected row, which takes every selected one with it. */
+const takesSelected = (steps: readonly ComputerAction[], targets: readonly HeldTarget[], label: string, screen: Screen): boolean =>
+  actsOnSelected(steps, targets, label) ||
+  (besideVerb(label) && steps.some((a) => a.action === 'left_click_drag' && a.start_element !== undefined && [screen.elements.get(a.start_element), ...ancestors(screen, a.start_element)].some((e) => e && chosen(e))))
+
+/**
+ * A window kept for his press: `screenMark`, and what is selected when a step acts on that (`actsOnSelected`). It
+ * stays one text, as an item keeps it. `from`: the window a drag into this one starts in, where what it takes is.
+ */
+export function heldMark(steps: readonly ComputerAction[], targets: readonly HeldTarget[], label: string, screen: Screen, from = screen): string {
   const window = screenMark(screen)
-  if (!actsOnSelected(steps, targets, label)) return window
-  const unread = actedOn(screen, steps, targets).some((e) => isList(screen, e) && (linesIn(screen, e).length > 0 || cannotSay(screen)))
-  return JSON.stringify({ window, selected: selectedMark(screen, steps, targets), ...(unread ? { unread } : {}) })
+  if (!takesSelected(steps, targets, label, from)) return window
+  const unread = actedOn(from, steps, targets).some((e) => isList(from, e) && (linesIn(from, e).length > 0 || cannotSay(from)))
+  const now = selectedIn(from, steps, targets)
+  return JSON.stringify({ window, selected: 'mark' in now ? now.mark : null, ...(unread ? { unread } : {}) })
+}
+
+/** The two halves of a drag's mark: the window it starts in as it is now, with what was selected there, and the one it lands in. */
+export function dropMarks(mark: string, from: Screen): { start: string; end: string } {
+  const { window, selected } = markParts(mark)
+  return { start: selected === undefined ? screenMark(from) : JSON.stringify({ window: screenMark(from), selected }), end: window }
+}
+
+/**
+ * Why no press on a held step could ever go: its rows out of view may be selected (`unseen`: none in view is; `edge`:
+ * the selection reaches where they begin), two places say the same (`alike`), nothing says whose it is or it was read
+ * cut (`silent`), or it drags by position (`place`). Such a step is not kept: his press would be for nothing.
+ */
+export type Unkept = 'unseen' | 'edge' | 'alike' | 'silent' | 'place'
+export function unkept(steps: readonly ComputerAction[], targets: readonly HeldTarget[], label: string, screen: Screen): Unkept | null {
+  if (besideVerb(label) && steps.some((a) => a.action === 'left_click_drag' && (a.start_element === undefined || (a.element === undefined && dropApp(a) === undefined)))) return 'place'
+  const near = nearFails(targets)
+  if (near || !takesSelected(steps, targets, label, screen)) return near
+  const now = selectedIn(screen, steps, targets)
+  return 'why' in now ? now.why : null
+}
+/** The same, by a control's words alone: all that a step read on another computer brings of its window. */
+export function nearFails(targets: readonly HeldTarget[]): Unkept | null {
+  const off = targets.find((t) => t.near && t.near.count !== 1)
+  return off ? (off.near!.count ? 'alike' : 'silent') : null
 }
 
 /** Whether a step kept for his press acts on what is selected in a window that has, or may have, rows out of view: his item says so. */
@@ -1664,9 +1708,13 @@ const markParts = (mark: string): { window: string; selected?: string | null; un
 export const lacksSelected = (steps: readonly ComputerAction[], targets: readonly HeldTarget[], label: string, mark: string): boolean =>
   markParts(mark).selected === undefined && actsOnSelected(steps, targets, label)
 
+/** An act kept with too little to say whose it is, by its words or its selection. */
+export const keptShort = (p: { tool: string; args: Record<string, unknown>; targets: readonly HeldTarget[]; label: string; mark: string }): boolean =>
+  lacksNear(p.label, p.targets) || (p.tool !== 'computer_apps' && lacksSelected((p.args.actions ?? [p.args]) as ComputerAction[], p.targets, p.label, p.mark))
+
 /** Where the steps may find rows selected: the window, or for the buttons of a question, which names what it asks, the question alone. */
 function actedOn(screen: Screen, steps: readonly ComputerAction[], targets: readonly HeldTarget[]): ScreenElement[] {
-  const asked = steps.every((a, step) => PASSIVE.includes(a.action) || targets.some((t) => t.step === step && (JSON.parse(t.sig) as [string, string][]).some(([role]) => DIALOG_ROLES.includes(role))))
+  const asked = steps.every((a, step) => PASSIVE.includes(a.action) || takenBy(a, step, targets).some((t) => (JSON.parse(t.sig) as [string, string][]).some(([role]) => DIALOG_ROLES.includes(role))))
   return [...screen.elements.values()].filter((e) => !asked || ancestors(screen, e.index).some((up) => DIALOG_ROLES.includes(up.role)))
 }
 
@@ -1678,23 +1726,26 @@ const linesIn = (screen: Screen, list: ScreenElement): { above: number; below: n
 const cannotSay = (screen: Screen): boolean => !!screen.cut || !!screen.app.bundleId?.toLowerCase().endsWith('.exe')
 
 /**
- * The selected rows by their words, wherever they stand; the rows beside them come and go. Null when that cannot be
+ * The selected rows by their words, wherever they stand; the rows beside them come and go. Or why that cannot be
  * told, and the press is out of date: a row that says nothing or was read cut, one whose words a row not selected
  * says too, and rows out of view that may be selected (`mayReachOn`).
  */
-function selectedMark(screen: Screen, steps: readonly ComputerAction[], targets: readonly HeldTarget[]): string | null {
+function selectedIn(screen: Screen, steps: readonly ComputerAction[], targets: readonly HeldTarget[]): { mark: string } | { why: Unkept } {
   const all = actedOn(screen, steps, targets)
-  const chosen = (e: ScreenElement): boolean => e.states.includes('selected') && !NO_ROW_ROLES.includes(e.role)
   const picked = all.filter((e) => chosen(e) && !ancestors(screen, e.index).some(chosen))
   const words = (e: ScreenElement): string => {
     const box = ancestors(screen, e.index).find((up) => LIST_ROLES.includes(up.role))
     return JSON.stringify([box?.role ?? '', box?.name ?? '', e.role, ...[e, ...under(screen, e.index)].flatMap((x) => [x.name, x.value]).filter((w) => !!w?.trim())])
   }
-  if (picked.some((e) => under(screen, e.index).some(isCut) || isCut(e) || !((e.name ?? e.value)?.trim() || under(screen, e.index).some(saysWhose)))) return null
+  if (picked.some((e) => under(screen, e.index).some(isCut) || isCut(e) || !((e.name ?? e.value)?.trim() || under(screen, e.index).some(saysWhose)))) return { why: 'silent' }
   const said = picked.map(words).sort()
   const roles = new Set(picked.map((e) => e.role))
-  if (all.some((e) => roles.has(e.role) && !chosen(e) && !ancestors(screen, e.index).some(chosen) && said.includes(words(e)))) return null
-  return all.some((e) => mayReachOn(screen, e, picked)) ? null : boundValue(JSON.stringify(said))
+  if (all.some((e) => roles.has(e.role) && !chosen(e) && !ancestors(screen, e.index).some(chosen) && said.includes(words(e)))) return { why: 'alike' }
+  for (const e of all) {
+    const why = mayReachOn(screen, e, picked)
+    if (why) return { why }
+  }
+  return { mark: boundValue(JSON.stringify(said)) }
 }
 
 /**
@@ -1702,20 +1753,23 @@ function selectedMark(screen: Screen, steps: readonly ComputerAction[], targets:
  * selected, or what is selected reaches the edge they lie beyond, as a run of rows or Select all does. Where the
  * reader cannot say (`cannotSay`), either edge counts.
  */
-function mayReachOn(screen: Screen, list: ScreenElement, picked: readonly ScreenElement[]): boolean {
-  if (!isList(screen, list)) return false
+function mayReachOn(screen: Screen, list: ScreenElement, picked: readonly ScreenElement[]): 'unseen' | 'edge' | null {
+  if (!isList(screen, list)) return null
   const inside = under(screen, list.index)
   const lines = linesIn(screen, list)
   const blind = cannotSay(screen)
-  if (!lines.length && !blind) return false
+  if (!lines.length && !blind) return null
   const rowOf = (e: ScreenElement): ScreenElement => [e, ...ancestors(screen, e.index)].find((x) => x.role === 'row') ?? e
   const mine = new Set(picked.filter((e) => inside.includes(e)).map(rowOf))
   // (a page's list of plain groups, a feed or a menu of links, has no row to select)
-  if (!mine.size) return lines.length > 0 && !(kidsOf(screen).get(list.index)?.every((e) => e.role === 'group') && ancestors(screen, list.index).some((e) => e.role === 'web area'))
+  const feed = kidsOf(screen).get(list.index)?.every((e) => e.role === 'group') && ancestors(screen, list.index).some((e) => e.role === 'web area')
+  if (!mine.size) return lines.length && !feed ? 'unseen' : null
   const rows = inside.filter((e) => e.role === 'row' || [...mine].some((m) => m.role === e.role))
   const reached = (e: ScreenElement | undefined): boolean => !!e && [e, ...ancestors(screen, e.index)].some((x) => mine.has(x))
   // (a page's table may keep its head in view as a row, so the second one may be the edge)
-  return ((blind || lines.some((l) => l.below)) && reached(rows.at(-1))) || (lines.some((l) => l.above) ? rows.slice(0, 2).some(reached) : blind && reached(rows[0]))
+  const below = (blind || lines.some((l) => l.below)) && reached(rows.at(-1))
+  const above = lines.some((l) => l.above) ? rows.slice(0, 2).some(reached) : blind && reached(rows[0])
+  return below || above ? 'edge' : null
 }
 
 /**
@@ -1730,7 +1784,10 @@ function mayReachOn(screen: Screen, list: ScreenElement, picked: readonly Screen
 export function restage(steps: readonly ComputerAction[], targets: readonly HeldTarget[], mark: string, screen: Screen, pointer: PointerAt = null): ComputerAction[] | null {
   const kept = markParts(mark)
   if (screenMark(screen) !== kept.window) return null
-  if (kept.selected !== undefined && (kept.selected === null || selectedMark(screen, steps, targets) !== kept.selected)) return null
+  if (kept.selected !== undefined) {
+    const now = selectedIn(screen, steps, targets)
+    if (!('mark' in now) || now.mark !== kept.selected) return null
+  }
   const order = [...screen.elements.keys()].sort((a, b) => a - b)
   const out = steps.map((a) => ({ ...a }))
   /** clicks with no target, checked once every index above them is rewritten */

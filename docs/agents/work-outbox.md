@@ -1310,10 +1310,12 @@ the read holds. On his press a row is found again by its words, wherever it
 stands now; a group must stand where it stood and say the same. The words
 must fit one place at the hold and one at the press: two rows alike, a
 window that says nothing, or words that cannot be read whole read `stale`.
-So does a row with no such words (held before they were kept, or by an older
-Docket on another computer): `lacksNear`, asked before the computer is. A
-Send, a Pay and the like bind the window as above; a Reply or a Forward
-binds no words beside it.
+The flags "Change who has access" and "Move or rename files" are bound the
+same way; a drag by the row it takes, and by every row selected with it in
+the window it starts in. `stale` too is a row with no such words (held
+before they were kept, or by an older Docket on another computer):
+`lacksNear`, asked before the computer is. A Send, a Pay and the like bind
+the window as above; a Reply or a Forward binds no words beside it.
 
 **What is selected.** A step of that kind with no row of its own (a menu
 pick, a key, a button in a toolbar or a group) acts on what is selected, so
@@ -1330,6 +1332,20 @@ picked out of view, away from the edge, cannot be seen, so the item says
 after what the step acts on (the On row, `unread`) "Rows out of view were
 not read." A row held with nothing kept of the selection never runs
 (`lacksSelected`).
+
+**What no press could ever run is not kept.** Where the press would be
+`stale` on the very window he was shown (`unkept`), no row is written and
+nothing of the call runs: the thread is told why and what to do
+(`unkeptWords`, computer/result.ts). Rows out of view and none in view
+selected: select them in a call of their own, or bring them into view, and
+read again. A selection that reaches the edge: bring the rows around it into
+view, or, for all of a long list, he does it in the window. Two rows or
+controls alike, or nothing that says whose: he does it in the window. A drag
+by position: name both ends by their numbers. The same holds for a page's
+step (`heldStep`), where the steps before it ran and none after it did, and
+for an act a linked Mac kept, one with an older Docket too (bridge.ts). A
+question a press opened is left open for him, with the words on its item
+(`leftOpen`). A row written before this still reads `stale` on his press.
 
 **A click and the confirm it opens are one act.** When his press runs a held
 step that the screen read as outward ("Remove"), and the steps open a dialog

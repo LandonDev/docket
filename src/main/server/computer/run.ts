@@ -34,7 +34,7 @@ import { clipboardHeldLine } from '@shared/computer/scheduleRules'
 import { fallsToFront, frontFallLine, withFront } from '@shared/computer/frontFall'
 import { LOCAL_CARD_WORDS, READER_WAIT_WORDS, UNREAD_WORDS } from '@shared/computer/heldCalls'
 import { awayVerdict } from '@shared/away'
-import { asksOther, RUN_BOX_EXES, clicksBlind, confirmOf, cutFields, elementAt, formsPageHost, heldMark, heldTargets, isBrowserApp, isMirrorUrl, mirrorPage, isCutValue, withValues, namedKeysUnplaced, needsFreshRead, pointerAfter, readOutward, restage, screenMark, screenOfBook, screenOfObservation, unbound, uploadSends, type HeldTarget, type OutwardRead, type PointerAt, type Screen } from '@shared/computer/outward'
+import { asksOther, RUN_BOX_EXES, clicksBlind, confirmOf, cutFields, dropMarks, elementAt, formsPageHost, heldMark, heldTargets, isBrowserApp, isMirrorUrl, mirrorPage, isCutValue, withValues, namedKeysUnplaced, needsFreshRead, pointerAfter, readOutward, restage, screenMark, screenOfBook, screenOfObservation, unbound, unkept, uploadSends, type HeldTarget, type OutwardRead, type PointerAt, type Screen } from '@shared/computer/outward'
 import type { PermissionPolicy, SessionMeta } from '@shared/events'
 import type { ApprovalRequest } from '../drivers/types'
 import { computerAxWaits, planBatch, stoppedBefore, type AxWaitRows } from './batchPlan'
@@ -56,6 +56,7 @@ import {
   formatAppsList,
   frontLine,
   leftOpen,
+  unkeptWords,
   mergeFront,
   outcomeOf,
   refusal,
@@ -358,15 +359,16 @@ const dropPlace = (s: ComputerAction): ComputerAction => ({ action: 'left_click'
 
 /** What a held drag must still find when he presses: what is dragged, in its own window, and where it lands, in the other. */
 function dropTargets(s: ComputerAction, from: Screen | null, to: Screen, label: string): HeldTarget[] | null {
-  const start = from ? heldTargets([ownHalf(s)], from) : null
+  const start = from ? heldTargets([ownHalf(s)], from, null, label) : null
   const end = heldTargets([dropPlace(s)], to, null, label)
   return start && end && [...start, ...end]
 }
 
 /** His press on a held drag: the window it lands in still holds what he was shown, and both ends are found again; null when not. */
 function restageDrop(s: ComputerAction, held: { targets: readonly HeldTarget[]; mark: string }, from: Screen, to: Screen): ComputerAction[] | null {
-  const start = restage([ownHalf(s)], held.targets.filter((x) => x.param === 'start_element'), screenMark(from), from)
-  const end = restage([dropPlace(s)], held.targets.filter((x) => x.param !== 'start_element'), held.mark, to)
+  const marks = dropMarks(held.mark, from)
+  const start = restage([ownHalf(s)], held.targets.filter((x) => x.param === 'start_element'), marks.start, from)
+  const end = restage([dropPlace(s)], held.targets.filter((x) => x.param !== 'start_element'), marks.end, to)
   if (!start || !end) return null
   return [{ ...s, start_element: start[0]!.start_element, ...(end[0]!.element !== undefined ? { element: end[0]!.element } : {}) }]
 }
@@ -1223,11 +1225,15 @@ async function runChecked(
           // Every step's target is kept by what it is, so the press runs on what he was shown or not at all.
           const targets = landing ? dropTargets(steps[0]!, screen, shown, label) : nears(shown) ?? (screen ? nears(screen) : null)
           if (!targets) return refusal(HELD_UNPLACED)
+          // (what a drag into this window takes is selected in the one it starts in)
+          const from = landing ? screen! : shown
+          const never = unkept(steps, targets, label, from)
+          if (never) return refusal(unkeptWords(never))
           let picture: HeldComputerCall['picture'] = null
           if (obs) picture = await keptPicture(host, t, obs)
           const gaveUp = abortedLine(signal)
           if (gaveUp) return refusal(gaveUp)
-          const mark = heldMark(steps, targets, label, shown)
+          const mark = heldMark(steps, targets, label, shown, from)
           let line: string
           try {
             line = keep({
@@ -1589,7 +1595,7 @@ async function confirmOpened(
   const other = asksOther(before, now, index, label, ctx.pressed!.targets)
   const targets = heldTargets([step], now, null, other === null ? '' : label)
   // A field or a word of the question the read printed cut cannot be bound whole here, nor one of two alike: he presses it himself.
-  const why = unbound(now, index, targets)
+  const why = unbound(now, index, targets, other === null ? '' : label)
   if (!targets || why) return leftOpen(said, why!)
   remember(t, args.app!, obs)
   lookupApp(t, args.app!)!.needsFull = true

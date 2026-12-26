@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { heldMark, heldTargets, lacksNear, lacksSelected, readOutward, restage, rowsUnread, screenMark, screenOfObservation, type Screen } from './outward'
+import { heldMark, heldTargets, lacksNear, lacksSelected, readOutward, restage, rowsUnread, screenMark, screenOfObservation, unkept, type Screen } from './outward'
 import { cutName } from './observation'
 import type { ComputerAction } from './protocol'
 
@@ -32,6 +32,8 @@ const press = (steps: ComputerAction[], shown: Screen, now: Screen): boolean => 
   expect(lacksSelected(steps, targets, label, mark)).toBe(false)
   // the window alone, as an item held before keeps it
   expect(lacksSelected(steps, targets, label, screenMark(shown))).toBe(true)
+  // it is kept only where his press on the window as it was shown would go
+  expect(unkept(steps, targets, label, shown) === null).toBe(restage(steps, targets, mark, shown) !== null)
   return restage(steps, targets, mark, now) !== null
 }
 
