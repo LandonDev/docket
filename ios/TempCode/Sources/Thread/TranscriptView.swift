@@ -133,6 +133,7 @@ struct TranscriptView: View {
                         .onDisappear { noteOnScreen(row.id, false, from: start) }
                         .environment(\.revealTurn, model.turnKey(of: row.id))
                         .rowInitProbe(row.id)
+                        .drawnRowProbe(row.id)
                         .accessibilityIdentifier("transcript-item")
                         // The gap above each row is the boundary's (`RowGap`); the end
                         // row carries its own inside its fold, so a folded line takes none.
@@ -286,6 +287,10 @@ struct TranscriptView: View {
                 await scrollProof(proxy: proxy)
             }
             #if DEBUG
+            .task(id: TestHooks.drawnRows) {
+                guard TestHooks.drawnRows else { return }
+                await DrawnRows.shared.run(list: { listScroll.scroll }, window: { listScroll.window }, atBottom: { scrollState.atBottom })
+            }
             .task(id: TestHooks.groupGlide == nil ? "" : "\(flags.isLoading)|\(empty)") {
                 guard TestHooks.groupGlide != nil, !flags.isLoading, !empty, !scrollRan else { return }
                 scrollRan = true
@@ -1259,6 +1264,11 @@ final class ListScroll: NSObject, UIGestureRecognizerDelegate {
     /// The window as the last body pass drew it, and the rows above it (the sentinel, the empty state).
     private var shown: [TranscriptRowModel] = []
     private var lead = 0
+
+    #if DEBUG
+    /// The same, for the drawn-rows proof.
+    var window: (rows: [TranscriptRowModel], lead: Int) { (shown, lead) }
+    #endif
 
     /// The list's item for a row of that window (`TranscriptReflow.item`): nil while the list holds another count.
     func item(of id: TranscriptRowID, items: Int) -> Int? {

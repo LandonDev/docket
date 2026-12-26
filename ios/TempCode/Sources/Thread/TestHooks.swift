@@ -57,6 +57,8 @@ enum TestHooks {
     /// (inside the bottom's slack) and holds 3 s while the reply streams;
     /// Documents/drag-hold.json says whether anything pulled it back.
     static let streamDrag = env["TC_TEST_STREAM_DRAG"] == "1"
+    /// The drawn-rows proof: what the list draws, twenty times a second, in Documents/drawn-rows.json (`DrawnRows`).
+    static let drawnRows = env["TC_TEST_DRAWN_ROWS"] == "1"
     static let targetSeq = env["TC_TEST_TARGET_SEQ"].flatMap(Int.init)
     /// A second search hit in the same thread, opened once the first has landed.
     static let targetSeqNext = env["TC_TEST_TARGET_SEQ_NEXT"].flatMap(Int.init)
@@ -192,6 +194,7 @@ enum TestHooks {
     static let stream = false
     static let streamSeconds = 0.0
     static let streamDrag = false
+    static let drawnRows = false
     static let targetSeq: Int? = nil
     static let targetSeqNext: Int? = nil
     static let history = false
