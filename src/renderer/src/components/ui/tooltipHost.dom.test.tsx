@@ -114,6 +114,15 @@ describe("TooltipHost", () => {
     expect(labels()).toEqual(["moved label"]);
   });
 
+  it("a wake that comes after its page is gone does nothing", () => {
+    vi.stubGlobal("document", undefined);
+    try {
+      expect(() => warmTooltips()).not.toThrow();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("does not spin when partial wake runs while the tooltip chunk is not yet loaded", async () => {
     const loadedSpy = vi.spyOn(tooltipChunk, "loaded").mockReturnValue(null);
     const loadSpy = vi.spyOn(tooltipChunk, "load").mockResolvedValue(null as never);

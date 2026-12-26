@@ -146,7 +146,8 @@ const SLICE_MS = 6;
 function wake(): void {
   queued = false;
   const mod = tooltipChunk.loaded();
-  if (!mod) return;
+  // The chunk, or a timer, can come after the page: a test's, once it has ended.
+  if (!mod || typeof document === "undefined") return;
   if (pressed) {
     heldWake = true;
     return;
