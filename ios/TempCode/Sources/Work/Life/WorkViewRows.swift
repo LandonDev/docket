@@ -6,25 +6,24 @@ import TempCodeContract
 /// One of a job's places as a row (`JobPlaces` at accessibility sizes), on Home's row grid: the glyph in muted in the 20 pt
 /// mark column, the name in the row step at rest weight (muted while `quiet`), no chevron, no rule; every row pushes.
 struct WorkViewRow: View {
-    @Environment(ShellNavigator.self) private var navigator
     let title: String
     let icon: Icon
-    let route: Route
     let id: String
     /// LifeOS out of reach: the row reads muted, as an away workspace does.
     var quiet = false
+    let open: () -> Void
     @ScaledMetric(relativeTo: .subheadline) private var mark: CGFloat = Layout.glyphWidth
 
-    init(title: String, icon: Icon, route: Route, id: String, quiet: Bool = false) {
+    init(title: String, icon: Icon, id: String, quiet: Bool = false, open: @escaping () -> Void) {
         self.title = title
         self.icon = icon
-        self.route = route
+        self.open = open
         self.id = id
         self.quiet = quiet
     }
 
     var body: some View {
-        Button { navigator.open(route) } label: {
+        Button(action: open) {
             HStack(spacing: Layout.rowGap) {
                 Glyph(icon)
                     .foregroundStyle(Ink.muted)

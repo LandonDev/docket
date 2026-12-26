@@ -240,7 +240,7 @@ public struct NavigationSnapshot: Codable, Hashable, Sendable {
     /// still written, as Home's.
     public var sidebarShown: Bool
     /// True in a save made with the Work tab. One without it keeps Work's screens on Home, and
-    /// `movingWork` moves them once the lists can say which are Work's.
+    /// `joining` moves them once the lists can say which are Work's.
     public var hasWorkTab: Bool?
     /// True in a save made since jobs and repos are one list. One without it can keep a job's page and its threads in
     /// the Work tab, and `joining` moves them once the lists can say whose they are.

@@ -12,7 +12,7 @@ import { resolve } from 'node:path'
 import { bundleNodeScript } from './lib/bundle-node-script'
 import { seedWorkPerfEditor } from './lib/ios-work-perf-seeds'
 import { padHosted, seedPadWork } from './lib/ios-pad-seeds'
-import { seedFilesM3, seedFoldHeld, seedM2, seedM5, seedOutbox2, seedSearchM4, verifyOutbox2, seedReader, seedReview, seedToday, seedVideo, seedWork, seedWorkItems, verifyFilesAsk, verifyMoney, verifyReview, verifyShare, shareProven, verifyWork, verifyWorkItems, type WorkSeedReady } from './lib/ios-work-seeds'
+import { seedFilesM3, seedFoldHeld, seedM2, seedM5, seedNav, seedOutbox2, seedSearchM4, verifyOutbox2, seedReader, seedReview, seedToday, seedVideo, seedWork, seedWorkItems, verifyFilesAsk, verifyMoney, verifyReview, verifyShare, shareProven, verifyWork, verifyWorkItems, type WorkSeedReady } from './lib/ios-work-seeds'
 
 const repo = resolve(import.meta.dir, '..')
 const out = resolve(repo, 'scripts/.out/ios-client-test-server.mjs')
@@ -50,7 +50,9 @@ const workPerf = process.env.TC_PROOF_SET === 'work-perf'
 const pad = process.env.TC_PROOF_SET === 'pad' || process.env.TC_PROOF_SET === 'keys'
 // The send set shoots a Work thread's Results (its batch row) beside the send screens: the work set's server and base seeds.
 const sendSet = process.env.TC_PROOF_SET === 'send'
-if (process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || workPerf || pad || sendSet) process.env.TC_TEST_WORK_SERVICE ??= '1'
+// The nav set walks the shell over a job with a linked repo, repos of their own and chats: the work set's server and base seeds.
+const navSet = process.env.TC_PROOF_SET === 'nav'
+if (process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || workPerf || pad || sendSet || navSet) process.env.TC_TEST_WORK_SERVICE ??= '1'
 // The perf set reads what its fixtures and the control panel write: 16,000 seeded rows more, and no CLI behind any thread.
 // The work-perf set launches over the same host, so its launches list as much as the perf set's.
 const perf = process.env.TC_PROOF_SET === 'perf' || process.env.TC_PROOF_SET === 'work-perf'
@@ -59,7 +61,7 @@ const digest = process.env.TC_PROOF_SET === 'digest'
 // The pad set opens a document kept as a file in the hosted editor (files-document): its pages built, and an origin.
 const hosted = pad ? await padHosted(repo, process.env.TC_PROOF_DIR ?? '/tmp/tc-ios-proof') : null
 if (hosted) console.log(`ios-sim-proof-local: ${hosted.line}`)
-const server = spawn('node', [out], { cwd: repo, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, TC_TEST_EXEC_BROKER: broker, ...(perf ? { TC_TEST_PERF_SEEDS: '1', TC_TEST_NO_HARNESS: '1' } : {}), ...(process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || digest || workPerf || sendSet ? workEnv() : {}), ...(pad ? { ...workEnv(), TC_TEST_PAD_SEEDS: '1', ...hosted?.env } : {}), ...(process.env.TC_PROOF_SET === 'masters' ? { TC_TEST_MASTERS_SEEDS: '1', TC_TEST_NO_RELAY: '1' } : {}), ...(process.env.TC_PROOF_SET === 'files-anywhere' ? { TC_TEST_FILES_SEEDS: '1', TC_TEST_NO_HARNESS: '1' } : {}), ...(process.env.TC_PROOF_SET === 'board' ? { TC_TEST_NO_RELAY: '1', TC_TEST_PLAN_SEEDS: '1' } : {}) } })
+const server = spawn('node', [out], { cwd: repo, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, TC_TEST_EXEC_BROKER: broker, ...(perf ? { TC_TEST_PERF_SEEDS: '1', TC_TEST_NO_HARNESS: '1' } : {}), ...(process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || digest || workPerf || sendSet || navSet ? workEnv() : {}), ...(pad ? { ...workEnv(), TC_TEST_PAD_SEEDS: '1', ...hosted?.env } : {}), ...(process.env.TC_PROOF_SET === 'masters' ? { TC_TEST_MASTERS_SEEDS: '1', TC_TEST_NO_RELAY: '1' } : {}), ...(process.env.TC_PROOF_SET === 'files-anywhere' ? { TC_TEST_FILES_SEEDS: '1', TC_TEST_NO_HARNESS: '1' } : {}), ...(process.env.TC_PROOF_SET === 'board' ? { TC_TEST_NO_RELAY: '1', TC_TEST_PLAN_SEEDS: '1' } : {}) } })
 const ready = await new Promise<{ baseUrl: string; controlUrl: string; environmentId: string; adminKey?: string; pairingLink: string; pairingLinkOperate: string; adminPairing?: string; second?: { pairingLink: string } }>((ok, bad) => {
   let buffer = ''
   const timer = setTimeout(() => bad(new Error('the test server did not come up in 120 s')), 120_000)
@@ -133,6 +135,11 @@ if (work && process.env.TC_WORK_ONLY === 'outbox2') {
     review = await seedReview(ready as unknown as WorkSeedReady & { environmentId: string }, ids.purdue, reader.sessionId).catch((err: unknown) => ({ lines: [`FAIL review seeds: ${String(err)}`] }))
     console.log(review.lines.join('\n'))
   }
+}
+if (navSet) {
+  const ids = await seedWork(ready as unknown as WorkSeedReady, repo)
+  await seedNav(ready as unknown as WorkSeedReady & { environmentId: string }, ids.unify)
+  console.log(`ios-sim-proof-local: nav seeded (${ids.purdue}, ${ids.unify})`)
 }
 if (sendSet) {
   const ids = await seedWork(ready as unknown as WorkSeedReady, repo)

@@ -18,6 +18,7 @@ struct WorkspaceScreen: View {
     @State private var feed: Feed?
     /// The places whose finished threads he asked for.
     @State private var whole: Set<String> = []
+    @State private var showsResources = false
 
     var body: some View {
         // The first body reads the hosts itself, so the cache paints at once; from then on the feed holds them.
@@ -35,7 +36,7 @@ struct WorkspaceScreen: View {
                         .frame(minHeight: Layout.rowHeight)
                         .tcRow()
                 }
-                JobPlaces(client: job.client, workspace: job.workspace, dimmed: note != nil)
+                JobPlaces(client: job.client, workspace: job.workspace, dimmed: note != nil, showsResources: $showsResources)
             }
             if let page { threads(page, menus: current.menus) }
         }
@@ -71,6 +72,9 @@ struct WorkspaceScreen: View {
             await Shapes.follow(model.registry, from: feed) { [key] in Feed(key: key, input: $0, shape: $1, order: $2) } keep: { feed = $0 }
         }
         .onChange(of: key) { whole = [] }
+        .sheet(isPresented: $showsResources) {
+            if let job { JobResourcesSheet(key: ProjectPairs.key(job.client.environment.id, job.workspace)) }
+        }
         #if DEBUG
         .task { if TestHooks.sheet == "new-thread-here" { try? await Task.sleep(for: .seconds(1)); if let page = read().page { start(page)?() } } }
         #endif

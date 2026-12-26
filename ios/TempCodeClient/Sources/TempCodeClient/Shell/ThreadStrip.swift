@@ -45,7 +45,7 @@ public struct StripScope: Sendable, Hashable {
         switch kind {
         case .project(let project): project.project.name
         case .workspaceChats(let workspace): workspace.name
-        case .chats(let work): work ? "Work Chats" : "Chats"
+        case .chats(let work): work ? WorkspacePage.acrossJobs : "Chats"
         }
     }
 }

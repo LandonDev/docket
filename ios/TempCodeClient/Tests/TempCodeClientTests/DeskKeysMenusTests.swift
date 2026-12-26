@@ -34,7 +34,7 @@ import Testing
 
     @Test func `a command answers when the screen can act and nothing in front takes its key`() {
         let desk = DeskKeyContext(frame: .desk, offersPanel: true, workOn: true, canGoBack: true)
-        for act in [Act.newThread, .search, .searchWork, .toggleSidebar, .togglePanel, .back, .today, .computers, .goHome, .goWork, .goInbox, .settings] {
+        for act in [Act.newThread, .search, .searchWork, .toggleSidebar, .togglePanel, .back, .today, .computers, .goHome, .goInbox, .settings] {
             #expect(DeskKeys.commandEnabled(act, in: desk), "\(act)")
         }
     }

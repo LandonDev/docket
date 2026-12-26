@@ -1137,6 +1137,21 @@ export async function seedM2(ready: WorkSeedReady): Promise<{ lines: string[] }>
   }
 }
 
+/**
+ * The nav set (TC_PROOF_SET=nav): the repo `cosmic-web` linked to the job Unify, as his press on the desktop links it,
+ * so the job's page holds the repo's threads and Home has no row for it.
+ */
+export async function seedNav(ready: WorkSeedReady & { environmentId: string }, unify: string): Promise<void> {
+  const s = await socket(ready)
+  try {
+    const repo = (await s.call<{ id: string; name: string; linkId?: string | null }[]>('workspace.list')).find((w) => w.name === 'cosmic-web')
+    if (!repo) throw new Error('nav seed: no cosmic-web on the server')
+    await s.call('work.links.set', { workWorkspaceId: unify, code: { host: ready.environmentId, workspaceId: repo.id, linkId: repo.linkId ?? null, name: repo.name }, linked: true })
+  } finally {
+    s.close()
+  }
+}
+
 /** A solid picture as PNG bytes, written by hand (no image library here): 8-bit RGB, one IDAT. */
 export function solidPng(width: number, height: number, rgb: [number, number, number]): Buffer {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
