@@ -260,8 +260,8 @@
   `ThreadPhase`, `SegmentRules`, `ThreadHeaderLine`, `ThreadMenuItem`: pure,
   tested in ThreadFrameTests). In a project's shell (`shellTitle:` from
   `ProjectShell`) the bar's title is the project's name and the subtitle
-  goes (`ThreadHeaderLine.subtitle(inShell:)`), the account chip becomes the
-  chip alone under the name and the
+  goes (`ThreadHeaderLine.subtitle(inShell:)`), the account chip stands
+  alone under the name and is the
   menu's "Account…" (the same AccountMenu sheet), and the trailing group is
   the plan chip, the one button for the thread's things and the menu; a subagent's screen
   and a bare chat keep the thread's own header. The thread's things are
@@ -2911,4 +2911,3 @@ iPad's alone.
   fleet poll and pushes, Sync all and Sync now, Update, the apps poll, a read key refused), HostExtrasTextTests.swift.
 - Not yet proven in the simulator: the sections draw against the test server, whose lone host has no fleet; the
   night's proof set is to come.
-
