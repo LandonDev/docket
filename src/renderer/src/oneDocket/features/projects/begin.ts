@@ -5,7 +5,7 @@ import { dialogErrorWords } from "../../../lib/dialogErrorWords";
 import { workspaceByPath, workspaceStore } from "../../../lib/tcserver/workspaces";
 import { choose, stillChosen, workStartPort } from "../../../lib/workSwitch";
 import type { JobGroup, WorkspaceIdentity } from "../../identity";
-import { rememberOrigin } from "../project/draftOrigin";
+import { openOrigin } from "../project/draftOrigin";
 import { startOf } from "./filing";
 
 /**
@@ -25,7 +25,7 @@ export function beginInProject(identity: WorkspaceIdentity, job: JobGroup, list:
     choose();
     const draft = start(projectId, path);
     // A draft in a repo keeps the job that opened it, as New thread did.
-    if (pinned) rememberOrigin(draft, job.key);
+    if (pinned) openOrigin(draft, job.key);
   };
   if (at.kind === "repo") {
     const row = at.repo.leader;

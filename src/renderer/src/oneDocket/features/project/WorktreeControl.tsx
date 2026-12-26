@@ -23,8 +23,8 @@ import { normalizeProjectPath } from "../../../lib/recents";
 import { useSessionChrome, useSessionMeta } from "../../../lib/tcserver/store";
 import type { ProjectMeta, WorkspaceMeta } from "../../../lib/tcserver/types";
 import { useWorkspaceCatalog } from "../../../lib/tcserver/workspaces";
-import { onWorkspacePolicy, workspacePolicy } from "../../../lib/workspacePolicy";
-import { placesPolicy, runsOn } from "./start";
+import { onWorkspacePolicy } from "../../../lib/workspacePolicy";
+import { placesPolicy, runsOn, type RunsOn } from "./start";
 import { opens, repoKey, useWorktreePick, workInFolder, workInNew, workInWorktree, worktreesOf, type NewWorktree } from "./worktree";
 
 /** Worktrees listed in the menu itself; the rest sit under More worktrees. */
@@ -46,7 +46,8 @@ export function WorktreeSeat({ sessionId, enabled, master, onClose, children }: 
   const sent = useSessionMeta(sessionId);
   const { projects, workspaces } = useWorkspaceCatalog();
   // The policy that says where a draft's thread runs registers after the first paint: the seat follows it.
-  useSyncExternalStore(onWorkspacePolicy, workspacePolicy, workspacePolicy);
+  const place = useSyncExternalStore(onWorkspacePolicy, () => JSON.stringify((session && runsOn(session)) ?? null));
+  const at = JSON.parse(place) as RunsOn | null;
   const draft = !!session && !sent && session.blocks.length === 0;
   const filed = session?.projectId ? projects.find(p => p.id === session.projectId && p.environmentId === session.environmentId) : undefined;
   const inWorktree = draft && filed?.mode === "worktree";
@@ -58,7 +59,6 @@ export function WorktreeSeat({ sessionId, enabled, master, onClose, children }: 
     if (master && inWorktree && !successor) workInFolder(sessionId);
   }, [master, inWorktree, successor, sessionId]);
   if (!session || !draft || master) return <>{children}</>;
-  const at = runsOn(session);
   const repo = at && workspaces.find(w => w.id === at.workspaceId && w.environmentId === at.environmentId);
   if (!at || !repo?.git || repo.kind === "work") return <>{children}</>;
   return (

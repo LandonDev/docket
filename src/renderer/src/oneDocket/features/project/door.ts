@@ -11,7 +11,7 @@ import { applied, bandOf, filer, startOf, type ProjectStart } from "../projects/
 import { useSyncExternalStore } from "react";
 import { listed, subscribe as onProjects } from "../projects/store";
 import { readOneKind, subscribeOneKind } from "./oneKind";
-import { rememberOrigin } from "./draftOrigin";
+import { openOrigin } from "./draftOrigin";
 
 // New thread in a flipped workspace (docs/agents/one-docket.md): one door, no kind asked. A thread in a
 // project starts in the project's repo, or with none for a project that has no repo; any other starts at the
@@ -74,7 +74,7 @@ export function startThread(identity: Identity, job: JobGroup, place?: Place): b
   const open = (projectId: string | null, path: string, pin: boolean) => {
     choose();
     const draft = start(projectId, path);
-    if (pin) rememberOrigin(draft, job.key);
+    if (pin) openOrigin(draft, job.key);
   };
   const catalog = workspaceStore.getSnapshot();
   const at = startIn(identity, listed(job.key).list, place, catalog, home);

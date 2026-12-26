@@ -16,13 +16,14 @@ import { useEnvironments } from "../lib/connection/status";
 import { hostWords, takesWork } from "@shared/hostState";
 import { useHostStates } from "../lib/hostState";
 import { clockTime } from "../lib/duration";
-import { copiesOf, ensureLinkedArgs, ensureLinkedOn, probeOf, type CopyProbe } from "../lib/projectHostChoice";
+import { copiesOf, ensureLinkedOn, fetchArgs, probeOf, type CopyProbe } from "../lib/projectHostChoice";
 import { sessionStore, useSessionChrome, useSessionMeta } from "../lib/tcserver/store";
-import type { ProjectMeta } from "../lib/tcserver/types";
+import type { ProjectMeta, WorkspaceMeta } from "../lib/tcserver/types";
 import { useWorkspaceCatalog } from "../lib/tcserver/workspaces";
+import { pickDraftHost, useDraftSeat } from "../lib/workspacePolicy";
 
 /**
- * Where an unsent draft of a linked project, or a chat outside every
+ * Where an unsent draft in a repo, or a chat outside every
  * workspace, starts (CLAUDE.md "One project across hosts"): the composer's
  * host button, the host's glyph and name, and a menu of every host, one
  * that cannot take a thread now (its one state, lib/hostState.ts: offline,
@@ -32,10 +33,11 @@ import { useWorkspaceCatalog } from "../lib/tcserver/workspaces";
  * dry run when the menu opens, so a host with no checkout is disabled with
  * its note) and the copy is made on pick. Picking retargets this one draft;
  * the next new thread starts where "New threads start on" says
- * (lib/projectHostChoice.ts). A project the linker could not copy
- * (`linkNote`, remote/projectLinks.ts) shows the picker too, the other hosts
- * disabled with that reason. A sent thread moves through the header's host
- * chip instead.
+ * (lib/projectHostChoice.ts). A repo no other host has a copy of shows the
+ * picker too, the others disabled with the reason (`linkNote`,
+ * remote/projectLinks.ts). A job's repo draft names the computer its layout
+ * seats it on (`useDraftSeat`), which may not be the one the draft stands on. A sent thread moves through the header's
+ * host chip instead.
  *
  * Every composer mounts it; only an unsent draft reads every computer's state, so a sent thread's composer does not
  * render again on each host-facts push or link change (docket-perf.md "Host facts and far computers").
@@ -43,12 +45,12 @@ import { useWorkspaceCatalog } from "../lib/tcserver/workspaces";
 export function DraftHostPicker({ sessionId, onClose }: { sessionId: string; onClose?: () => void }) {
   const session = useSessionChrome(sessionId);
   const meta = useSessionMeta(sessionId);
-  const { projects } = useWorkspaceCatalog();
+  const { projects, workspaces } = useWorkspaceCatalog();
   const environments = useEnvironments();
   if (!session || meta || session.blocks.length > 0 || environments.length < 2) return null;
-  const project = session.projectId ? projects.find((p) => p.id === session.projectId && p.environmentId === session.environmentId) : undefined;
+  const { project, workspace } = placeOf(session, projects, workspaces);
   const loose = !session.projectId && !session.workspaceId;
-  if (!loose && !(project?.linkId || project?.linkNote)) return null;
+  if (!loose && (!(project || workspace) || workspace?.kind === "work")) return null;
   if (!environments.some((e) => e.id === session.environmentId)) return null;
   return <Picker sessionId={sessionId} onClose={onClose} />;
 }
@@ -64,14 +66,24 @@ function Picker({ sessionId, onClose }: { sessionId: string; onClose?: () => voi
   const [probes, setProbes] = useState<ReadonlyMap<string, CopyProbe>>(new Map());
   const [making, setMaking] = useState<string | null>(null);
 
-  const project = session?.projectId ? projects.find((p) => p.id === session.projectId && p.environmentId === session.environmentId) : undefined;
+  const seat = useDraftSeat(session);
+  const { project, workspace } = session ? placeOf(session, projects, workspaces) : {};
   // A chat outside every workspace runs at any host's home: every host takes it.
   const loose = !!session && !session.projectId && !session.workspaceId;
-  const copies = project?.linkId ? copiesOf(projects, project.linkId) : project ? [project] : [];
-  const args = project ? ensureLinkedArgs(project, workspaces.find((w) => w.id === project.workspaceId && w.environmentId === project.environmentId)) : null;
+  // A draft at the repo's own folder may have no project of its own: the repo's own one makes the copy.
+  const root = workspace && projects.find((p) => !p.archived && p.environmentId === workspace.environmentId && p.workspaceId === workspace.id && p.mode === "local" && p.cwd === workspace.path);
+  const args = fetchArgs(project ?? root, workspace);
+  const folders = workspace?.linkId ? workspaces.filter((w) => w.linkId === workspace.linkId && w.kind !== "work") : [];
+  const copies: Copy[] = [
+    ...(project ? copiesOf(projects, project.linkId) : []),
+    ...(!project || (seat && !args && project === root) ? folders.map((w) => ({ id: null, environmentId: w.environmentId, workspaceId: w.id, cwd: w.path })) : []),
+  ];
+  const on = seat?.on ?? session?.environmentId;
   const hosts = environments;
-  const away = new Map(states.filter((h) => h.id !== session?.environmentId && !takesWork(h.link)).map((h) => [h.id, hostWords(h, now, clockTime)]));
-  const missing = loose ? [] : hosts.filter((h) => !away.has(h.id) && !copies.some((c) => c.environmentId === h.id)).map((h) => h.id);
+  const away = new Map(states.filter((h) => h.id !== on && !takesWork(h.link)).map((h) => [h.id, hostWords(h, now, clockTime)]));
+  // The draft's own computer has the repo, and the one it runs on has it or fetches it at the send.
+  const has = (id: string) => loose || id === on || id === session?.environmentId || copies.some((c) => c.environmentId === id);
+  const missing = seat?.only ? [] : hosts.filter((h) => !away.has(h.id) && !has(h.id)).map((h) => h.id);
   const missingKey = missing.join(",");
 
   // Each host without a copy is asked once per opening whether it can take one.
@@ -92,7 +104,7 @@ function Picker({ sessionId, onClose }: { sessionId: string; onClose?: () => voi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, missingKey, args?.projectLinkId]);
 
-  const current = environments.find((e) => e.id === session?.environmentId);
+  const current = environments.find((e) => e.id === on);
   if (!current) return null;
 
   const pick = async (environmentId: string) => {
@@ -102,6 +114,11 @@ function Picker({ sessionId, onClose }: { sessionId: string; onClose?: () => voi
     }
     if (loose) {
       retargetLooseDraft(sessionId, environmentId);
+      setOpen(false);
+      return;
+    }
+    if (environmentId === session?.environmentId) {
+      pickDraftHost(sessionId, environmentId);
       setOpen(false);
       return;
     }
@@ -152,11 +169,12 @@ function Picker({ sessionId, onClose }: { sessionId: string; onClose?: () => voi
         <DropdownMenuRadioGroup value={current.id}>
           {hosts.map((env) => {
             const state = away.get(env.id);
-            const has = loose || copies.some((c) => c.environmentId === env.id);
-            const probe = has || state ? undefined : (probes.get(env.id) ?? (args ? { state: "checking" as const } : { state: "none" as const, note: project?.linkNote ?? "Not linked yet" }));
-            const disabled = making !== null || !!state || (!has && probe?.state !== "ready");
+            const held = env.id !== on ? seat?.only : undefined;
+            const here = has(env.id);
+            const probe = here || held || state ? undefined : (probes.get(env.id) ?? (args ? { state: "checking" as const } : { state: "none" as const, note: project?.linkNote ?? "No copy of this repo" }));
+            const disabled = making !== null || !!held || !!state || (!here && probe?.state !== "ready");
             // A computer that cannot take the thread says its state ("Offline since 9:14 AM", "Asleep"), as Move to… does.
-            const note = state ? (state.detail ?? state.word) : making === env.id ? "Making a copy…" : probe?.state === "none" ? probe.note : !has && probe?.state === "ready" ? "New copy" : null;
+            const note = held ?? (state ? (state.detail ?? state.word) : making === env.id ? "Making a copy…" : probe?.state === "none" ? probe.note : !here && probe?.state === "ready" ? "New copy" : null);
             return (
               <DropdownMenuRadioItem
                 key={env.id}
@@ -187,8 +205,23 @@ function Picker({ sessionId, onClose }: { sessionId: string; onClose?: () => voi
   );
 }
 
+/** One host's copy: a project's, or with no `id` the repo's own folder. */
+type Copy = Pick<ProjectMeta, "environmentId" | "workspaceId" | "cwd"> & { id: string | null };
+
+/** The project and the workspace a draft stands in, on its own host. */
+function placeOf(
+  { environmentId, projectId, workspaceId }: { environmentId: string; projectId?: string | null; workspaceId?: string | null },
+  projects: readonly ProjectMeta[],
+  workspaces: readonly WorkspaceMeta[],
+) {
+  const project = projectId ? projects.find((p) => p.id === projectId && p.environmentId === environmentId) : undefined;
+  const id = project?.workspaceId ?? workspaceId;
+  return { project, workspace: workspaces.find((w) => w.id === id && w.environmentId === environmentId) };
+}
+
 /** Move an unsent draft onto another host's copy of its project. */
-export function retargetDraft(sessionId: string, copy: Pick<ProjectMeta, "id" | "environmentId" | "workspaceId" | "cwd">): void {
+export function retargetDraft(sessionId: string, copy: Copy): void {
+  pickDraftHost(sessionId, copy.environmentId);
   sessionStore.mutate((prev) =>
     prev.map((s) =>
       s.id === sessionId

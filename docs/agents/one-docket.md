@@ -339,6 +339,40 @@ computer's own root project by the same rule, and the repo's folder
 only where it has none. A job's own draft and a Work Chat get
 no project.
 
+### Which computer a repo's thread runs on
+
+A job's repo draft runs on the first of these that holds (`seatOf`,
+features/project/start.ts):
+
+1. the computer he picked for this draft (`pickHost`, draftOrigin.ts);
+2. the job's home computer, when the repo is there or that computer can
+   fetch it (`canRunOn`, checkout.ts: linked, with a GitHub remote) and
+   can tell its copy is the linked repo (`homeKnows`: a link made before
+   the repo had a second copy names the first one alone);
+3. the computer that has the repo.
+
+Wherever it runs, the thread is the job's: `origin` names the job's home,
+and the computer it runs on asks that home for the link before the thread
+starts ([workspace-links.md](workspace-links.md)). A job with
+[no LifeOS sector](workspace-links.md#a-job-with-no-sector) runs on its
+home alone, his pick or not; a send of a repo that is not there says to
+copy it there.
+
+The draft row names that computer (chrome/DraftHostPicker.tsx, through
+`useDraftSeat` in lib/workspacePolicy.ts) for every unsent draft in a repo
+when the window has two or more computers, a repo with no copy elsewhere
+too. Its menu offers each computer that has the repo or can fetch it, and
+holds the others with the reason. The send asks the same rule again, so
+the thread starts where the row said. A send that cannot start names the
+computer and what to press.
+
+With no copy on the job's home, a new thread is filed in the repo's own
+home project on the computer that has it, so the draft takes every type.
+
+A repo of two jobs has two tabs. An unsent draft stands in the tab of the
+job he opened it from (`openOrigin`, `tabOfDraft`), and New thread from the
+other job's tab makes the repo's one unsent draft that job's.
+
 New thread at the head of the side column starts in the tab; the
 draft's own row picks another place.
 
@@ -368,8 +402,8 @@ The top row tells the control its order through frame/shownRail.ts.
 task's job (`TaskPlaces`, PlaceControl.tsx, seated through
 `draftPlacePort.TaskPlaces`); Classic keeps its own list there.
 
-A pick files the draft on the copy on the job's home computer and keeps
-the job it was picked in (`moveOrigin`), so a repo in two jobs starts as
+A pick files the draft on the copy on the job's home computer, where it
+has one, and keeps the job it was picked in (`moveOrigin`), so a repo in two jobs starts as
 the right one's thread. The control asks the job's home computer for its
 LifeOS projects each time the menu opens (`useHostProjects`,
 hostProjects.ts, over `work.projects.overview`): One Docket has no column
@@ -452,8 +486,8 @@ master's draft, and a draft that stood in a worktree when he made it a
 Master is filed back in the folder (`WorktreeSeat`). New master from
 this… is left alone: it follows the old master, a worktree included. A job's own draft names no
 repo and has no control; a job's repo draft has it, and its worktree is
-made on the job's home computer. Where that computer has no copy of the
-repo yet, the lists come from the copy the draft is on and the names
+made on [the computer the thread runs on](#which-computer-a-repos-thread-runs-on).
+Where that computer has no copy of the repo yet, the lists come from the copy the draft is on and the names
 are checked at the send. The draft row no longer switches the repo
 folder's branch in place in One Docket; the Changes head still does,
 and the classic app is unchanged.

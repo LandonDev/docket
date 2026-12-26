@@ -34,7 +34,7 @@ function policy(linked: boolean) {
     workspaces, primary: "local", box: "box", reachable: new Set(["box", "local"]), workOn: new Set(["box"]), ownOrder: [],
     links: (linked ? [{ workHost: "box", workWorkspaceId: "lab", codeHost: "local", codeWorkspaceId: "site", madeAt: 1 }] : []) as never,
   });
-  return projectPolicy({ identity, workspaceLinks: { identity, state: () => "ready" } as WorkspaceLinks }, linked ? "job:lab" : undefined);
+  return projectPolicy({ identity, workspaceLinks: { identity, links: [], state: () => "ready" } as WorkspaceLinks }, linked ? "job:lab" : undefined);
 }
 
 type Answer = (method: string, params: Record<string, unknown>) => unknown;

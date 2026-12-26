@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState, type JSX } from "react";
 import { useStore } from "zustand";
 import type { SessionMovePreview } from "@server/shared/contract-session-move";
 import { registry, useEnvironments, useEnvironmentStatuses } from "../lib/connection";
-import { copiesOf, ensureLinkedArgs, ensureLinkedOn } from "../lib/projectHostChoice";
+import { copiesOf, ensureLinkedOn, fetchArgs } from "../lib/projectHostChoice";
+import { useDraftSeat } from "../lib/workspacePolicy";
 import { sessionStore, useQueue, useSessionChrome, useSessionMeta } from "../lib/tcserver/store";
 import type { ProjectMeta, WorkspaceMeta } from "../lib/tcserver/types";
 import { useWorkspaceCatalog } from "../lib/tcserver/workspaces";
@@ -65,6 +66,8 @@ export function useThreadHost(sessionId: string | null): {
   const { projects, workspaces } = useWorkspaceCatalog();
   // A prototype's looks keep it on its host: the move row says so before the press, not the confirm after it.
   const prototype = session?.threadType === "prototype" && !session.parentId;
+  // A draft only one computer can run moves nowhere.
+  const seat = useDraftSeat(session && !meta ? session : undefined);
   const looks = useLooks(prototype ? session.environmentId : null, prototype ? session.id : null);
   const [confirm, setConfirm] = useState<{ to: string; name: string } | null>(null);
   // Every other computer of his the box lists: a target too, the box carrying the move (lane N5).
@@ -101,7 +104,7 @@ export function useThreadHost(sessionId: string | null): {
   const movingName = movingTo ? nameOf(movingTo) : null;
   // Open on… another computer (lane N6): a thread the server has, in a window there.
   const openOn = meta ? thereSub("open-on", thereTargetsNow("ui.open")) : null;
-  const moves = openOn ? [...moveRows(targets, movingName), openOn] : moveRows(targets, movingName);
+  const moves = seat?.only ? [] : openOn ? [...moveRows(targets, movingName), openOn] : moveRows(targets, movingName);
   const pick = (id: string): boolean => {
     const openTo = pickedThere("open-on", id);
     if (openTo) {
@@ -208,7 +211,7 @@ async function retargetDraftTo(
     copiesOf(projects, project.linkId).find((c) => c.environmentId === to) ??
     (await (async () => {
       const ws = workspaces.find((w) => w.id === project.workspaceId && w.environmentId === project.environmentId);
-      const args = ensureLinkedArgs(project, ws);
+      const args = fetchArgs(project, ws);
       return args ? (await ensureLinkedOn(to, args)).project : null;
     })());
   if (!copy) throw new Error("no copy of the project on that host");

@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The composer's draft host picker: shown for an unsent draft of a linked
- * project, it lists every host, one that cannot take the thread disabled with
+ * The composer's draft host picker: shown for an unsent draft in a repo, it lists every host, one that cannot take the thread disabled with
  * its state under its name; a host with a copy retargets the
  * draft at once, one without is asked with a dry run and gets its copy made
  * on pick, and one with no checkout is disabled with the host's note
@@ -55,6 +54,7 @@ vi.mock("../lib/projectHostChoice", async (importOriginal) => ({
 }));
 
 import { DraftHostPicker } from "./DraftHostPicker";
+import { registerWorkspacePolicy, type WorkspacePolicy } from "../lib/workspacePolicy";
 import { menuChunk } from "../surfaces/chunks";
 import { warmMenus } from "./menuRows";
 
@@ -112,17 +112,24 @@ const option = (id: string) => document.querySelector(`[data-draft-host-option="
 const disabled = (el: HTMLElement) => el.getAttribute("aria-disabled") === "true";
 
 describe("DraftHostPicker", () => {
-  it("shows only for an unsent draft of a linked project with two or more hosts", () => {
+  it("shows for every unsent draft in a repo with two or more hosts, never a job's own", () => {
     const { container, rerender } = render(<DraftHostPicker sessionId="d" />);
     expect(container.querySelector("[data-draft-host-picker]")?.getAttribute("data-draft-host-picker")).toBe("local");
     h.sessions[0].blocks = [{}];
     rerender(<DraftHostPicker sessionId="d" />);
     expect(container.querySelector("[data-draft-host-picker]")).toBeNull();
     h.sessions[0].blocks = [];
+    // Not linked, and at the repo's folder with no project: it still says where it runs.
     h.projects = [proj({ linkId: null }), boxCopy];
     rerender(<DraftHostPicker sessionId="d" />);
+    expect(container.querySelector("[data-draft-host-picker]")).not.toBeNull();
+    h.sessions = [{ ...h.sessions[0], projectId: null }];
+    rerender(<DraftHostPicker sessionId="d" />);
+    expect(container.querySelector("[data-draft-host-picker]")).not.toBeNull();
+    h.workspaces = [ws({ kind: "work" })];
+    rerender(<DraftHostPicker sessionId="d" />);
     expect(container.querySelector("[data-draft-host-picker]")).toBeNull();
-    h.projects = [proj({}), boxCopy];
+    h.workspaces = [ws({})];
     h.environments = [h.environments[0]];
     rerender(<DraftHostPicker sessionId="d" />);
     expect(container.querySelector("[data-draft-host-picker]")).toBeNull();
@@ -194,6 +201,7 @@ describe("DraftHostPicker", () => {
   });
 
   it("a host with a checkout but no copy gets one made on pick, and the draft moves into it", async () => {
+    h.workspaces = [ws({ githubRepo: "team/temp-code" })];
     const made = proj({ id: "p-mini", environmentId: "mini", workspaceId: "w-mini", cwd: "/work/temp-code" });
     h.ensure.mockImplementation((_env: string, _args: unknown, dryRun?: boolean) =>
       Promise.resolve(dryRun ? { cwd: "/work/temp-code", exists: false, project: null, note: null } : { cwd: "/work/temp-code", exists: false, project: made, note: null }),
@@ -205,9 +213,53 @@ describe("DraftHostPicker", () => {
     expect(option("mini").textContent).toContain("New copy");
     fireEvent.click(option("mini"));
     await flush();
-    expect(h.ensure).toHaveBeenLastCalledWith("mini", expect.objectContaining({ projectLinkId: "pl_a" }));
+    expect(h.ensure).toHaveBeenLastCalledWith("mini", expect.objectContaining({ projectLinkId: "pl_a", clone: true, workspaceGithubRepo: "team/temp-code" }));
     expect(h.sessions[0]).toMatchObject({ environmentId: "mini", projectId: "p-mini", workspaceId: "w-mini", cwd: "/work/temp-code" });
     // A pick retargets one draft; nothing is remembered for the next.
     expect(localStorage.getItem("docket.linkHosts")).toBeNull();
+  });
+
+  it("a draft at the repo's own folder moves to the repo's folder on the other host", async () => {
+    h.sessions = [{ ...h.sessions[0], projectId: null }];
+    h.projects = [];
+    render(<DraftHostPicker sessionId="d" />);
+    fireEvent.click(screen.getByRole("button", { name: "Start on This Mac" }));
+    await flush();
+    expect(option("mini").querySelector("[data-draft-host-note]")?.textContent).toBe("No copy of this repo");
+    fireEvent.click(option("box"));
+    expect(h.sessions[0]).toMatchObject({ environmentId: "box", projectId: null, workspaceId: "w-box", cwd: "/srv/agents/work/temp-code" });
+  });
+
+  it("names the computer a job's repo draft will run on, and keeps his pick of the one it stands on", async () => {
+    let on = "box";
+    const picked = vi.fn((_id: string, env: string) => { on = env; });
+    const stop = registerWorkspacePolicy({ seat: () => ({ on }), picked } as unknown as WorkspacePolicy);
+    try {
+      h.ensure.mockResolvedValue({ cwd: null, exists: false, project: null, note: "no checkout of temp-code" });
+      render(<DraftHostPicker sessionId="d" />);
+      fireEvent.click(screen.getByRole("button", { name: "Start on The box" }));
+      await flush();
+      expect(option("box").getAttribute("aria-checked")).toBe("true");
+      fireEvent.click(option("local"));
+      await flush();
+      expect(picked).toHaveBeenCalledWith("d", "local");
+      // The draft stood there already: nothing else of it moves.
+      expect(h.sessions[0]).toMatchObject({ environmentId: "local", projectId: "p-mac" });
+      expect(document.querySelector("[data-draft-host-picker]")?.getAttribute("data-draft-host-picker")).toBe("local");
+    } finally { stop(); }
+  });
+
+  it("holds every other computer, with the reason, for a job only one can run", async () => {
+    const stop = registerWorkspacePolicy({ seat: () => ({ on: "local", only: "Only This Mac runs Harbor" }) } as unknown as WorkspacePolicy);
+    try {
+      render(<DraftHostPicker sessionId="d" />);
+      fireEvent.click(screen.getByRole("button", { name: "Start on This Mac" }));
+      await flush();
+      expect(h.ensure).not.toHaveBeenCalled();
+      for (const id of ["box", "mini"]) {
+        expect(disabled(option(id))).toBe(true);
+        expect(option(id).querySelector("[data-draft-host-note]")?.textContent).toBe("Only This Mac runs Harbor");
+      }
+    } finally { cleanup(); stop(); }
   });
 });

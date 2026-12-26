@@ -10,6 +10,7 @@ import { notSentWords } from "../lib/dialogErrorWords";
 import { environmentOfCwd } from "../lib/tcserver/projects";
 import { openedCheckoutAt, terminalCwdOf, terminalRepoOf } from "../lib/openedRepos";
 import { copiesOf, newThreadContext, preferredHost } from "../lib/projectHostChoice";
+import { workspacePolicy } from "../lib/workspacePolicy";
 import {
   draftKeyOf,
   draftPicks,
@@ -960,6 +961,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
       });
       if (plan.kind === "focus") {
         const { retype } = plan;
+        workspacePolicy()?.opened?.(plan.id, { environmentId: environmentForContext(ctx), workspaceId: ctx.workspaceId });
         if (retype) setSessions((prev) => prev.map((s) => (s.id === plan.id ? retypedDraft(s, retype) : s)));
         return { kind: "focus", id: plan.id };
       }
@@ -968,6 +970,7 @@ export function AppShell({ Layout }: { Layout: ComponentType<ShellParts> }) {
           ? sessionFromDraft(plan.record, plan.place)
           : seededSession(ctx, ctx.cwd, opts.threadType, opts.threadRules ?? null);
       if (plan.kind === "rebuild" && plan.retype) session = retypedDraft(session, plan.retype);
+      workspacePolicy()?.opened?.(session.id, { environmentId: session.environmentId, workspaceId: ctx.workspaceId });
       projectDrafts.put(
         key,
         plan.kind === "seed" ? { ...draftPicks(session), segments: [], attachments: [] } : draftPicks(session),

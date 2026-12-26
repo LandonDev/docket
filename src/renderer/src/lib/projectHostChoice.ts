@@ -128,6 +128,15 @@ export function ensureLinkedArgs(
   };
 }
 
+/** The same with leave to clone, for a pick or a send that puts the repo on a computer without it. */
+export function fetchArgs(
+  project: Parameters<typeof ensureLinkedArgs>[0] | undefined,
+  workspace: Pick<WorkspaceMeta, "linkId" | "path" | "githubRepo"> | undefined,
+): Omit<EnsureLinkedArgs, "dryRun"> | null {
+  const args = project && ensureLinkedArgs(project, workspace);
+  return args ? { ...args, clone: true, ...(workspace?.githubRepo ? { workspaceGithubRepo: workspace.githubRepo } : {}) } : null;
+}
+
 /** A host's answer for a project it has no copy of: whether one can be made. */
 export type CopyProbe = { state: "checking" } | { state: "ready" } | { state: "none"; note: string };
 

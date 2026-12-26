@@ -23,7 +23,7 @@ function policy(state = "ready", linked = true) {
       workHost: "box", workWorkspaceId, codeHost: "local", codeWorkspaceId: "site", madeAt: 1,
     })) as never,
   });
-  const workspaceLinks = { identity, state: () => state } as WorkspaceLinks;
+  const workspaceLinks = { identity, links: [], state: () => state } as WorkspaceLinks;
   return projectPolicy({ identity, workspaceLinks }, "job:team");
 }
 afterEach(() => vi.restoreAllMocks());
@@ -135,7 +135,7 @@ it.each([true, false])("fetches the linked checkout before creating on the home 
   vi.spyOn(registry, "link").mockImplementation(host => host === "box" ? link : undefined);
   vi.spyOn(registry, "linkOf").mockImplementation(host => { expect(host).toBe("box"); return link; });
   vi.spyOn(sessionStore, "adopt").mockImplementation(() => {});
-  const stop = registerWorkspacePolicy(projectPolicy({ identity, workspaceLinks: { state: () => "ready" } as WorkspaceLinks }));
+  const stop = registerWorkspacePolicy(projectPolicy({ identity, workspaceLinks: { links: [], state: () => "ready" } as WorkspaceLinks }));
   try {
     if (signedIn) {
       await ensureCreated(draft);
@@ -204,7 +204,7 @@ const place = (p: ReturnType<typeof projectPolicy>, ctx: { projectId: string | n
 const unlinked = (standing?: string) => {
   const identity = workspaceIdentity({ workspaces, primary: "local", box: "box", reachable: new Set(["box"]),
     workOn: new Set(["box"]), ownOrder: [], links: [] });
-  return projectPolicy({ identity, workspaceLinks: { identity, state: () => "ready" } as WorkspaceLinks }, undefined, standing);
+  return projectPolicy({ identity, workspaceLinks: { identity, links: [], state: () => "ready" } as WorkspaceLinks }, undefined, standing);
 };
 
 it("files a repo draft with no project in the repo's home project, on the computer a linked project's thread takes", async () => {
@@ -269,4 +269,110 @@ it("names no project in a thread's head where he turned one kind of thread off, 
   // On, a thread in no project names none: the head keeps the job.
   expect(p.projectName!("s")).toBeUndefined();
   stop();
+});
+
+/** A job kept on the box, or on this computer with no sector, and a repo of it that only `at` has. */
+async function apart({ sector = "lab" as string | null, githubRepo = null as string | null, at = "local", states = "ready", copied = false } = {}) {
+  const { registry } = await import("../../../lib/connection");
+  const { sessionStore } = await import("../../../lib/tcserver/store");
+  const code = { ...repo, environmentId: at, githubRepo };
+  const kept = { ...job, sector };
+  const rows = [code, kept, ...(copied ? [{ ...repo, id: "copy", environmentId: "box", path: "/copy" }] : [])] as WorkspaceMeta[];
+  const links = [{ workHost: "box", workWorkspaceId: "lab", codeHost: at, codeWorkspaceId: "site", codeLinkId: githubRepo && !copied ? "wl_site" : null, madeAt: 1 }] as never;
+  const filed = [{ id: "root", workspaceId: "site", environmentId: at, cwd: "/site", mode: "local", name: "Site", linkId: "main" }] as ProjectMeta[];
+  const identity = workspaceIdentity({ workspaces: rows, primary: "local", box: "box", reachable: new Set(["box", "local"]),
+    workOn: new Set(["box"]), ownOrder: [], links });
+  vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ ...workspaceStore.getSnapshot(), workspaces: rows, projects: filed });
+  vi.spyOn(registry, "environment").mockImplementation(id => ({ id, name: id === "box" ? "Attic" : "Desk" }) as never);
+  vi.spyOn(sessionStore, "isProvisional").mockReturnValue(false);
+  return projectPolicy({ identity, workspaceLinks: { links, state: () => states } as unknown as WorkspaceLinks });
+}
+const atSite = async (id: string) => {
+  const { newSession } = await import("../../../lib/session");
+  return { ...newSession("local", "claude", "/site"), id, projectId: "root", workspaceId: "site" };
+};
+
+it("runs a job's repo thread on the computer that has the repo when the job's home has no copy and cannot fetch one", async () => {
+  const p = await apart();
+  const draft = await atSite("only-here");
+  expect(p.seat!(draft)).toEqual({ on: "local" });
+  expect(p.runsOn(draft)).toEqual({ environmentId: "local", workspaceId: "site" });
+  expect(p.prepare!(draft)).toBeUndefined();
+  // Filed under the job, whose home is another computer.
+  expect(p.origin(draft, "local")).toEqual({ host: "box", workspaceId: "lab" });
+});
+
+it("moves it to the job's home when that can fetch the repo, unless he picked the computer that has it", async () => {
+  const p = await apart({ githubRepo: "team/site" });
+  const draft = await atSite("fetchable");
+  expect(p.seat!(draft)).toEqual({ on: "box" });
+  expect(() => p.origin(draft, "local")).toThrow(/out of reach/);
+  p.picked!(draft.id, "local");
+  expect(p.seat!(draft)).toEqual({ on: "local" });
+  expect(p.prepare!(draft)).toBeUndefined();
+  expect(p.origin(draft, "local")).toEqual({ host: "box", workspaceId: "lab" });
+});
+
+it("runs a job with no sector on its home alone, and says so when its repo is elsewhere", async () => {
+  const p = await apart({ sector: null });
+  const draft = await atSite("home-only");
+  p.picked!(draft.id, "local");
+  expect(p.seat!(draft)).toEqual({ on: "box", only: "Only Attic runs Lab" });
+  expect(() => p.prepare!(draft)).toThrow("Only Attic runs Lab, and this repo isn’t there. Copy it to Attic and add it to Lab with Add repo…, then start the thread again.");
+  expect(() => p.origin(draft, "local")).toThrow(/out of reach/);
+});
+
+it("names the computer that is away, and what brings the thread back", async () => {
+  const p = await apart({ states: "offline" });
+  expect(() => p.prepare!({ id: "away", environmentId: "local", projectId: "root", workspaceId: "site" } as never))
+    .toThrow("Attic is out of reach. Bring it online, then send again.");
+});
+
+it("files a repo of two jobs under the job he opened the draft from, and moves the one unsent draft when he opens it from the other", async () => {
+  const { tabOfDraft, pinned, pickHost, pickedHost, onOrigin, openOrigin } = await import("./draftOrigin");
+  const heard = vi.fn();
+  const stop = onOrigin(heard);
+  vi.spyOn(workspaceStore, "getSnapshot").mockReturnValue({ ...workspaceStore.getSnapshot(), workspaces, projects });
+  const p = policy();
+  // `policy` stands in the second job's tab.
+  p.opened!("shared", { environmentId: "local", workspaceId: "site" });
+  expect(pinned("shared")).toBe("job:team");
+  expect(heard).toHaveBeenCalled();
+  const identity = workspaceIdentity({ workspaces, primary: "local", box: "box", reachable: new Set(["box"]), workOn: new Set(["box"]), ownOrder: [],
+    links: ["lab", "team"].map(workWorkspaceId => ({ workHost: "box", workWorkspaceId, codeHost: "local", codeWorkspaceId: "site", madeAt: 1 })) as never });
+  const site = { host: "local", workspaceId: "site" };
+  expect(tabOfDraft(identity, site, undefined, undefined)?.key).toBe("job:lab");
+  expect(tabOfDraft(identity, site, pinned("shared"), undefined)?.key).toBe("job:team");
+  // Opened again from the same job, the pick stands; from the other, the draft is that job's and the pick is gone.
+  pickHost("shared", "local");
+  openOrigin("shared", "job:team");
+  expect(pickedHost("shared")).toBe("local");
+  openOrigin("shared", "job:lab");
+  expect(pinned("shared")).toBe("job:lab");
+  expect(pickedHost("shared") ?? null).toBeNull();
+  // A plain repo pins nothing.
+  p.opened!("solo-draft", { environmentId: "local", workspaceId: "solo" });
+  expect(pinned("solo-draft") ?? null).toBeNull();
+  stop();
+});
+
+it("files a new thread in the repo's own project when the job's home has no copy, so it takes every type", async () => {
+  const p = await apart();
+  const { registry } = await import("../../../lib/connection");
+  const { sessionStore } = await import("../../../lib/tcserver/store");
+  vi.spyOn(sessionStore, "metas").mockReturnValue([]);
+  vi.spyOn(registry, "statusOf").mockReturnValue({ transport: "open" } as never);
+  const { projects: filed } = workspaceStore.getSnapshot();
+  const at = { projectId: null, workspaceId: "site", cwd: "/site" };
+  expect(p.place(at, filed)).toEqual({ projectId: "root", workspaceId: "site", cwd: "/site" });
+  // No project at the repo's root yet: the draft keeps the folder.
+  expect(p.place(at, [])).toEqual(at);
+});
+
+it("leaves a home that cannot tell its copy is the linked repo, and says what to press on it", async () => {
+  const p = await apart({ githubRepo: "team/site", copied: true });
+  const draft = await atSite("linked-early");
+  expect(p.seat!(draft)).toEqual({ on: "local" });
+  expect(() => p.prepare!({ ...draft, environmentId: "box", projectId: null, workspaceId: "copy" }))
+    .toThrow("Attic can’t tell that its copy is the repo Lab uses. Pick Desk for this thread, or remove the repo from Lab and add it again.");
 });

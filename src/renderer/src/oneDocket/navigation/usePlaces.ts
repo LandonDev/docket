@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { sessionStore, useSessionShells } from "../../lib/tcserver/store";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { workspaceIdOf, WORK_CHATS } from "../../lib/tcserver/workspaces";
@@ -6,12 +6,13 @@ import { useWorkView } from "../../lib/workSwitch";
 import { useProject, visitWorkspace } from "../../stores/project";
 import { useShell } from "../../stores/shell";
 import { useWorkspaceTabs } from "../../stores/workspace";
+import { onOrigin, pinned as pinnedJob, tabOfDraft } from "../features/project/draftOrigin";
 import { provisional } from "./host";
 import { keepLast, repoOf, tabWorkspace, type LastPlace } from "./lastPlace";
 import { pageOf, type Route } from "./routes";
 import { utilityOf } from "./resolve";
 import { useWorkspaceLayout } from "./useWorkspaceLayout";
-import { tabFor, useWorkspaces } from "./workspaces";
+import { useWorkspaces } from "./workspaces";
 
 export function usePlaces() {
   const model = useWorkspaces();
@@ -35,7 +36,9 @@ export function usePlaces() {
   const current = !page && session && folder?.kind !== "work" ? owner || undefined : folder;
   const target = current && { host: host(current.environmentId), workspaceId: current.id };
   const meta = session && sessionStore.metaOf(session.id);
-  const tab = target && tabFor(identity, target, meta?.linkFrom);
+  // An unsent draft stands in the tab of the job he opened it from: a repo of two jobs has two tabs.
+  const pin = useSyncExternalStore(onOrigin, () => session && !meta ? pinnedJob(session.id) : undefined);
+  const tab = target && tabOfDraft(identity, target, pin, meta?.linkFrom);
   const workspaceKey = tab?.key ?? (cwd === WORK_CHATS || meta?.scope === "work" ? "workChats" : "chats");
   const thread = session && (!current || owner === current) && { host: host(session.environmentId), sessionId: session.id };
   const location = JSON.stringify([cwd, activeId, active?.focusedId, view, utility]);

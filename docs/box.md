@@ -6674,8 +6674,8 @@ ways:
   on the source row as `linkNote` ("Couldn't make a copy: …"; `catalog.link`
   carries `notes` for a box row, an older host ignores them). The create on
   the first host stands, the next run tries again, and a stamp clears the
-  note. The draft host picker shows for such a project with the other hosts
-  disabled under that line.
+  note. The draft host picker shows the other hosts disabled under that
+  line.
 - **With more than one peer.** A project linked by its first copy is not
   copied to a later host: the rule above cannot tell a host that never had
   it from one where it was deleted. The draft's host picker still makes one

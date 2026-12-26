@@ -13,12 +13,27 @@ export type WorkspacePolicy = {
   needsPress(row: SessionMeta): boolean;
   place(context: ResolvedContext, projects: readonly ProjectMeta[]): ResolvedContext | undefined;
   prepare?(draft: Session): Promise<Session> | undefined;
+  /** A draft was opened for a new thread: a layout keeps whose it is before the first picture. */
+  opened?(id: string, at: { environmentId: string; workspaceId?: string | null }): void;
+  /** A job's repo draft: the computer it will run on. Undefined for any other draft. */
+  seat?(draft: DraftPlace): DraftSeat | undefined;
+  /** He picked the computer an unsent draft runs on. */
+  picked?(id: string, environmentId: string): void;
   origin(draft: Pick<Session, "id" | "projectId" | "workspaceId">, environmentId: string): { host: string; workspaceId: string } | undefined;
   /** A job's own thread or draft, or a Work Chat's, takes every thread type and may be a master with no project. The host has the last word. */
   everyType?(row: Place): boolean;
   /** One Docket, in a workspace with one kind of thread: the project a thread lives in, for its head's crumb. */
   projectName?(id: string): string | undefined;
   subscribePlace?(listener: () => void): () => void;
+};
+
+type DraftPlace = Pick<Session, "id" | "environmentId" | "projectId" | "workspaceId">;
+
+export type DraftSeat = {
+  /** The computer the thread will run on. */
+  on: string;
+  /** Why no other computer can take it; absent where another may. */
+  only?: string;
 };
 
 /** Where a thread or draft stands, as much as a policy needs to say whose it is. */
@@ -51,6 +66,18 @@ export const everyTypeAt = (row: Place | null | undefined): boolean => !!row && 
 /** The same, live: a draft's row follows the policy as a layout registers or drops it. */
 export function useEveryType(row: Place): boolean {
   return useSyncExternalStore(onWorkspacePolicy, () => everyTypeAt(row));
+}
+
+/** He picked the computer a draft runs on; what shows it hears, since the draft itself may not have changed. */
+export function pickDraftHost(id: string, environmentId: string): void {
+  policy?.picked?.(id, environmentId);
+  for (const listener of listeners) listener();
+}
+
+/** A draft's seat, live: read again on each render, as his picks and the repo's copies move it. */
+export function useDraftSeat(draft: DraftPlace | undefined): DraftSeat | undefined {
+  const seat = useSyncExternalStore(onWorkspacePolicy, () => JSON.stringify((draft && policy?.seat?.(draft)) ?? null));
+  return (JSON.parse(seat) as DraftSeat | null) ?? undefined;
 }
 
 const progress = new Map<string, string>();
