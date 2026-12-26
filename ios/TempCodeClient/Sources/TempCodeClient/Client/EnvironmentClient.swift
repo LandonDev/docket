@@ -425,6 +425,8 @@ public final class EnvironmentClient {
     @ObservationIgnored private var iconRequests: Set<String> = []
     /// Each thread's notes (Client/NotesState.swift, iOS 18): fetched on first use, kept by the notes push.
     public internal(set) var notes: [String: NotesState] = [:]
+    /// Each thread's messages waiting for their turn (Client/WaitingMessages.swift).
+    public let waiting = WaitingMessages()
     /// Each prototype's looks (Client/LooksState.swift, lane P1): read when its view shows, kept by the looks push.
     public internal(set) var looks: [String: LooksState] = [:]
     /// The looks' pictures, read with `attachment.read` and kept in memory by path (Client/LookPictures.swift).
@@ -1603,7 +1605,9 @@ public final class EnvironmentClient {
             computersFailure = nil
         case .servers(let value):
             servers.apply(value)
-        case .queue, .builds, .macBridgeHeld, .testsRun, .unknown:
+        case .queue(let value):
+            waiting.take(value.items, of: value.sessionId)
+        case .builds, .macBridgeHeld, .testsRun, .unknown:
             break
         case .copiesHeld:
             break // copies held for his press go to that computer's own windows alone

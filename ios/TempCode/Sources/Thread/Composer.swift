@@ -179,8 +179,6 @@ struct ComposerBar: View {
     @State private var busy = false
     /// The host's refusal, shown above the box until the next edit.
     @State private var failure: String?
-    /// A message that went to the host's queue, said once above the box until the next edit or the turn's end.
-    @State private var queuedNote = false
     /// The long press holds: the button shows the queue glyph until release.
     @State private var holding = false
     /// The block after its grace: a short drop never flashes the field.
@@ -266,9 +264,6 @@ struct ComposerBar: View {
             } else if holding {
                 QuietLine(icon: ComposerButton.icon(.queue), text: ComposerIntent.queue.label)
                     .transition(.opacity)
-            } else if queuedNote {
-                QuietLine(icon: ComposerButton.icon(.queue), text: "Queued for the next turn")
-                    .transition(.opacity)
             }
             if !uploads.isEmpty {
                 AttachmentStrip(uploads: uploads, onRemove: remove, onRetry: retry)
@@ -301,7 +296,6 @@ struct ComposerBar: View {
         .animation(reduceMotion ? nil : Motion.collapse, value: hasChips)
         .animation(Motion.crossFade, value: failure)
         .animation(Motion.crossFade, value: holding)
-        .animation(Motion.crossFade, value: queuedNote)
         .animation(Motion.crossFade, value: canAttach)
         .sensoryFeedback(.impact(weight: .light), trigger: sentCount)
         .sensoryFeedback(.selection, trigger: holding) { _, now in now }
@@ -316,8 +310,6 @@ struct ComposerBar: View {
             guard case .success(let urls) = result else { return }
             add(sounds: urls)
         }
-        // The note says what happened to the last message; the turn ending says the rest.
-        .onChange(of: turnOpen) { _, open in if !open { queuedNote = false } }
         .task(id: client.operateBlock) { await settleBlock() }
         .onDisappear { ThreadBoxes.shared.save() }
         // The `@` asker: it asks this thread's host and words what it could not search.
@@ -336,11 +328,10 @@ struct ComposerBar: View {
         }
         // The row under the box names the catalog's models, for every key; a host that comes up asks again.
         .task(id: CatalogChoice.trigger(client)) { await choice.load(client) }
-        // A person's edit takes the refusal and the queued note away; nothing else the draft is told does.
+        // A person's edit takes the refusal away; nothing else the draft is told does.
         .onAppear {
             draft.onEdit = {
                 if failure != nil { failure = nil }
-                if queuedNote { queuedNote = false }
             }
         }
         #if DEBUG
@@ -499,12 +490,11 @@ struct ComposerBar: View {
         }
     }
 
-    /// For the next turn: the host's queue, the desktop's ⌘-click.
+    /// For the next turn: the host's queue, the desktop's ⌘-click. The line over the composer shows it waiting
+    /// (`WaitingLine`).
     private func queue() {
         submit { body, settings, attachments in
-            if case .queued = try await client.queue(sessionId, text: body, model: settings, attachments: attachments) {
-                queuedNote = true
-            }
+            _ = try await client.queue(sessionId, text: body, model: settings, attachments: attachments)
         }
     }
 
@@ -528,7 +518,6 @@ struct ComposerBar: View {
         Motion.withoutAnimation { draft.clear() }
         // The click is no edit: the lines about the last message leave here.
         failure = nil
-        queuedNote = false
         sentCount += 1
         // Only a pick rides on the turn: the catalog settling the chips onto a model the host has is not one.
         // The session is read as it is at the click, never from a body's copy.

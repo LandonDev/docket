@@ -1520,6 +1520,7 @@ private struct DockHost: View {
         let work = client.serverWork(of: sessionId)
         VStack(spacing: 0) {
             ThreadNeedLine(client: client, sessionId: sessionId, open: open)
+            WaitingLine(client: client, sessionId: sessionId)
             if !work.threads.isEmpty || session?.serverAsks == true {
                 ThreadServers(client: client, sessionId: sessionId, work: work, asks: session?.serverAsks == true)
             }

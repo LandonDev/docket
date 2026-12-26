@@ -2325,6 +2325,16 @@ stub('queueAdd', (sessionId, text, opts) => {
   record('queue', sessionId, { text })
   return { kind: 'queued', item: { id: `q${actions.length}`, text, ts: Date.now() } }
 })
+// TC_TEST_RUNNING_SEEDS: the billing thread holds two of his messages for its next turns (WaitingMessagesView.swift).
+if (process.env.TC_TEST_RUNNING_SEEDS === '1')
+  stub('queueList', (sessionId) =>
+    sessionId === 'ios-running'
+      ? [
+          { id: 'seed-q1', text: 'Then name the columns the way the invoice page does', ts: Date.now() - 90_000 },
+          { id: 'seed-q2', text: 'When that is in, run the export against last month and tell me the row count', ts: Date.now() - 40_000 }
+        ]
+      : []
+  )
 stub('stopRun', async (sessionId) => {
   record('stop', sessionId)
   registry.append(sessionId, { type: 'error', message: 'Stopped', stopped: true })

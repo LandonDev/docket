@@ -1170,8 +1170,12 @@ with the box empty; a paused thread's text queues. A long press mid-turn
 with text offers "Queue for the next turn" (`queue.add`, the desktop's
 ⌘-click): past the system's long press (0.5 s) the button shows the queue
 glyph and one quiet line above the box names it, with a selection tick;
-release queues, sliding away lets go. A queued message says "Queued for the
-next turn" above the box until the next edit or the turn's end. The glyphs
+release queues, sliding away lets go. What waits stands as one line over the
+composer, "2 queued" and the next one's words (`Thread/WaitingMessagesView.swift`
+over `QueueRules`, the desktop's MessageQueue), whose Open shows them in the
+order they go: a tap edits the words, a drag moves a row, the arrow sends it
+into the running turn now (absent where the host would refuse it: a `/compact`
+mid-turn, anything behind one, a paused thread), a swipe removes it. The glyphs
 trade on the icon swap; with nothing to do the button is `muted` with a
 muted glyph, and `primary` fills it as text arrives. Mid-turn means the
 host runs, starts or waits on the person, or a send of this device's is

@@ -24,6 +24,9 @@ struct ThreadNeedLine: View {
         .sheet(isPresented: $reviewing) { HeldSheet(held: held) }
         // The last one went or was discarded: nothing is left to review.
         .onChange(of: held.isEmpty) { _, none in if none { reviewing = false } }
+        #if DEBUG
+        .onChange(of: held.isEmpty, initial: true) { _, none in if !none, TestHooks.open == "held-sheet", TestHooks.once("held-sheet") { reviewing = true } }
+        #endif
     }
 
     /// The waiting sends of the thread's tree on whichever computer holds them, the failed first, then the oldest: a
