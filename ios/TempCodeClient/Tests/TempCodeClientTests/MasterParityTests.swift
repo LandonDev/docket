@@ -205,6 +205,16 @@ private func rows(_ briefs: MasterBrief...) -> [MastersPage.PageRow] {
         #expect(plan.next == "Round 2: Screens starts when Plan b and Plan c land")
     }
 
+    @Test("why a thread waits follows its state inside one sentence") func why() throws {
+        let read = answer(
+            threads: [planned("a", "r1", ran: "sa")],
+            host: [.init(id: "a", state: .queued, sessionId: "sa", status: .queued)],
+            rounds: [.init(id: "r1", state: .released, holding: ["a"])]
+        )
+        let plan = try #require(RunPlanPage.view(read, masterHost: "env_box", markOf: { _ in .init(state: .queued, word: "Queued", why: "Waiting for Offline writes") }))
+        #expect(plan.sections[0].rows[0].notes == ["waiting for Offline writes"])
+    }
+
     @Test("a plan that waits for him says so first; one with no board row says the host's word; a dropped thread is gone") func waits() throws {
         let gone = Plan.Thread(id: "x", round: "r1", title: "Dropped", threadType: .implementation, dropped: .init(at: 1), runs: [])
         let read = answer(

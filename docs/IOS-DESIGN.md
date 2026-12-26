@@ -820,7 +820,7 @@ what needs him, and whether anything is stuck. It is no second board.
   third line says how many of its threads are at work and when its batch
   is done, in the stamp step ("3 working, done about 9:40 AM", either
   alone where the other is not known), and under it how late ("45 min
-  late"; `MastersPage`'s `working` and `finish`, the desktop's). At work
+  later than planned"; `MastersPage`'s `working` and `finish`, the desktop's). At work
   is one rule everywhere (`threadAtWork`, src/shared/mastersRules.ts): a
   thread starting, running, watching or queued, and a master whose own
   batch is at work. No finish is said beside a batch that finished,

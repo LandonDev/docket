@@ -193,7 +193,7 @@ public enum RunPlanPage {
             let mark: Mark?
             if let stands {
                 mark = markOf(stands) ?? hostMark(said?.state ?? .running, status: stands.status)
-                if let why = mark?.why, !why.isEmpty { notes.append(why) }
+                if let why = mark?.why, !why.isEmpty { notes.append(inSentence(why)) }
             } else {
                 let state = said?.state ?? .proposed
                 mark = switch state {
@@ -219,7 +219,7 @@ public enum RunPlanPage {
         func joinedRow(_ thread: RunPlanAnswer.Joined) -> ThreadRow {
             let stands = Stands(sessionId: thread.sessionId, environmentId: far(thread.host), status: thread.status, landed: thread.landed == true, archived: thread.archived == true)
             let mark = markOf(stands) ?? (thread.landed == true ? hostMark(.landed, status: nil) : hostMark(status: thread.status))
-            return ThreadRow(id: "s:\(thread.sessionId)", title: thread.title, type: thread.threadType, master: thread.master == true, mark: mark, notes: mark.why.isEmpty ? [] : [mark.why], stands: stands)
+            return ThreadRow(id: "s:\(thread.sessionId)", title: thread.title, type: thread.threadType, master: thread.master == true, mark: mark, notes: mark.why.isEmpty ? [] : [inSentence(mark.why)], stands: stands)
         }
 
         let known = Set(plan.rounds.map(\.id))
