@@ -186,6 +186,9 @@
 #           for 60 s and brought back, then killed and cold-launched plainly
 #           so it restores that thread from its saved stack. Each step's
 #           transcript-report.json (atBottom) lands in return-*.json.
+#   files-anywhere  Every link of the seeded thread tapped on this run's server and on a computer behind it, a file that
+#           waits for a sleeping computer, and Resources (UITests/FilesAnywhereTests.swift; files-anywhere/files.log).
+#           TC_TEST_CLIP names an .mp4 for its clip.
 #   keys    The iPad's keys with a hardware keyboard (UITests/KeysTests.swift through xcodebuild test): the shell's,
 #           ⌘[ over a pushed diff, ⇧⌘R and Escape, ↑ ↓ Return in the lists, Return and ⌘, under the flags they
 #           prove (TC_TEST_DESK_FLAGS), and on a phone nothing; keys/keys.log and a shot a key. TC_KEYS_PART picks.
@@ -392,11 +395,14 @@ else
   # Release first: the proof machinery is DEBUG only, so a probe call outside
   # #if DEBUG compiles here and breaks the build that ships. Signed as the Debug
   # build is (project.yml's ad hoc settings); its products sit beside Debug's.
-  echo "ios-sim-proof: compiling Release for $SIM ($TC_SIM_UDID)"
-  xcodebuild build -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -configuration Release \
-    -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
-    -derivedDataPath "$DERIVED" -quiet 2>&1 | scrub
-  [ -d "$DERIVED/Build/Products/Release-iphonesimulator/TempCode.app" ] || { echo "ios-sim-proof: the Release build failed" >&2; exit 1; }
+  # TC_PROOF_RELEASE=0 leaves it out, for a set shot again over a build that already compiled in Release.
+  if [ "${TC_PROOF_RELEASE:-1}" != 0 ]; then
+    echo "ios-sim-proof: compiling Release for $SIM ($TC_SIM_UDID)"
+    xcodebuild build -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -configuration Release \
+      -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
+      -derivedDataPath "$DERIVED" -quiet 2>&1 | scrub
+    [ -d "$DERIVED/Build/Products/Release-iphonesimulator/TempCode.app" ] || { echo "ios-sim-proof: the Release build failed" >&2; exit 1; }
+  fi
   if [ "$SET" = perf ] || [ "$SET" = work-perf ]; then
     # The Measure build: what Release compiles, optimized as Release is, with the
     # launch hooks (DEBUG) in. Its own derived data, so the Release check stays what ships.
@@ -600,6 +606,8 @@ launch_app() {
   SIMCTL_CHILD_TC_TEST_PLACE_TOP="${TC_PLACE_TOP:-}" \
   SIMCTL_CHILD_TC_TEST_CHIP="${TC_CHIP:-}" \
   SIMCTL_CHILD_TC_TEST_JOB="${TC_JOB:-}" \
+  SIMCTL_CHILD_TC_TEST_COMPUTER="${TC_COMPUTER:-}" \
+  SIMCTL_CHILD_TC_TEST_LINK="${TC_LINK:-}" \
   SIMCTL_CHILD_TC_TEST_CONTROL_URL="$control" \
     xcrun simctl launch --terminate-running-process "$TC_SIM_UDID" "$BUNDLE" >/dev/null
 }
@@ -2122,25 +2130,40 @@ work_m46() {
 # keyboard and no window. Each part is one launch against this run's server; each key is a line in keys/keys.log and
 # a shot beside it. TC_KEYS_PART=shell,back,panel,lists,return,phone picks parts (all when unset). xcodebuild test can
 # stay up after its suite has ended (Xcode 27.1): 20 s after the suite's last line it is stopped by its own pid.
-keys_set() {
-  local dir="$OUT/keys" xb waited=0
-  mkdir -p "$dir"
-  TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
-  TEST_RUNNER_TC_KEYS_OUT="$dir" TEST_RUNNER_TC_KEYS_PART="${TC_KEYS_PART:-}" TEST_RUNNER_TC_KEYS_KEYLOG="$dir/keylog.txt" \
-    xcodebuild test -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
-      -derivedDataPath "$DERIVED" -only-testing:TempCodeUITests/KeysTests -resultBundlePath "$dir/result.xcresult" \
-      > "$dir/xcodebuild.log" 2>&1 &
+ui_tests() {
+  local dir=$1 suite=$2 xb waited=0
+  xcodebuild test -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
+    -derivedDataPath "$DERIVED" -only-testing:"TempCodeUITests/$suite" -resultBundlePath "$dir/result.xcresult" \
+    > "$dir/xcodebuild.log" 2>&1 &
   xb=$!
   while kill -0 "$xb" 2>/dev/null; do
-    if /usr/bin/grep -qE "Test Suite '(KeysTests|Selected tests)' (passed|failed)" "$dir/xcodebuild.log"; then
+    if /usr/bin/grep -qE "Test Suite '($suite|Selected tests)' (passed|failed)" "$dir/xcodebuild.log"; then
       sleep 20; kill "$xb" 2>/dev/null; break
     fi
     sleep 5; waited=$((waited + 5))
-    [ "$waited" -gt 2700 ] && { kill "$xb" 2>/dev/null; echo "ios-sim-proof: keys stopped at 2700 s" >&2; break; }
+    [ "$waited" -gt 2700 ] && { kill "$xb" 2>/dev/null; echo "ios-sim-proof: $suite stopped at 2700 s" >&2; break; }
   done
   wait "$xb" 2>/dev/null || true
   /usr/bin/grep -E "Executed [0-9]+ test|error:" "$dir/xcodebuild.log" | tail -3
+}
+keys_set() {
+  local dir="$OUT/keys"
+  mkdir -p "$dir"
+  TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
+  TEST_RUNNER_TC_KEYS_OUT="$dir" TEST_RUNNER_TC_KEYS_PART="${TC_KEYS_PART:-}" TEST_RUNNER_TC_KEYS_KEYLOG="$dir/keylog.txt" \
+    ui_tests "$dir" KeysTests
   [ -s "$dir/keys.log" ] || { echo "ios-sim-proof: the keys set wrote no keys.log" >&2; return 1; }
+}
+
+# The files-anywhere set (TC_PROOF_SET=files-anywhere): ios/TempCode/UITests/FilesAnywhereTests.swift taps every link of
+# the seeded thread on this run's server and on a computer behind it; a line each in files-anywhere/files.log.
+files_anywhere_set() {
+  local dir="$OUT/files-anywhere"
+  mkdir -p "$dir"
+  TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK_OPERATE:-${TC_TEST_PAIR_LINK:-}}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
+  TEST_RUNNER_TC_TEST_CONTROL_URL="${TC_TEST_CONTROL_URL:-}" TEST_RUNNER_TC_FILES_OUT="$dir" \
+    ui_tests "$dir" FilesAnywhereTests
+  [ -s "$dir/files.log" ] && ! /usr/bin/grep -qE "WRONG|NO LINK" "$dir/files.log" || { echo "ios-sim-proof: see $dir/files.log" >&2; return 1; }
 }
 
 return_set() {
@@ -3041,6 +3064,7 @@ case "$SET" in
   glass) glass_set ;;
   return) return_set ;;
   keys) keys_set ;;
+  files-anywhere) files_anywhere_set ;;
   work) work_set ;;
   all) shell_set; threads_set; scroll_set; actions_set; computer_set; push_set; host_gone_set ;;
   *) echo "ios-sim-proof: unknown TC_PROOF_SET $SET" >&2; exit 2 ;;

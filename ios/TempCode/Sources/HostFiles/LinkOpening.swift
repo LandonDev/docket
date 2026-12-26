@@ -31,6 +31,13 @@ private struct LinkOpening: ViewModifier {
         content
             .environment(\.openURL, OpenURLAction { url in follow(url) })
             .environment(\.openHostFile) { open($0) }
+            #if DEBUG
+            .task {
+                guard let link = TestHooks.link, TestHooks.once("link") else { return }
+                try? await Task.sleep(for: .seconds(3))
+                _ = follow(link)
+            }
+            #endif
     }
 
     private func follow(_ url: URL) -> OpenURLAction.Result {

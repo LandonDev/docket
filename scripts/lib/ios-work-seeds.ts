@@ -407,7 +407,7 @@ export const WORK_UNKNOWN_ID = 'm47-unknown'
 export const SINGLE_THREAD_TITLE = 'Floor plan check'
 
 /** A small PDF of `pages` pages, each with a heading and a line, written by hand (no PDF library here). */
-function pdfOf(pages: string[][]): Buffer {
+export function pdfOf(pages: string[][]): Buffer {
   const objects: string[] = []
   const add = (body: string): number => objects.push(body)
   const catalog = add('')

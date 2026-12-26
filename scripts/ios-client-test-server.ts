@@ -186,6 +186,7 @@ import { servicePaths } from '../src/main/server/work/service/config'
 import { startWorkService, type RunningService } from '../src/main/server/work/service/serve'
 import type { ServiceChild } from '../src/main/server/work/service/supervisor'
 import type { FromService, ToService } from '../src/main/server/work/service/wire'
+import { FILES_FOLDER, FILES_THREAD, FILES_THREAD_TITLE, trailRows, writeTrailFiles } from './lib/ios-files-seeds'
 import { PERF_CHILDREN, PERF_LOAD, PERF_SIBLING, PERF_THREADS, perfThread } from './lib/ios-perf-seeds'
 
 // A proof set pairs some of these codes late: the features set pairs the
@@ -3265,6 +3266,43 @@ server.registry.notes.write('ios-waiting', '## Goal\n\nRun the suite and fix wha
 // no harness runs there to report over it). A level is never persisted, so it is reported on every boot.
 server.registry.append(THREAD_CHAT, { type: 'context', tokens: 38_000, window: 200_000 })
 server.registry.append('ios-stopped', { type: 'context', tokens: 176_000, window: 200_000 })
+
+// The files-anywhere set (TC_TEST_FILES_SEEDS=1): a folder of every kind of file, the thread that names them, and what
+// the billing master made: a page it showed, and a picture set and a guide it filed.
+if (process.env.TC_TEST_FILES_SEEDS === '1') {
+  const folder = join(project.cwd, FILES_FOLDER)
+  writeTrailFiles(folder, resolve(import.meta.dirname, '../..'), pngOf)
+  const drawPage = (sessionId: string, pageId: string, title: string): void => {
+    mkdirSync(join(pagesDir, sessionId), { recursive: true })
+    const bars = [['Oak gate', 62], ['Mill bridge', 88], ['Lookout', 41]] as const
+    writeFileSync(
+      join(pagesDir, sessionId, `${pageId}.html`),
+      injectHtmlRenderBootstrap(`<!doctype html><html><head><style>.row{display:grid;grid-template-columns:96px 1fr;gap:12px;align-items:center;margin:10px 0}.bar{height:14px;border-radius:4px;background:var(--chart-1)}h2{font-size:15px;margin:0 0 12px}</style></head><body><h2>${title}</h2>${bars.map(([name, w]) => `<div class="row"><span>${name}</span><div class="bar" style="width:${w}%"></div></div>`).join('')}</body></html>`)
+    )
+  }
+  drawPage(FILES_THREAD, 'trailpage0001', 'Stops by length')
+  await make(FILES_THREAD, { projectId: project.id, threadType: 'chat', title: FILES_THREAD_TITLE })
+  for (const row of trailRows(folder, { pageId: 'trailpage0001', title: 'Stops by length' })) server.registry.append(FILES_THREAD, row)
+  drawPage(THREAD_MASTER, 'trailpage0002', 'Where the rollups stand')
+  server.registry.append(THREAD_MASTER, { type: 'tool-call', callId: 'trail-m1', name: 'mcp__app__html_render', input: { title: 'Where the rollups stand', height: 240 } })
+  server.registry.append(THREAD_MASTER, { type: 'tool-result', callId: 'trail-m1', output: JSON.stringify({ htmlRender: { sessionId: THREAD_MASTER, pageId: 'trailpage0002', title: 'Where the rollups stand', height: 240, heights: [[400, 220]] }, message: 'Shown to the reader above your reply.' }), isError: false })
+  const file = async (sessionId: string, args: Record<string, unknown>): Promise<void> => {
+    const ws = new WebSocket(`ws://127.0.0.1:${server.port}`)
+    await new Promise<void>((ok, bad) => { ws.addEventListener('open', () => ok(), { once: true }); ws.addEventListener('error', () => bad(new Error('the app socket did not open')), { once: true }) })
+    const said = await new Promise<{ ok: boolean; error?: string }>((done) => {
+      ws.addEventListener('message', (ev) => { const frame = JSON.parse(String(ev.data)) as { id?: string; ok: boolean; error?: string }; if (frame.id === 'trail') done(frame) })
+      ws.send(JSON.stringify({ id: 'trail', method: 'app.resource', params: { sessionId, call: { tool: 'resource_file', args } } }))
+    })
+    ws.close()
+    console.error(`files seeds: ${String(args.title)}: ${said.ok ? 'filed' : said.error}`)
+  }
+  for (const sessionId of [FILES_THREAD, THREAD_MASTER]) {
+    await file(sessionId, { paths: [join(folder, 'photos/bridge.png'), join(folder, 'photos/gate.png')], title: 'Trail photos', kind: 'pictures', note: 'The bridge and the gate' })
+    await file(sessionId, { path: join(folder, 'README.md'), title: 'Trail guide', kind: 'report' })
+    await file(sessionId, { path: join(folder, 'budget.xlsx'), title: 'Trail budget', kind: 'file' })
+    await file(sessionId, { path: join(folder, 'handbook.pdf'), title: 'Field handbook', kind: 'file' })
+  }
+}
 
 // A runner that stopped reading (the proof ended) must not turn a late log line into a crash.
 process.stdout.on('error', () => {})
