@@ -129,6 +129,9 @@ export interface NoteSearchResult {
 }
 export const WorkspaceSnapshotSchema = z.record(z.string(), z.json())
 export type WorkspaceSnapshot = z.infer<typeof WorkspaceSnapshotSchema>
+/** The most a window's saved layout may weigh. A tab with its thread's row takes about 600 bytes and nothing closes one by
+ *  itself, so this holds some 26,000. Past it the host keeps the last layout that fitted, and the window says so in the stall log. */
+export const WORKSPACE_SNAPSHOT_MAX_BYTES = 16_000_000
 export interface TextGenerateResult {
   text: string | null
 }

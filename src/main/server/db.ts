@@ -3,6 +3,7 @@ import { ensureNotesTable } from './notes'
 import { readSettingsWithPrefix } from './settingsPrefix'
 import { keepSteerPoint, readOpenSteers, STEER_REST_MAX_MS, type Stamp } from './openSteers'
 import {
+  WORKSPACE_SNAPSHOT_MAX_BYTES,
   WorkspaceSnapshotSchema,
   type SessionSearchHit,
   type SessionSearchResult,
@@ -1287,7 +1288,7 @@ export class Store {
   setWorkspaceSnapshot(snapshot: unknown, window?: string): void {
     const valid = WorkspaceSnapshotSchema.parse(snapshot)
     const json = JSON.stringify(valid)
-    if (Buffer.byteLength(json, 'utf8') > 2_000_000) throw new Error('workspace snapshot is too large')
+    if (Buffer.byteLength(json, 'utf8') > WORKSPACE_SNAPSHOT_MAX_BYTES) throw new Error('workspace snapshot is too large')
     this.setSetting(this.snapshotKey(window), json)
   }
 

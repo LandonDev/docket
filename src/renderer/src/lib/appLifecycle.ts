@@ -322,6 +322,7 @@ export async function persistQuitState(
         projectTerminals,
         isPersistedThread,
       ),
+      true,
     ).catch(() => undefined),
   ]);
   if (unsent.failed.length || unsent.late.length) console.warn("[quit] items whose last edits did not reach their host", unsent);

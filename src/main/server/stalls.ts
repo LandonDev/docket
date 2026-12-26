@@ -25,7 +25,7 @@
  *   - `work-calls`: once an hour, each `work.*` method's calls and how many
  *     passed SLOW_WORK_MS (`work.files.list:120/3`), so a slow tail has its share
  *   - `ticket`: every window ticket to a saved host, by leg (remote/windowTicket.ts)
- *   - `launch-snapshot`: the next launch's file had no room for something (`cut bytes= rows= threads= layouts=`) or was
+ *   - `launch-snapshot`: the next launch's file had no room for something (`cut bytes= rows= threads=`) or was
  *     not written (`failed <code>`), each at most once an hour (main/launchSnapshot.ts)
  *   - `peer-wake`: how each link to a saved host came through this machine's wake, and after how many ms
  *   - `[renderer] …`: a line the renderer sent through `stall.report`; `unasked-names n=<ids> at=<place>*<ids>,…`,

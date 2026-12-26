@@ -140,6 +140,19 @@ describe("parseWorkspaceSnapshot", () => {
 });
 
 describe("hydrateWorkspaceSnapshot", () => {
+  it("3,400 tabs come back from the saved text in their order, with the same one on screen", () => {
+    const ids = Array.from({ length: 3_400 }, (_, i) => `s${i}`);
+    const tabs = ids.map((id) => ({ ...newTab(id), id: `tab-${id}` }));
+    const sessions = ids.map((id) => ({ ...chat(id, "/tmp/a"), title: `Thread ${id}` }));
+    const saved = JSON.parse(JSON.stringify(collectWorkspaceSnapshot(tabs, sessions, "tab-s3393", "/tmp/a", [], () => true)));
+    // Each is a thread its host knows, its history not read yet (appLifecycle.ts).
+    const known = new Map(sessions.map((session) => [session.id, { ...session, blocks: [] }]));
+    const back = hydrateWorkspaceSnapshot(saved, known);
+    expect(back?.tabs.map((tab) => tab.id)).toEqual(tabs.map((tab) => tab.id));
+    expect(back?.sessions.map((session) => session.title)).toEqual(sessions.map((session) => session.title));
+    expect(back?.activeTabId).toBe("tab-s3393");
+  });
+
   it("keeps a copy opened to read read-only across a relaunch, its diff tab too", () => {
     const session = chat("s1", "/tmp/a");
     const files = [newFileTab("/own/a.ts", "/own"), newFileTab("/own/a.ts", "/own", true), newFileTab("/own/b.ts", "/own")].map((file, i) => (i < 2 ? { ...file, readOnly: true as const } : file));

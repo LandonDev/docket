@@ -10,8 +10,9 @@ import type { LaunchMirrorSnapshot } from './launchMirror'
  */
 export const LAUNCH_SNAPSHOT_FILE = 'launch-snapshot.json'
 export const LAUNCH_SNAPSHOT_VERSION = 1
-/** The ceiling of all but the mirror, which has its own (`MIRROR_MAX_SESSIONS` a host): rows are shed oldest first to
- *  fit, then whole threads, then the layouts. */
+/** The ceiling of the threads on screen: their rows are shed oldest first to fit, then whole threads. The mirror
+ *  (`MIRROR_MAX_SESSIONS` a host) and the layouts (`WORKSPACE_SNAPSHOT_MAX_BYTES` a window) have their own, and stay whole:
+ *  without its layout a window paints nothing until the server is up. */
 export const LAUNCH_SNAPSHOT_MAX_BYTES = 2_000_000
 /** Rows kept per thread: enough to fill a tall window; the rest folds in behind them once the server answers. */
 export const LAUNCH_THREAD_ROWS = 60
@@ -91,23 +92,20 @@ export function screenThreadIds(windows: Record<string, unknown>, first: string 
   return ids.slice(0, limit)
 }
 
-/** The body to write: all but the mirror within `maxBytes`, shedding each thread's oldest rows, then whole threads,
- *  then the layouts, and never the mirror; null when even the bare record does not fit. `onCut` hears the size it had
- *  and how many rows, threads and layouts were left out, when any were. */
+/** The body to write: all but the mirror and the layouts within `maxBytes`, shedding each thread's oldest rows, then whole threads,
+ *  and never the layouts or the mirror; null when even the bare record does not fit. `onCut` hears the size it had
+ *  and how many rows and threads were left out, when any were. */
 export function serializeLaunchSnapshot(snapshot: LaunchSnapshot, maxBytes = LAUNCH_SNAPSHOT_MAX_BYTES, onCut?: (what: string) => void): string | null {
-  const { mirror } = snapshot
   let had: number | null = null
   const fits = (s: LaunchSnapshot): string | null => {
-    const out = JSON.stringify({ ...s, mirror: null })
-    const bytes = Buffer.byteLength(out, 'utf8')
+    const bytes = Buffer.byteLength(JSON.stringify({ ...s, mirror: null, windows: {} }), 'utf8')
     had ??= bytes
     if (bytes > maxBytes) return null
     if (s !== snapshot) {
       const rows = (of: LaunchSnapshot): number => of.threads.reduce((n, t) => n + t.rows.length, 0)
-      const layouts = (of: LaunchSnapshot): number => Object.keys(of.windows).length
-      onCut?.(`bytes=${had} rows=${rows(snapshot) - rows(s)} threads=${snapshot.threads.length - s.threads.length} layouts=${layouts(snapshot) - layouts(s)}`)
+      onCut?.(`bytes=${had} rows=${rows(snapshot) - rows(s)} threads=${snapshot.threads.length - s.threads.length}`)
     }
-    return mirror ? JSON.stringify(s) : out
+    return JSON.stringify(s)
   }
   const whole = fits(snapshot)
   if (whole) return whole
@@ -123,7 +121,5 @@ export function serializeLaunchSnapshot(snapshot: LaunchSnapshot, maxBytes = LAU
     const out = fits({ ...snapshot, threads: kept })
     if (out) return out
   }
-  const bare = fits({ ...snapshot, threads: [] })
-  if (bare) return bare
-  return fits({ ...snapshot, threads: [], windows: {} })
+  return fits({ ...snapshot, threads: [] })
 }

@@ -90,4 +90,31 @@ describe("the saved layout at boot", () => {
     await store.saveWorkspaceSnapshot(SAVED);
     expect(link.asked).toEqual(["workspace.setSnapshot"]);
   });
+
+  it("a layout the host refuses is said in the stall log once an hour and at quit, with no names, and the next save goes on", async () => {
+    const link = fakeLink(null);
+    const { store, answerPort } = await boot(link);
+    answerPort(4321);
+    link.open();
+    // A host of an older version stops at 2 MB, this one at 16: the window hears the same words.
+    const take = link.request;
+    link.request = async (method) => {
+      await take(method);
+      throw new Error("workspace snapshot is too large");
+    };
+    const { registry } = await import("./connection");
+    const lines: string[] = [];
+    vi.spyOn(registry.primary(), "request").mockImplementation((async (method: string, params: { line: string }) => (method === "stall.report" && lines.push(params.line), null)) as never);
+    const big = { tabs: [{ id: "a private title" }, {}], activeTabId: "" };
+    await expect(store.saveWorkspaceSnapshot(big)).rejects.toThrow("too large");
+    await expect(store.saveWorkspaceSnapshot(big)).rejects.toThrow("too large");
+    expect(lines).toEqual([`layout-not-saved at=change bytes=${JSON.stringify(big).length} tabs=2 error=workspace-snapshot-is-too-large`]);
+    await expect(store.saveWorkspaceSnapshot(big, true)).rejects.toThrow("too large");
+    vi.advanceTimersByTime(60 * 60_000);
+    await expect(store.saveWorkspaceSnapshot(big)).rejects.toThrow("too large");
+    expect(lines.map((line) => line.split(" ")[1])).toEqual(["at=change", "at=quit", "at=change"]);
+    link.request = take;
+    await store.saveWorkspaceSnapshot(SAVED);
+    expect(lines).toHaveLength(3);
+  });
 });

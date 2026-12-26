@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from 'vitest'
+import { WORKSPACE_SNAPSHOT_MAX_BYTES } from '@shared/contract-m3a'
 import { openDb, Store } from './db'
 
 const db = openDb(':memory:')
@@ -15,8 +16,8 @@ it('round-trips and replaces the singleton JSON object', () => {
   expect(store.getWorkspaceSnapshot()).toEqual({ tabs: [] })
 })
 it('validates objects and the exact serialized UTF-8 byte cap without overwriting on failure', () => {
-  const exact = { x: 'é'.repeat(999_996) }
-  expect(Buffer.byteLength(JSON.stringify(exact))).toBe(2_000_000)
+  const exact = { x: 'é'.repeat(WORKSPACE_SNAPSHOT_MAX_BYTES / 2 - 4) }
+  expect(Buffer.byteLength(JSON.stringify(exact))).toBe(WORKSPACE_SNAPSHOT_MAX_BYTES)
   store.setWorkspaceSnapshot(exact)
   expect(() => store.setWorkspaceSnapshot({ x: exact.x + 'a' })).toThrow('too large')
   for (const invalid of [null, [], 'text', 1, { x: undefined }, { x: NaN }]) {

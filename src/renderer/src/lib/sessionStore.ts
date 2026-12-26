@@ -355,7 +355,25 @@ export function workspaceSnapshotReadFailed(): boolean {
   return snapshotRead === "failed";
 }
 
-export async function saveWorkspaceSnapshot(snapshot: unknown): Promise<void> {
+const NOT_SAVED_EVERY_MS = 60 * 60_000;
+let notSavedAt = -Infinity;
+
+/** The host keeps the last layout it took, so the next launch would open the window as it was then: the stall log says
+ *  so, sizes and the reason alone, once an hour and at each quit. */
+function layoutNotSaved(snapshot: unknown, err: unknown, atQuit: boolean): Promise<unknown> | null {
+  const now = Date.now();
+  if (!atQuit && now - notSavedAt < NOT_SAVED_EVERY_MS) return null;
+  notSavedAt = now;
+  const tabs = (snapshot as { tabs?: unknown[] } | null)?.tabs?.length ?? 0;
+  const bytes = new TextEncoder().encode(JSON.stringify(snapshot) ?? "").length;
+  const why = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, "-").slice(0, 80);
+  return registry
+    .primary()
+    .request("stall.report", { line: `layout-not-saved at=${atQuit ? "quit" : "change"} bytes=${bytes} tabs=${tabs} error=${why}` })
+    .catch(() => undefined);
+}
+
+export async function saveWorkspaceSnapshot(snapshot: unknown, atQuit = false): Promise<void> {
   // The slot's layout was never read: writing over it could lose his tabs, panes and docks.
   if (snapshotRead === "failed") return;
   const run = workspaceWrite
@@ -363,7 +381,14 @@ export async function saveWorkspaceSnapshot(snapshot: unknown): Promise<void> {
     // The window's layout lives on this machine's own server.
     .then(() => invokeOn(registry.primary().environmentId, "workspace_set_snapshot", { snapshot, window: windowSlot() }));
   workspaceWrite = run;
-  await run;
+  try {
+    await run;
+  } catch (err) {
+    const said = layoutNotSaved(snapshot, err, atQuit);
+    // The window goes next: give the line a moment to leave it.
+    if (said && atQuit) await Promise.race([said, new Promise((r) => setTimeout(r, 300))]);
+    throw err;
+  }
   // The next launch paints this layout (launchSnapshotHydrate.ts).
   touchLaunchSnapshot();
 }

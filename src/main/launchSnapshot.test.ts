@@ -97,13 +97,22 @@ describe('serializeLaunchSnapshot', () => {
     expect(thread.rows[0].seq).toBeGreaterThan(1)
   })
 
-  it('drops the threads, then the layouts, before giving up', () => {
-    const heavy = snapshot({ windows: { main: { pad: 'z'.repeat(4_000) } } })
+  it('drops the threads before giving up, and never a layout, however many tabs it holds', () => {
+    const heavy = snapshot({ windows: { main: { pad: 'z'.repeat(4_000) } }, threads: [{ meta: { id: 's1', pad: 'z'.repeat(4_000) }, rows: rows('s1', 1, 3), moreBefore: false }] })
     const cut = vi.fn()
     const body = JSON.parse(serializeLaunchSnapshot(heavy, 1_000, cut) ?? 'null')
-    expect(body).toMatchObject({ threads: [], windows: {} })
-    expect(cut.mock.calls).toEqual([[expect.stringMatching(/^bytes=4\d{3} rows=3 threads=1 layouts=1$/)]])
+    expect(body).toMatchObject({ threads: [], windows: heavy.windows })
+    expect(cut.mock.calls).toEqual([[expect.stringMatching(/^bytes=4\d{3} rows=3 threads=1$/)]])
     expect(serializeLaunchSnapshot(heavy, 10)).toBeNull()
+  })
+
+  it('a window with 3,400 tabs keeps its layout and the rows on screen', () => {
+    const many = snapshot({ windows: { main: layout('t7', ...Array.from({ length: 3_400 }, (_, i): [string, unknown] => [`t${i}`, { ...leaf(`s${i}`), pad: 'z'.repeat(500) }])) } })
+    const cut = vi.fn()
+    const body = serializeLaunchSnapshot(many, undefined, cut)
+    expect(Buffer.byteLength(body!, 'utf8')).toBeGreaterThan(LAUNCH_SNAPSHOT_MAX_BYTES)
+    expect(JSON.parse(body!)).toEqual(many)
+    expect(cut).not.toHaveBeenCalled()
   })
 
   it('keeps the thread list whole outside the ceiling, with the layouts and rows beside it: 4,000 threads', () => {
@@ -258,7 +267,7 @@ describe('the file', () => {
     const routine = (): void => (writer.touch(), timers.pop()!())
     routine()
     routine()
-    expect(note.mock.calls).toEqual([[expect.stringMatching(/^cut bytes=400\d{4} rows=30 threads=0 layouts=0$/)]])
+    expect(note.mock.calls).toEqual([[expect.stringMatching(/^cut bytes=400\d{4} rows=30 threads=0$/)]])
     full = true
     routine()
     routine()
