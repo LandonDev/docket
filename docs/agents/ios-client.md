@@ -261,9 +261,20 @@
   tested in ThreadFrameTests). In a project's shell (`shellTitle:` from
   `ProjectShell`) the bar's title is the project's name and the subtitle
   goes (`ThreadHeaderLine.subtitle(inShell:)`), the account chip becomes the
+  chip alone under the name and the
   menu's "Account…" (the same AccountMenu sheet), and the trailing group is
-  the plan chip, the agents button, Notes and the menu; a subagent's screen
-  and a bare chat keep the thread's own header. The screen's pose on the iPhone Duo (the pager or two
+  the plan chip, the one button for the thread's things and the menu; a subagent's screen
+  and a bare chat keep the thread's own header. The thread's things are
+  `Thread/ThreadThingsSheet.swift` (phone and Duo; the iPad has its panel): what runs with
+  a Stop, then agents, changes with Undo and Keep, the review, results, notes and
+  resources, over the client's `Client/ThreadThingsClient.swift` (`running.get`,
+  `running.stop`, `reviews.view`, `checkpoint.*`, `session.compact`; each answers nil
+  from a host before it) and the pure `ThreadThings`, `RunningWords` and
+  `ReviewStory` (ThreadThingsTests; the last two port src/shared/runningWords.ts and
+  reviewWords.ts, so a change there is made here). `ThreadNeedLine` says what the
+  thread's agents wait for over the composer, `ThreadBoxes` keeps each thread's
+  unsent box (`ThreadDrafts` on disk). `TC_TEST_SHEET=things|changes|review|results|notes`
+  opens the sheet or its page. The screen's pose on the iPhone Duo (the pager or two
   panes by its own size class and width, the columns from the fold's
   division band, the 768 pt measure, the transcript's reflow) is
   `Rendering/ThreadPose.swift` (`ThreadPose`, `TwoPaneColumns`: the chat
