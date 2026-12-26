@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { emptyAccounts } from "@server/shared/accounts";
 import { headerStore, initialHeaderState } from "../../../stores/header";
 import * as threadMenu from "../../../chrome/useThreadMenu";
@@ -571,4 +572,39 @@ it("holds a tab of several repos under one Manage row: a submenu a repo and no m
 
 it("offers nothing for a repo with no row yet", () => {
   expect(repoMenu([]).rows).toEqual([]);
+});
+
+// The pane's own strip gives way while the status line holds the thread's menu (doors.css).
+const strip = () => getComputedStyle(document.querySelector(".app-shell button")!).display !== "none";
+const withSheet = () => {
+  const sheet = document.head.appendChild(document.createElement("style"));
+  sheet.textContent = readFileSync(__dirname + "/doors.css", "utf8");
+  onTestFinished(() => sheet.remove());
+};
+const footed = (first: boolean, second = false, line = "one-status") => (
+  <div className="one-window">
+    <div className="app-shell"><div data-strip-region=""><button aria-label="Thread menu" /></div></div>
+    <footer className={line}>
+      {first && <FootMenu key="first" actions={{ headerEvents: {} } as never} />}
+      {second && <FootMenu key="second" actions={{ headerEvents: {} } as never} />}
+    </footer>
+  </div>
+);
+
+it("hides the pane's Thread menu while the status line holds one, and shows it when that goes", () => {
+  withSheet();
+  const view = render(footed(true));
+  expect(strip()).toBe(false);
+  // The next one may come a commit before this one goes.
+  view.rerender(footed(true, true));
+  view.rerender(footed(false, true));
+  expect(strip()).toBe(false);
+  view.rerender(footed(false));
+  expect(strip()).toBe(true);
+});
+
+it("a menu outside the status line hides nothing", () => {
+  withSheet();
+  render(footed(true, false, "elsewhere"));
+  expect(strip()).toBe(true);
 });

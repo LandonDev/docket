@@ -1589,3 +1589,19 @@ it("moves a place by a mouse drag of its heading, and leaves a finger's press to
   fireEvent.click(heading("R1"), { detail: 1 });
   expect(folds().R1).toBe("running");
 });
+
+it("keeps the window's mark when the loading column's New thread goes as the list's own comes", () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  const { ports } = setup([row("Build")]);
+  const newThread = vi.fn();
+  const at = (more: object) => <div className="one-window"><div className="one-side"><Sidebar ports={{ ...ports, newThread, ...more }} /></div></div>;
+  const view = render(at({ activity: null }));
+  const marked = () => document.querySelector(".one-window")!.hasAttribute("data-side-new");
+  const loading = document.querySelector(".local-new");
+  expect([!!loading, marked()]).toEqual([true, true]);
+  view.rerender(at({}));
+  expect(document.querySelector(".local-new")).not.toBe(loading);
+  expect(marked()).toBe(true);
+  view.rerender(at({ newThread: undefined }));
+  expect([document.querySelector(".local-new"), marked()]).toEqual([null, false]);
+});

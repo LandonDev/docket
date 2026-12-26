@@ -256,6 +256,8 @@ export const GUARD_TESTS = [
   'src/renderer/src/lib/docketAsksGuard.test.ts',
   'src/renderer/src/lib/factsGuard.test.ts',
   'src/renderer/src/lib/focusGuard.test.ts',
+  // A `:has()` on a box that holds a page restyles it at every streamed word.
+  'src/renderer/src/lib/hasGuard.test.ts',
   'src/renderer/src/lib/hostWordsGuard.test.ts',
   // A thread is a thread: no string he reads names a kind of one (his words of 2026-12-22).
   'src/renderer/src/lib/kindWordsGuard.test.ts',

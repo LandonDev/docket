@@ -49,6 +49,7 @@ import { WorkspaceDialog } from "../workspaceMenu/WorkspaceDialog";
 import type { WorkspaceGroup, WorkspaceKey } from "../../identity";
 import "./sidebar.css";
 import { ONE_WORDS } from "../../words";
+import { windowMark } from "../../frame/windowMark";
 
 const PAGE_SIZE = 40;
 const NONE: ReadonlySet<Item> = new Set();
@@ -69,6 +70,9 @@ function Work({ count }: { count: number }) {
   );
 }
 
+// The column holds New thread: the top row's own steps back (frame.css).
+const markNew = windowMark("data-side-new", ".one-side");
+
 /** Start a thread in this workspace: the head of the column, on the rows' own mark axis. */
 function NewThread({ ports }: { ports: FramePorts }) {
   const label = useDoorLabel(ports.identity, ports.getRoute());
@@ -76,7 +80,7 @@ function NewThread({ ports }: { ports: FramePorts }) {
   if (!start) return null;
   return (
     <Tip label={label}>
-      <Button variant="outline" size="icon" className="local-new shrink-0" aria-label={label} onClick={start}>
+      <Button ref={markNew} variant="outline" size="icon" className="local-new shrink-0" aria-label={label} onClick={start}>
         <Plus />
       </Button>
     </Tip>

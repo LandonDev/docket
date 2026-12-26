@@ -3,7 +3,7 @@ import { awayPlace, awaySpaces } from "../../lib/awayPlace";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { bindActivityCommand } from "../features/doors/activityCommand";
 import { openAwayHistory } from "../features/awayHistory/door";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { fakeTasksClient } from "work-kit/views";
 import { tooltipChunk } from "../../components/ui/tooltip";
 import { registerToastAnchor, toastAnchor } from "../../lib/toastAnchor";
@@ -25,6 +25,7 @@ import * as links from "../features/combine/useWorkspaceLinks";
 import { workspaceIdentity } from "../identity";
 import { loadThreadOwner } from "../navigation/resolve";
 import { hostOf, provisional } from "../navigation/host";
+import * as columnProjects from "../features/projects/store";
 import Frame, { canEscape } from "./Frame";
 import { readFileSync } from "node:fs";
 
@@ -999,4 +1000,65 @@ it("heads the side column with the pinned pages and keeps them out of the top ro
   expect(document.querySelectorAll(".side-pins")).toHaveLength(1);
   const list = side.querySelector(".local-activity");
   expect(list && pins.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+// The top row's New thread steps back only while the side column shows its own (frame.css). jsdom reads no width query,
+// so the sheet's rules for one width are taken out of theirs.
+const atWidth = (query: string) => {
+  const blocks = [...readFileSync(__dirname + "/frame.css", "utf8").matchAll(/@media \(([^)]+)\) \{\n([\s\S]*?)\n\}/g)];
+  const sheet = document.head.appendChild(document.createElement("style"));
+  sheet.textContent = blocks.filter(([, media]) => media === query).map(([, , rules]) => rules).join("\n");
+  onTestFinished(() => sheet.remove());
+};
+const inWindow = (more: object = {}) => <div className="one-window"><Frame {...props} rail={{} as never} {...more} /></div>;
+const topShows = () => getComputedStyle(document.querySelector(".one-new")!).display !== "none";
+const marked = () => document.querySelector(".one-window")!.hasAttribute("data-side-new");
+const WIDE = "min-width: 761px";
+const NARROW = "max-width: 760px";
+
+it("hides the top New thread while the open column holds its own, and shows it when the column folds", async () => {
+  atWidth(WIDE);
+  render(inWindow());
+  await waitFor(() => expect(document.querySelector(".one-side .local-new")).toBeTruthy());
+  expect([marked(), topShows()]).toEqual([true, false]);
+  fireEvent.click(screen.getByRole("button", { name: "Hide activity" }));
+  expect(topShows()).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Show activity" }));
+  expect(topShows()).toBe(false);
+});
+
+it("at 760 px and under, hides the top New thread only while the drawer is open", async () => {
+  atWidth(NARROW);
+  const view = render(inWindow());
+  await waitFor(() => expect(marked()).toBe(true));
+  expect(topShows()).toBe(true);
+  view.rerender(inWindow({ activityOpen: true }));
+  expect(topShows()).toBe(false);
+  view.rerender(inWindow());
+  expect(topShows()).toBe(true);
+});
+
+it("shows the top New thread on Overview, where no column stands", async () => {
+  atWidth(WIDE);
+  render(inWindow());
+  await waitFor(() => expect(marked()).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+  await waitFor(() => expect(document.querySelector(".one-side")).toBeNull());
+  expect([marked(), topShows()]).toEqual([false, true]);
+});
+
+it("shows the top New thread when the column fails, before it drew or after", async () => {
+  atWidth(WIDE);
+  const view = render(inWindow());
+  await waitFor(() => expect([marked(), topShows()]).toEqual([true, false]));
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const failing = vi.spyOn(columnProjects, "useProjects").mockImplementation(() => { throw new Error("no column"); });
+  view.rerender(inWindow({ titleActions: undefined, nativeOverlay: true }));
+  await waitFor(() => expect(document.querySelector(".local-new")).toBeNull());
+  expect([marked(), topShows()]).toEqual([false, true]);
+  view.unmount();
+  failing.mockClear();
+  render(inWindow());
+  await waitFor(() => expect(failing).toHaveBeenCalled());
+  expect([document.querySelector(".local-new"), marked(), topShows()]).toEqual([null, false, true]);
 });

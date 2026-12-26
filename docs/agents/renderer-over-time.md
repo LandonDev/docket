@@ -450,6 +450,9 @@
   workspace switch (Sidebar.tsx keys it by scope), and a switch back hands
   its memoized cards the rows and groups they had; `keepRowCaches` drops a
   scope's cache once its workspace is gone.
+- No `:has()`, `has-*` or `group-has-*` asks a box that holds a page: the browser checks it at every streamed word.
+  A control that hides another marks the window from its ref (oneDocket/frame/windowMark.ts); lib/hasGuard.test.ts
+  holds the rule and lists what is allowed.
 - React's `<Activity>` is used in one place: a Work view frame that opts in
   (`WorkViewDef.kept`) is kept hidden in it (work/shell/WorkViewPage.tsx,
   lib/keptPlaces.ts). Hidden, its DOM and state stay and every effect is

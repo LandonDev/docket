@@ -735,6 +735,8 @@ export default function Frame({ actions, rail, titleActions, park, backRef, nati
       <div className="relative col-span-full row-start-1 bg-sidebar text-[13px]">
         <header
           data-tauri-drag-region="deep"
+          data-column={columnOpen || undefined}
+          data-drawer={activityOpen || undefined}
           className="one-top flex min-h-10 min-w-0 select-none items-center gap-3 border-b border-border px-2"
         >
           <TrafficLightSpacer />

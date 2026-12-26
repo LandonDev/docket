@@ -16,6 +16,10 @@ import { dockCwdOf, useProject } from "../../../stores/project";
 import { shell } from "../../../stores/shell";
 import { useTerminals } from "../../../stores/terminals";
 import type { TitleActions } from "../../ports";
+import { windowMark } from "../../frame/windowMark";
+
+// The status line holds the menu: the pane's own strip shows none (doors.css).
+const markMenu = windowMark("data-foot-menu", ".one-status");
 
 // The title bar publishes the ordered strip, including the held departure
 // and its shelf. Use that same scope for the menu at the foot of the list.
@@ -49,7 +53,7 @@ export function FootMenu({ actions }: { actions: TitleActions }) {
   const refused = new Set(roots.flatMap(t => t.environmentId &&
     (!registry.holds(t.environmentId) || !linkMay(t.environmentId, "session.pauseAllRunning")) ? [t.environmentId] : []));
   return (
-    <div className="one-thread-menu">
+    <div ref={markMenu} className="one-thread-menu">
       <ThreadMenu
         host={null}
         cost={null}

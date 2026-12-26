@@ -1,7 +1,7 @@
 /* The status line holds the thread's menu (FootMenu); the shared ThreadMenu pairs two buttons and Panel stays by the
    pane it opens. While the line holds the menu the pane's own strip shows none: one trigger on screen. */
 .one-thread-menu button[aria-label="Panel"],
-.one-window:has(.one-status .one-thread-menu) .app-shell [data-strip-region] button[aria-label="Thread menu"] {
+.one-window[data-foot-menu] .app-shell [data-strip-region] button[aria-label="Thread menu"] {
   display: none;
 }
 
