@@ -62,7 +62,7 @@ const named: World[] = [
   { name: 'linked repos stand inside their jobs, in link order', box: 'box', order: ['mac'], hosts: [
     { id: 'mac', workspaces: [site], threads: [
       { id: 'first', workspaceId: 'site', status: 'running', busySince: 5 },
-      { id: 'fromShop', workspaceId: 'site', status: 'idle', updatedAt: 300, linkFrom: { host: 'box', workspaceId: 'shop' } }] },
+      { id: 'fromShop', workspaceId: 'site', status: 'idle', updatedAt: 300, linkFrom: { host: 'box', workspaceId: 'shop', by: 'owner' } }] },
     { id: 'box', workspaces: [farSite, repo('tools'), garden, shop], threads: [
       { id: 'own', workspaceId: 'garden', scope: 'work', status: 'idle', updatedAt: 250 },
       { id: 'chat', scope: 'work', status: 'waiting' }, { id: 'plain', status: 'idle', updatedAt: 200 }] }],
@@ -135,7 +135,7 @@ function random(count: number): World[] {
       const a = pick(jobs), b = pick(repos)
       links.push({ id: `l${l}`, madeAt: Math.floor(next() * 3), workHost: a.host, workWorkspaceId: a.w.id, workSector: a.w.sector ?? null, codeHost: b.host, codeWorkspaceId: b.w.id, codeLinkId: b.w.linkId ?? null })
     }
-    for (const host of hosts) for (const thread of host.threads) if (jobs.length && next() < 0.2) { const from = pick(jobs); thread.linkFrom = { host: from.host, workspaceId: from.w.id } }
+    for (const host of hosts) for (const thread of host.threads) if (jobs.length && next() < 0.2) { const from = pick(jobs); thread.linkFrom = { host: from.host, workspaceId: from.w.id, by: 'owner' } }
     worlds.push({ name: `made up ${n + 1}`, box: 'box', order: ['mac', 'mini'], hosts, links })
   }
   return worlds

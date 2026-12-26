@@ -76,7 +76,7 @@ private func thing(_ id: String = "t1", kind: String = "command", name: String =
 
     @Test func `a host with no book gives its background tasks, the subagents aside`() throws {
         let background = try JSONDecoder().decode(SessionMeta.Background.self, from: Data(#"""
-        {"count":2,"tasks":[{"id":"x","label":"Run the dev server","kind":"command","startedAt":\#(Int(now - 5 * minute))},{"id":"y","label":"Read the tests","kind":"agent","startedAt":\#(Int(now))}]}
+        {"agents":[],"tasks":[{"id":"x","label":"Run the dev server","kind":"shell","startedAt":\#(Int(now - 5 * minute))},{"id":"y","label":"Read the tests","kind":"agent","startedAt":\#(Int(now))}]}
         """#.utf8))
         let rows = ThreadRun.rows(background: background, threadId: "s1", host: "Studio", now: now)
         #expect(rows.map(\.name) == ["Run the dev server"])
