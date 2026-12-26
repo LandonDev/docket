@@ -175,8 +175,12 @@ final class HtmlPages {
     func load(_ render: HtmlRender, client: EnvironmentClient) async throws(HostFileProblem) -> String {
         if let hit = cached(render, client: client) { return hit }
         let html = try await client.page(render)
-        cache.setObject(html as NSString, forKey: key(render, client) as NSString, cost: html.utf8.count)
+        hold(html, for: render, client: client)
         return html
+    }
+
+    func hold(_ html: String, for render: HtmlRender, client: EnvironmentClient) {
+        cache.setObject(html as NSString, forKey: key(render, client) as NSString, cost: html.utf8.count)
     }
 
     /// The page as a file named after its title, written once, for Share.

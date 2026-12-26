@@ -1651,6 +1651,11 @@ export const MadeViewPhoneSchema = z.object({
   source: z.unknown().optional(),
   about: z.string().optional()
 })
+/** A set of pictures as the phone draws it: `src` is an asset address of the set's own computer. */
+export const PictureSetPhoneSchema = z.object({
+  title: z.string(),
+  pictures: z.array(z.object({ id: z.string(), w: z.number().optional(), h: z.number().optional(), label: z.string().optional(), caption: z.string().optional(), src: z.string() }))
+})
 /** A box on a page as shares of its width and height, origin top left (`Bbox`): x0, y0, x1, y1. */
 const PdfBoxPhoneSchema = z.array(z.number())
 const PdfValuePhoneSchema = z.union([z.string(), z.boolean(), z.null()])

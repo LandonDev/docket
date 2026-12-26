@@ -8169,10 +8169,58 @@ public enum Methods {
         public static let name = "resources.made.change"
 
         public struct Params: Codable, Hashable, Sendable {
-            public init() {}
+            public let act: String
+            public let id: String
+
+            public init(act: String, id: String) {
+                self.act = act
+                self.id = id
+            }
         }
 
         public typealias Output = MadeView
+    }
+
+    public enum ResourcesPicturesGet: ContractMethod {
+        public static let name = "resources.pictures.get"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let id: String
+            public let watch: Bool?
+
+            public init(id: String, watch: Bool? = nil) {
+                self.id = id
+                self.watch = watch
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public struct Picture: Codable, Hashable, Sendable {
+                public let id: String
+                public let w: Double?
+                public let h: Double?
+                public let label: String?
+                public let caption: String?
+                public let src: String
+
+                public init(id: String, w: Double? = nil, h: Double? = nil, label: String? = nil, caption: String? = nil, src: String) {
+                    self.id = id
+                    self.w = w
+                    self.h = h
+                    self.label = label
+                    self.caption = caption
+                    self.src = src
+                }
+            }
+
+            public let title: String
+            public let pictures: [Picture]
+
+            public init(title: String, pictures: [Picture]) {
+                self.title = title
+                self.pictures = pictures
+            }
+        }
     }
 
     public enum WorkMeetingsGet: ContractMethod {

@@ -176,6 +176,7 @@ extension EnvironmentClient {
     /// What a failed read says. The link's own state comes first: a read cut by a computer going to sleep says that.
     func problem(_ error: any Error) -> HostFileProblem {
         if let known = error as? HostFileProblem { return known }
+        if case .decoding? = error as? TransportError { return .needsNewest(environment.name) }
         guard case .server(_, let message)? = error as? TransportError else {
             return .away(hostState.link == .online ? HostState(name: environment.name, platform: environment.platform, link: .trying(first: false, retryAt: nil)) : hostState)
         }
@@ -195,7 +196,7 @@ extension HostFileProblem {
             }
         } else if message.isOutsideFence {
             self = .outside(host.name)
-        } else if message.hasPrefix("forbidden") || message.hasPrefix("bad request") || message.hasPrefix("unknown method") {
+        } else if Self.isOlder(message) {
             // Every read here needs `read` alone, which each key has: a host that asks for more, or does not know the
             // call or carry it, is older than it.
             self = .needsNewest(host.name)
@@ -207,6 +208,11 @@ extension HostFileProblem {
             self = .said(message)
         }
     }
+}
+
+extension HostFileProblem {
+    /// A refusal only a Docket from before the call gives.
+    public static func isOlder(_ message: String) -> Bool { ["forbidden", "bad request", "unknown method"].contains { message.lowercased().hasPrefix($0) } }
 }
 
 extension String {
@@ -258,6 +264,12 @@ public enum HostPath {
     public static func join(_ folder: String, _ name: String) -> String {
         let mark = isWindows(folder) ? "\\" : "/"
         return folder.hasSuffix(mark) ? folder + name : folder + mark + name
+    }
+
+    /// The folder a file lies in; nil for a bare name.
+    public static func folder(of path: String) -> String? {
+        guard let cut = path.lastIndex(where: { $0 == "/" || $0 == "\\" }) else { return nil }
+        return cut == path.startIndex ? "/" : String(path[..<cut])
     }
 
     /// `path` as steps under `root`; nil when it lies outside.

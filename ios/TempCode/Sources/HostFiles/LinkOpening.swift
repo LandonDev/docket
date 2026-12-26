@@ -12,13 +12,19 @@ extension View {
     /// Every link of a thread's words opens its thing in one tap (docs/agents/ios-client.md "Files anywhere"): a web
     /// address in Safari over the app, a thread as that thread, a file or a folder in the reader.
     func opensLinks(client: EnvironmentClient, sessionId: String) -> some View {
-        modifier(LinkOpening(client: client, sessionId: sessionId))
+        modifier(LinkOpening(client: client) { client.currentSession(sessionId)?.cwd })
+    }
+
+    /// The same for a file's own words, whose short links start at its folder.
+    func opensLinks(client: EnvironmentClient, cwd: String?) -> some View {
+        modifier(LinkOpening(client: client) { cwd })
     }
 }
 
 private struct LinkOpening: ViewModifier {
     let client: EnvironmentClient
-    let sessionId: String
+    /// Read at the press: a thread's folder can move while its words are on screen.
+    let cwd: @MainActor () -> String?
     @Environment(AppModel.self) private var app
 
     func body(content: Content) -> some View {
@@ -28,7 +34,7 @@ private struct LinkOpening: ViewModifier {
     }
 
     private func follow(_ url: URL) -> OpenURLAction.Result {
-        switch LinkTarget(url, cwd: client.currentSession(sessionId)?.cwd) {
+        switch LinkTarget(url, cwd: cwd()) {
         case .web(let page): AppCover.present(SFSafariViewController.docket(page))
         case .system: return .systemAction
         case .thread(let id): open(thread: id)
@@ -49,7 +55,7 @@ private struct LinkOpening: ViewModifier {
     }
 
     private func open(_ file: LinkedFile) {
-        AppCover.present(HostFileCover(place: HostFilePlace(threadHost: client.environment.id, cwd: client.currentSession(sessionId)?.cwd), file: file).environment(app).environment(app.router))
+        AppCover.present(HostFileCover(place: HostFilePlace(threadHost: client.environment.id, cwd: cwd()), file: file).environment(app).environment(app.router))
     }
 }
 
@@ -62,8 +68,9 @@ enum AppCover {
         return (windows.first(where: \.isKeyWindow) ?? windows.first)?.rootViewController
     }
 
+    /// A presentation starts its own styles, so the page takes the root look again.
     static func present(_ page: some View) {
-        let host = UIHostingController(rootView: page)
+        let host = UIHostingController(rootView: page.rootLook())
         host.modalPresentationStyle = DeskDevice.pad ? .pageSheet : .fullScreen
         present(host)
     }

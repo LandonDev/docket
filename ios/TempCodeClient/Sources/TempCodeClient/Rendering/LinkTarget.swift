@@ -193,6 +193,8 @@ public enum FileKind: Sendable, Hashable {
         return name[name.index(after: dot)...].lowercased()
     }
 
+    public static func isMarkdown(_ name: String) -> Bool { ["md", "markdown", "mdx"].contains(ext(of: name)) }
+
     /// Whether the first bytes of a file read as text (`readsAsText`).
     public static func readsAsText(_ head: Data) -> Bool { !head.contains(0) }
 

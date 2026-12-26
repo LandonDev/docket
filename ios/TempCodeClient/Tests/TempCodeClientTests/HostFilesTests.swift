@@ -6,16 +6,15 @@ import TempCodeContract
 
 /// A computer behind the box: its lane open, and every call the phone makes on it answered by the test.
 @MainActor
-private final class LaneRig {
+final class LaneRig {
     let sockets = FakeSocketFactory()
     let client: EnvironmentClient
+    private let caps: [Capability]
 
-    init(relayed: Bool = true) throws {
+    init(id: String = "env_far", name: String = "GamingPC", caps: [Capability] = [.read]) throws {
+        self.caps = caps
         let keys = InMemoryKeyStore()
-        var environment = pairedEnvironment(caps: [.read])
-        if relayed {
-            environment = PairedEnvironment(id: "env_far", name: "GamingPC", origin: environment.origin, caps: [.read], keyId: "K1", keyName: "iphone", addedAt: 0, via: "env_test")
-        }
+        let environment = PairedEnvironment(id: id, name: name, origin: URL(string: "https://box.example")!, caps: caps, keyId: "K1", keyName: "iphone", addedAt: 0, via: "env_test")
         try keys.set("tc_K1.secret", for: "env_test")
         let api = RemoteAPI { request in
             (Data(#"{"ticket":"t","expiresIn":30}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
@@ -24,10 +23,11 @@ private final class LaneRig {
     }
 
     /// Opens the lane and answers `method` calls with `answer`: a result, or a refusal's words.
-    func open(_ answer: @escaping @MainActor (String, JSONValue) -> Result<String, HostSaid>?) async -> FakeWebSocket {
+    @discardableResult
+    func open(features: [String]? = nil, _ answer: @escaping @MainActor (String, JSONValue) -> Result<String, HostSaid>?) async -> FakeWebSocket {
         await client.start()
         let fake = await sockets.socket(0)
-        fake.hello(environmentId: client.environment.id, caps: ["read"])
+        fake.hello(environmentId: client.environment.id, caps: caps.map(\.rawValue), features: features)
         Task {
             var answered: Set<String> = []
             let deadline = ContinuousClock.now.advanced(by: waitDeadline)

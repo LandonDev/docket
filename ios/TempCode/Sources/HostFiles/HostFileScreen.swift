@@ -53,6 +53,7 @@ struct HostFileScreen: View {
                     ProgressView()
                 }
             case .text(let words): CodeReader(text: words, line: file.line)
+            case .words(let words, let host): MarkdownPage(text: words, client: host, folder: HostPath.folder(of: file.path))
             case .look(let url): LookView(url: url).ignoresSafeArea(edges: .bottom)
             case .clip(let player): ClipPlayer(player: player)
             case .page(let page, let host): LivePageView(client: host, page: page)
@@ -105,6 +106,8 @@ final class HostFileModel {
     enum Face {
         case waiting
         case text(String)
+        /// Markdown, as its document.
+        case words(String, EnvironmentClient)
         case look(URL)
         case clip(AVPlayer)
         case page(LivePage, EnvironmentClient)
@@ -197,7 +200,10 @@ final class HostFileModel {
             return .clip(player(path, type: type, size: Int(head.size), client: client))
         case .text where head.size <= Double(Self.mostText):
             let bytes = try await whole(path, on: client, head: head)
-            if let text = ServerText(bytes) { return .text(text.text) }
+            if let text = ServerText(bytes) {
+                // At a line, a document is its source: that is where the line is.
+                return FileKind.isMarkdown(name) && file.line == nil ? .words(text.text, client) : .text(text.text)
+            }
             return .look(try keep(bytes, name: name))
         case .picture, .sound, .pdf, .office, .text, .unknown:
             return .look(try keep(try await whole(path, on: client, head: head), name: name))

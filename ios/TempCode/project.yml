@@ -111,7 +111,7 @@ targets:
         NSMicrophoneUsageDescription: Docket listens while you hold the microphone to take a voice note.
         NSSpeechRecognitionUsageDescription: Your voice notes are transcribed on this device and never leave it.
         # A receipt (Work/Money): the document camera, read on the phone, sent to his own host.
-        NSCameraUsageDescription: Docket uses the camera to scan a receipt you choose to file.
+        NSCameraUsageDescription: Docket uses the camera for a photo you add or a receipt you scan.
         # Save Image and Save Video in the share sheet of a thread's file (HostFiles).
         NSPhotoLibraryAddUsageDescription: Docket saves a picture or clip you choose to your photos.
         # Face ID before a Send, a Discard or another outward press (Work/PressGates.swift), on by default.

@@ -117,6 +117,11 @@ struct FilesRootTests {
         #expect(FilesRoot.jobs(environmentId: "env_box", workspaces: spaces).map(\.workspaceId) == ["w1", "w2"])
         let twice = FilesRoot.jobs(environmentId: "env_box", workspaces: spaces) + FilesRoot.jobs(environmentId: "env_mac", workspaces: [spaces[0]])
         #expect(FilesRoot.unique(twice).count == 3)
+        // The first copy's computer is asleep: the job keeps its place and is read from the one that is up.
+        let copies = [FilesRoot.Job(id: "link:1", environmentId: "env_a", workspaceId: "w1", name: "Harbor", sector: nil), FilesRoot.Job(id: "link:1", environmentId: "env_b", workspaceId: "w9", name: "Harbor", sector: nil)]
+        #expect(FilesRoot.unique(copies, open: ["env_b"]).map(\.environmentId) == ["env_b"])
+        #expect(FilesRoot.unique(copies, open: ["env_a", "env_b"]).map(\.environmentId) == ["env_a"])
+        #expect(FilesRoot.unique(copies, open: []).map(\.environmentId) == ["env_a"])
         #expect(FilesRoot.unique(FilesRoot.jobs(environmentId: "env_box", workspaces: spaces) + FilesRoot.jobs(environmentId: "env_box", workspaces: spaces)).map(\.workspaceId) == ["w1", "w2"])
     }
 }

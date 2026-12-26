@@ -125,6 +125,7 @@ import { TurnPassSchema } from '../src/shared/turnpass'
 import { ModelPolicySchema, OrchestrationRulesSchema } from '../src/shared/rules'
 import { ThreadDefaultsSchema } from '../src/shared/defaults'
 import { MacBridgePolicySchema } from '../src/shared/contract-macbridge'
+import { ResourceAction } from '../src/shared/contract-resources-made'
 import * as W from '../src/shared/wireSchemas'
 import { FolderRefSchema } from '../src/shared/contract-work-files'
 import { FrameTableSchema } from '../src/shared/contract-work-media'
@@ -147,7 +148,7 @@ type UnionEntry = {
   discriminator: string
   suffix: string
 }
-type MethodEntry = { kind: 'method'; method: string; output: z.ZodType }
+type MethodEntry = { kind: 'method'; method: string; output: z.ZodType; params?: z.ZodType }
 export type SubsetEntry = NamedEntry | UnionEntry | MethodEntry
 
 export const type = (id: string, schema: z.ZodType): NamedEntry => ({ kind: 'type', id, schema })
@@ -164,10 +165,12 @@ export const union = (
   discriminator,
   suffix
 })
-export const method = (name: string, output: z.ZodType): MethodEntry => ({
+/** `params`: the one branch the phone sends of a method whose params are a union, which has no struct of its own. */
+export const method = (name: string, output: z.ZodType, params?: z.ZodType): MethodEntry => ({
   kind: 'method',
   method: name,
-  output
+  output,
+  ...(params ? { params } : {})
 })
 
 export const SUBSET: SubsetEntry[] = [
@@ -723,7 +726,8 @@ export const SUBSET: SubsetEntry[] = [
   type('MadeRow', W.MadeRowSchema),
   type('MadeView', W.MadeViewPhoneSchema),
   method('resources.made.list', W.MadeListPhoneSchema),
-  method('resources.made.change', W.MadeViewPhoneSchema),
+  method('resources.made.change', W.MadeViewPhoneSchema, ResourceAction.options[0]),
+  method('resources.pictures.get', W.PictureSetPhoneSchema),
   type('MeetingPhone', W.MeetingPhoneSchema),
   method('work.meetings.get', W.MeetingAnswerSchema),
   // a recording's player reads it by range; his word on the tasks it yielded files them in LifeOS (M3b)
@@ -1073,7 +1077,8 @@ export function jsonSchemas(
         add(branch, pascal(literal) + entry.suffix)
       }
     } else {
-      const params = source.params(entry.method)
+      const whole = source.params(entry.method)
+      const params = entry.params ?? whole
       methods.push({
         method: entry.method,
         paramsId: params ? add(params, PARAMS + entry.method) : null,
