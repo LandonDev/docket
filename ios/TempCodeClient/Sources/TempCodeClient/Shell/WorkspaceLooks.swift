@@ -43,7 +43,7 @@ public enum WorkspaceLooks {
     }
 
     private nonisolated static func of(shell key: String, _ hosts: [HomeHostInput]) -> String? {
-        ThreadStrip.scope(key: key, hosts: hosts).flatMap { of(workspace: $0.lead.workspaceId, on: $0.lead.environmentId, hosts) }
+        ThreadStrip.scope(key: key, hosts: hosts)?.lead.flatMap { of(workspace: $0.workspaceId, on: $0.environmentId, hosts) }
     }
 
     private nonisolated static func of(workspace id: String, on environmentId: String, _ hosts: [HomeHostInput]) -> String? {
