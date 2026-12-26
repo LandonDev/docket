@@ -231,7 +231,8 @@ export function isPersistedThread(sessionId: string): boolean {
  * no host answered for at launch (archived, moved, deleted, or its host not
  * connected yet): a provisional entry with the stub's title and place, so
  * the chip keeps its name and the window its project, resolved on its
- * host's word (`resolveProvisional`): it loads, or reads gone. Never a draft.
+ * host's word (`resolveProvisional`): it reads as its thread and loads when a
+ * pane shows it, or reads gone. Never a draft.
  */
 export function restoreProvisional(stub: WorkspaceSessionStub): Session | null {
   sessionStore.provisional(stub.id, stub.environmentId ?? LOCAL_ENVIRONMENT_ID, {
@@ -240,7 +241,7 @@ export function restoreProvisional(stub: WorkspaceSessionStub): Session | null {
     workspaceId: stub.workspaceId ?? null,
     title: stub.title,
   });
-  void sessionStore.resolveProvisional(stub.id);
+  void sessionStore.resolveProvisional(stub.id, true);
   return sessionStore.get(stub.id) ?? null;
 }
 

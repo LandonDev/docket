@@ -1528,7 +1528,6 @@ class SessionStore {
     };
     this.entries.set(id, entry);
     this.entryOrder.set(id, this.nextEntryOrder++);
-    this.armSlow(entry);
     this.bump();
     return session;
   }
@@ -1554,19 +1553,21 @@ class SessionStore {
   /**
    * A provisional entry resolves on its host's word, never as a draft: the
    * archived sets are asked (the owner first, then the other connected
-   * hosts), a meta found fills the entry and its transcript loads, and with
-   * none it reads `gone` only once the owner has listed and answered its
-   * archived set. While the owner is down the entry keeps loading (the pane
-   * says slow); its first list asks again (`settleDrafts`).
+   * hosts), a meta found fills the entry, and with none it reads `gone` only
+   * once the owner has listed and answered its archived set. While the owner
+   * is down the entry keeps loading (the pane says slow); its first list asks
+   * again (`settleDrafts`). Its transcript loads for a person who opens it;
+   * `unasked`, a saved tab nobody has looked at yet, it waits for its pane as
+   * any thread not loaded does.
    */
-  async resolveProvisional(id: string): Promise<void> {
+  async resolveProvisional(id: string, unasked = false): Promise<void> {
     const entry = this.entries.get(id);
     if (!entry) return;
     // Filled already (a push, a list, an earlier ask): it only has to load.
     const owner = this.attachedEnvironmentFor(entry.session.environmentId) ?? entry.session.environmentId;
     const meta = entry.provisional ? await this.ensureMeta(id, owner) : entry.meta;
     if (meta) {
-      void this.ensureLoaded(id, "load").catch(() => undefined);
+      if (!unasked || this.entries.get(id)?.wanted || this.onScreen(id)) void this.ensureLoaded(id, "load").catch(() => undefined);
       return;
     }
     if (this.listedOk.has(owner) && this.archivedScopes.has(`${owner}|*`)) this.markGone(id);
@@ -2092,7 +2093,10 @@ class SessionStore {
     if (why === "pane" || why === "press") this.listOpened(entry);
     // A tab opened on the id alone keeps the ask: its load starts when the meta fills it (`mergeMeta`).
     if (!entry.meta) {
-      if (entry.provisional) entry.wanted = true;
+      if (entry.provisional && !entry.wanted) {
+        entry.wanted = true;
+        if (entry.load.phase === "loading") this.markLoading(entry, true);
+      }
       return Promise.resolve();
     }
     // Loaded but held behind a gap a replay never closed: opening it replays now.
@@ -2396,7 +2400,7 @@ class SessionStore {
     let changed = false;
     for (const [id, entry] of this.entries) {
       if (entry.provisional) {
-        if (entry.session.environmentId === environmentId && entry.load.phase !== "gone") void this.resolveProvisional(id);
+        if (entry.session.environmentId === environmentId && entry.load.phase !== "gone") void this.resolveProvisional(id, true);
         continue;
       }
       if (entry.meta || entry.session.environmentId !== environmentId || entry.load.phase === "loaded") continue;
@@ -3546,7 +3550,6 @@ class SessionStore {
       if (entry.load.phase === "gone") entry.load = loadingState();
       entry.meta = meta;
       entry.session = { ...sessionFromMeta(meta), loaded: false, load: entry.load };
-      if (entry.load.phase === "loading" && !entry.slowTimer) this.armSlow(entry);
       // A pane asked for it before its meta came: the load it asked for starts now, out of the merge. Left alone it
       // read slow forever, with nothing on its way and no Retry that could start it (the pane asks only on mount).
       if (entry.wanted && !entry.loading && !entry.loaded) {
