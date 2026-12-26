@@ -40,17 +40,19 @@ extension PushHandler {
 final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     @MainActor static weak var handler: PushHandler? {
         didSet {
-            guard let handler else { return }
-            for wait in early { wait.resume(returning: handler) }
+            guard handler != nil else { return }
+            for wait in early { wait.resume() }
             early = []
         }
     }
-    @MainActor private static var early: [CheckedContinuation<PushHandler, Never>] = []
+    @MainActor private static var early: [CheckedContinuation<Void, Never>] = []
 
     /// The handler, once there is one.
     @MainActor static func ready() async -> PushHandler {
-        if let handler { return handler }
-        return await withCheckedContinuation { early.append($0) }
+        while true {
+            if let handler { return handler }
+            await withCheckedContinuation { early.append($0) }
+        }
     }
 
     nonisolated private static let log = Logger(subsystem: "dev.landon.tempcode", category: "push")
