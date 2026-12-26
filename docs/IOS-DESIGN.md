@@ -315,8 +315,8 @@ row it names). While the row is fetched a small spinner sits on glass at
 the list's top; a row the host cannot find reads "Not in this thread" there
 until the reader scrolls or 2 s pass, and the window grows and reflows as
 before meanwhile (`SearchLanding`). Collapsed, the detail sits on top of
-the sidebar's stack and Back from it clears it. The Inbox keeps its own
-split over one typed path (`InboxScreen`, "iPhone Duo" below).
+the sidebar's stack and Back from it clears it. Needs You is a list like
+Home's in that split, so what it opens stands beside it when unfolded.
 
 The pose is the client package's `ShellPose`, decided once at RootView from
 the window's size classes and its own bounds and published as `\.shellPose`:
@@ -554,7 +554,33 @@ trailing relative time in the stamp step, muted and tabular. Subagent
 rows indent one step under their root with the agent glyph. No chevrons:
 every row pushes.
 
-**Inbox** is the desktop's GitHub inbox over `github.inbox`, laid out the
+**Needs You** (`NeedsYouView`) is the one list of what waits on him: every
+computer, jobs and repos alike, newest first, the desktop's rule
+(docs/agents/one-docket.md "Needs you") in the client package's `NeedsList`.
+It holds approvals and questions, failed and stopped threads, a master's
+items and failed steps, acts held for his Send, requests in the Outbox, and
+the usage limits that stopped threads. A question a thread passed up to its
+master shows as the master's alone. A row: its mark (`StatusDot`, or the held
+act's glyph), the thread's name with `AgoText`, what it needs in the meta
+step (a failure in `Tint.destructiveText`), a command in mono when the words
+do not hold it whole, and where it is ("Fix the login in Acme"). Under them stands the press
+that answers it, small: Approve and Deny, Answer (a form sheet with the
+thread's own question card), Send, Resume, Run again. What wants reading
+first says Review and opens; a tap on any row opens the thread at the row
+that asks. Swipe and the menu have Clear (`session.clearNeed`,
+`batch.clearNeed`; no confirm, it answers nothing); a prompt still open, a
+held act and a limit end by their answer alone and offer no Clear.
+A row goes when it is met, on this phone or on another device, with
+`Motion.rowAppear`; nothing else moves. With a computer out of reach one
+line at the foot says "As last heard from Studio Mac". Empty, it reads
+"Nothing needs you"; a spinner stands only while a computer makes its first
+link and nothing is held. `NeedsYouFeed` makes the rows, reads each waiting
+thread's open prompt, and gives the tab its count: the number of rows, in
+the warning colour, none at zero. The app icon's badge is the same number.
+
+**GitHub** is the desktop's GitHub inbox over `github.inbox`, a page from the
+GitHub glyph in Needs You's bar (`Route.github`; an item is
+`Route.githubItem`, beside the list when unfolded). It is laid out the
 way Mail lays a message out, on the kit by name. A row: the author's picture
 (36 pt scaled with the title, on `muted` behind the kit's one-pixel
 `hairlineBorder` at black or white 10 % so the edge reads the same on every
@@ -584,8 +610,8 @@ GitHub, and the context menu has both plus Copy Link; a mark swaps the weight
 with no animation. The rules are `InboxModel` in the client package
 (`Rendering/Inbox.swift`, tested); seen marks and the last snapshot of every
 host live in `InboxStore` (UserDefaults and a JSON per host under Application
-Support), so the tab paints at once and never flashes; the first snapshot
-ever seeds everything older than a day as seen. Opening the tab reads each
+Support), so the page paints at once and never flashes; the first snapshot
+ever seeds everything older than a day as seen. Opening it reads each
 host's stored snapshot (`github.inbox`, SQLite only, again after a minute)
 with animations disabled; a pull is the one refresh (`github.inboxRefresh`,
 since the inbox is a poll, not a live push), shows the system indicator, and
@@ -777,7 +803,7 @@ what needs him, and whether anything is stuck. It is no second board.
   the desktop rail's star in the glyph column, the name in the title step,
   and at its end the needs-you mark only while some master needs him
   (`MastersPage.anyNeeds`); no count, no weight change. Home has no group of
-  places as the desktop's rail has (Inbox is a tab, the Outbox is Work's),
+  places as the desktop's rail has (Needs You is a tab, the Outbox is Work's),
   so the row stands where the rail's would, before what he may read. It is
   always there; the page says when no master is at work. `Route.masters`
   opens in the detail: pushed on a phone, a page of rows at its 720 pt
@@ -3407,9 +3433,10 @@ client package's `Shell/HostPresentation.swift` and `Shell/SettingsWords.swift`,
 where they have tests. A section whose first read is out holds its place in
 its rows' shape (`SettingsPlaceholderRows`, bones), never arriving late.
 
-The root, in order: Computers, Work and Away with no heading; then
-"Notifications", "Appearance" and "About" (Diagnostics with the version as
-its value), each under its heading.
+The root, in order: Computers, Usage, Work, Away and Appearance with no
+heading; then "Threads" (New Threads, Models Agents May Run On),
+"Notifications" and "About" (Diagnostics with the version as its value),
+each under its heading.
 
 - **Computers** pushes the list; the row's value is the single
   computer's name, or the count, never dots beside it (each state is the
@@ -3419,22 +3446,34 @@ its value), each under its heading.
 - **Work** pushes Settings → Work once a computer has answered `work.get`;
   while none has and one is still connecting it is a placeholder row
   (`WorkRowState`).
-- **Away** pushes a section per computer (under its name as a
-  `SectionHeader` when there are several), each switch a `PageRow` with its
-  tally as the line:
-  Code threads, and Work threads while Work is on there, the host menu's own
-  switches over `away.get` and `away.set`, one computer per flip. A
-  computer's switches stand only once this link's read answered: a dropped
-  link puts the read back to waiting, so an answer held from before is not
-  shown as his setting (`AwayWords.section`, `WorkHost.awayRead`). While the
-  read is out its section is the switches' bones; "Away needs a newer Docket
-  on <computer>." only when it answered that it does not know Away;
-  "<Computer> did not answer." with Retry (a small secondary button) on another failure, even over an
-  answer held from before; the connection's sentence when it is out of
-  reach. The row's value is On while any is away, bones while a read is out,
-  Off once every computer answered Off, "Off, 4 not read" when some could not
-  be read, and "Not read" when every read settled and none answered
-  (`AwayWords.summary`); the last note says what Away does.
+- **Away** (`AwaySettingsScreen`) is one state over every computer
+  (docs/agents/away-from-computer.md): a switch over all workspaces, one a
+  workspace with its decisions as the line, and a row to what was decided
+  without him (`AwayHistoryScreen`: `away.history`, by day, a press opens the
+  thread at the decision). A press goes to each computer in reach that takes
+  it, and the linked ones pass it on. While all are away the workspaces'
+  switches rest on and off reach; a note says so. The row's value is On, Off,
+  or "2 workspaces" (`AwayWords.summary`), bones while no answer is in.
+  A computer that did not answer has its line with Retry. The host menu has
+  one Away item with the same count, a workspace's row menu its own.
+- **Usage** (`UsageScreen`, the client package's `UsageSum`, a port of
+  src/shared/usageSum.ts) is the desktop's status line as a page: one block a
+  provider, its sum over every account and every computer ("300% of 700%", a
+  plan worth more counting for more), one bar with a length for each account,
+  the next refill in the phone's time zone, then its other limits as a line
+  and a bar each. A press opens each account's own: its plan where the
+  computer sends one, its use and its refill. An account two computers both
+  hold counts once. The bar turns warning at the desktop's mark; it never moves.
+  Limits that stopped threads stand first with their Resume, the rows Needs
+  You draws. The row in Settings has the sums as its value.
+- **New Threads** (`NewThreadsSettingsScreen`) is the desktop's set for every
+  workspace: Model and Effort, each a menu at its row's end, and Access as
+  choice rows with the tick, written to a computer that takes settings from this phone (`SharedSettings`; the
+  computers pass it on). Full access asks first. A key that may only read
+  sees the values and one line saying why it cannot change them. A
+  workspace's own set stays on the desktop.
+- **Models Agents May Run On** (`AgentModelsScreen`) is a switch a model
+  under its provider's heading (`rules.set`).
 - **Notifications** is one row, "Notify this phone", with the switch at its
   end. The row's line holds the registrar's word, only when the switch's
   position cannot say it ("Registering…", "No relay", "Failed", "Not
@@ -3443,8 +3482,12 @@ its value), each under its heading.
   switch. The switch moves at once and holds its position while the
   permission prompt and the hosts answer. When the phone refused
   permission an "Allow in Settings" row opens the system Settings.
-- **Appearance** is three choice rows with the tick at the end: System,
-  Light, Dark; a note under them says System follows the phone's setting.
+- **Appearance** (`AppearanceSettingsScreen`) is three choice rows with the
+  tick at the end, System, Light, Dark; then a row a workspace with its look
+  as a menu, "Same" until he picks one. The phone keeps them
+  itself (`WorkspaceLookStore`): the desktop's own are in a record no phone's
+  key may read. RootView wears the look of the workspace on screen
+  (`WornLook`), and the phone's everywhere else.
 - **Diagnostics**, under "About", is a row with the app's version as its value
   ("1.0.401 (5)") that pushes `DiagnosticsScreen`.
   A theme flip snaps; nothing animates it.
@@ -3464,7 +3507,10 @@ address and no id on the list: both are on the detail. The second line is destru
 person: Signed out, another machine at its address, Needs an update
 (`HostFix.waitsOnUser`). Offline, Connecting and
 Reconnecting are the phone's to fix
-and stay muted. The second line swaps in place with
+and stay muted. A signed-out computer has Sign In Again as a small button on its
+row. A computer on another contract is reachable, so its state is Needs an
+update, never Offline: "Studio Mac needs an update", or "This app needs an
+update" when the phone is the older one. The second line swaps in place with
 `.swapTransition()` (150 ms, opacity and 2 pt of blur; opacity alone under
 reduced motion). Swipe and long press offer Sign In Again (the neutral
 swipe) and Forget (the destructive fill, with no role, since the role would
@@ -3502,8 +3548,8 @@ of `PageRow`s, in this order:
    full-width secondary row (Retry Now
    when the computer is out of reach, even while it connects again after a
    failed try; Sign In Again when the key was refused
-   or the address answers as another computer, nothing when it needs an
-   update the phone cannot do); the line under the sentence says only what
+   or the address answers as another computer; when it needs an update, Update…
+   in Updates below, through the box, where the box may); the line under the sentence says only what
    is his to do, never the state again. At the largest text size a
    device's long line wraps to three lines, its state word first.
 2. **Activity**: `HostActivitySections(client:)` (`Shell/Hosts/`): Waiting
@@ -3517,7 +3563,11 @@ of `PageRow`s, in this order:
    a long press, "2 threads still on 2.1.280") and the version trailing, muted and tabular ("0.160 → 0.162"), under
    the name where both do not fit, a spinner
    before it while a want is open; then Update… (the sheet for this computer alone) or Cancel Update while one is open;
-   the note holds a held version ("Held: 1.0.515 failed on Mac mini") and why a key cannot update. Sync: one row a
+   the note holds a held version ("Held: 1.0.515 failed on Mac mini") and why a key cannot update. **Running**
+   (`ComputerRunningSection`, over `running.get` every 10 s while the page shows, docs/agents/what-is-running.md):
+   a row a thread with something up, what that is and its CPU and memory, six first and the rest behind one press, then
+   what no thread owns; a press opens the thread.
+   A computer a release behind has no such section. Sync: one row a
    kind the box keeps a record of (Agent settings, Agents' memory, Skills, …), its state with when it last went
    through ("3 behind, synced 2m ago"), destructive when it needs him, a spinner while a round runs; what is off says
    nothing, all off is "Nothing syncs"; then Sync Now. Load: Threads, CPU and Memory as value rows.
@@ -3643,7 +3693,8 @@ with the large detent for the keyboard on the phone, centered unfolded; see
 "iPhone Duo"), a plain list on the sheet's ground: a `TCSegmented`
 Sign-In Link / Key, the field (`tcField(focused:invalid:)`: invalid while a
 refusal stands or the words are not a sign-in link) with the system's paste button at its trailing edge while
-empty (a pasted link that reads cleanly is redeemed at once; a typed one is
+empty, and Scan the Code under it where the phone has a camera to scan with
+(`CodeScanner`, VisionKit: the QR a computer shows under Add a Phone) (a pasted link or a scanned one that reads cleanly is redeemed at once; a typed one is
 recognised, a note naming the computer it signs in to, and submitted with
 Return or Add), and the refusal under the field, footnote in destructive
 with the failed mark on its first line, the words wrapping, arriving with `.rowAppearTransition()` (200 ms, 8 pt of
@@ -6748,6 +6799,8 @@ else; the host sends what that row needs and the clock ticks on the device.
 | A master's needs-you item | the host's `needs_you` of kind `waiting` with the item's id as `tc.need`: a tap opens the master with its board forward at that row (`PushTarget.need`, `MasterBoard.needRow`); a notice with no id is matched by its words, the item's title |
 | A host's own notice | `host_down` and `host_up` name no thread: a tap opens Hosts, where the host's row says its state (`PushTarget.hostEvent`); a tap for a thread on a host forgotten since opens "Thread Not Here" in the detail, never a blank column |
 | The host in the subtitle | the host does not know how many hosts a phone pairs with, so the phone decides: the alert is `mutable-content` with the host's name under `tc.host`, and the notification service extension appends it ("temp-code on box", under the name he gave the host when the directory holds one for the notice's `tc.environmentId`) only when two or more hosts are paired, from the App Group directory the app publishes (`HostDirectory.subtitle`) |
+| Answered from the notice | a question takes his words under it (Answer, `tc.question`); a held act's Send (`tc.held`) opens the app at the act and runs the owner's check and the five seconds to undo there, so nothing leaves from a locked phone. The notification service extension names both (`NoticeCategory`), so a computer a release behind has them too |
+| When it is met | the notice goes: the thing answered, sent, cleared or read on another device, or open on this screen (`NoticeKeep`, `NoticeSweep`: at each change of what needs him while the app runs, and once its computers have caught up on return). One thing told of twice keeps the newer notice. While the phone sleeps a met notice stays until Docket is next in front or the thread's next notice takes its place |
 | In the foreground | nothing for the thread on screen; a thread whose Live Activity is live gets the list only, unless it needs you |
 | In the background | an alert and the activity's end for the same settle both show: the alert is the persistent record, the activity leaves after two minutes, and the shared collapse id folds repeats |
 | The clock | runs on the device from `since` while working; paused and every end freeze it at the state's time, so the final card reads the work time as it was. A waiting end shows the work time, not the time spent waiting: that count belongs to the app's Needs-you row |
@@ -6976,13 +7029,11 @@ and context menus are the system's and keep clear of the fold.
 column Home's pushes land; no settings split. Three top-level rows do not
 earn one.
 
-**Inbox.** At regular width the Inbox is Mail's shape inside its tab
-(`InboxScreen`): the list in a 320 to 420 pt column, the item beside it, a
-Changes row pushing the diff into the item's column. Both shapes read the
-tab's one typed path (`[InboxRoute]`, `InboxColumns.split`): the first
-element is the selection, the rest the detail column's pushes, so a fold
-keeps the item and an unfold shows it beside the list. The launch memory
-keeps the item alone, never a patch.
+**Needs You.** The list stands in the sidebar column and what a row opens in
+the detail, as Home's do, over the same navigator paths: a fold keeps the
+thread and an unfold shows it beside the list. GitHub's page takes the
+column's place with its own Back, an item the detail, and a Changes row
+pushes the diff over the item.
 
 **Search.** The system field on the search-role tab, placed by the system in
 every pose (unfolded it sits at the bar's trailing end); a fold keeps the
@@ -7008,7 +7059,7 @@ the keyboard's height. The fleet confirm, Archive master and Archive
 batch are as tall as what they say in every pose (one measured height, the
 same chrome allowance), centered fitted form sheets unfolded, each with
 Cancel in its horizontal bar. The toast stays a bottom safe-area inset on
-each tab's root (the Inbox's on `InboxScreen`), above the floating tab bar
+each tab's root, above the floating tab bar
 wherever the system puts it, 440 pt wide at most (`ToastMeasure`), and
 ignores the keyboard.
 
@@ -7334,12 +7385,8 @@ The spike (§1 to §3) found what holds. The hide goes on each tab's content
 own tab-bar call goes through one policy, `tabBarChrome(hidden:)`, which on
 a phone is master's own `.toolbar(…, for: .tabBar)`. The foot
 is a copy on every page of the sidebar column (`sidebarFoot`, a bottom
-inset through `SidebarButtonItem`) and on the Inbox's list (on an iPad the
-Inbox is one adaptive split at every width, `padSplit` in
-Shell/InboxScreen.swift, so a resize to compact keeps the list, its scroll,
-the key mark and a pushed diff; its list stands in a `NavigationStack` of its
-own, as every tab's sidebar does, and its empty detail on the page's
-ground), never a modifier
+inset through `SidebarButtonItem`), Needs You's list and GitHub's with the
+rest, never a modifier
 on the column's `NavigationStack`, which reaches its root page alone. It
 slides with a push, rides above the keyboard, and goes when the sidebar is
 put away (`FootTabs.shows`); the tabs then wait behind the sidebar button,
@@ -7659,10 +7706,10 @@ composer. The table today reads:
 | Go | Search…; Search Work… | ⌘K; ⇧⌘K, each selecting the Search tab and focusing its field in its scope |
 | Go | Back | ⌘[ (a push the front screen keeps itself, else the detail's stack, else the sidebar's; never the sidebar under a push) |
 | Go | Today; Computers | ⇧⌘T; ⇧⌘L |
-| Go | Home, Work, Inbox | no key (the desktop has none); the Search tab is Search… |
+| Go | Home, Work, Needs You | no key (the desktop has none); the Search tab is Search… |
 | Thread | Next and Previous Thread | ⇧⌘] and ⇧⌘[; ⌃Tab and ⌃⇧Tab |
 | Thread | Thread 1 to 8; Last Thread | ⌘1 to ⌘8; ⌘9 |
-| none | Previous Row, Next Row, Open Row | ↑, ↓, Return: in the sidebar's lists, the Inbox, Search's results and the panel's Agents and Changes (`.listKeys`) |
+| none | Previous Row, Next Row, Open Row | ↑, ↓, Return: in the sidebar's lists, Needs You, GitHub's, Search's results and the panel's Agents and Changes (`.listKeys`) |
 | none | Send | ⌘Return, on the composer's field; Return stays the field's: `returnSends` is off |
 
 Settings… stands in the Docket menu through `CommandGroup(replacing:

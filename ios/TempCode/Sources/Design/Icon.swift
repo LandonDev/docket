@@ -158,6 +158,7 @@ nonisolated enum Icon: String, CaseIterable, Sendable {
     case power = "power"
     case printer = "printer"
     case puzzlepieceExtension = "puzzlepiece.extension"
+    case qrcode = "qrcode"
     case questionmarkBubble = "questionmark.bubble"
     case questionmarkCircle = "questionmark.circle"
     case rectangle = "rectangle"

@@ -464,7 +464,8 @@
   `HostPushWord`, the `Capability` titles) and `forgetHost` (which sends
   `remote.push.unregister` on the host before removing the key) live in the
   client package's `Shell/HostPresentation.swift` with their tests; the
-  `settings` proof set shoots them with `TC_TEST_OPEN=host` (pushed through
+  `settings` proof set shoots them with `TC_TEST_OPEN=usage|usage-accounts|away|away-history|appearance|new-threads|models`
+  (a page of Settings, `SettingsProofPage`) or `TC_TEST_OPEN=host` (pushed through
   the stack's path) and `TC_TEST_SHEET=pair|pair-error`.
 - iPhone Duo (plan 4, the toolchain and the proof): every iOS script picks
   its Xcode through scripts/ios-xcode.sh (`bun run ios:xcode`: DEVELOPER_DIR
@@ -523,9 +524,7 @@
   `SheetRules.shape(kind, in: window)` (`Shell/DuoLayout.swift`: form,
   editor, picker, field, confirm, document) through `tcSheet(kind)`
   (`Design/SheetShape.swift`, which also publishes `\.windowClasses` from
-  RootView's outermost modifier); `InboxColumns` splits the Inbox tab's one
-  typed path (`InboxRoute`, `Shell/InboxScreen.swift`: a split at regular
-  width, the stack otherwise); `ToastMeasure` caps the fleet toast at 440 pt;
+  RootView's outermost modifier); `ToastMeasure` caps the fleet toast at 440 pt;
   `highVisibility()` and `horizontalOnly()` (`Design/BarItems.swift`) are the
   bar items' 27.x rules. Hooks for the `duo` set:
   `TC_TEST_SHEET=rename|notes|project-settings|preamble|milestone` (rename on
@@ -1196,7 +1195,10 @@
   Run now and Skip under the same two actions, a refusal "Not run: …"; the
   phone's table is the client package's `PushCategories`), `tc.server-ask` (a
   thread's act on one of his servers, its wait's id in `tc.serverAsk`: Deny
-  alone, through `servers.waits.decide`; Allow is on the card; servers.md section 14) or `tc.thread`,
+  alone, through `servers.waits.decide`; Allow is on the card; servers.md section 14) or `tc.thread`
+  (the notification service extension turns that one into `tc.question`, an
+  answer in his words by `NoticeActs`, or `tc.held`, whose Send opens the app
+  at the act: `NoticeCategory`, so no host need change),
   `mutable-content: 1` and `tc.host` (the host's name): the
   TempCodeNotificationService extension (ios/TempCode/NotificationService)
   appends it to the subtitle only when the phone pairs with two or more
@@ -1208,7 +1210,10 @@
   `xcrun simctl push` takes. In the foreground a notice for a thread whose
   Live Activity is live shows in the list only, unless it needs you; in the
   background an alert and the activity's end for one settle both show: the
-  alert is the record, the activity leaves after two minutes. DEBUG hooks
+  alert is the record, the activity leaves after two minutes. A notice goes
+  once its thing is met (`NoticeKeep` in the client package is the rule,
+  `Push/NoticeSweep.swift` asks it); no host sends a push that withdraws one,
+  so on a sleeping phone it stays until the app is next in front. DEBUG hooks
   for the proof: `TC_TEST_ACTIVITY=<phase>[,notasks][,threads]` starts a
   host-shaped activity with no host (`threads`: a master's batch tally);
   `TC_TEST_ACTIVITY_GALLERY=1|<phase>` opens the gallery of every state's
@@ -1678,12 +1683,10 @@ threads (a run by hand on the box).
   Baseline w22, w27 and w29 saw other sectors' rows because the fixture store showed every
   sector (LifeKit's fixture mail list never ends a page); the fixture book now ends
   `mail:list` at its first page and the store shows the sectors on screen. Away
-  (`AwayKinds`, Work/Shell/AwayKinds.swift, AwayKindsTests): the host menu has Away for
-  Code and Away for Work, each with its stretch's decisions under its name, counted by the
-  thread's scope (a thread no longer listed counts as Code, as the host reads a row with
-  none); `away.set` carries `{code}` or `{work}` to a host whose state names a kind, and
-  `{enabled}` to one a release behind, which gets one Away. A stretch runs while any kind
-  is on and began at the earliest flip of the kinds on (`AwayKinds.since`). The review
+  (`AwaySheet`, Work/Shell/AwaySpaces.swift, AwaySpacesTests): one state over every
+  computer, read from `all` and `spaces`, a workspace known by its key on each; `away.set`
+  carries `{enabled}` for all or `{space}` for one, and goes to every computer in reach
+  that takes it. A stretch runs while any record is on. The review
   sheet's footer says Away never sends a held item. Agenda shows no clash or leave-by mark
   of the host's yet: LifeKitUI has no slot for one (the M1c report names the slot).
 - **Today** (plan "All of Work on the iPhone", M1a; docs/IOS-DESIGN.md "Today"): the store is
@@ -2603,9 +2606,8 @@ The rules every press below keeps (fix round 2):
   anywhere else the Outbox's list comes up for a press counting, queued or
   on its way. If he then leaves for another tab or page while it counts, the
   tab he is on shows the same capsule at its root (`outboxUndoFallback`, on
-  Home's, Work's, Search's and the Inbox's), drawn only while neither the
-  list nor an item's page shows it (`OutboxPresses.surfaces`; the compact
-  Inbox carries it outside its stack, so a pushed item or diff shows it); a
+  Home's, Work's, Search's and Needs You's), drawn only while neither the
+  list nor an item's page shows it (`OutboxPresses.surfaces`); a
   group's refusal is said there too. A press on many's result is kept until a
   capsule in front, with no countdown over it, has shown it for a toast's
   time; a countdown hides it without spending it, and a later result waits
@@ -2684,7 +2686,7 @@ The rules every press below keeps (fix round 2):
 | Routine Pause or Resume (Work/Items/RoutinesScreen.swift) | `work.routines.pause` | operate | none | sets a value |
 | Digest time and levels (Work/WorkSettingsScreen.swift) | `work.digest.set` on every host | admin | none | sets a value |
 | The Work switch (Work/WorkSettingsScreen.swift) | `work.set` | admin | none | sets a value |
-| Away for Code or Work on or off (Work/AwayReview.swift `AwayMenuItem`) | `away.set` | approve; never on a relayed lane | none | sets a value |
+| Away on or off, for all or one workspace (Shell/AwaySettings.swift `AwayPresses`) | `away.set` | approve; never on a relayed lane | none | sets a value |
 | A clash's Decline, its sheet's Decline (Work/Clash/ClashScreen.swift `ClashAnswerSheet`) | `work.clashes.answer {eventId, way: 'decline', comment?}`, at once | approve | approve (the handler's own check, a thread refused) | **Gated.** `PressLedger.run(.clashAnswer)` keeps the press under `clash:<id>`; a lost answer says "The host did not confirm the send. Check the calendar before trying again." and holds Send; the next link reads the clash list: gone is done, still listed may have gone |
 | A clash's Propose New Time, its sheet's Send (the same) | `work.clashes.answer {eventId, way: 'propose', start, end, seen, comment?}`, at once | approve | approve | **Gated.** The same; `seen` is the pair as the sheet showed it, and the host refuses a time once either event moved |
 | This Is Fine on a clash (the same) | `work.clashes.waive {id, on, seen}` | operate | none | tells no one; Undo sends `on: false` |

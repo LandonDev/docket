@@ -46,8 +46,8 @@ struct ConnectionSentenceTests {
         (status(.suspended), "Reconnecting to the box…"),
         (status(.offline), "The box is offline"),
         (status(.offline, halt: identityChanged), "The box is not the host this phone paired with"),
-        (status(.offline, halt: hostNewer), "The box is newer than this app"),
-        (status(.offline, halt: hostOlder), "The box is older than this app"),
+        (status(.offline, halt: hostNewer), "This app needs an update"),
+        (status(.offline, halt: hostOlder), "The box needs an update"),
         (status(.unauthorized), "The box no longer lets this phone in"),
     ])
     func `the desktop's sentence per state`(status: EnvironmentStatus, text: String) {
@@ -148,8 +148,8 @@ struct HostFixTests {
     }
 
     @Test func `the explanation names which side needs the update`() {
-        #expect(HostFix.explanation(for: status(.offline, halt: hostNewer)) == "Update this app to talk to it.")
-        #expect(HostFix.explanation(for: status(.offline, halt: hostOlder)) == "Update it to talk to this app.")
+        #expect(HostFix.explanation(for: status(.offline, halt: hostNewer)) == "This phone's Docket is older than the computer's.")
+        #expect(HostFix.explanation(for: status(.offline, halt: hostOlder)) == "Its Docket is older than this phone's. Update it there.")
         #expect(HostFix.explanation(for: status(.open)) == nil)
         #expect(HostFix.explanation(for: status(.connecting)) == nil)
         #expect(HostFix.explanation(for: status(.connecting, attempts: 2)) == "The phone keeps trying on its own.")

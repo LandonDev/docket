@@ -42,7 +42,7 @@ public enum ActionBlock: Sendable, Hashable {
         case .halted(let halt):
             switch halt {
             case .identityChanged: return "This host is not the one that was paired"
-            case .contractMismatch(let app, let host): return host > app ? "Update the app to act on this host" : "Update the host to act on it"
+            case .contractMismatch(let app, let host): return host > app ? "This app needs an update" : "This computer needs an update"
             }
         case .unauthorized:
             return "The key was refused"

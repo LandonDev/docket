@@ -1,5 +1,7 @@
+import AVFoundation
 import SwiftUI
 import TempCodeClient
+import VisionKit
 
 /// Sign this phone in to a computer from its sign-in link, or add one from a
 /// key made on the desktop. A medium sheet with the system's 16 pt radius:
@@ -31,6 +33,7 @@ struct AddEnvironmentSheet: View {
     @State private var key = ""
     @State private var error: String?
     @State private var busy = false
+    @State private var scanning = false
     /// Tick once per outcome for the haptic.
     @State private var successes = 0
     @State private var refusals = 0
@@ -79,6 +82,13 @@ struct AddEnvironmentSheet: View {
                         .animation(Motion.crossFade, value: link.isEmpty)
                         .padding(.vertical, 4)
                         .tcRow()
+                        if link.isEmpty, DataScannerViewController.isSupported {
+                            Button("Scan the Code", icon: .qrcode) { scanning = true }
+                                .tcButton(.secondary, fill: true)
+                                .accessibilityIdentifier("pair-scan")
+                                .padding(.vertical, Layout.pageRowVertical)
+                                .tcRow()
+                        }
                     case .key:
                         TextField("Address", text: $origin)
                             .textInputAutocapitalization(.never)
@@ -143,6 +153,15 @@ struct AddEnvironmentSheet: View {
                 focus = method == .link ? .link : .origin
             }
             .onChange(of: link) { _, _ in clearErrorIfTyping() }
+            .fullScreenCover(isPresented: $scanning) {
+                CodeScanner { text in
+                    guard let text else { scanning = false; return }
+                    guard PairingLink(text) != nil else { return }
+                    link = text
+                    scanning = false
+                    submit()
+                }
+            }
             .onChange(of: key) { _, _ in clearErrorIfTyping() }
             .onChange(of: origin) { _, _ in clearErrorIfTyping() }
         }
@@ -228,5 +247,45 @@ struct AddEnvironmentSheet: View {
             // The host's "invalid or expired pairing code" in the glossary's words, with the way forward.
             withAnimation(Motion.rowAppear) { self.error = SignInWords.refusal(error, link: byLink) }
         }
+    }
+}
+
+/// The camera on the sign-in link's QR code, as the desktop draws it beside the link. Every code read is handed over;
+/// `nil` is Cancel, or no camera.
+private struct CodeScanner: UIViewControllerRepresentable {
+    let read: (String?) -> Void
+
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let camera = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], isHighlightingEnabled: true)
+        camera.delegate = context.coordinator
+        camera.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { _ in read(nil) })
+        camera.navigationItem.title = "Scan the Code"
+        return UINavigationController(rootViewController: camera)
+    }
+
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {
+        guard let camera = controller.viewControllers.first as? DataScannerViewController, !camera.isScanning, !context.coordinator.started else { return }
+        context.coordinator.started = true
+        Task {
+            // The first start asks for the camera; refused, the sheet is back with its field.
+            guard await AVCaptureDevice.requestAccess(for: .video), (try? camera.startScanning()) != nil else { return read(nil) }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(read: read) }
+
+    @MainActor final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let read: (String?) -> Void
+        var started = false
+
+        init(read: @escaping (String?) -> Void) { self.read = read }
+
+        func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
+            for case .barcode(let code) in addedItems {
+                if let text = code.payloadStringValue { read(text) }
+            }
+        }
+
+        func dataScanner(_ dataScanner: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) { read(nil) }
     }
 }

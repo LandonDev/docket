@@ -113,7 +113,7 @@ public enum HostFix: Sendable, Hashable {
         case .offline:
             switch status.halt {
             case .identityChanged?: "Sign in again to trust it."
-            case .contractMismatch(let app, let host)?: host > app ? "Update this app to talk to it." : "Update it to talk to this app."
+            case .contractMismatch(let app, let host)?: host > app ? "\(ThisDevice.Opening.thisPhone)'s Docket is older than the computer's." : "Its Docket is older than \(ThisDevice.thisPhone)'s. Update it there."
             case nil: "\(ThisDevice.Opening.thePhone) tries again when the network returns."
             }
         case .unauthorized: SignInWords.refusedKeyHint

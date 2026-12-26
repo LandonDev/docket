@@ -19,6 +19,9 @@ struct SettingsView: View {
     @State private var pushPending: Bool?
     /// Diagnostics, from its row (and the proof's route).
     @State private var showsDiagnostics = false
+    #if DEBUG
+    @State private var proofPage: String?
+    #endif
     /// The values of the two rows every computer keeps alike, read each time Settings shows.
     @State private var shared = (newThreads: String?.none, models: String?.none)
 
@@ -162,8 +165,16 @@ struct SettingsView: View {
         .task(id: SharedSettings.reader(clients)?.environment.id) { await readShared() }
         .navigationDestination(isPresented: $showsDiagnostics) { DiagnosticsScreen().sidebarButtonPage() }
         #if DEBUG
-        // The proof's `diagnostics` route: Settings opens straight onto Diagnostics and its Work Checks.
-        .task { if ProcessInfo.processInfo.environment["TC_TEST_ROUTE"] == "diagnostics" { showsDiagnostics = true } }
+        // The proof's `diagnostics` route: Settings opens straight onto Diagnostics and its Work Checks. Under
+        // `settings`, TC_TEST_OPEN names one of its pages (`SettingsProofPage`).
+        .task {
+            switch ProcessInfo.processInfo.environment["TC_TEST_ROUTE"] {
+            case "diagnostics": showsDiagnostics = true
+            case "settings": if let page = TestHooks.open, TestHooks.once("settings-page") { proofPage = page }
+            default: break
+            }
+        }
+        .navigationDestination(item: $proofPage) { SettingsProofPage(name: $0).sidebarButtonPage() }
         #endif
     }
 
@@ -247,3 +258,23 @@ enum AppVersion {
         return "\(version) (\(build))"
     }
 }
+
+#if DEBUG
+/// A page of Settings by name, for the proof's shots: what its row opens.
+private struct SettingsProofPage: View {
+    let name: String
+
+    var body: some View {
+        switch name {
+        case "usage": UsageScreen()
+        case "usage-accounts": UsageAccounts(provider: "claude")
+        case "away": AwaySettingsScreen()
+        case "away-history": AwayHistoryScreen()
+        case "appearance": AppearanceSettingsScreen()
+        case "new-threads": NewThreadsSettingsScreen()
+        case "models": AgentModelsScreen()
+        default: EmptyView()
+        }
+    }
+}
+#endif

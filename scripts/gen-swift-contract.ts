@@ -85,6 +85,7 @@ import {
   SimulatorStateSchema,
   XcodeInfoSchema
 } from '../src/shared/contract-hostdevices'
+import { RunningReportSchema, RunningThingSchema } from '../src/shared/running'
 import {
   AudienceSchema,
   CapabilitySchema,
@@ -314,6 +315,8 @@ export const SUBSET: SubsetEntry[] = [
   type('Phone', PhoneSchema),
   type('XcodeInfo', XcodeInfoSchema),
   type('HostLoad', HostLoadSchema),
+  type('RunningThing', RunningThingSchema),
+  type('RunningReport', RunningReportSchema),
   type('HostDevicesReport', HostDevicesReportSchema),
   type('HostDevicesHost', W.HostDevicesHostSchema),
   type('HostJobStatus', W.HostJobStatusSchema),
@@ -518,6 +521,7 @@ export const SUBSET: SubsetEntry[] = [
   method('fleet.update.run', W.FleetWantsPhoneSchema),
   method('fleet.update.cancel', W.FleetWantsPhoneSchema),
   method('doctor.get', W.DoctorAppsPhoneSchema),
+  method('running.get', RunningReportSchema),
   method('macBridge.thread.get', W.MacBridgeThreadStateSchema),
   method('queue.list', z.array(W.QueuedMessageSchema)),
   method('queue.add', W.QueueAddResultSchema),

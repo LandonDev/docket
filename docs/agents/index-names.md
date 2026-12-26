@@ -409,7 +409,7 @@ Read the file a task touches before changing that subject.
 - **The iOS contract** — `bun run gen:swift` makes `ios/TempCodeContract` from zod; never edit Generated/.
   docs/agents/ios-contract.md (`docs/agents/ios-contract.md`)
 - iOS (`docs/agents/ios-client.md`) — ios/TempCodeClient, ios/TempCode, docs/IOS-DESIGN.md,
-  MasterBoard, Design/, `gen:ios-tokens`, `gen:ios-icons`, look guard, Work, Computers,
+  MasterBoard, NeedsList, NeedsYouView, NoticeKeep, UsageSum, AwaySheet, Design/, `gen:ios-tokens`, `gen:ios-icons`, look guard, Work, Computers,
   `tempcode://` handoff links and simulator checks.
 - **The iPad** — the desk from 1,000 pt (`DeskSides`, Sources/Desk/), `TC_PAD` proofs. docs/agents/ipad-layout.md (`docs/agents/ipad-layout.md`)
 - Read marks (`docs/agents/read-and-unread.md`) — The host owns the mark. iOS calls
