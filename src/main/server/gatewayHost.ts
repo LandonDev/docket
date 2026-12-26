@@ -616,6 +616,9 @@ export class GatewayHost {
       case 'send-timing':
         this.control.onSendTiming?.(event.info)
         return
+      case 'model-call':
+        this.control.onModelCall?.(event.call)
+        return
       case 'request':
         if (event.phase === 'start') this.control.onRequestStart?.(event.info)
         else this.control.onRequestEnd?.(event.info)

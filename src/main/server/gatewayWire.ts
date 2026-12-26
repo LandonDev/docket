@@ -1,5 +1,6 @@
 import type { Limit, LimitInfo, RoutedInfo, RouteScope, ServiceId, UsageReport } from 'aliax-core'
 import type { GatewayTimings } from '@shared/contract'
+import type { ModelCall } from './modelCalls'
 import type { GatewaySendTiming, FailedOverInfo, NetworkInfo, RequestInfo, ResponseInfo, ScopedRequest } from './gatewayCore'
 
 /**
@@ -133,6 +134,7 @@ export type ChildEvent =
   | { e: 'error'; message: string }
   | { e: 'network'; info: NetworkInfo }
   | { e: 'send-timing'; info: GatewaySendTiming }
+  | { e: 'model-call'; call: ModelCall }
   | { e: 'request'; phase: 'start' | 'end'; info: RequestInfo }
   | { e: 'observeLimit'; serviceId: ServiceId; name: string; limit: Limit }
   | { e: 'pin'; serviceId: ServiceId; name: string }

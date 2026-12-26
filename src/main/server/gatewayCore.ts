@@ -27,6 +27,7 @@ import {
 } from 'aliax-core'
 import type { GatewayTimings } from '@shared/contract'
 import { SERVICE_OF, type AccountProvider } from '@shared/accounts'
+import type { ModelCall } from './modelCalls'
 import { newTrace, upstreamTrace, type UpstreamTrace } from './upstream'
 import { GatewayControlTimeout } from './gatewayWire'
 import { shapeEnabled, shapeLine, startShape } from './gatewayShape'
@@ -88,6 +89,8 @@ export interface RoutingHooks {
   /** That request is done, however it ended; the wait clears. */
   onRequestEnd?: (info: RequestInfo) => void
   onSendTiming?: (info: GatewaySendTiming) => void
+  /** A model call is over: the numbers of its line in the log (modelCalls.ts). */
+  onModelCall?: (call: ModelCall) => void
 }
 
 /** One forwarded request going out (`start`) or done (`end`, answered, failed or cut): the host pairs them per thread. */
@@ -182,6 +185,7 @@ export interface ControlPlane {
   onRequestStart?(info: RequestInfo): void
   onRequestEnd?(info: RequestInfo): void
   onSendTiming?(info: GatewaySendTiming): void
+  onModelCall?(call: ModelCall): void
 }
 
 export interface GatewayCoreOptions {
@@ -221,6 +225,16 @@ function take(histogram: RecordableHistogram) {
     : { n, p50: 0, p95: 0, max: 0 }
   histogram.reset()
   return stats
+}
+
+/** A call's numbers, once it is over. */
+function callOf(t: UpstreamTrace, model: string | null, status: number | null): ModelCall {
+  const since = (at: number | undefined): number | null => (at === undefined || t.sentAt === undefined ? null : at - t.sentAt)
+  return {
+    model, status, sends: t.sends ?? 0, body: t.body ?? t.sent ?? null, sent: t.sent ?? null, gzip: t.gzip ?? 'no',
+    zipMs: t.zipMs ?? null, leftMs: since(t.leftAt), firstMs: since(t.firstByteAt),
+    conn: t.queued ? 'queued' : t.reused === null ? null : t.reused ? 'reused' : 'new', proto: t.protocol
+  }
 }
 
 /** Sampling endpoints only. Model discovery and token-count requests are not a send's dispatch. */
@@ -503,6 +517,7 @@ export class GatewayCore {
       const reused = trace.reused === null ? 'n/a' : trace.queued ? 'true (queued)' : String(trace.reused)
       console.log(traceLine(this.label, 'finish', { ...rec, status: out.status, reused, protocol: trace.protocol, ms: Date.now() - startedAt, hungUp: hangup.signal.aborted }))
     }
+    if (sampling && trace.sends) c.onModelCall?.(callOf(trace, trace.model ?? rec.model, out.status))
     if (out.status !== null) {
       this.routed[out.service] = (this.routed[out.service] ?? 0) + 1
       this.onStats?.()
@@ -567,6 +582,8 @@ export class GatewayCore {
     // (a side call on another model), else off the scope the driver wrote.
     const body = ['GET', 'HEAD'].includes(req.method ?? 'GET') ? undefined : await readBody(req)
     const model = scanModel(body) ?? scope.model ?? null
+    const trace = upstreamTrace.getStore()
+    if (trace) trace.model = model
     // The measuring seam alone parses a body; the byte path never does.
     const shaped = startShape(this.shape, url, body, req.headers['content-encoding'], (line) => console.log(`${this.label} ${line}`))
     const info = (account: string, body?: string): ScopedRequest => ({ service, serviceId, thread: scope.thread, account, own: scope.account, model, ...(body !== undefined ? { body } : {}) })

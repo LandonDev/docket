@@ -1683,6 +1683,11 @@ routed to (aliax-core's `forward`). Two listeners:
   the box; `TEMP_CODE_UPSTREAM_GZIP=0` is off everywhere. One log line in
   ten minutes: `gzip: N bodies, X -> Y MB`. Not tried against the real API
   before it shipped.
+- Each thread's model call leaves one line of numbers in `logs/model-calls.log`
+  (modelCalls.ts, rotated once at 2 MB): the kind of computer, model, status,
+  bytes before and after gzip, ms until the last piece was handed over and
+  until the first byte came, and whether the connection was new. No text,
+  account or thread. A `first=` that climbs with `sent=` is the upload.
 - Deadlines (S7 of the stability sweep): a gateway control call (the
   child asking main for a credential, an account) times out at 30 s
   (gatewayWire.ts `GatewayControlTimeout`; a credential miss is

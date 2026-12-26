@@ -46,6 +46,15 @@ export interface UpstreamTrace {
   /** Gateway timing seams. A replay resets the first byte for its own answer. */
   dispatch?: () => void
   firstByteAt?: number
+  /** The call and its last send, for the line in the log (modelCalls.ts). */
+  model?: string | null
+  sends?: number
+  body?: number | null
+  sent?: number | null
+  gzip?: 'yes' | 'no' | 'refused'
+  zipMs?: number | null
+  sentAt?: number
+  leftAt?: number
 }
 
 export const newTrace = (): UpstreamTrace => ({ reused: null, protocol: null, pool: null, queued: false })
@@ -298,7 +307,20 @@ export class Upstream {
     const target = this.rewrite(input)
     if (!origin || !this.pooled(origin)) return this.withDeadlines(this.options.chromiumFetch, target, init)
     // The pool is asked for at the send: another may have taken over while the body was made smaller.
-    const go = (init: RequestInit | undefined): Promise<Response> => this.send(this.entryFor(new URL(target).origin, authKey(init?.headers)), target, init)
+    const trace = upstreamTrace.getStore()
+    const askedAt = performance.now()
+    let wentSmaller = false
+    const go = (now: RequestInit | undefined): Promise<Response> => {
+      if (trace) {
+        const smaller = now?.body !== init?.body
+        // A plain send after a smaller one: the encoding was refused.
+        trace.gzip = smaller ? 'yes' : wentSmaller ? 'refused' : 'no'
+        wentSmaller ||= smaller
+        trace.zipMs = smaller ? performance.now() - askedAt : null
+        trace.body = sizeOf(init?.body)
+      }
+      return this.send(this.entryFor(new URL(target).origin, authKey(now?.headers)), target, now)
+    }
     return this.gzip ? this.gzip.send(init, go) : go(init)
   }
 
@@ -485,10 +507,13 @@ export class Upstream {
     let waiting = true
     /** The wait for headers starts again with each piece that left: a slow upload lives, one that stands still ends. */
     const left = (): void => {
+      if (trace?.sends === send) trace!.leftAt = performance.now()
       if (!waiting || abort.signal.aborted) return
       clearTimeout(headers)
       headers = timer('headers', headersMs)
     }
+    /** Which send of the call this is: a late piece or byte of an earlier one is not this one's. */
+    let send = 0
     const upload: Upload = { signal: abort.signal, piece: 0, left }
     const total = totalMs === null ? undefined : timer('total', totalMs)
     const onAbort = (): void => cancel(init?.signal?.reason)
@@ -516,6 +541,12 @@ export class Upstream {
             trace.firstByteAt = undefined
             trace.dispatch()
           }
+          if (trace) {
+            send = trace.sends = (trace.sends ?? 0) + 1
+            trace.sent = sizeOf(init?.body)
+            trace.sentAt = performance.now()
+            trace.leftAt = undefined
+          }
           return uploading.run(upload, () => fetch(url, { ...init, signal: abort.signal }))
         }).then((response) => {
           // A fetch implementation may ignore the signal and reply late.
@@ -535,7 +566,7 @@ export class Upstream {
       const stream = new TransformStream<Uint8Array, Uint8Array>({
         start(controller) { body = controller },
         transform(chunk, controller) {
-          if (trace?.dispatch && trace.firstByteAt === undefined && chunk.byteLength > 0)
+          if (trace?.dispatch && trace.sends === send && trace.firstByteAt === undefined && chunk.byteLength > 0)
             trace.firstByteAt = performance.now()
           resetIdle()
           controller.enqueue(chunk)
@@ -594,6 +625,8 @@ function tracing(pool: Pool, headersTimeout: number, bodyTimeout: number): Dispa
 }
 
 const isIterable = (body: unknown): body is AsyncIterable<Uint8Array> => typeof (body as AsyncIterable<Uint8Array> | null)?.[Symbol.asyncIterator] === 'function'
+
+const sizeOf = (body: unknown): number | null => (body instanceof Uint8Array ? body.byteLength : typeof body === 'string' ? Buffer.byteLength(body) : null)
 
 function originOf(url: string): string | null {
   try {

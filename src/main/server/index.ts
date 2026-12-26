@@ -419,6 +419,7 @@ import {
   yieldUntilIdle,
   recordLinkRefusal
 } from './stalls'
+import { ModelCallLog } from './modelCalls'
 import { socketTicket } from './remote/windowTicket'
 import { configureHostProfiler, profileHost } from './doctorProfile'
 import type { DoctorGetResult } from '@shared/contract'
@@ -1137,6 +1138,7 @@ export async function startServer(
   setupCgroupSplit()
   const logDir = join(options.dataDir ?? dirname(dbPath), 'logs')
   setStallLog(logDir)
+  const modelCalls = new ModelCallLog(logDir)
   configureHostProfiler(logDir)
   setRunningCount(() => registry.runningCount())
   const stopStallMonitor = startStallMonitor()
@@ -5186,6 +5188,7 @@ export async function startServer(
         if (info.thread) registry.providerRequest(info.thread, info.id, null)
       },
       onSendTiming: (info) => registry.stampGatewaySend(info),
+      onModelCall: (call) => modelCalls.write(call),
       // A dead sign-in answers 401 for good and core only fails over on 429:
       // the account leaves routing until it answers again, the request
       // replays under the best account with room, and with none left the

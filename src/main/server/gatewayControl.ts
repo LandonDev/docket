@@ -85,6 +85,10 @@ export class InProcessControl implements ControlPlane {
     this.hooks.onSendTiming?.(info)
   }
 
+  onModelCall(call: Parameters<NonNullable<RoutingHooks['onModelCall']>>[0]): void {
+    this.hooks.onModelCall?.(call)
+  }
+
   onRequestEnd(info: RequestInfo): void {
     this.hooks.onRequestEnd?.(info)
   }

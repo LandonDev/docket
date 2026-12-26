@@ -180,6 +180,10 @@ export class PortControl implements ControlPlane {
     this.tell({ e: 'send-timing', info })
   }
 
+  onModelCall(call: Parameters<NonNullable<ControlPlane['onModelCall']>>[0]): void {
+    this.tell({ e: 'model-call', call })
+  }
+
   onRequestEnd(info: RequestInfo): void {
     if (info.thread) this.tell({ e: 'request', phase: 'end', info })
   }
