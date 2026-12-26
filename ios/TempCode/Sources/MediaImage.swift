@@ -56,7 +56,7 @@ struct MediaImage: View {
                 }
                 .font(.footnote)
                 .foregroundStyle(Ink.muted)
-                .frame(minHeight: 44, alignment: .leading)
+                .frame(minHeight: Layout.rowHeight, alignment: .leading)
                 .contentShape(Rectangle())
             } else {
                 // The picture on its way: one bone block of its room.
@@ -119,7 +119,7 @@ struct PlayMark: View {
             .foregroundStyle(.white)
             // The triangle's weight sits left of its box: a point brings it to the middle.
             .offset(x: 1)
-            .frame(width: 44, height: 44)
+            .frame(width: Layout.hitTarget, height: Layout.hitTarget)
             .background(.black.opacity(0.5), in: .circle)
             .accessibilityHidden(true)
     }
