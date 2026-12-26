@@ -14,9 +14,7 @@ import Testing
     }
 
     private func meta(_ id: String, workspace: String?, scope: SessionScope? = nil) -> SessionMeta {
-        var meta = SessionMeta(id: id, parentId: nil, projectId: nil, workspaceId: workspace, threadType: .chat, planPath: nil, provider: .claude, model: "m", reasoning: .low, agentType: .implementer, title: id, cwd: "/repo", status: .idle, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, createdAt: 1, updatedAt: 1)
-        meta.scope = scope
-        return meta
+        SessionMeta(id: id, parentId: nil, projectId: nil, workspaceId: workspace, threadType: .chat, planPath: nil, provider: .claude, model: "m", reasoning: .low, agentType: .implementer, title: id, cwd: "/repo", status: .idle, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, scope: scope, createdAt: 1, updatedAt: 1)
     }
 
     @Test func `one workspace away counts a stretch, though every older field says off`() {
@@ -76,7 +74,7 @@ import Testing
     @Test func `the stretch says when, and how much was decided`() throws {
         let zone = try #require(TimeZone(identifier: "UTC"))
         let day = 86_400_000 * 20_000
-        func sheet(_ on: Bool, at: Int, decided: Double) -> AwaySheet {
+        func sheet(_ on: Bool, at: Int, decided: Int) -> AwaySheet {
             AwaySheet([.init(AwaySnapshot(state: state(all: (on, at), (on, at)), decided: AwayDecided(since: 1, threads: decided == 0 ? [] : [.init(sessionId: "t", count: decided)])), places: [], work: true)])
         }
         #expect(AwayWords.stretch(sheet(true, at: day + 3_600_000, decided: 1), now: day + 7_200_000, zone: zone) == "Since 1:00 AM, 1 decision")
