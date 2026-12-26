@@ -10,7 +10,6 @@ import TempCodeClient
 struct NavigationMemoryWriter: ViewModifier {
     let tab: AppTab
     let movedWork: Bool
-    let inboxPath: [InboxRoute]
     let navigators: [ShellNavigator]
     @Environment(\.scenePhase) private var scenePhase
     @State private var waiting: Task<Void, Never>?
@@ -35,27 +34,26 @@ struct NavigationMemoryWriter: ViewModifier {
     }
 
     private var key: Key {
-        Key(tab: tab, movedWork: movedWork, inbox: inboxPath, columns: navigators.map(\.memoryKey))
+        Key(tab: tab, movedWork: movedWork, columns: navigators.map(\.memoryKey))
     }
 
     private struct Key: Equatable {
         let tab: AppTab
         let movedWork: Bool
-        let inbox: [InboxRoute]
         let columns: [ShellNavigator.MemoryKey]
     }
 
     private func save() {
         waiting?.cancel()
         waiting = nil
-        NavigationMemory.save(NavigationSnapshot.of(tab: tab, movedWork: movedWork, navigators: navigators), inbox: InboxRoute.remembered(inboxPath))
+        NavigationMemory.save(NavigationSnapshot.of(tab: tab, movedWork: movedWork, navigators: navigators))
     }
 
     #if DEBUG
     /// The proofs' route notes, at once: they read the screen as it lands, not the save.
     private func probe() {
         let shown = navigators.first { $0.tab == tab }
-        LayoutProbe.route(tab: tab.rawValue, depth: tab == .inbox ? inboxPath.count : shown?.depth ?? 0)
+        LayoutProbe.route(tab: tab.rawValue, depth: shown?.depth ?? 0)
         // The Work fold check: the focused navigator's typed route, the sidebar's top and the detail's root.
         if let shown { LayoutProbe.note("work.route", "\(shown.sidebarPath.last.map { String(describing: $0) } ?? "list") > \(shown.detailRoot.map { String(describing: $0) } ?? "none")") }
     }
@@ -72,7 +70,7 @@ extension NavigationSnapshot {
     }
 }
 
-/// What is on screen, for the clients: Home's or Work's lists when their tab shows one; the thread the thread screen
+/// What is on screen, for the clients: a tab's list when it shows one; the thread the thread screen
 /// reported. Off screen, nothing.
 struct VisibilityReporter: ViewModifier {
     let tab: AppTab
@@ -86,7 +84,7 @@ struct VisibilityReporter: ViewModifier {
 
     private var facts: Facts {
         let active = scenePhase == .active && router.lifeSheets.uncovered
-        return Facts(thread: active ? router.visible : nil, listVisible: active && (tab == .home || tab == .work) && !router.lists.isEmpty)
+        return Facts(thread: active ? router.visible : nil, listVisible: active && tab != .search && !router.lists.isEmpty)
     }
 
     private struct Facts: Equatable {
@@ -210,6 +208,12 @@ struct RouteDestination: View {
             if let client = model.registry.client(environmentId) {
                 FilesOpen.page(client: client, route: FileOpenRoute(environmentId: environmentId, workspaceId: workspaceId, placeId: placeId, entry: entry))
                     .id(entry.key)
+            }
+        case .github:
+            InboxView()
+        case .githubItem(let environmentId, let item):
+            if let client = model.registry.client(environmentId) {
+                InboxItemView(client: client, item: item)
             }
         }
     }

@@ -17,9 +17,9 @@ public enum ShellPaths {
         switch route {
         case .place(let place, _):
             return lifePlaces.contains(place) ? .detail : .sidebar
-        case .workspace, .archivedThreads, .archivedProjects, .outbox, .digest, .computers, .folder, .servers:
+        case .workspace, .archivedThreads, .archivedProjects, .outbox, .digest, .computers, .folder, .servers, .github:
             return .sidebar
-        case .project, .thread, .prototypes, .look, .settings, .masters, .hosts, .server, .serverTerminal, .serverFolder, .serverFile, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeTask, .lifeProject, .prep, .clash, .filesFile, .msformAnswers:
+        case .project, .thread, .prototypes, .look, .settings, .masters, .hosts, .server, .serverTerminal, .serverFolder, .serverFile, .outboxItem, .workSettings, .houseRules, .workView, .file, .chat, .person, .lifeTask, .lifeProject, .prep, .clash, .filesFile, .msformAnswers, .githubItem:
             return .detail
         }
     }
@@ -35,6 +35,8 @@ public enum ShellPaths {
             return isWork(route) ? .work : .home
         case .archivedThreads, .archivedProjects, .prototypes, .look, .settings, .masters, .hosts, .servers, .server, .serverTerminal, .serverFolder, .serverFile:
             return .home
+        case .github, .githubItem:
+            return .inbox
         }
     }
 
@@ -74,6 +76,7 @@ public enum ShellPaths {
         if case .filesFile = route { return .place(.files) }
         switch route {
         case .server, .serverTerminal, .serverFolder, .serverFile: return .servers
+        case .githubItem: return .github
         default: break
         }
         return nil

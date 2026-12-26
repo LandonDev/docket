@@ -114,6 +114,16 @@ private let serverRoutes: [Route] = [
         #expect(try JSONDecoder().decode(NavigationSnapshot.self, from: JSONEncoder().encode(snapshot)) == snapshot)
     }
 
+    @Test func `GitHub's inbox is a list of Needs You, its items beside it`() throws {
+        let item = GithubInboxItem(kind: .pr, repo: "acme/app", number: 1, title: "Fix", url: "https://github.com/acme/app/pull/1", state: .open, draft: false, updatedAt: "2026-10-20T10:00:00Z", author: nil, assignees: [], labels: [], reviewDecision: .init(rawValue: "NONE"), headRefName: "fix", baseRefName: "main", checks: nil, reviewRequested: [])
+        let route = Route.githubItem(environmentId: "e", item: item)
+        #expect(ShellPaths.column(of: .github) == .sidebar)
+        #expect(ShellPaths.column(of: route) == .detail)
+        #expect(ShellPaths.list(under: route) == .github)
+        #expect(ShellPaths.tab(of: route, isWork: { _ in false }) == .inbox)
+        #expect(try JSONDecoder().decode(Route.self, from: JSONEncoder().encode(route)) == route)
+    }
+
     @Test func `an open file's page is a route a launch restores`() throws {
         let route = Route.file(environmentId: "e", item: openFile, sessionId: "s1")
         #expect(try JSONDecoder().decode(Route.self, from: JSONEncoder().encode(route)) == route)

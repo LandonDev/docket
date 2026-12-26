@@ -699,6 +699,12 @@ extension EnvironmentClient {
         try await acting(.operate) { try await self.request(Methods.BatchStopStep.self, .init(masterId: masterId, stepId: stepId)).stopped }
     }
 
+    /// Put a Needs You away without doing what it asks, or bring it back (`session.clearNeed`, src/shared/needEnds.ts):
+    /// the host marks each thread's need at the status he saw and each held send by its id, and every window follows.
+    public func clearNeeds(_ items: [Methods.SessionClearNeed.Params.Item], undo: Bool = false) async throws {
+        try await act(.approve) { try await self.request(Methods.SessionClearNeed.self, .init(items: items, undo: undo ? true : nil)) }
+    }
+
     /// Clear a needs-you item himself (`batch.clearNeed`, the board's Dismiss); the answer lands as the batch's state.
     public func clearNeed(_ masterId: String, id: String) async throws {
         let state = try await acting(.operate) { try await self.request(Methods.BatchClearNeed.self, .init(masterId: masterId, id: id)) }

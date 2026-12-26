@@ -274,11 +274,13 @@ enum FleetNotice: Hashable {
     case message(String)
     /// Where something went: plain words that leave like a clean batch.
     case note(String)
+    /// What he just did, with the way back (`FleetToastCenter.undo`); the id tells two alike apart.
+    case undoable(String, UUID)
 
     var summary: String {
         switch self {
         case .batch(let toast): toast.summary
-        case .message(let text), .note(let text): text
+        case .message(let text), .note(let text), .undoable(let text, _): text
         }
     }
 
@@ -287,7 +289,7 @@ enum FleetNotice: Hashable {
         switch self {
         case .batch(let toast): !toast.failed.isEmpty
         case .message: true
-        case .note: false
+        case .note, .undoable: false
         }
     }
 }
@@ -322,6 +324,22 @@ final class FleetToastCenter {
     func post(note: String, own: Bool = true) {
         show(.note(note), own: own)
     }
+
+    /// What he just did, with Undo beside it while the line stands.
+    func post(note: String, undo: @escaping @MainActor () -> Void) {
+        let id = UUID()
+        self.undo = (id, undo)
+        show(.undoable(note, id), own: true)
+    }
+
+    /// Undo pressed: once, and the line goes.
+    func pressUndo(_ id: UUID) {
+        guard let held = undo, held.id == id else { return }
+        undo = nil
+        dismiss()
+        held.run()
+    }
+    @ObservationIgnored private var undo: (id: UUID, run: @MainActor () -> Void)?
 
     /// A line that no longer holds goes (Mail's "Checking whether it went" once the mail is found sent).
     func withdraw(_ line: String) {
@@ -377,6 +395,13 @@ struct FleetToastLine: View {
                 FailureWords(message)
             case .note(let note):
                 Text(note)
+            case .undoable(let note, let id):
+                HStack(spacing: Layout.rowGap) {
+                    Text(note)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Undo") { FleetToastCenter.shared.pressUndo(id) }
+                        .tcButton(.ghost, size: .small)
+                }
             case .batch(let toast):
                 Text(toast.headline)
                     .fontWeight(.medium)
@@ -398,10 +423,24 @@ struct FleetToastLine: View {
         .padding(.bottom, 6)
         .contentShape(Rectangle())
         .onTapGesture { dismiss() }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(notice.summary)
-        .accessibilityHint("Dismiss")
+        .modifier(ToastSpoken(notice: notice))
+    }
+}
+
+/// One element that dismisses, unless the line holds a press of its own.
+private struct ToastSpoken: ViewModifier {
+    let notice: FleetNotice
+
+    func body(content: Content) -> some View {
+        if case .undoable = notice {
+            content.accessibilityElement(children: .contain)
+        } else {
+            content
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(notice.summary)
+                .accessibilityHint("Dismiss")
+        }
     }
 }
 

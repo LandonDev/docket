@@ -32,6 +32,8 @@ extension EnvironmentClient {
     public static let mastersRenewMs = 45_000
     /// How long after a push the page asks: a burst of pushes is one ask.
     public static let mastersSettleMs = 1_000
+    /// The same, while no list of masters shows.
+    public static let mastersAwayMs = 5_000
 
     /// `batch.masters` once. True when the host answered. A host that refuses it (one reached through another's
     /// relay may) lists nothing and says nothing; one whose link is down keeps what it last said.
@@ -79,16 +81,19 @@ extension EnvironmentClient {
     }
 
     /// A push that can move a master (a meta, a batch, notes, a thread gone, its batch's finish, a line read late): while the page shows, one ask a second
-    /// after the first of a burst.
+    /// after the first of a burst. Off screen only a batch's own push asks, once in `mastersAwayMs`: what a master raised counts on the
+    /// Needs You tab, which is never off screen.
     func mastersHeard(_ push: ServerPush) {
-        guard mastersShown, mastersLater == nil else { return }
+        guard mastersLater == nil else { return }
         switch push {
-        case .sessions, .batch, .batchDelta, .notes, .sessionRemoved, .masterEta, .masterLine: break
+        case .batch, .batchDelta: break
+        case .sessions, .notes, .sessionRemoved, .masterEta, .masterLine: guard mastersShown else { return }
         default: return
         }
         let clock = clock
+        let settle = mastersShown ? Self.mastersSettleMs : Self.mastersAwayMs
         mastersLater = Task { [weak self] in
-            do { try await clock.sleep(ms: Double(Self.mastersSettleMs)) } catch { return }
+            do { try await clock.sleep(ms: Double(settle)) } catch { return }
             guard let self else { return }
             self.mastersLater = nil
             await self.loadMasters()

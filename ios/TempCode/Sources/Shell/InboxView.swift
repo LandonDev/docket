@@ -2,7 +2,7 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// The GitHub inbox of every host, over `github.inbox`. The tab paints from
+/// GitHub's inbox of every host, over `github.inbox`, a page of the Needs You tab. It paints from
 /// the last snapshot on disk and asks each host for its stored snapshot when
 /// it opens, with no animation; a pull runs `github.inboxRefresh` (the inbox
 /// is a poll, so this is the one place a pull is right) and only then does
@@ -14,10 +14,8 @@ import TempCodeContract
 struct InboxView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
-    /// The tab's path; in the split the first element is the selection (InboxScreen).
-    @Binding var path: [InboxRoute]
-    /// The sidebar of the unfolded split: a tap selects instead of pushing, and the row reads selected.
-    let split: Bool
+    @Environment(ShellNavigator.self) private var navigator
+    @Environment(\.shellPose) private var pose
     private let store = InboxStore.shared
     /// Hosts whose refresh answered forbidden: that key reads but cannot refresh.
     @State private var refreshRefused: Set<String> = []
@@ -55,8 +53,8 @@ struct InboxView: View {
             case .none: EmptyView()
             }
         }
-        .navigationTitle("Inbox")
-        .tcTitle("Inbox")
+        .navigationTitle("GitHub")
+        .tcTitle("GitHub")
         .task(id: openKey(clients)) { await load(clients) }
     }
 
@@ -134,15 +132,21 @@ struct InboxView: View {
         }
     }
 
-    /// The item the split's detail column shows, by its key.
-    private var selected: String? { InboxColumns.split(path).selected?.key }
+    /// Beside an item, the list's row reads selected; in a stack the item covers it.
+    private var split: Bool { pose.isSplit }
 
-    /// The sidebar's selection, read off the path; a pick clears the detail column.
+    /// The item the detail column shows, by its key.
+    private var selected: String? {
+        guard case .githubItem(let environmentId, let item)? = navigator.detailRoot else { return nil }
+        return InboxModel.key(environmentId: environmentId, item: item)
+    }
+
+    /// The sidebar's selection, read off the detail; a pick opens there.
     private var selection: Binding<String?> {
         Binding(
-            get: { split ? InboxColumns.split(path).selected?.key : nil },
+            get: { split ? selected : nil },
             set: { key in
-                guard split, let key, key != InboxColumns.split(path).selected?.key,
+                guard split, let key, key != selected,
                       let entry = store.entries(clients: model.registry.ordered).first(where: { InboxModel.key(environmentId: $0.environmentId, item: $0.item) == key }) else { return }
                 open(entry)
             }
@@ -151,12 +155,7 @@ struct InboxView: View {
 
     private func open(_ entry: InboxEntry) {
         store.markRead(entry)
-        let route = InboxRoute.item(environmentId: entry.environmentId, item: entry.item)
-        if split {
-            path = InboxColumns.path(selected: route, detail: [])
-        } else {
-            path.append(route)
-        }
+        navigator.open(.githubItem(environmentId: entry.environmentId, item: entry.item))
     }
 
     private func openOnGitHub(_ entry: InboxEntry) {

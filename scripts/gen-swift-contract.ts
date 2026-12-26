@@ -41,6 +41,7 @@ import {
   ThreadEtaSchema,
   UsualSchema
 } from '../src/shared/contract-eta'
+import { AwayHistoryPage } from '../src/shared/contract-awayHistory'
 import { RevealAnswerSchema, RevealTargetSchema } from '../src/shared/contract-work-reveal'
 import { SyncStatusSchema } from '../src/shared/syncStatus'
 import { SearchHitSchema, SearchOpenSchema } from '../src/shared/contract-work-search'
@@ -451,6 +452,7 @@ export const SUBSET: SubsetEntry[] = [
   method('reviewPins.list', ReviewPinsSchema.nullable()),
   method('session.markRead', z.null()),
   method('session.markUnread', z.null()),
+  method('session.clearNeed', z.null()),
   method('session.start', W.SessionStartedSchema),
   method('session.batch', W.SessionBatchResultSchema),
   method('resources.list', z.object({ resources: z.array(W.ThreadResourceSchema) })),
@@ -927,6 +929,7 @@ export const SUBSET: SubsetEntry[] = [
   method('work.digest.set', W.DigestSettingsWireSchema),
   method('work.digest.seen', z.null()),
   method('away.get', W.AwaySnapshotSchema),
+  method('away.history', AwayHistoryPage),
   method('away.set', z.object({ state: W.AwaySnapshotSchema.shape.state })),
   // live video of the computer an agent drives (docs/agents/live-video.md): a stream's ticket, and who is driven where
   type('VideoOpenAnswer', W.VideoOpenWireSchema),

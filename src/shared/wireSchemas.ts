@@ -1421,7 +1421,13 @@ export const OutboxDecideAnswerSchema = z.object({ results: z.array(DecisionResu
 /** `work.outbox.undoSend`'s answer: whether it came back, and the item as it stands. */
 export const OutboxUndoSendSchema = z.object({ back: z.boolean(), item: OutboxItemSchema.optional() })
 export const LifeosStatusSchema = z.object({ lifeos: LifeosStateSchema, keys: z.array(LifeosKeyStateSchema), sectorGeneration: z.number().optional() })
-export const AwaySnapshotSchema = z.object({ state: AwayStateSchema, decided: AwayDecidedSchema, spacesHeld: z.boolean().optional() })
+export const AwaySnapshotSchema = z.object({
+  state: AwayStateSchema,
+  decided: AwayDecidedSchema,
+  spacesHeld: z.boolean().optional(),
+  /** This host's workspaces by the key Away knows them by: only in the answer to an `away.get` that asked for `places`. */
+  places: z.array(z.object({ workspaceId: z.string(), key: z.string(), name: z.string() })).optional()
+})
 /** Something in the Outbox changed: how many wait, and the item that changed (no picture). To keys that can approve. */
 export const WorkOutboxPushSchema = push('work.outbox', { waiting: z.number().int(), unreviewed: z.number().int(), failed: z.number().int().optional(), item: OutboxItemSchema.optional() })
 /** A Result was made or undone. */

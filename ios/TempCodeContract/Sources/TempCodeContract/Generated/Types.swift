@@ -10726,14 +10726,28 @@ public struct LifeosStatus: Codable, Hashable, Sendable {
 }
 
 public struct AwaySnapshot: Codable, Hashable, Sendable {
+    public struct Place: Codable, Hashable, Sendable {
+        public let workspaceId: String
+        public let key: String
+        public let name: String
+
+        public init(workspaceId: String, key: String, name: String) {
+            self.workspaceId = workspaceId
+            self.key = key
+            self.name = name
+        }
+    }
+
     public let state: AwayState
     public let decided: AwayDecided
     public let spacesHeld: Bool?
+    public let places: [Place]?
 
-    public init(state: AwayState, decided: AwayDecided, spacesHeld: Bool? = nil) {
+    public init(state: AwayState, decided: AwayDecided, spacesHeld: Bool? = nil, places: [Place]? = nil) {
         self.state = state
         self.decided = decided
         self.spacesHeld = spacesHeld
+        self.places = places
     }
 }
 

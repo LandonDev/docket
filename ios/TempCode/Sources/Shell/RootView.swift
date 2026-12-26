@@ -2,14 +2,13 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// Four tabs: Home, Work, Inbox, Search. Settings is a button in the Home bar;
+/// Four tabs: Home, Work, Needs You, Search. Settings is a button in the Home bar;
 /// Work is absent while every host has Work off (`WorkTab.shows`).
-/// Home, Work and Search are each one `ShellSplit` on its own `ShellNavigator`
-/// (the Inbox is `InboxScreen`, its own split over one typed path): the stacks of
+/// Each is one `ShellSplit` on its own `ShellNavigator`: the stacks of
 /// the phone in compact width, a sidebar beside (or over) the detail in
 /// regular width, the same values under both. The pose (`ShellPose`) is
 /// decided here from the window's size classes and the root's own bounds
-/// and published as `\.shellPose`. The tab, the navigators and the Inbox's path come
+/// and published as `\.shellPose`. The tab and the navigators come
 /// back from `NavigationMemory` before the first frame, so a cold launch
 /// opens on the screen the app was killed on.
 struct RootView: View {
@@ -27,8 +26,7 @@ struct RootView: View {
     @State private var movedWork: Bool
     /// A place was saved for the Work tab, by the last run or this one (`WorkTab.opensFirstPlace`).
     @State private var workSaved: Bool
-    /// The Inbox's typed path: InboxScreen reads its first element as the split's selection.
-    @State private var inboxPath: [InboxRoute]
+    @State private var needs: ShellNavigator
     @State private var search: ShellNavigator
     /// The window's desk: its two sides, his panel toggle, the guest list (Desk/DeskEnvironment.swift).
     /// None on a phone or the Duo (`DeskDevice.pad`, fixed for the launch): nothing of the desk exists there.
@@ -54,15 +52,16 @@ struct RootView: View {
         let desk: DeskState? = DeskDevice.pad ? DeskState() : nil
         let home = ShellNavigator(tab: .home, memory: snapshot[.home], sidebarShown: snapshot.sidebarShown(in: .home))
         let work = ShellNavigator(tab: .work, memory: snapshot[.work], sidebarShown: snapshot.sidebarShown(in: .work))
+        let needs = ShellNavigator(tab: .inbox, memory: snapshot[.inbox], sidebarShown: snapshot.sidebarShown(in: .inbox))
         let search = ShellNavigator(tab: .search, memory: snapshot[.search], sidebarShown: snapshot.sidebarShown(in: .search))
         // Each navigator asks the window's desk what its split shows there (`DeskSidebar`).
-        for navigator in [home, work, search] { navigator.desk = desk }
+        for navigator in [home, work, needs, search] { navigator.desk = desk }
         _desk = State(initialValue: desk)
         _home = State(initialValue: home)
         _work = State(initialValue: work)
         _movedWork = State(initialValue: snapshot.hasWorkTab == true)
         _workSaved = State(initialValue: snapshot.columns[.work] != nil)
-        _inboxPath = State(initialValue: memory?.inbox ?? [])
+        _needs = State(initialValue: needs)
         _search = State(initialValue: search)
         _restoredSheet = State(initialValue: memory?.sheet)
     }
@@ -92,8 +91,7 @@ struct RootView: View {
     /// the open Duo is regular both ways too, yet keeps its bar at the foot while an iPad floats a pill at the top.
     private static let systemBar: TabChrome.SystemBar = DeskDevice.pad ? .top : .bottom
 
-    /// Home, Work and Search ride the shell split; the Inbox keeps its own (InboxScreen).
-    private var navigators: [ShellNavigator] { [home, work, search] }
+    private var navigators: [ShellNavigator] { [home, work, needs, search] }
 
     /// The bar has the Work tab while a host has Work on (`WorkTab.shows`).
     private var showsWork: Bool {
@@ -136,7 +134,7 @@ struct RootView: View {
         }
         // Where he is, kept for the next launch; what the clients are told is on screen; a bare thread placed once its
         // host lists it; the Work workspace open now. Each a leaf, so none of it runs this body (RootWatchers.swift).
-        .modifier(NavigationMemoryWriter(tab: tab, movedWork: movedWork, inboxPath: inboxPath, navigators: navigators))
+        .modifier(NavigationMemoryWriter(tab: tab, movedWork: movedWork, navigators: navigators))
         .modifier(VisibilityReporter(tab: tab))
         .modifier(ListedWatcher(navigators: navigators))
         .modifier(ShareOpenWatcher(work: work))
@@ -239,11 +237,17 @@ struct RootView: View {
                     .tabRootChrome()
                 }
             }
-            Tab("Inbox", image: Icon.tray.assetName, value: AppTab.inbox) {
-                // The Inbox keeps its own split over one typed path (InboxScreen, plan 3).
-                InboxScreen(path: $inboxPath)
-                    .tabRootChrome()
+            Tab("Needs You", image: Icon.tray.assetName, value: AppTab.inbox) {
+                ShellSplit(navigator: needs, slots: slots, placeholder: DetailPlaceholder(title: "Nothing Selected", symbol: "tray")) {
+                    NeedsYouView()
+                }
+                .fleetToastInset()
+                .outboxUndoFallback()
+                .environment(needs)
+                .tabRootChrome()
             }
+            // The list's own length (`NeedsYouFeed`): the count moves seldom, and only then does this body run.
+            .badge(NeedsYouFeed.shared.count)
             Tab(value: AppTab.search, role: .search) {
                 ShellSplit(navigator: search, slots: slots, placeholder: DetailPlaceholder(title: "No Result Selected", symbol: "magnifyingglass")) {
                     SearchView(initialQuery: model.launchSearch)
@@ -265,7 +269,7 @@ struct RootView: View {
             frame: frame, chrome: tabChrome,
             foot: TabFootSelection(selected: tab, showsWork: showsWork, select: { selection.wrappedValue = $0 }))))
         // The iPad's keys: the board as the scene's focused value, on the TabView (spike §5; Desk/DeskCommands.swift).
-        .deskKeysHost(keys, root: DeskKeyRootFacts(tab: tab, frame: frame, workOn: showsWork, inboxDepth: pose.isSplit ? max(0, inboxPath.count - 1) : inboxPath.count), navigators: navigators, desk: desk, acts: { deskKeyActs })
+        .deskKeysHost(keys, root: DeskKeyRootFacts(tab: tab, frame: frame, workOn: showsWork), navigators: navigators, desk: desk, acts: { deskKeyActs })
         // The root's own bounds, never the orientation: with the size classes, the one layout input.
         .onGeometryChange(for: CGSize.self) { $0.size } action: { placed($0) }
         .onChange(of: pose, initial: true) { for navigator in navigators { navigator.pose = pose } }
@@ -377,16 +381,12 @@ struct RootView: View {
             canStartThread: {
                 let work = tab == .work
                 return registry.ordered.contains { $0.workspaces.contains { ($0.kind == .work) == work } }
-            },
-            popInbox: { if !inboxPath.isEmpty { inboxPath.removeLast() } }
+            }
         )
     }
 
     private var handoffPosition: HandoffPosition? {
-        guard handoff != nil else { return nil }
-        guard let current = navigators.first(where: { $0.tab == tab }) else {
-            return HandoffPosition(sidebar: [], root: nil, depth: inboxPath.count)
-        }
+        guard handoff != nil, let current = navigators.first(where: { $0.tab == tab }) else { return nil }
         return HandoffPosition(sidebar: current.sidebarPath, root: current.detailRoot, depth: current.detailStack.count)
     }
 
@@ -415,6 +415,10 @@ struct RootView: View {
     /// stays on screen (`WorkTab.opensFirstPlace`).
     @discardableResult
     private func show(_ wanted: AppTab) -> ShellNavigator {
+        if wanted == .inbox {
+            tab = .inbox
+            return needs
+        }
         guard wanted == .work, showsWork else {
             tab = .home
             return home
@@ -475,7 +479,7 @@ struct RootView: View {
         switch tab {
         case .home: home.depth
         case .work: work.depth
-        case .inbox: inboxPath.count
+        case .inbox: needs.depth
         case .search: search.depth
         }
     }
@@ -485,9 +489,9 @@ struct RootView: View {
     private var framedRoot: some ViewModifier { FramedRoot() }
     /// The pad proof's hooks on an iPad alone: on a phone the modifier is not mounted, so no desk state is read.
     private var padHooks: some ViewModifier {
-        PadProofMount(desk: desk, frame: desk == nil ? .stack : frame, chrome: desk == nil ? .system : tabChrome) { [home, work, search] in
-            // The tab on screen's navigator, read when a press comes (the task outlives this body); none on the Inbox.
-            [home, work, search].first { $0.focused }
+        PadProofMount(desk: desk, frame: desk == nil ? .stack : frame, chrome: desk == nil ? .system : tabChrome) { [navigators] in
+            // The tab on screen's navigator, read when a press comes (the task outlives this body).
+            navigators.first { $0.focused }
         }
     }
     #else
@@ -578,6 +582,8 @@ struct RootView: View {
             break
         case "inbox":
             tab = .inbox
+            // The GitHub proofs' shots open its page over the list.
+            if TestHooks.open == "github" || TestHooks.open?.hasPrefix("item") == true { needs.open(.github) }
         case "search":
             tab = .search
         case "settings":
