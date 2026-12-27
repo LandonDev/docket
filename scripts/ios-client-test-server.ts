@@ -533,7 +533,9 @@ type SecondHost = { baseUrl: string; environmentId: string; keyId: string; key: 
 const secondProcess = spawn(process.execPath, [process.argv[1]], { env: { ...process.env, TC_IOS_SECOND_HOST: '1' }, stdio: ['ignore', 'pipe', 'inherit'] })
 const second = await new Promise<SecondHost>((resolveSecond, reject) => {
   let buffer = ''
-  const timer = setTimeout(() => reject(new Error('the second host did not come up in 180 s')), 180_000)
+  // TC_TEST_BOOT_MS: longer, for a Mac under heavy load.
+  const bootMs = Number(process.env.TC_TEST_BOOT_MS) || 180_000
+  const timer = setTimeout(() => reject(new Error(`the second host did not come up in ${bootMs / 1000} s`)), bootMs)
   secondProcess.stdout.on('data', (chunk: Buffer) => {
     buffer += chunk.toString('utf8')
     const line = buffer.split('\n').find((l) => l.startsWith('{') && l.includes('"ready":true'))
