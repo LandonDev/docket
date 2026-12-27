@@ -4317,7 +4317,9 @@ What milestone 47 added (approved pages `phone-life.html` and
   width, the sidebar put away, so LifeKitUI shows its two pages. Where no
   host signs the whole session the place shows one job at a time and the
   filter has no All Jobs; with nothing that can read LifeOS, one line says
-  why ("No computer that holds a job is online."). Agenda's rows carry the
+  why ("No computer that holds a job is online."),
+  said only once a link still coming has had four seconds, the rows' bones on screen till then; a list already up stays
+  through a lost link. Agenda's rows carry the
   host's marks: when to leave, and a clash in the warning ink under the place.
   They keep LifeOS's type ladder (body and subheadline), beside the app's
   15/13/12 list ladder, as the approved page draws them, and wear the

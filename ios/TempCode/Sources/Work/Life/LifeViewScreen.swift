@@ -118,7 +118,7 @@ struct LifeViewScreen: View {
         .task(id: view == .agenda ? host.client.work.clashesRev : -1) {
             if view == .agenda { await host.loadMarks() }
         }
-        .task(id: ObjectIdentifier(host)) { await host.prepare() } // a fresh session from a parent redraw is asked for too
+        .preparing(host)
         .onAppear { ShownLifeHost.shared.host = host }
         .accessibilityIdentifier("life-\(view.rawValue)")
     }
@@ -242,6 +242,13 @@ private struct LifeSheets: ViewModifier {
 }
 
 extension View {
+    /// Makes this screen's LifeOS session: when it comes on screen, for a fresh session a parent's redraw hands it, and
+    /// when its computer's link comes up after the first try failed.
+    func preparing(_ host: WorkLifeHost) -> some View {
+        self.task(id: ObjectIdentifier(host)) { await host.prepare() }
+            .onChange(of: host.client.work.linkUps) { Task { await host.linkedAgain() } }
+    }
+
     /// The sheets and the threads this LifeOS session's screen raises: every screen on a `WorkLifeHost` carries it.
     func lifeSheets(_ host: WorkLifeHost) -> some View {
         modifier(LifeSheets(host: host))

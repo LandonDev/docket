@@ -26,7 +26,7 @@ struct MessagesScreen: View {
         let clients = model.registry.ordered.filter(\.work.isOn)
         let jobs = clients.flatMap { LifeReach.jobs(environmentId: $0.environment.id, workspaces: $0.workspaces) }
         let hosts = clients.map { LifeReach.Host(environmentId: $0.environment.id, name: $0.environment.name, open: $0.work.linked, key: $0.work.key) }
-        let reach = LifeReach.reach(jobs: jobs, hosts: hosts, refused: refused)
+        let reach = WorkLifeHost.reach(jobs: jobs, hosts: hosts, refused: refused)
         let offered = LifeReach.offered(reach, jobs: jobs)
         let all = LifeReach.offersAll(reach)
         let shown = LifeReach.pick(pick, jobs: jobs, offered: offered, all: all)
@@ -34,10 +34,7 @@ struct MessagesScreen: View {
         Group {
             switch reach {
             case .unavailable(let why):
-                EmptyState(WorkPlace.messages.title, icon: WorkPlace.messages.icon, detail: why)
-                    .tcGround()
-                    .navigationTitle(WorkPlace.messages.title)
-                    .tcTitle(WorkPlace.messages.title)
+                PlaceUnreachable(title: WorkPlace.messages.title, icon: WorkPlace.messages.icon, why: why)
             case .whole(let environmentId):
                 if let client = model.registry.client(environmentId) {
                     MessagesList(
@@ -152,7 +149,7 @@ private struct MessagesList: View {
         .holdingChats(store, keys: pages.map(\.query.key))
         .lifeSheets(host)
         .onChange(of: seats, initial: true) { host.seat(seats, in: model.registry) }
-        .task(id: ObjectIdentifier(host)) { await host.prepare() } // a fresh session from a parent redraw is asked for too
+        .preparing(host)
     }
 
     @ViewBuilder private func markButton(_ row: ChatRow, store: LifeStore?) -> some View {

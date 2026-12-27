@@ -473,7 +473,7 @@ private struct PrepThreads: ViewModifier {
         if let life {
             content
                 .lifeSheets(life)
-                .task(id: ObjectIdentifier(life)) { await life.prepare() }
+                .preparing(life)
         } else {
             content
         }

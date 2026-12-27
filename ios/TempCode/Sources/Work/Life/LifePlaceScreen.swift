@@ -25,23 +25,17 @@ struct LifePlaceScreen: View {
         let clients = model.registry.ordered.filter(\.work.isOn)
         let jobs = clients.flatMap { LifeReach.jobs(environmentId: $0.environment.id, workspaces: $0.workspaces) }
         let hosts = clients.map { LifeReach.Host(environmentId: $0.environment.id, name: $0.environment.name, open: $0.work.linked, key: $0.work.key) }
-        let reach = LifeReach.reach(jobs: jobs, hosts: hosts, refused: refused)
+        let reach = WorkLifeHost.reach(jobs: jobs, hosts: hosts, refused: refused)
         let offered = LifeReach.offered(reach, jobs: jobs)
         let all = LifeReach.offersAll(reach)
         let shown = LifeReach.pick(pick, jobs: jobs, offered: offered, all: all)
         Group {
             if let target = pick ?? shown, shown == nil || !jobs.contains(where: { $0.id == target && SectorDirectory.legacy.contains($0.sector) }) {
-                EmptyState(view.title, icon: view.icon, detail: "This job is unavailable. Check its connection and sector.")
-                    .tcGround()
-                    .navigationTitle(view.title)
-                    .tcTitle(view.title)
+                PlaceUnreachable(title: view.title, icon: view.icon, why: "This job is unavailable. Check its connection and sector.")
             } else {
                 switch reach {
                 case .unavailable(let why):
-                    EmptyState(view.title, icon: view.icon, detail: why)
-                        .tcGround()
-                        .navigationTitle(view.title)
-                        .tcTitle(view.title)
+                    PlaceUnreachable(title: view.title, icon: view.icon, why: why)
                 case .whole(let environmentId):
                     if let client = model.registry.client(environmentId) {
                         let host = WorkLifeHost.every(client)

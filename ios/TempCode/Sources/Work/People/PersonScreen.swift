@@ -110,7 +110,7 @@ private struct PersonPageView: View {
             }
             .holdingChats(store, keys: [directory?.key, query?.key].compactMap { $0 })
             .lifeSheets(host)
-            .task(id: ObjectIdentifier(host)) { await host.prepare() } // a fresh session from a parent redraw is asked for too
+            .preparing(host)
             .onAppear { ShownLifeHost.shared.host = host }
             .readsHost(client, rev: client.work.guestsRev, holds: false) { await readLinks() }
             .task(id: page?.person.emails) { await readAnswered(page?.person.emails ?? []) }

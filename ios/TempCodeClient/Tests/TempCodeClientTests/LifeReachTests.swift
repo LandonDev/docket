@@ -101,6 +101,20 @@ import TempCodeContract
         #expect(open.locked == nil && LifeReach.reach(jobs: mac, hosts: [open]) == .whole(environmentId: "mac"))
     }
 
+    @Test func `while no computer is linked the places stay where they last read, unless that key went`() {
+        let away = [LifeReach.Host(environmentId: "box", open: false, mayToken: true)]
+        #expect(LifeReach.reach(jobs: box, hosts: away, last: .whole(environmentId: "box")) == .whole(environmentId: "box"))
+        #expect(LifeReach.reach(jobs: box, hosts: away, last: .perJob(box + mac)) == .perJob(box))
+        let offline = LifeReach.Reach.unavailable("No computer that holds a job is online.")
+        #expect(LifeReach.reach(jobs: box, hosts: away, last: offline) == offline)
+        #expect(LifeReach.reach(jobs: box, hosts: away, refused: ["box"], last: .whole(environmentId: "box")) == offline)
+        let revoked = [LifeReach.Host(environmentId: "box", open: false, mayToken: false)]
+        #expect(LifeReach.reach(jobs: box, hosts: revoked, last: .whole(environmentId: "box")) == offline)
+        // A computer that is linked decides, whatever stood before.
+        let linked = [LifeReach.Host(environmentId: "mac", open: true, mayToken: true), away[0]]
+        #expect(LifeReach.reach(jobs: box + mac, hosts: linked, last: .whole(environmentId: "box")) == .whole(environmentId: "mac"))
+    }
+
     // MARK: - the job filter
 
     @Test func `on the whole session the filter offers All Jobs, then a job a sector, the signer's own first`() {
