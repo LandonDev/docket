@@ -197,6 +197,11 @@ Read the file a task touches before changing that subject.
   `ask_user_question`; subagent frames add no rows (`isSubagentCall`); a mid-stream 400 goes on in a fresh
   session (`AGY_FRESH_SESSION`); answers cut at 40 KB (`capToolResult`).
   docs/agents/antigravity.md (`docs/agents/antigravity.md`)
+- **Linux workers** — `isWorker`, `isHomeBox`, `readWorker` (src/main/worker.ts), `TEMP_CODE_WORKER`, the marker
+  `<dataDir>/worker`, `build.worker`; `WORKER_JOIN` and `WORKER_READS` (localCaller.ts), `workerBridge`
+  (remote/linkDefaults.ts), `defaultMaxThreads` (remote/crossHostThreads.ts); the kit `scripts/worker/` (`apply.sh`,
+  `setup.sh`, `hardware-check.sh`, `docket-join.mjs`, `worker-clean.py`) on `scripts/box/lib.sh`; proofs
+  `scripts/e2e-workers.ts`, `scripts/lib/workerRig.ts`. docs/agents/linux-workers.md (`docs/agents/linux-workers.md`)
 - **The giver** — `give`, `device` (devices/), setup's checklist (shared/setupRun.ts); from nothing: `scripts/install/`,
   `--setup-link`, `docket://setup` (setup/launchLink.ts), over SSH (setup/overSsh.ts); tools,
   gh sign-in (server/hostTools.ts). docs/agents/pc-setup.md (`docs/agents/pc-setup.md`)

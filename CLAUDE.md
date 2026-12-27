@@ -45,7 +45,7 @@ env -u ELECTRON_RUN_AS_NODE \
 - **Releases** — `bun run gate` (commit and publish tiers); a hook tags `release-N`
   on each green master commit; `bun run release:publish` ships it; Update and
   Publish are his buttons. No AI attribution trailers in commits. A batch's publish reads the feed
-  before it says failed and waits for a Mac that can sign (shared/releaseFeed.ts, publishLock.ts).
+  before it says failed and waits for a Mac that can sign.
   [releases.md](docs/agents/releases.md)
 - **Code-only updates** — a green commit's `out/` in his Mac app in minutes. Paths go
   through `appRoot()`, never `app.getAppPath()` or `__dirname`; every `app.relaunch`
@@ -90,7 +90,7 @@ env -u ELECTRON_RUN_AS_NODE \
   and its budgets.
   Every thread pays for a new tool, prompt line or index word on every request.
   [prompt-overhead.md](docs/agents/prompt-overhead.md)
-- **Muse Code** — provider `muse`, one `muse serve` per thread (drivers/muse.ts).
+- **Muse Code** — provider `muse`, one `muse serve` per thread.
   [muse-code.md](docs/agents/muse-code.md)
 - **Antigravity** — provider `antigravity`, `agy acp` per thread. agy holds the Google
   token: Docket never reads, syncs or logs it. Hidden until installed and signed in.
@@ -104,14 +104,17 @@ env -u ELECTRON_RUN_AS_NODE \
   [Several computers](docs/agents/several-computers.md)
 - **Remote access** — the listener behind the tunnel, keys, capabilities, pairing,
   `/ui`, the path fence; a local socket proves him first. [remote-access.md](docs/agents/remote-access.md)
-- **The Linux agent host (the box)** — headless mode, `box-update` and its drain (updateDrain.ts), sync, dev servers,
+- **The Linux agent host (the box)** — headless mode, `box-update` and its drain, sync, dev servers,
   the process guard, restart resume, backups; children start through `spawnLowered`.
   [linux-agent-host.md](docs/agents/linux-agent-host.md)
   [Box proof](scripts/one-docket-proof/README.md)
+- **Linux workers** — servers with no window that run threads for the box: `isHomeBox()` says
+  who is home, never `isHeadless()`; `scripts/worker/` sets one up.
+  [linux-workers.md](docs/agents/linux-workers.md)
 - **The Windows build** — an unsigned NSIS installer and zip, per user; every build
   passes `--config build/electron-builder.win.yml`.
   [windows-build.md](docs/agents/windows-build.md)
-- **The Windows host core** — one `ShellSpec`, Job Objects (procTree.ts), junctions,
+- **The Windows host core** — one `ShellSpec`, Job Objects, junctions,
   ConPTY. [windows-host.md](docs/agents/windows-host.md)
 - **The Windows rig** — a Windows 11 image on the box under QEMU (scripts/win-vm/):
   the rig for proofs, `--instance standing` for Work.
@@ -119,7 +122,7 @@ env -u ELECTRON_RUN_AS_NODE \
 - **The Windows VM's keeper** — the `standing` instance as Work threads' computer:
   `work.winvm.*`, the `windows_*` tools. [work-winvm.md](docs/agents/work-winvm.md)
 - **Live Office in a Files tab** — a shared Office file live in Office for the web,
-  in a fenced `<webview>` (src/main/officeLive.ts).
+  in a fenced `<webview>`.
   [work-office-live.md](docs/agents/work-office-live.md)
 - **Work return** — a Work workspace reopens on its view, thread and places.
   [work-return.md](docs/agents/work-return.md)
@@ -166,10 +169,9 @@ env -u ELECTRON_RUN_AS_NODE \
   `guards` in the app's own checkout of the commit, then a ref-bound fast-forward. A
   conflict answers at the call; a landing in line frees its call, and those waiting share one check.
   [review-before-merge.md](docs/agents/review-before-merge.md)
-- **Reviews** — `review_request` runs a recipe's seats (Council) beside the thread, fenced, kept on its
-  host (server/reviews/, contract-reviews.ts); a thread with none kept is read from its recorded rounds
-  (fromRounds.ts). One Docket's rows, Review section and Reviews page show it. [reviews.md](docs/agents/reviews.md), [model tests](docs/agents/model-tests.md)
-- **The desktop transcript** — a viewport window (AgentTranscript.tsx), streaming
+- **Reviews** — `review_request` runs a recipe's seats (Council) beside the thread, fenced, kept on its host; a thread with none kept is read from its recorded rounds.
+  One Docket's rows, Review section and Reviews page show it. [reviews.md](docs/agents/reviews.md), [model tests](docs/agents/model-tests.md)
+- **The desktop transcript** — a viewport window, streaming
   reveal, the remote tail cache. [desktop-transcript.md](docs/agents/desktop-transcript.md)
 - **Send to thread** — a message into another thread; Report to Docket.
   [send-to-thread.md](docs/agents/send-to-thread.md)
