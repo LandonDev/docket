@@ -1084,12 +1084,15 @@ private func markedSession(_ id: String, updatedAt: Int, readAt: Int, version: I
         #expect(await rig.wait { rig.client.status.fresh })
         #expect(quiet == 0, "nothing changed, nothing moved")
         fake.deliver(#"{"push":"sessions","sessions":\#(json([clientSession("s1", updatedAt: 9)]))}"#)
-        #expect(await rig.wait { rig.client.currentSessions.first?.id == "s1" })
-        #expect(quiet == 1, "a list nobody is looking at changes quietly")
+        #expect(await rig.wait { quiet == 1 }, "a list nobody is looking at changes quietly")
+        #expect(rig.client.listedSessions.first?.id == "s1")
         rig.client.listVisible = true
         fake.deliver(#"{"push":"sessions","sessions":\#(json([clientSession("s3", updatedAt: 12)]))}"#)
-        #expect(await rig.wait { rig.client.currentSessions.first?.id == "s3" })
-        #expect(quiet == 1, "Home on screen animates its own rows")
+        #expect(await rig.wait { rig.client.listedSessions.first?.id == "s3" })
+        #expect(quiet == 2, "a new order lands quietly on Home too")
+        fake.deliver(#"{"push":"sessions","sessions":\#(json([clientSession("s4", updatedAt: 14)]))}"#)
+        #expect(await rig.wait { rig.client.listedSessions.first?.id == "s4" })
+        #expect(quiet == 2, "a thread that comes moves with Home's own motion")
     }
 
     // MARK: - the list reconciles from its cursor
