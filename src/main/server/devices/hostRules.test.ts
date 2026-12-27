@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { capabilityRefusal, type Principal } from '@shared/capabilities'
-import { fenceOpen, givenHost, givenHostRefusal, manageRule, ownFenceRefusal, relayedRefusal, actsAsGiven } from './hostRules'
+import { GIVEN_HOST_LOCAL, fenceOpen, givenHost, givenHostRefusal, manageRule, ownFenceRefusal, relayedRefusal, actsAsGiven } from './hostRules'
 import { videoRemoteOn } from '@shared/video/settings'
 
 const remote = (via?: string): Principal => ({ kind: 'remote', keyId: 'k', name: 'phone', audience: 'client', caps: ['admin', 'read'], ...(via ? { via } : {}) })
@@ -35,6 +35,22 @@ describe('a given computer keeps its credentials to itself', () => {
 
   it('changes nothing on a host that is not a given computer', () => {
     expect(givenHostRefusal(remote(), 'work.lifeos.jwt')).toBeNull()
+  })
+
+  it('asks whether this host is given only for a method it would refuse, and asks afresh each time', () => {
+    let asked = 0
+    let given = false
+    givenHost.current = () => (asked++, given)
+    for (const m of ['session.list', 'session.send', 'fs.read', 'work.lifeos.status']) expect(givenHostRefusal(remote(), m), m).toBeNull()
+    for (const m of GIVEN_HOST_LOCAL) expect(givenHostRefusal({ kind: 'local' }, m), m).toBeNull()
+    expect(asked).toBe(0)
+    for (const m of GIVEN_HOST_LOCAL) {
+      given = false
+      expect(givenHostRefusal(remote(), m), m).toBeNull()
+      given = true
+      expect(givenHostRefusal(remote(), m), m).toBe(`forbidden: ${m} is this computer's own`)
+    }
+    expect(asked).toBe(2 * GIVEN_HOST_LOCAL.size)
   })
 })
 
