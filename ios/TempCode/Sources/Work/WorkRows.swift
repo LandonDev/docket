@@ -29,16 +29,19 @@ struct PageBones: View {
 struct JobMark: View {
     /// The name's widest at the default text size: a long one gives up its tail, never the row's words.
     @ScaledMetric(relativeTo: .caption2) private var widest: CGFloat = 116
+    @Environment(\.dynamicTypeSize) private var typeSize
     let name: String
     let sector: String?
 
     var body: some View {
+        // At accessibility sizes it stands under the row's words, where the row's own width bounds it.
+        let large = typeSize.isAccessibilitySize
         HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
             SectorDot(sector: sector, size: Layout.dotSize)
-            Text(name).textStep(.stamp).lineLimit(1)
+            Text(name).textStep(.stamp).lineLimit(large ? 2 : 1)
         }
-        .frame(maxWidth: widest, alignment: .trailing)
-        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxWidth: large ? nil : widest, alignment: .trailing)
+        .fixedSize(horizontal: !large, vertical: false)
         .accessibilityHidden(true)
     }
 }
