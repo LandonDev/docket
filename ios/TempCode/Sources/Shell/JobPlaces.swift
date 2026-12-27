@@ -144,13 +144,13 @@ private struct JobPlaceLabel: View {
             Glyph(icon)
                 .foregroundStyle(quiet ? Ink.muted : Ink.foreground)
                 .frame(width: mark, height: mark)
-                .overlay(alignment: .trailing) {
+                .overlay(alignment: .leading) {
                     if count > 0 {
-                        // Beside the mark, which stays centred over its word.
+                        // Past the mark, which stays centred over its word.
                         Text(count, format: .number)
                             .textStep(.stamp)
                             .fixedSize()
-                            .alignmentGuide(.trailing) { $0[.leading] - Layout.tagGap }
+                            .padding(.leading, mark + Layout.tagGap)
                     }
                 }
             Text(title)

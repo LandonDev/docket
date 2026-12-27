@@ -6,7 +6,8 @@ import XCTest
 final class NavigationTests: XCTestCase {
     private let env = ProcessInfo.processInfo.environment
     private var out: String { env["TC_NAV_OUT"] ?? NSTemporaryDirectory() }
-    private var step = 0
+    /// Counted over the whole class: each test starts the app afresh, so one wrong step hides none of the others.
+    @MainActor private static var step = 0
 
     override func setUp() { continueAfterFailure = true }
 
@@ -28,7 +29,8 @@ final class NavigationTests: XCTestCase {
     /// Whether `what` shows within a few seconds, said and shot.
     @MainActor @discardableResult
     private func expect(_ said: String, _ what: XCUIElement, gone: XCUIElement? = nil, wait: TimeInterval = 8) -> Bool {
-        step += 1
+        Self.step += 1
+        let step = Self.step
         var held = what.waitForExistence(timeout: wait)
         let until = Date().addingTimeInterval(4)
         while held, !(what.isHittable && gone?.isHittable != true), Date() < until { usleep(200_000) }
@@ -47,6 +49,16 @@ final class NavigationTests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
     }
 
+    /// A launch that starts clean on Home, whatever the last one left.
+    private let home = ["TC_TEST_ROUTE": "home"]
+
+    /// A thread at rest: once he has read it, it stands behind the job's "1 finished".
+    @MainActor private func openInvoices(_ app: XCUIApplication) {
+        let it = thread(app, "Overdue invoices")
+        if !it.waitForExistence(timeout: 3) { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'finished-'")).firstMatch.tap() }
+        it.tap()
+    }
+
     /// A swipe from the screen's left edge, the system's Back.
     @MainActor private func edgeBack(_ app: XCUIApplication) {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)))
@@ -55,8 +67,8 @@ final class NavigationTests: XCTestCase {
     @MainActor private func tab(_ app: XCUIApplication, _ name: String) -> XCUIElement { app.tabBars.buttons[name].firstMatch }
 
     @MainActor
-    func testTheShell() {
-        var app = launch()
+    func test1ThreadsAndTheSwitcher() {
+        let app = launch(home)
         let unify = row(app, "Unify"), composer = app.buttons["switcher"].firstMatch, places = app.buttons["work-view-mail"].firstMatch
         guard expect("Home lists the job", unify, wait: 60) else { return }
         expect("a repo linked to a job has no row of its own", row(app, "ios-workspace"), gone: row(app, "cosmic-web"))
@@ -64,7 +76,7 @@ final class NavigationTests: XCTestCase {
         unify.tap()
         expect("a tap on the job opens its page, its places at the top", places)
         expect("the linked repo's threads stand on the job's page under its name", app.staticTexts["cosmic-web"].firstMatch)
-        thread(app, "Overdue invoices").tap()
+        openInvoices(app)
         expect("a tap on a thread opens it", composer, gone: places)
 
         composer.tap()
@@ -72,7 +84,7 @@ final class NavigationTests: XCTestCase {
         expect("the switcher lists the other workspaces", other)
         other.tap()
         expect("a pick there opens that repo's page", app.buttons["repo-menu"].firstMatch, gone: composer)
-        thread(app, "Thread A").tap()
+        thread(app, "Rename the config keys again").tap()
         expect("a thread of it opens", composer)
         composer.tap()
         thread(app, "Overdue invoices").tap()
@@ -81,7 +93,13 @@ final class NavigationTests: XCTestCase {
         expect("the edge swipe goes back to that thread's job", places, gone: composer)
         edgeBack(app)
         expect("and then to Home", unify, gone: places)
+    }
 
+    @MainActor
+    func test2Tabs() {
+        let app = launch(home)
+        let unify = row(app, "Unify"), places = app.buttons["work-view-mail"].firstMatch
+        guard expect("Home again", unify, wait: 60) else { return }
         unify.tap()
         expect("the job's page again", places)
         app.buttons["work-view-files"].firstMatch.tap()
@@ -98,11 +116,16 @@ final class NavigationTests: XCTestCase {
         expect("the Outbox opens", app.staticTexts["Outbox"].firstMatch, gone: outbox)
         edgeBack(app)
         expect("the edge swipe goes back to the places", outbox)
+    }
 
-        // Where he left off: a thread in Home while Needs You is on screen, then the app closed.
-        tab(app, "Home").tap()
+    /// Where he left off: a thread in Home, then the app closed.
+    @MainActor
+    func test3LeftOff() {
+        var app = launch(home)
+        let unify = row(app, "Unify"), composer = app.buttons["switcher"].firstMatch
+        guard expect("Home before he leaves", unify, wait: 60) else { return }
         unify.tap()
-        thread(app, "Overdue invoices").tap()
+        openInvoices(app)
         expect("a thread is open", composer)
         sleep(2)
         app.terminate()
@@ -114,9 +137,12 @@ final class NavigationTests: XCTestCase {
         expect("over Home", row(app, "Unify"))
         sleep(1)
         app.terminate()
+    }
 
-        // From outside, on a cold launch: a notice about a thread of the linked repo.
-        app = launch(["TC_TEST_ROUTE": "notification", "TC_TEST_NOTIFICATION": "Overdue invoices"])
+    /// From outside, on a cold launch: a notice about a thread of the linked repo.
+    @MainActor
+    func test4Notice() {
+        let app = launch(["TC_TEST_ROUTE": "notification", "TC_TEST_NOTIFICATION": "Overdue invoices"])
         expect("a notice opens its thread", app.buttons["switcher"].firstMatch, wait: 20)
         sleep(2)
         edgeBack(app)

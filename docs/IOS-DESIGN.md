@@ -202,9 +202,10 @@ keep only one. A thread no computer has listed yet opens bare and is moved,
 and its page put under it, when the list lands (`placeListed`). With Work off
 everywhere a place's route opens on Home.
 
-**The switcher** (Shell/Switcher.swift): up to four last threads
+**The switcher** (Shell/Switcher.swift), a sheet of the whole height, so the workspaces at
+its foot are on screen, under the thumb, with no scroll: up to three last threads
 (`ThreadTrail`, written as a thread takes the detail and kept over launches),
-what needs him as Needs You has it, the first five and "N more", a thread
+what needs him as Needs You has it, the first three and "N more", a thread
 named once, then Masters, Chats and Home's rows. The threads are those of the
 moment the sheet rose, so no row moves under his finger; each names its job or
 repo.

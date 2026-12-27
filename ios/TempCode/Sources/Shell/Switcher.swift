@@ -74,7 +74,7 @@ private struct SwitcherSheet: View {
     }
 
     /// How many of the last threads it lists, and how many that need him before he asks for the rest.
-    private nonisolated static let last = 4, first = 5
+    private nonisolated static let last = 3, first = 3
 
     var body: some View {
         let list = feed ?? read()
@@ -112,7 +112,8 @@ private struct SwitcherSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
-        .tcSheet(.picker)
+        // The whole height: the workspaces stand under the threads, low and on screen without a scroll.
+        .tcSheet(.editor)
         .task {
             await Shapes.follow(model.registry, from: feed) { [recent, needs] in Feed($0, $1, order: $2, recent: recent, needs: needs) } keep: { feed = $0 }
         }

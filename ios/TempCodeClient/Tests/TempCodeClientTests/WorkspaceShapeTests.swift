@@ -35,7 +35,7 @@ import TempCodeContract
         ])]
         let page = try #require(WorkspaceShape(hosts: hosts, asking: ["box:boss": "Tests failed"]).page("code:box:tools"))
         #expect(Dictionary(uniqueKeysWithValues: page.needs.map { ($0.meta.id, $0.why) }) == ["boss": "Tests failed", "halt": "Stopped", "q": nil])
-        #expect(page.needs.allSatisfy(\.needs))
+        #expect(page.needs.allSatisfy { $0.needs })
         #expect(page.places.flatMap(\.rows).allSatisfy { !$0.needs })
     }
 

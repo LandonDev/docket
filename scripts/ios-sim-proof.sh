@@ -2253,7 +2253,7 @@ nav_set() {
   xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
   TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
   TEST_RUNNER_TC_NAV_OUT="$dir" ui_tests "$dir" NavigationTests
-  for mode in light dark a11y; do
+  for mode in ${TC_NAV_MODES:-light dark a11y}; do
     if [ "$mode" = a11y ]; then appearance light; xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null; else appearance "$mode"; fi
     shot "nav-home-$mode" home
     TC_JOB=Unify shot "nav-job-$mode" workspace
