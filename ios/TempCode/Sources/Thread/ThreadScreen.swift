@@ -240,7 +240,7 @@ struct ThreadScreen: View {
                     .modifier(ThreadTitleRoom(barWidth: barWidth, renaming: renaming, reserve: frame.isDesk ? ThreadTitleRoom.deskReserve : 0))
             }
             .sharedBackgroundVisibility(.hidden)
-            planItem(session)
+            planItem(session, there: gone == nil)
             ToolbarItem(placement: .topBarTrailing) {
                 // The field takes the whole bar while renaming; nothing acts on a thread that is gone.
                 HStack(spacing: 0) {
@@ -522,8 +522,8 @@ struct ThreadScreen: View {
     /// The project's plan chip in its shell, a bar item of its own: it draws once the plan is read, and in one item with
     /// the buttons beside it the bar kept the width it first measured and cut the row.
     @ToolbarContentBuilder
-    private func planItem(_ session: SessionFacts) -> some ToolbarContent {
-        if shellTitle != nil, session.exists, !renaming, gone == nil, let id = session.projectId, let project = client.projects.first(where: { $0.id == id }) {
+    private func planItem(_ session: SessionFacts, there: Bool) -> some ToolbarContent {
+        if there, shellTitle != nil, session.exists, !renaming, let id = session.projectId, let project = client.projects.first(where: { $0.id == id }) {
             ToolbarItem(placement: .topBarTrailing) {
                 ProjectPlanChip(client: client, project: project)
                     .environment(\.inBar, true)
