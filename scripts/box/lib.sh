@@ -95,7 +95,8 @@ EOF
 # Bun for one user, by its own installer.
 bun_for() {
   local user=$1 home
-  home=$(getent passwd "$user" | cut -d: -f6)
+  # A dry run may come before the user is made.
+  home=$(getent passwd "$user" | cut -d: -f6) || true
   if [[ -x $home/.bun/bin/bun ]]; then skip "Bun for $user ($("$home/.bun/bin/bun" --version))"; return 0; fi
   if ((DRY_RUN)); then would "install Bun for $user"; return 0; fi
   curl -fsSL https://bun.com/install -o "$STATE/bun-install.sh"

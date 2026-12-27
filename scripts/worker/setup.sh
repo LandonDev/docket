@@ -81,7 +81,8 @@ while IFS= read -r stage; do
   fi
   printf '\n== %s ==\n' "$stage"
   began=$SECONDS
-  bash "$HERE/$stage" < /dev/null
+  # Before the first run everything is missing: a dry run shows the list and goes on.
+  bash "$HERE/$stage" < /dev/null || ((DRY_RUN && n == 90))
   if ((!DRY_RUN)); then printf '%s\n' "$mark" > "$STATE/done/$stage"; fi
   printf '== %s: %s s\n' "$stage" "$((SECONDS - began))"
   if ((n == 20 && !DRY_RUN)); then confirm_access; fi

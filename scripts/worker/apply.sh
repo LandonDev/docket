@@ -10,11 +10,12 @@ target=${1:-}
 case $target in '' | -*) sed -n '4,6s/^# \{0,1\}//p' "$0"; exit 2 ;; esac
 shift
 [[ $target != box && $target != *tempcode-box* ]] || { echo 'That is the home box, not a worker.' >&2; exit 2; }
-hardware='' dry=0 pass=()
+hardware='' minutes='' dry=0 pass=()
 own=${WORKER_OWN_KEY:-$HOME/.ssh/id_ed25519.pub}
 while (($#)); do
   case $1 in
     --hardware) hardware=${2:?}; shift 2 ;;
+    --minutes) minutes="--minutes ${2:?}"; shift 2 ;;
     --second-key) pass+=(--key "$(cat "${2:?}")"); shift 2 ;;
     --dry-run) dry=1; pass+=("$1"); shift ;;
     *) pass+=("$1"); shift ;;
@@ -30,7 +31,7 @@ else dir=/opt/docket-worker; remote "install -d -m 700 $dir"; fi
 COPYFILE_DISABLE=1 tar -C "$HERE/.." -cf - worker box | remote "tar -xf - -C $dir --no-same-owner"
 if [[ -n $hardware ]]; then
   [[ $hardware =~ ^(short|long|status)$ ]] || { echo '--hardware takes short, long or status' >&2; exit 2; }
-  remote "bash $dir/worker/hardware-check.sh $hardware"; exit
+  remote "bash $dir/worker/hardware-check.sh $hardware $minutes"; exit
 fi
 words=
 for word in "${pass[@]}"; do words+=" $(printf '%q' "$word")"; done

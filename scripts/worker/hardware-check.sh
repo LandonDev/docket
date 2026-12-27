@@ -10,9 +10,11 @@ source "$(dirname "$0")/lib.sh"
 REPORT=$STATE/hardware.txt
 UNIT=docket-hardware-check
 bad() { echo "FAIL: $*"; echo "$*" >> "$STATE/hardware.failed"; }
+# An empty floppy or a console's virtual CD reads as an error on every look: not the machine's.
 kernel_errors() { # <journalctl range…>
   journalctl -k -o short-iso --no-pager "$@" 2>/dev/null |
-    grep -iE 'hardware error|machine check|mce: .*(error|bank)|EDAC .*(error|CE |UE )|I/O error|nvme.*(timeout|reset|abort|controller is down)|ata[0-9.]+: .*(failed|error|hard reset)|soft lockup|hard lockup|Oops|general protection|segfault at .*stress-ng|critical temperature|clock throttled|out of memory|PCIe Bus Error.*(Uncorrected|Fatal)' || true
+    grep -iE 'hardware error|machine check|mce: .*(error|bank)|EDAC .*(error|CE |UE )|I/O error|nvme.*(timeout|reset|abort|controller is down)|ata[0-9.]+: .*(failed|error|hard reset)|soft lockup|hard lockup|Oops|general protection|segfault at .*stress-ng|critical temperature|clock throttled|out of memory|PCIe Bus Error.*(Uncorrected|Fatal)' |
+    grep -vE 'dev (fd|sr)[0-9]' || true
 }
 status() {
   local began
@@ -28,7 +30,7 @@ status() {
 }
 disks() {
   local disk out
-  for disk in $(lsblk -dno NAME,TYPE | awk '$2=="disk" && $1 !~ /^(zram|loop)/ {print $1}'); do
+  for disk in $(lsblk -dno NAME,TYPE | awk '$2=="disk" && $1 !~ /^(zram|loop|fd|sr)/ {print $1}'); do
     echo "-- /dev/$disk: $(lsblk -dno SIZE,MODEL "/dev/$disk" | xargs)"
     out=$(smartctl -H -A -l error "/dev/$disk" 2>&1) || true
     grep -E 'overall-health|Percentage Used|Available Spare:|Media and Data|Error Information Log|Power On Hours|Temperature:|Reallocated_Sector|Current_Pending|Offline_Uncorrectable|Unsafe Shutdowns' <<<"$out" || echo '   no SMART data (a virtual disk has none)'
@@ -75,6 +77,8 @@ case $kind in
   status) status ;;
   short | long)
     [[ -n $minutes ]] || { [[ $kind == long ]] && minutes=480 || minutes=10; }
+    # A new machine has not read Ubuntu's package lists yet.
+    apt-cache show stress-ng >/dev/null 2>&1 || apt-get update -q
     packages stress-ng smartmontools dmidecode
     systemctl is-active --quiet "$UNIT" && die 'A check already runs: hardware-check.sh status'
     rm -f "$STATE/hardware.passed" "$STATE/hardware.failed"

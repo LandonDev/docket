@@ -18,7 +18,7 @@ two_ways() { (($(keys_that_logged_in /root/.ssh/authorized_keys -90d | wc -l) >=
 ok 'two ways in, each used' two_ways
 ok 'the login rules are kept, not on trial' test ! -e "$STATE/access-changed"
 ok 'the firewall opens 22 alone' is "$(ufw show added | grep '^ufw ')" 'ufw allow 22/tcp'
-ok 'the firewall is on' systemctl is-active --quiet ufw
+ok 'the firewall is on' bash -c 'ufw status | grep -q "^Status: active" && systemctl is-enabled --quiet ufw'
 ok 'fail2ban watches ssh' fail2ban-client status sshd
 # Every listener that is not on this machine's own loopback, but for ssh and the DHCP and time clients.
 outside() { ss -Hltn | awk '{print $4}' | grep -vE '^(127\.|\[::1\]|\[::ffff:127\.)|:22$' ; }
@@ -29,7 +29,7 @@ ok 'swap' bash -c 'swapon --show=NAME --noheadings | grep -q .'
 ok "agents memory cap $cap GiB" is "$(prop agents.slice MemoryMax)" "$((cap * 1073741824))"
 ok "agents task cap $tasks" is "$(prop agents.slice TasksMax)" "$tasks"
 ok 'inotify and file limits' is "$(sysctl -n fs.inotify.max_user_watches fs.inotify.max_user_instances fs.file-max vm.max_map_count | tr '\n' ' ')" '1048576 8192 4194304 1048576 '
-ok 'the agents user has no sudo and no Docker' bash -c '! id -nG agents | tr " " "\n" | grep -qxE "sudo|docker|admin|wheel" && ! runuser -u agents -- sudo -n true'
+ok 'the agents user has no sudo and no Docker' bash -c 'id agents && ! id -nG agents | tr " " "\n" | grep -qxE "sudo|docker|admin|wheel" && ! runuser -u agents -- sudo -n true'
 ok 'JDK 21.0.12.1' own bash -c 'java -version 2>&1 | grep -q 21.0.12.1 && javac -version'
 ok 'Rust 1.99.1 and stable' own bash -c 'rustc +1.99.1 -V && rustc +stable -V && cargo +stable clippy -V'
 ok 'the Windows and wasm targets' own bash -c 'rustup target list --installed --toolchain stable | grep -c -e x86_64-pc-windows-msvc -e wasm32-unknown-unknown | grep -qx 2'
