@@ -5916,7 +5916,10 @@ keyboard action. Every animated change has a static cue as well.
   plan page and the other lists keep their positions. Within the
   grace the live socket is probed and kept; past it the stale socket is
   replaced at once, never probed for five seconds. On the new session the
-  thread on screen catches up first (`afterSeq` from its cursor), the other
+  thread on screen catches up first (`afterSeq` from its cursor; an ask that
+  fails is made again after 1, 2, 4, 8 and then every 15 s, and one with no
+  answer in 20 s is given up and made again, for its thread takes no push
+  until the page lands: `Subscriptions`), the other
   open threads next, while the shell catches up alongside: workspaces and
   projects in one round trip, and the session list reconciled with
   `session.changes` from the cursor the cache kept (the metas that changed

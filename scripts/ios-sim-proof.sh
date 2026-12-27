@@ -2602,6 +2602,19 @@ replies_shot() {
   local display=(); [ -n "$POSE" ] && display=("--display=$LIT")
   xcrun simctl io "$TC_SIM_UDID" screenshot ${display[@]+"${display[@]}"} --type png "$OUT/replies/$1$FORCED.png" >/dev/null 2>&1 || true
 }
+replies_landed() {
+  local n
+  for ((n = 0; n < $2; n += 2)); do
+    python3 - "$1" <<'PY' && return 0
+import json, sys
+looks = json.load(open(sys.argv[1]))
+gone = max((i for i, s in enumerate(looks) if s['phase'] == 'background'), default=None)
+sys.exit(0 if gone is not None and looks[-1]['end'] > looks[gone]['end'] + 1 else 1)
+PY
+    sleep 2
+  done
+  return 1
+}
 replies_run() {
   local name=$1 place=$2 seconds=$3 step docs shots=0 thread="Streaming on the phone" id=ios-streaming film=""; shift 3
   # Up in the thread there must be rows to be up among: the short thread fits the screen whole.
@@ -2629,6 +2642,8 @@ replies_run() {
       drop) control /drop >/dev/null ;;
       hold:*) control /hold "{\"seconds\":${step#hold:}}" >/dev/null ;;
       wait:*) sleep "${step#wait:}" ;;
+      # Until what was missed has joined the reader's rows: the list's end is further off than when they left.
+      landed:*) replies_landed "$docs/drawn-rows.json" "${step#landed:}" || echo "ios-sim-proof: replies $name: nothing missed landed in ${step#landed:} s" >&2 ;;
       size:*) xcrun simctl ui "$TC_SIM_UDID" content_size "${step#size:}" >/dev/null 2>&1 || true; sleep 2; shots=$((shots + 1)); replies_shot "$name-size-$shots" ;;
       fold:*) fold "${step#fold:}" live; sleep 1; shots=$((shots + 1)); replies_shot "$name-fold-$shots" ;;
       *) echo "ios-sim-proof: replies: unknown step $step" >&2; return 2 ;;
@@ -2658,7 +2673,7 @@ replies_set() {
       # The reply ends while the app is away.
       ended) replies_run ended bottom 8 leave wait:12 back wait:4 ;;
       minute) replies_run minute bottom 100 leave wait:30 drop wait:30 back wait:5 ;;
-      minute-up) replies_run minute-up up 100 leave wait:30 drop wait:30 back wait:5 ;;
+      minute-up) replies_run minute-up up 100 leave wait:30 drop wait:30 back landed:240 wait:10 ;;
       host-gone) replies_run host-gone bottom 60 leave wait:3 hold:15 wait:8 back wait:12 ;;
       keyboard) TC_ACTION="draft:Keep the toggle in the header" replies_run keyboard bottom 40 wait:3 leave wait:5 back wait:3 ;;
       text-size) replies_run text-size bottom 45 size:accessibility-large wait:3 size:extra-small wait:3 size:large wait:3 ;;

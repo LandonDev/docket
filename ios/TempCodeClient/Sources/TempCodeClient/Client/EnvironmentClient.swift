@@ -83,7 +83,8 @@ public struct ThreadState: Sendable, Hashable {
     /// nor the fold's items are copied per push.
     ///
     /// The common push, rows past the last one held, searches nothing: a
-    /// row's seq is looked for only when it is not past the newest, and a
+    /// row's seq is looked for only when it is not past the newest, in an
+    /// index made once for the batch (`places`), and a
     /// preview's row only when the fold holds its call as a preview
     /// (`ThreadFold.held`). A trimmed thread grows `threadRowsSlack` past
     /// `threadRowsInMemory` before it is cut back, so the refold a cut
@@ -95,6 +96,8 @@ public struct ThreadState: Sendable, Hashable {
         var incremental = true
         var needsSort = false
         var newest = rows.last(where: { $0.ephemeral != true })?.seq
+        // Where each row held sits, by seq: made at the first row that is not past the newest, never searched for again.
+        var places: [Int: Int]?
         for row in incoming {
             if let callId = Self.partialCallId(row) {
                 switch previewRow(callId, incremental: incremental) {
@@ -106,7 +109,8 @@ public struct ThreadState: Sendable, Hashable {
                 continue
             }
             if let held = newest, row.seq <= held {
-                if let at = rows.firstIndex(where: { $0.ephemeral != true && $0.seq == row.seq }) {
+                if places == nil { places = Self.places(of: rows) }
+                if let at = places?[row.seq] {
                     rows[at] = row
                     incremental = false
                     continue
@@ -116,7 +120,9 @@ public struct ThreadState: Sendable, Hashable {
             }
             if case .toolCall(let call) = row.event, case .at(let at) = previewRow(call.callId, incremental: incremental) {
                 rows.remove(at: at)
+                places = nil
             }
+            places?[row.seq] = rows.count
             rows.append(row)
             newest = max(newest ?? row.seq, row.seq)
             if incremental { fold.apply(row) }
@@ -135,6 +141,12 @@ public struct ThreadState: Sendable, Hashable {
             }
         }
         if !incremental { refold() }
+    }
+
+    private static func places(of rows: [EventRow]) -> [Int: Int] {
+        var places: [Int: Int] = [:]
+        for (at, row) in rows.enumerated() where row.ephemeral != true { places[row.seq] = at }
+        return places
     }
 
     private enum PreviewRow {
@@ -257,7 +269,9 @@ public struct ThreadState: Sendable, Hashable {
             refold()
         }
         pages += 1
-        append(page.rows, trim: trim, keeping: floor)
+        // What the page repeats is held already: put in again, it would fold every row afresh.
+        let held = Set(rows.lazy.filter { $0.ephemeral != true }.map(\.seq))
+        append(page.rows.filter { !held.contains($0.seq) }, trim: trim, keeping: floor)
         settle(page.rows)
         isLoading = false
         isLive = true
@@ -644,7 +658,7 @@ public final class EnvironmentClient {
         self.presence = presence
         self.clock = clock
         self.socket = TempCodeSocket(environment: environment, keys: keys, api: api, connect: connect, clock: clock, configuration: configuration)
-        self.subscriptions = Subscriptions(wire: SocketSubscriptionWire(socket: socket))
+        self.subscriptions = Subscriptions(wire: SocketSubscriptionWire(socket: socket), clock: clock)
         self.extras = HostExtras(socket: socket, environment: environment, clock: clock)
         self.servers = ServersStore(wire: SocketSubscriptionWire(socket: socket))
         self.work = WorkHost(socket: socket, environment: environment)
@@ -1160,23 +1174,35 @@ public final class EnvironmentClient {
     }
 
     /// Fetches what lies in the thread's hole and folds it in, in one write.
-    /// The rows join under the reader, so nothing they see moves. A link that
+    /// The rows join under the reader, so nothing they see moves. A page that
+    /// failed or got no answer is asked for again, as a resume is; a link that
     /// drops meanwhile leaves the hole, and the next resume's page asks again.
     private func mend(_ id: String) {
         guard var hole = holes[id] else { return }
         hole.token = UUID()
         holes[id] = hole
-        Task { [weak self, hole] in
+        Task { [weak self, hole, socket, clock] in
             var missed: [EventRow] = []
             var before = hole.before
+            var failures = 0
             while before > hole.after + 1 {
-                guard let self, let page = try? await self.socket.request(Methods.SessionEvents.self, .init(sessionId: id, afterSeq: nil, beforeSeq: before, tail: olderPage, limit: nil)),
-                      self.holes[id]?.token == hole.token, let next = page.rows.first?.seq, next < before else { return }
+                let params = Methods.SessionEvents.Params(sessionId: id, afterSeq: nil, beforeSeq: before, tail: olderPage, limit: nil)
+                let page = try? await answered(within: resumeLimit(unanswered: failures), on: clock) { try await socket.request(Methods.SessionEvents.self, params) }
+                guard self?.holes[id]?.token == hole.token else { return }
+                guard let page else {
+                    guard self?.subscriptions.isLive(id) == true else { return }
+                    try? await clock.sleep(ms: resumeWait(failures: failures))
+                    failures += 1
+                    guard self?.holes[id]?.token == hole.token else { return }
+                    continue
+                }
+                guard let next = page.rows.first?.seq, next < before else { return }
                 missed.insert(contentsOf: page.rows, at: 0)
                 before = next
             }
             guard let self, self.holes[id]?.token == hole.token else { return }
             self.holes[id] = nil
+            guard !missed.isEmpty else { return }
             // A host that died with rows unwritten gave their seqs to later ones: its rows stand, not the ones it lost.
             let times = Dictionary(missed.lazy.map { ($0.seq, $0.ts) }, uniquingKeysWith: { _, new in new })
             let isLost = { (row: EventRow) in row.ephemeral != true && times[row.seq].map { $0 != row.ts } ?? false }
@@ -1674,9 +1700,9 @@ public final class EnvironmentClient {
             break
         case .resync:
             ingress.flush()
-            async let shell: Void = refreshShell()
+            // Not awaited: every later push waits for this handler, and a list whose answer was lost would hold them all.
+            Task { [weak self] in await self?.refreshShell() }
             await subscriptions.resumeAll(tail: coldOpenTail, first: visibleThread)
-            await shell
         case .presence(let value):
             relayObserver?(self, value.hosts, true)
         case .hostName(let value):

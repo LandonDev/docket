@@ -215,7 +215,8 @@ struct ActionGroup: View {
                     if index > 0, !lone { Hairline() }
                 }
                 .modifier(StepLanding(lands: !seen.contains(entry.key), reduced: reduced))
-                .transition(lone || reduced ? .identity : .asymmetric(insertion: .identity, removal: .opacity.combined(with: .move(edge: .top))))
+                // A full table shows the newest steps: one more comes up from under them as they move up, never over one.
+                .transition(lone || reduced ? .identity : .asymmetric(insertion: rows.count < group.entries.count ? .move(edge: .bottom) : .identity, removal: .opacity.combined(with: .move(edge: .top))))
             }
         }
         .animation(reduced ? nil : Motion.base, value: rows.map(\.key))

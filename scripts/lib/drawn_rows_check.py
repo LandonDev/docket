@@ -150,6 +150,9 @@ else:
             worst['moved'] = max(worst['moved'], abs(now['top'] - mark['top']))
         if worst['moved'] > SLACK:
             failures.append(f"return {n}: the reader's row moved by {worst['moved']} pt")
+    # The reply streams on while the app is away: a reader whose list never grew kept a place nothing had tried.
+    if returns and returns[-1][0] and returns[-1][1][-1]['end'] <= returns[-1][0]['end'] + SLACK and label.startswith('minute'):
+        failures.append(f'return {len(returns)}: what was missed never landed, so the run proves nothing')
 
 numbers = ', '.join(f'{k} {round(v, 1)}' for k, v in worst.items())
 print(f'ios-sim-proof: replies {label}: {len(samples)} looks, {len(returns)} returns; worst: {numbers}')
