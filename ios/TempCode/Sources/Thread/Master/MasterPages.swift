@@ -167,9 +167,12 @@ private struct RunPlanList: View {
     let client: EnvironmentClient
     let masterId: String
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let pages = client.pages(of: masterId)
+        // At an accessibility text size a round's count stands under its name, which then has the whole line.
+        let large = typeSize.isAccessibilitySize
         let hosts = app.registry.ordered.map { ($0.environment.id, $0.environment.name) }
         let batch = BatchRows.read(client, app.registry, masterId: masterId, hostNames: Dictionary(hosts, uniquingKeysWith: { first, _ in first }))
         let view = RunPlanPage.view(pages.plan, masterHost: client.environment.id, markOf: RunPlanPage.marks(batch.placed))
@@ -180,6 +183,15 @@ private struct RunPlanList: View {
                     .tcPageRow()
                 ForEach(view.sections) { section in
                     Section {
+                        if large, let aside = section.aside {
+                            Text(aside)
+                                .textStep(.stamp)
+                                .monospacedDigit()
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, Layout.textEdge)
+                                .padding(.bottom, Layout.rowVertical)
+                                .tcPageRow()
+                        }
                         if let note = section.note {
                             Text(note)
                                 .textStep(.meta)
@@ -194,7 +206,7 @@ private struct RunPlanList: View {
                         }
                     } header: {
                         SectionHeader(section.title ?? (section.phase == .now ? "Now" : StatusWord.done)) {
-                            if let aside = section.aside {
+                            if !large, let aside = section.aside {
                                 Text(aside).textStep(.stamp).monospacedDigit().lineLimit(1)
                             }
                         }

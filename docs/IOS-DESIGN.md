@@ -2928,7 +2928,9 @@ host that has not yet said its platform is of no known kind.
   where he left it, and each is read only: he steers the plan by telling
   its master, and asks the sister at the desktop. *The plan's page* says
   how much is done, the plan's note, then the rounds: what runs with "3 of
-  8 done", what comes next with when it starts, what is done. A thread
+  8 done", what comes next with when it starts, what is done. At an
+  accessibility text size that count stands under the round's name, and
+  a heading's words wrap. A thread
   that began says the board's own state (`RunPlanPage.marks`, off the same
   rows, `BatchRows`) and opens, on whichever computer it runs; one still
   to start says what it waits for ("Waiting, after Sync log"). No model
