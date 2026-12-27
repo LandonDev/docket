@@ -1531,7 +1531,8 @@ private struct DockHost: View {
     let open: (ThreadScreenRoute) -> Void
 
     var body: some View {
-        let (session, dock) = hold.draws((client.session(sessionId), client.thread(sessionId)?.dock ?? DockState()), phase: ReturnPhase(scenePhase), hasRows: true)
+        let (session, dock) = hold.draws((client.session(sessionId), client.thread(sessionId)?.dock ?? DockState()), away: scenePhase == .background, hasRows: true)
+        let _ = gaveWay
         let work = client.serverWork(of: sessionId)
         VStack(spacing: 0) {
             // Each line over the one below: a dock ground starts with a fade above itself, which would lie on their words.
@@ -1545,10 +1546,12 @@ private struct DockHost: View {
             BottomDock(client: client, sessionId: sessionId, chrome: ComposerChrome(session, pausedBatch: session?.isMaster == true && session?.status == .paused ? client.pausedBatch(of: sessionId) : 0), dock: dock, focused: $focused, regularWidth: regularWidth, seed: seed)
                 .equatable()
         }
+        .givesWay(hold, phase: scenePhase) { gaveWay += 1 }
     }
 
     /// The dock stands still under iOS's picture of the app, as the rows over it do.
     @State private var hold = ReturnHold<(session: SessionMeta?, dock: DockState)>()
+    @State private var gaveWay = 0
     @Environment(\.scenePhase) private var scenePhase
 }
 

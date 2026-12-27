@@ -605,35 +605,40 @@ import TempCodeContract
 }
 
 @Suite struct ReturnHoldTests {
-    @Test func `the rows stand as iOS photographed them until the app is active, then land in one step`() {
+    @Test func `the rows stand as iOS photographed them until its picture is gone, then land in one step`() {
         let hold = ReturnHold<Int>()
-        #expect(hold.draws(1, phase: .active, hasRows: true) == 1)
-        #expect(hold.draws(2, phase: .inactive, hasRows: true) == 2, "leaving, or Control Center over the app: no picture yet")
-        #expect(hold.draws(3, phase: .background, hasRows: true) == 3)
-        #expect(hold.draws(4, phase: .background, hasRows: true) == 3)
-        #expect(hold.draws(5, phase: .inactive, hasRows: true) == 3, "on the way back the picture lies over the rows")
+        #expect(hold.draws(1, away: false, hasRows: true) == 1)
+        #expect(hold.draws(2, away: true, hasRows: true) == 2)
+        #expect(hold.draws(3, away: true, hasRows: true) == 2)
+        #expect(hold.draws(4, away: false, hasRows: true) == 2, "back, active or not, with the picture still over the rows")
         #expect(hold.holding)
         #expect(hold.releases == 0)
-        #expect(hold.draws(6, phase: .active, hasRows: true) == 6)
-        #expect(hold.releases == 1, "what was missed lands like a page of rows")
-        #expect(hold.draws(7, phase: .active, hasRows: true) == 7)
-        #expect(hold.releases == 1)
-    }
-
-    @Test func `half way back for long, the rows go on`() {
-        let hold = ReturnHold<Int>()
-        _ = hold.draws(1, phase: .background, hasRows: true)
-        #expect(hold.draws(2, phase: .inactive, hasRows: true) == 1)
         hold.giveWay()
-        #expect(hold.draws(3, phase: .inactive, hasRows: true) == 3)
+        #expect(hold.draws(5, away: false, hasRows: true) == 5)
+        #expect(hold.releases == 1, "what was missed lands like a page of rows")
+        hold.giveWay()
         #expect(hold.releases == 1)
     }
 
     @Test func `a thread that opened with the app away has nothing to stand still for`() {
         let hold = ReturnHold<Int>()
-        #expect(hold.draws(1, phase: .background, hasRows: false) == 1)
-        #expect(hold.draws(2, phase: .background, hasRows: false) == 2)
+        #expect(hold.draws(1, away: true, hasRows: false) == 1)
+        #expect(hold.draws(2, away: true, hasRows: false) == 2)
         #expect(!hold.holding)
+    }
+
+    /// Frames from `start`, `gap` apart: how long after the first the picture counts as gone.
+    private func gone(gap: Double) -> Double {
+        var clock = PictureClock()
+        var now = 100.0
+        while !clock.frame(at: now) { now += gap }
+        return now - 100
+    }
+
+    @Test func `the picture is gone half a second after the first frame, later on a phone that draws slowly`() {
+        #expect(abs(gone(gap: 1.0 / 60) - 0.5) < 0.02)
+        #expect(abs(gone(gap: 0.2) - 2) < 0.21, "ten slow frames")
+        #expect(gone(gap: 1) <= 3, "never held past the limit")
     }
 }
 

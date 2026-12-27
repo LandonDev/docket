@@ -13,8 +13,8 @@ glass (phase active or inactive):
   - a row at rest has nothing left that its cell must cut away (`cut`: the old options of an answered card, the table of a
     group that folded while the app was away) but a line's words on their way out. A group folding on screen is cut by
     its shrinking cell: that is the glide;
-  - no row moves while iOS's picture of the app still lies over it (`under`): from the last look in the background until
-    the app is active the rows stand where they were photographed, or the old ones show through the new;
+  - no row moves while iOS's picture of the app still lies over it (`under`): the rows stand where they were photographed
+    for `FADE` after the first look of a return, active or not, or the old ones show through the new;
   - the rows run down the screen in the list's order;
   - no reply stands twice in one turn;
   - a reader at the bottom (`bottom`) is there after a return and stays: more than a line of the largest text (70 pt)
@@ -28,6 +28,7 @@ import sys
 
 SLACK = 1.0  # points: half-pixel rounding on both sides
 LINE = 72.0  # points: a line of the largest text
+FADE = 350  # ms: iOS's picture fades for 240 to 330 ms from the app's first frame, by the films
 LEAVING = 24.0  # points: the words of a line that has changed, fading out
 
 path, label, place = sys.argv[1:4]
@@ -111,7 +112,7 @@ for at in range(1, len(samples)):
         returns.append((before, after))
         under = 0.0
         for s in after:
-            if s['phase'] != 'inactive':
+            if s['t'] - after[0]['t'] > FADE:
                 break
             under = max(under, moved_under(samples[at - 1], s))
         worst['under'] = max(worst['under'], under)

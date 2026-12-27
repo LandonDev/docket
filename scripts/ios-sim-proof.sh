@@ -2749,7 +2749,7 @@ replies_run() {
   done
   sleep 2
   replies_shot "$name-end"
-  if [ -n "$film" ]; then kill -INT "$film" 2>/dev/null; wait "$film" 2>/dev/null || true; fi
+  if [ -n "$film" ]; then kill -INT "$film" 2>/dev/null || echo "ios-sim-proof: replies $name: the film had ended by itself" >&2; wait "$film" 2>/dev/null || true; fi
   cp "$docs/drawn-rows.json" "$OUT/replies/$name.json" 2>/dev/null || echo '[]' > "$OUT/replies/$name.json"
   python3 "$here/lib/drawn_rows_check.py" "$OUT/replies/$name.json" "$name" "$place" || REPLIES_FAILED=1
 }

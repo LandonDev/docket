@@ -57,7 +57,7 @@ struct TranscriptView: View {
     @State private var bornRows = BornRows()
     /// The rows stand still from the app's leaving until iOS's picture of it is gone.
     @State private var returnHold = ReturnHold<Marks>()
-    /// Bumped when the hold gives way with the app still half way back.
+    /// Bumped when the hold gives way, so the rows are drawn again.
     @State private var gaveWay = 0
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -76,8 +76,7 @@ struct TranscriptView: View {
         let _ = PerfCounters.bump(.transcriptBody)
         let _ = gaveWay
         let marks = returnHold.draws(Marks(content: thread.content, flags: thread.flags, pages: thread.value.pages),
-                                     phase: ReturnPhase(scenePhase),
-                                     hasRows: !model.rows.isEmpty)
+                                     away: scenePhase == .background, hasRows: !model.rows.isEmpty)
         let content = marks.content
         let flags = marks.flags
         let held = returnHold.holding
@@ -276,14 +275,7 @@ struct TranscriptView: View {
                 if phase == .active { TestHooks.recordTranscript(sessionId: sessionId, state: scrollState) }
                 #endif
             }
-            // Half way back for longer than the picture's fade (a system question over the app): the rows go on.
-            .task(id: scenePhase) {
-                guard scenePhase == .inactive, returnHold.holding else { return }
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled else { return }
-                returnHold.giveWay()
-                gaveWay += 1
-            }
+            .givesWay(returnHold, phase: scenePhase) { gaveWay += 1 }
             .onChange(of: count, initial: true) {
                 if !empty, !initializedScroll, FollowRule.write(for: .opened, atBottom: true, landing: targetSeq != nil) == .snap {
                     initializedScroll = true
@@ -1392,14 +1384,46 @@ final class PrefetchBox {
     var ledger = PrefetchLedger()
 }
 
-extension ReturnPhase {
-    init(_ scene: ScenePhase) {
-        switch scene {
-        case .active: self = .active
-        case .background: self = .background
-        default: self = .inactive
+extension View {
+    /// Lets `hold` go once iOS's picture of the app is gone (`PictureClock`), and runs `then` to draw again. Covered and
+    /// uncovered again meanwhile, the count goes on: only leaving the screen starts it anew.
+    func givesWay<Marks>(_ hold: ReturnHold<Marks>, phase: ScenePhase, then: @escaping () -> Void) -> some View {
+        task(id: phase == .background) {
+            guard phase != .background, hold.holding else { return }
+            let frames = ScreenFrames()
+            defer { frames.stop() }
+            var clock = PictureClock()
+            for await now in frames.times {
+                if clock.frame(at: now) { break }
+            }
+            guard !Task.isCancelled else { return }
+            hold.giveWay()
+            then()
         }
     }
+}
+
+/// The app's frames as they are drawn: none come while it is off the screen.
+@MainActor
+private final class ScreenFrames: NSObject {
+    let times: AsyncStream<Double>
+    private let drawn: AsyncStream<Double>.Continuation
+    private var link: CADisplayLink?
+
+    override init() {
+        (times, drawn) = AsyncStream.makeStream(of: Double.self)
+        super.init()
+        link = CADisplayLink(target: self, selector: #selector(frame))
+        link?.add(to: .main, forMode: .common)
+    }
+
+    /// The link holds its target: whoever starts the frames ends them.
+    func stop() {
+        link?.invalidate()
+        drawn.finish()
+    }
+
+    @objc private func frame() { drawn.yield(CACurrentMediaTime()) }
 }
 
 /// What a pass reads of the thread: held together while the app is away (`ReturnHold`).
