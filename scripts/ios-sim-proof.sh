@@ -2159,7 +2159,7 @@ ui_tests() {
   local -a what=(test -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -derivedDataPath "$DERIVED")
   [ -n "${TC_PROOF_APP:-}" ] && what=(test-without-building -xctestrun "$(ls -t "$DERIVED"/Build/Products/*.xctestrun | head -1)")
   xcodebuild "${what[@]}" -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
-    -only-testing:"TempCodeUITests/$suite" -resultBundlePath "$dir/result.xcresult" \
+    -only-testing:"TempCodeUITests/$suite" -resultBundlePath "$dir/result.xcresult" -collect-test-diagnostics never \
     > "$dir/xcodebuild.log" 2>&1 &
   xb=$!
   while kill -0 "$xb" 2>/dev/null; do
@@ -2248,6 +2248,7 @@ nav_set() {
     done
     return $failed
   fi
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
   TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
   TEST_RUNNER_TC_NAV_OUT="$dir" ui_tests "$dir" NavigationTests
   for mode in light dark a11y; do
