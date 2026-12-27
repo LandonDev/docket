@@ -2683,8 +2683,8 @@ class SessionStore {
         : Promise.all([
             // The rows paint as they land: the queue's answer never holds them back.
             this.resumeThrough(entry, subs, tailFirst, firstLoad).then(() => this.bump()),
-            // The queue lives in server memory: a restart empties it, so the
-            // strip refills from the list rather than keeping stale rows.
+            // The queue is the host's: the strip refills from its list
+            // rather than keeping stale rows.
             askQueue(),
           ]);
     // Another host's transcripts take turns, the shown one first: a reconnect

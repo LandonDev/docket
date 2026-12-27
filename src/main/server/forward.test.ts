@@ -516,7 +516,7 @@ describe('deliverOnRecord: a message on the record or not sent at all', () => {
   it.each(['running', 'starting', 'waiting'] as const)('a busy thread (%s) is steered', async (status) => {
     const { registry, raw, queue } = fake('delivered')
     expect(await deliverOnRecord(registry, { id: 't', status }, 'notes', by)).toBe('steered')
-    expect(raw.queueAdd).toHaveBeenCalledWith('t', 'notes', { steer: true, by })
+    expect(raw.queueAdd).toHaveBeenCalledWith('t', 'notes', { steer: true, by, passing: true })
     expect(raw.queueSteer).toHaveBeenCalledWith('t', 'q1')
     expect(raw.queueRemove).not.toHaveBeenCalled()
     expect(queue.map((m) => m.id)).toEqual(['other'])

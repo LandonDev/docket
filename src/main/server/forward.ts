@@ -147,7 +147,7 @@ function forwardOf(deps: ForwardDeps, target: SessionMeta, args: ForwardArgs): {
 
 /**
  * `deliverAsPerson` for a message that is on the thread's record or not sent at all (his notes on the looks, which
- * the answer stamps as sent): the host's queue lives in memory alone, so nothing is left in it. A paused thread
+ * the answer stamps as sent): the queue is no record of his notes, so nothing is left in it. A paused thread
  * takes none; a steer the host could only queue (a compaction ahead of it, a Stop awaiting its receipt) is taken
  * back out. Null says nothing was sent and nothing waits.
  */
@@ -164,7 +164,7 @@ export async function deliverOnRecord(
   }
   // What he had queued himself stays his, the same words included.
   const before = new Set(registry.queueList(target.id).map((m) => m.id))
-  const added = registry.queueAdd(target.id, text, { steer: true, by })
+  const added = registry.queueAdd(target.id, text, { steer: true, by, passing: true })
   // Its own outcome first: a send that went nowhere (stopped while its harness booted) or an item no longer here is no send.
   const outcome = added.kind === 'queued' ? await registry.queueSteer(target.id, added.item.id) : 'sent'
   if (outcome === 'failed' || outcome === null) return null

@@ -47,6 +47,6 @@ export async function deliverAsPerson(
 }
 
 
-/** What send_to_agent says of a message the thread's host kept in its queue: why it waits. */
+/** What send_to_agent says of a message the thread's host kept in its queue, which is on disk: why it waits. */
 export const queuedNote = (paused: boolean): string =>
   paused ? 'queued: the thread is paused; it goes when the person continues it' : 'queued: it goes when the turn it waits behind ends'

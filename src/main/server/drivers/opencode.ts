@@ -1,5 +1,5 @@
 import type { AgentEvent, Attachment } from '@shared/events'
-import type { DriverCtx, DriverHandle, HarnessDriver } from './types'
+import { SendStoodDown, type DriverCtx, type DriverHandle, type HarnessDriver, type SendOpts } from './types'
 import { modelVariants, probeCatalog } from './harness/opencodeCatalog'
 import { createOpenCodeEngine } from './harness/opencodeEngine'
 import { createTranslator } from './harness/toAgentEvent'
@@ -67,7 +67,7 @@ export const opencodeDriver: HarnessDriver = {
     await Promise.all([engine.start(), ensureProbed()])
 
     return {
-      async send(text: string, attachments: Attachment[] = []): Promise<void> {
+      async send(text: string, attachments: Attachment[] = [], opts?: SendOpts): Promise<void> {
         if (disposed) throw new Error('opencode session is disposed')
         // Images ride as opencode file parts; other attachments as path references.
         const refs = attachments.filter((a) => a.kind !== 'image').map((a) => a.path)
@@ -78,6 +78,8 @@ export const opencodeDriver: HarnessDriver = {
           text: body,
           attachments
         }
+        // The host's last check before the text goes in (SendOpts.still).
+        if (opts?.still && !opts.still()) throw new SendStoodDown()
         if (running) {
           // opencode takes a prompt mid-turn as a steer.
           await engine.sendTurn(turn)

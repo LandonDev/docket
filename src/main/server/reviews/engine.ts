@@ -590,7 +590,7 @@ export class Reviews {
       if (!nudged && meta && meta.status !== 'error') {
         nudged = true
         try {
-          await this.deps.registry.send(reviewerId, NUDGE)
+          await this.deps.registry.send(reviewerId, NUDGE, { passing: true })
           continue
         } catch {
           /* falls to no-report */

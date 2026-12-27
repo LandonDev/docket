@@ -479,6 +479,149 @@ describe('changes after the first sync', () => {
   })
 })
 
+/** An edit that loses, or one made while a round is under way: on both computers in the end, once, whatever cuts the round. */
+describe('no edit is written over without a copy', () => {
+  type Pair = ReturnType<typeof pair>
+  /** Every version of the note on a computer: its file, and its copies by the computer they name. */
+  const versions = (home: string): Record<string, string> =>
+    Object.fromEntries(
+      walk(home)
+        .filter((r) => /fact[^/]*\.md$/.test(r))
+        .map((r) => [r.split('/').at(-1)!.replace(/-\d{8}T\d{6}/, ''), read(home, r)])
+    )
+  const copies = (home: string): string[] => walk(home).filter((r) => r.includes('.conflict-')).map((r) => r.split('/').at(-1)!).sort()
+  const agreed = async (now: { t: number }): Promise<Pair> => {
+    const p = pair({ now: () => now.t })
+    put(mac, macMem('fact.md'), 'agreed', T0)
+    await p.sender.syncWith('env_box')
+    expect(versions(box)).toEqual({ 'fact.md': 'agreed' })
+    return p
+  }
+  /** What stands between the two, in `method`'s place. */
+  const during = (p: Pair, method: string, run: (go: () => Promise<unknown>) => Promise<unknown>): (() => void) => {
+    const request = p.link.request
+    p.link.request = ((m: string, params: unknown) => (m === method ? run(() => request(m, params)) : request(m, params))) as never
+    return () => void (p.link.request = request)
+  }
+  const drops = async (): Promise<never> => {
+    throw new Error('the link dropped')
+  }
+  /** Rounds until both have `want`, then two more that change nothing on either. */
+  const settlesOn = async (p: Pair, now: { t: number }, want: Record<string, string>): Promise<void> => {
+    const round = async (): Promise<void> => {
+      now.t += 60_000
+      await p.sender.syncWith('env_box')
+    }
+    await round()
+    const state = (): unknown => [mac, box].map((home) => walk(home).map((r) => [r, mtimeOf(home, r), read(home, r)]))
+    const settled = state()
+    expect([versions(mac), versions(box)]).toEqual([want, want])
+    expect(copies(mac)).toEqual(copies(box))
+    expect(copies(mac).length).toBe(Object.keys(want).filter((name) => name.includes('.conflict-')).length)
+    await round()
+    await round()
+    expect(state()).toEqual(settled)
+  }
+  /** A process that dies as it puts `note` in place on `home`: the rename never comes back. */
+  const diesLanding = (home: string, note: string): (() => void) => {
+    const actual = vi.mocked(rename).getMockImplementation()!
+    vi.mocked(rename).mockImplementation((from, to) => (String(to) === join(home, note) ? new Promise(() => {}) : actual(from, to)))
+    return () => void vi.mocked(rename).mockImplementation(actual)
+  }
+
+  it('the link drops once the other computer\'s newer edit has landed: the older one is kept here and crosses later', async () => {
+    const now = { t: T0 + 600_000 }
+    const p = await agreed(now)
+    put(mac, macMem('fact.md'), 'the mac edit', T0 + 60_000)
+    put(box, boxMem('fact.md'), 'the box edit', T0 + 120_000)
+    const back = during(p, 'memory.files', drops)
+    await p.sender.syncWith('env_box')
+    back()
+    expect(versions(mac)).toEqual({ 'fact.md': 'the box edit', 'fact.conflict-mac_mac.md': 'the mac edit' })
+    await settlesOn(p, now, { 'fact.md': 'the box edit', 'fact.conflict-mac_mac.md': 'the mac edit' })
+  })
+
+  it('a deletion beats an edit and the link drops: the edit is kept before the file goes', async () => {
+    const now = { t: T0 + 600_000 }
+    const p = await agreed(now)
+    put(mac, macMem('fact.md'), 'the mac edit', T0 + 60_000)
+    rmSync(join(box, boxMem('fact.md')))
+    utimesSync(dirname(join(box, boxMem('fact.md'))), new Date(T0 + 120_000), new Date(T0 + 120_000))
+    const back = during(p, 'memory.files', drops)
+    await p.sender.syncWith('env_box')
+    back()
+    expect(versions(mac)).toEqual({ 'fact.conflict-mac_mac.md': 'the mac edit' })
+    await settlesOn(p, now, { 'fact.conflict-mac_mac.md': 'the mac edit' })
+  })
+
+  it('written on the computer that runs the round, after its walk: neither landed over nor deleted', async () => {
+    const now = { t: Date.now() }
+    const p = await agreed(now)
+    put(box, boxMem('fact.md'), 'the box edit', T0 + 120_000)
+    const writes = async (go: () => Promise<unknown>): Promise<unknown> => {
+      const answer = await go()
+      put(mac, macMem('fact.md'), 'written just now')
+      return answer
+    }
+    let back = during(p, 'memory.exchange', writes)
+    await p.sender.syncWith('env_box')
+    back()
+    expect(versions(mac)).toEqual({ 'fact.md': 'written just now' })
+    const want = { 'fact.md': 'written just now', 'fact.conflict-box_box.md': 'the box edit' }
+    await settlesOn(p, now, want)
+    put(mac, macMem('fact.md'), 'agreed', T0)
+    await p.sender.syncWith('env_box')
+    rmSync(join(box, boxMem('fact.md')))
+    back = during(p, 'memory.exchange', writes)
+    await p.sender.syncWith('env_box')
+    back()
+    await settlesOn(p, now, want)
+  })
+
+  it('written on the other computer, after its walk: not landed over', async () => {
+    const now = { t: Date.now() }
+    const p = await agreed(now)
+    put(mac, macMem('fact.md'), 'the mac edit', T0 + 120_000)
+    const back = during(p, 'memory.files', (go) => {
+      put(box, boxMem('fact.md'), 'written just now')
+      return go()
+    })
+    await p.sender.syncWith('env_box')
+    back()
+    expect(versions(box)['fact.md']).toBe('written just now')
+    await settlesOn(p, now, { 'fact.md': 'written just now', 'fact.conflict-mac_mac.md': 'the mac edit' })
+  })
+
+  it.each([
+    ['that runs the round', () => mac, () => macMem('fact.md'), T0 + 60_000, T0 + 120_000, { 'fact.md': 'the box edit', 'fact.conflict-mac_mac.md': 'the mac edit' }],
+    ['that answers it', () => box, () => boxMem('fact.md'), T0 + 120_000, T0 + 60_000, { 'fact.md': 'the mac edit', 'fact.conflict-box_box.md': 'the box edit' }]
+  ])('the computer %s dies between the copy and the landing: the next start makes no second copy', async (_name, home, note, macAt, boxAt, want) => {
+    const now = { t: T0 + 600_000 }
+    const p = await agreed(now)
+    put(mac, macMem('fact.md'), 'the mac edit', macAt)
+    put(box, boxMem('fact.md'), 'the box edit', boxAt)
+    const back = diesLanding(home(), note())
+    void p.sender.syncWith('env_box')
+    await vi.waitFor(() => expect(walk(home()).some((r) => r.includes('.fact.md.tc-sync-'))).toBe(true))
+    expect(copies(home())).toHaveLength(1)
+    back()
+    for (const h of [mac, box]) for (const r of walk(h)) if (r.includes('.tc-sync-')) rmSync(join(h, r))
+    await settlesOn(pair({ now: () => now.t }), now, want)
+  })
+
+  it('a computer on an older version, which sends the file it landed over: one copy, as before', async () => {
+    const now = { t: T0 + 600_000 }
+    const { receiver } = await agreed(now)
+    put(box, boxMem('fact.md'), 'the box edit', T0 + 120_000)
+    const file = { relPath: macMem('fact.md'), mtime: T0 + 60_000, sha256: createHash('sha256').update('the mac edit').digest('hex'), mode: 0o644 }
+    const answer = await receiver.handleExchange({ from: 'env_mac', name: 'mac', home: mac, workRoot: join(mac, 'IdeaProjects'), generation: 'g', entries: [{ ...file, size: 12 }], tombstones: [] })
+    expect([answer.pull, answer.push.map((f) => f.relPath)]).toEqual([[macMem('fact.md')], [boxMem('fact.md')]])
+    const done = await receiver.handleFiles({ generation: 'g', files: [{ ...file, dataBase64: Buffer.from('the mac edit').toString('base64') }], done: true, landed: {} })
+    expect([done.conflicts, done.again]).toEqual([1, true])
+    expect(versions(box)).toEqual({ 'fact.md': 'the box edit', 'fact.conflict-mac_mac.md': 'the mac edit' })
+  })
+})
+
 describe('deletions', () => {
   it('a deletion on the Mac reaches the box, and one on the box reaches the Mac; the index drops the line of a memory gone from both', async () => {
     seedBoth()

@@ -1642,7 +1642,12 @@ Macs; nothing removes them.
   `<name>.conflict-<host>-<yyyymmddThhmmss><ext>` (the host whose copy
   lost, by its one name and short id, `copyHost`: `MacBook_Pro_1gPMhk`, so
   two Macs of one name keep two copies), on both hosts; never silently
-  dropped
+  dropped. The host whose copy lost keeps it, before it lands the newer one
+  or deletes (`keepBeside`; no copy kept, no landing), and the copy crosses
+  as a file of its own in the round after, so a link that drops or a kill in
+  between loses nothing. A copy with the same bytes that a cut round left is
+  not made twice. (A Mac on an older version lands first and sends its copy
+  for the box to keep; the box still takes it.)
 - `MEMORY.md` under a project's `memory/` is unioned instead: one line per
   memory file, the newer file's order, the other's extra lines after the
   nearest shared line, deduped by file name; a line whose file is gone from
@@ -1650,6 +1655,10 @@ Macs; nothing removes them.
 - a deletion crosses as a tombstone (kept 30 days) unless the other side
   edited the file after it, in which case the edit wins and the file comes
   back; an edit the deletion beats is kept as a conflict copy
+- a file written after the walk a round was decided on is neither landed
+  over nor deleted, on either host: `land` and `unlink` look at it last
+  (`stillAs`: device, inode, size, mtime) and leave it to the next round.
+  What is left is the moment between that look and the rename
 
 When: on link-up, every 5 minutes, about three seconds after a thread
 settles idle on either host (memory is usually written at the end of a
