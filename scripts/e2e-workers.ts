@@ -22,7 +22,7 @@ import { bare, Rig, sleep, type Inst } from './lib/workerRig'
 
 const rig = new Rig('workers')
 const { check } = rig
-process.on('SIGINT', () => void rig.end())
+process.on('SIGINT', () => (check('the proof ran to its end', false, 'stopped by hand'), void rig.end()))
 const ACCOUNT = 'proof@example.test'
 type Hello = { environmentId: string; build?: { headless?: boolean; worker?: boolean } }
 

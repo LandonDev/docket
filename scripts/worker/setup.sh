@@ -43,7 +43,7 @@ if ((${#keys[@]})); then
   done
 fi
 if ((!DRY_RUN)); then
-  install -d -m 700 "$STATE" "$STATE/done"
+  install -d -m 755 "$STATE" "$STATE/done"
   exec 7>/run/lock/docket-worker-setup.lock
   flock -n 7 || die 'Another setup runs on this machine'
   if ((LONG_CHECK)); then touch "$STATE/long-check"; fi
