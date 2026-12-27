@@ -94,4 +94,6 @@ image, slices and users that its own setup script makes for one named machine. A
 ## Proofs
 
 - `bun scripts/e2e-workers.ts`: a home box, a Mac's stand-in and two workers from the built tree (scripts/lib/workerRig.ts).
+  `TC_OTHERS_APP=<a built checkout>` runs the box and the Mac's stand-in on that Docket: on 2026-12-27 workers on this
+  code passed every stage beside 1.0.574, so a worker joins before the box or the Mac is updated.
 - `scripts/worker/kit.test.ts`, `src/main/worker.test.ts`, `localCaller.test.ts`, `useLink.test.ts`, `linkDefaults.test.ts`.
