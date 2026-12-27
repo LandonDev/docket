@@ -485,6 +485,8 @@ fold() {
     # TC_PROOF_KEEP_SIM=1: a simulator other runs share is never shut down; the set goes on to its next pose.
     [ "${TC_PROOF_KEEP_SIM:-}" = 1 ] && { echo "ios-sim-proof: $POSE did not settle" >&2; return 1; }
     [ "${2:-}" = live ] && { echo "ios-sim-proof: $POSE did not settle with the app running" >&2; exit 1; }
+    # A simulator others use too (TC_SIM_SHARED=1) is never restarted from here.
+    [ "${TC_SIM_SHARED:-}" = 1 ] && { echo "ios-sim-proof: $POSE did not settle on a shared simulator" >&2; exit 1; }
     echo "ios-sim-proof: $POSE did not settle; rebooting the simulator once" >&2
     xcrun simctl shutdown "$TC_SIM_UDID" >/dev/null 2>&1 || true
     xcrun simctl boot "$TC_SIM_UDID" && xcrun simctl bootstatus "$TC_SIM_UDID" -b >/dev/null

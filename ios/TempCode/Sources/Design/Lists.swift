@@ -358,7 +358,8 @@ struct SectionHeader<Trailing: View>: View {
         HStack(alignment: .firstTextBaseline, spacing: ButtonMetrics.glyphGap) {
             Text(title)
                 .textStep(.heading)
-                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                // A name longer than the line wraps at an accessibility text size, where a cut leaves a word of it.
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             if worktree {
                 MetaGlyph(.arrowTrianglePull, weight: .medium, label: "Worktree")
             }

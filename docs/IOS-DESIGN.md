@@ -591,7 +591,8 @@ computer, jobs and repos alike, newest first, the desktop's rule
 (docs/agents/one-docket.md "Needs you") in the client package's `NeedsList`.
 It holds approvals and questions, failed and stopped threads, a master's
 items and failed steps, acts held for his Send, requests in the Outbox, and
-the usage limits that stopped threads. A question a thread passed up to its
+the usage limits that stopped threads while one has something to press (one
+that only waits is Usage's to say). A question a thread passed up to its
 master shows as the master's alone. A row: its mark (`StatusDot`, or the held
 act's glyph), the thread's name with `AgoText`, what it needs in the meta
 step (a failure in `Tint.destructiveText`), a command in mono when the words
@@ -2935,7 +2936,9 @@ host that has not yet said its platform is of no known kind.
   where he left it, and each is read only: he steers the plan by telling
   its master, and asks the sister at the desktop. *The plan's page* says
   how much is done, the plan's note, then the rounds: what runs with "3 of
-  8 done", what comes next with when it starts, what is done. A thread
+  8 done", what comes next with when it starts, what is done. At an
+  accessibility text size that count stands under the round's name, and
+  a heading's words wrap. A thread
   that began says the board's own state (`RunPlanPage.marks`, off the same
   rows, `BatchRows`) and opens, on whichever computer it runs; one still
   to start says what it waits for ("Waiting, after Sync log"). No model
