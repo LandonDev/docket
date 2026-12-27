@@ -45,11 +45,12 @@ export type Decision =
   | { kind: 'nothing' }
   /** Take the driver's copy. `keep` 'conflict': this host's copy is kept beside it first. */
   | { kind: 'pull'; keep?: 'conflict' }
-  /** Send this host's copy. `keep` 'conflict': the driver's copy is pulled first and kept beside as a conflict copy. */
+  /** Send this host's copy. `keep` 'conflict': the driver's copy is kept beside as a conflict copy (by the driver, before
+   *  it lands this one; one on an older version sends it here to be kept). */
   | { kind: 'push'; keep?: 'conflict' }
   /** Delete here (the driver's tombstone wins). `keep` 'conflict': this host's edit is kept beside first. */
   | { kind: 'delete-local'; keep?: 'conflict' }
-  /** The driver deletes (this host's tombstone wins). `keep` 'conflict': the driver's edit is pulled as a conflict copy first. */
+  /** The driver deletes (this host's tombstone wins). `keep` 'conflict': the driver's edit is kept beside, as for a push. */
   | { kind: 'delete-remote'; keep?: 'conflict' }
   /** MEMORY.md changed on both sides: pull the driver's, union with this host's, send the result back. */
   | { kind: 'union' }

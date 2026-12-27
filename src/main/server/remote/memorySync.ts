@@ -66,9 +66,13 @@ import { JournalSync, type JournalPlace } from './journalSync'
  *    no-op never writes; when both sides changed since the last sync the
  *    newer wins and the other is kept beside it as `<name>.conflict-<host>-
  *    <time><ext>`, `<host>` the computer's one name and its short id
- *    (`copyHost`), and the status says so. MEMORY.md (Claude Code's index)
- *    is unioned instead. A deletion crosses as a tombstone (kept 30 days)
- *    unless the other side edited after it.
+ *    (`copyHost`), and the status says so. The side that has the older one
+ *    keeps the copy, before it lands the newer one or deletes (`keepBeside`),
+ *    and the copy crosses as a file of its own in the round after. MEMORY.md
+ *    (Claude Code's index) is unioned instead. A deletion crosses as a
+ *    tombstone (kept 30 days) unless the other side edited after it.
+ *  - a file written since the walk the round was decided on is neither
+ *    landed over nor deleted (`stillAs`): the next round decides again.
  *  - state: `<userData>/memory-sync/state.json`: per peer, the hashes both
  *    sides agreed on last time (the ledger); and this host's tombstones.
  *  - the journals of linked projects cross in the same exchange (journalSync.ts).
@@ -133,6 +137,8 @@ interface Landing {
   as: 'file' | 'conflict' | 'union'
   /** 'file': this host's copy is kept beside first. */
   keepMine?: boolean
+  /** This host's file as the exchange's walk saw it, null when it had none. */
+  seen: Walked | null
 }
 
 interface Generation {
@@ -145,7 +151,7 @@ interface Generation {
   pushed: Map<string, string>
   staged: Map<string, { file: MemoryFile; data: Buffer }>
   /** The files here when the exchange walked: the round's count when it lands nothing here. */
-  files: number
+  mine: ReadonlyMap<string, MemoryEntry>
   deleted: number
   conflicts: number
   again: boolean
@@ -731,8 +737,9 @@ export class MemorySync {
   }
 
   /** Write bytes into place with the sender's mtime; false when the path is in the way. */
-  /** `own` learns what was written, for a round that sends it back (a conflict copy). */
-  private async land(dest: string, data: Buffer, mode: number, mtime: number, own?: Map<string, Walked>): Promise<boolean> {
+  /** `own` learns what was written, for a round that sends it back (a conflict copy). `seen`: what may be replaced
+   *  (`stillAs`), looked at last. */
+  private async land(dest: string, data: Buffer, mode: number, mtime: number, own?: Map<string, Walked>, seen?: Walked | null): Promise<boolean> {
     const tmp = join(dirname(dest), `.${basename(dest)}.tc-sync-${randomBytes(4).toString('hex')}`)
     try {
       await mkdir(dirname(dest), { recursive: true, mode: 0o755 })
@@ -742,6 +749,7 @@ export class MemorySync {
       await utimes(tmp, t, t)
       // A conflict copy this round writes and sends counts as walked, for this round alone.
       const { dev, ino, size, mtimeMs } = await stat(tmp)
+      if (seen !== undefined && !(await this.stillAs(dest, seen))) throw new Error('written since the walk; the next round decides again')
       await rename(tmp, dest)
       await this.dropHash(dest)
       const rel = relative(this.home(), dest).split(sep).join('/')
@@ -754,13 +762,38 @@ export class MemorySync {
     }
   }
 
-  private async unlink(dest: { path: string; root: string }): Promise<boolean> {
+  /** Whether `path` is still the file the walk saw (`seen`; null: no file): asked just before it is replaced or removed. */
+  private async stillAs(path: string, seen: Walked | null): Promise<boolean> {
+    const st = await stat(path).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT') return null
+      throw err
+    })
+    if (!st || !seen) return st === seen
+    return st.dev === seen.dev && st.ino === seen.ino && st.size === seen.size && st.mtimeMs === seen.mtimeMs
+  }
+
+  /**
+   * This host's edit that lost, kept beside its file before anything replaces or deletes it. A copy with the same
+   * bytes that is there already (`files`, the walk) is that copy: a round cut between the copy and the landing makes no
+   * second one. Null when it could not be kept: the file then stays as it is.
+   */
+  private async keepBeside(entry: MemoryEntry, data: Buffer, files: ReadonlyMap<string, MemoryEntry>, own?: Map<string, Walked>): Promise<{ copy: string; made: boolean } | null> {
+    for (const { relPath, sha256 } of files.values())
+      if (sha256 === entry.sha256 && relPath !== entry.relPath && dirname(relPath) === dirname(entry.relPath) && stripConflict(basename(relPath)) === basename(entry.relPath) && (await exists(join(this.home(), relPath))))
+        return { copy: relPath, made: false }
+    const copy = conflictName(entry.relPath, this.copyHost(), this.now())
+    return (await this.land(join(this.home(), copy), data, entry.mode & 0o777, entry.mtime, own, null)) ? { copy, made: true } : null
+  }
+
+  /** `seen`: the file as the walk saw it; one written since stays. */
+  private async unlink(dest: { path: string; root: string }, seen: Walked | null): Promise<boolean> {
     try {
       const st = await lstat(dest.path)
       if (!st.isFile() && !st.isSymbolicLink()) return false
       // Its real spelling while it is there, and the drop only once it is gone: a walk that starts before the file
       // goes may still list it, and must not count as a walk from after the change (`manifest`'s reuse).
       const real = await realSpellingOf(dest.path)
+      if (!(await this.stillAs(dest.path, seen))) return false
       await unlink(dest.path)
       this.dropReal(real)
       // The dirs it leaves empty go too, up to its root (harnessSet.ts `pruneEmptyDirs`, off the loop).
@@ -901,12 +934,29 @@ export class MemorySync {
       )
       await this.journals.settle(environmentId, journals, answer.journals)
       const ledger = this.ledgerOf(state, environmentId)
-      // What the receiver wants, read before its pushes land (a conflict pulls the copy its push replaces), in frames of at most 200 files or 2 MiB.
+      const mapping = await this.memoryMapFor(answer.home, answer.workRoot)
+      // Both changed and the receiver's side won: it asks for this host's file and sends its own (or the deletion). The
+      // file is kept beside here, before the landing, and crosses as a file of its own in the round after.
+      const wanted = new Set(answer.pull)
+      const lost = new Set([...answer.push.map((file) => mapping.path(file.relPath)), ...answer.remove].filter((relPath) => wanted.has(relPath)))
+      // A copy the receiver has us delete in this same round is no copy to lean on.
+      const beside = new Map(byPath)
+      for (const relPath of answer.remove) beside.delete(relPath)
+      let kept = 0
+      const keep = async (relPath: string): Promise<boolean> => {
+        const data = await readWalked(join(home, relPath), walked?.get(relPath))
+        const copy = data ? await this.keepBeside(byPath.get(relPath)!, data, beside) : null
+        if (copy?.made) kept++
+        else if (!copy) this.log(`left ${JSON.stringify(relPath)} as it is: its copy could not be kept, or it was written since the walk`)
+        return copy !== null
+      }
+      // What the receiver wants, in frames of at most 200 files or 2 MiB.
       const frames: MemoryFile[][] = [[]]
       let bytes = 0
       const slice = slicer()
       for (const relPath of answer.pull) {
         await slice()
+        if (lost.has(relPath)) continue
         const entry = byPath.get(relPath)
         if (!entry) throw new Error(`${link.env.name} asked for ${relPath}, which is not in the manifest`)
         const file = await this.fileOf(relPath, entry, walked)
@@ -922,7 +972,6 @@ export class MemorySync {
       const { landed, removed, written } = await this.serial(async () => {
         // Land and remove in order, without interleaving another incoming commit.
         if (answer.home.startsWith('/')) this.notePeerHome(environmentId, answer.home, answer.workRoot)
-        const mapping = await this.memoryMapFor(answer.home, answer.workRoot)
         const landed: Record<string, string> = {}
         let written = 0
         const slice = slicer()
@@ -944,7 +993,8 @@ export class MemorySync {
             ledger[localRel] = { remote: file.sha256, local: current.sha256 }
             continue
           }
-          if (!await this.land(dest.path, out, file.mode & 0o777, file.mtime)) continue
+          if (lost.has(localRel) && !(await keep(localRel))) continue
+          if (!await this.land(dest.path, out, file.mode & 0o777, file.mtime, undefined, walked?.get(localRel) ?? null)) continue
           landed[file.relPath] = sha
           ledger[localRel] = { remote: file.sha256, local: sha }
           delete state.tombstones[localRel]
@@ -955,7 +1005,9 @@ export class MemorySync {
         for (const relPath of answer.remove) {
           const dest = await this.destination(relPath)
           if ('refused' in dest) continue
-          await this.unlink(dest)
+          if (lost.has(relPath) && !(await keep(relPath))) continue
+          // One written since the walk stays, with no tombstone past the next walk: that round weighs it as new.
+          await this.unlink(dest, walked?.get(relPath) ?? null)
           removed.push(relPath)
           delete ledger[relPath]
           byPath.delete(relPath)
@@ -974,13 +1026,13 @@ export class MemorySync {
       for (const [relPath, entry] of byPath) ledger[relPath] = { remote: ledger[relPath]?.remote ?? '', local: entry.sha256 }
       await this.serial(() => this.saveState(state, environmentId))
       const result = done!
-      const conflicts = carried + result.conflicts
+      const conflicts = carried + result.conflicts + kept
       this.record(environmentId, { files: result.files, syncedAt: this.now(), error: null, conflicts })
-      if (written || removed.length || result.written || result.deleted || result.conflicts || result.merged || answer.refused)
+      if (written || removed.length || result.written || result.deleted || result.conflicts || kept || result.merged || answer.refused)
         this.log(
-          `${link.env.name}: ${result.files} files; here ${written} written, ${removed.length} deleted; there ${result.written} written, ${result.deleted} deleted${result.merged ? `, ${result.merged} merged` : ''}${result.conflicts ? `, ${result.conflicts} conflict copies` : ''}${answer.refused ? `, ${answer.refused} refused there` : ''} (${why})`
+          `${link.env.name}: ${result.files} files; here ${written} written, ${removed.length} deleted; there ${result.written} written, ${result.deleted} deleted${result.merged ? `, ${result.merged} merged` : ''}${result.conflicts + kept ? `, ${result.conflicts + kept} conflict copies` : ''}${answer.refused ? `, ${answer.refused} refused there` : ''} (${why})`
         )
-      return result.again ? { conflicts } : null
+      return result.again || kept ? { conflicts } : null
     } catch (err) {
       const message = (err as Error).message
       // A receiver that cannot take it now: the next round goes as usual, and nothing failed.
@@ -1081,7 +1133,7 @@ export class MemorySync {
     const paths = new Set<string>([...theirs.keys(), ...mine.keys(), ...Object.keys(ledger), ...theirTombs.keys(), ...Object.keys(state.tombstones)])
     await slice()
     const sorted = [...paths].sort()
-    const g: Generation = { id: params.generation, from: params.from, fromName, mapping, landings: new Map(), pushed: new Map(), staged: new Map(), files: myManifest.entries.length, deleted: 0, conflicts: 0, again: false, journal: 0 }
+    const g: Generation = { id: params.generation, from: params.from, fromName, mapping, landings: new Map(), pushed: new Map(), staged: new Map(), mine, deleted: 0, conflicts: 0, again: false, journal: 0 }
     const pull: string[] = []
     const push: MemoryFile[] = []
     const remove: string[] = []
@@ -1114,12 +1166,12 @@ export class MemorySync {
           break
         case 'pull':
           pull.push(remote!.relPath)
-          g.landings.set(remote!.relPath, { localRel, entry: remote!, as: 'file', keepMine: d.keep === 'conflict' })
+          g.landings.set(remote!.relPath, { localRel, entry: remote!, as: 'file', keepMine: d.keep === 'conflict', seen: walked.get(localRel) ?? null })
           delete state.tombstones[localRel]
           break
         case 'union':
           pull.push(remote!.relPath)
-          g.landings.set(remote!.relPath, { localRel, entry: remote!, as: 'union' })
+          g.landings.set(remote!.relPath, { localRel, entry: remote!, as: 'union', seen: walked.get(localRel) ?? null })
           break
         case 'push':
           // A file whose path does not come back from the driver as itself: sent, it would land there on the path
@@ -1132,16 +1184,16 @@ export class MemorySync {
             }
           }
           await sendMine(localRel, local!)
-          if (d.keep === 'conflict') {
+          // Not when this host's file was written since the walk and does not go: nothing is replaced there.
+          if (d.keep === 'conflict' && g.pushed.has(localRel)) {
             pull.push(remote!.relPath)
-            g.landings.set(remote!.relPath, { localRel, entry: remote!, as: 'conflict' })
+            g.landings.set(remote!.relPath, { localRel, entry: remote!, as: 'conflict', seen: null })
           }
           break
         case 'delete-local': {
           let dest = await this.destination(localRel)
           if ('refused' in dest) break
           if (d.keep === 'conflict') {
-            const copy = conflictName(localRel, this.copyHost(), now)
             let data: Buffer | null = null
             try {
               data = await this.readContent(dest.path, dest.root, timings)
@@ -1154,12 +1206,16 @@ export class MemorySync {
             }
             dest = await this.destination(localRel)
             if ('refused' in dest) break
-            if (data && await this.land(join(home, copy), data, local!.mode & 0o777, local!.mtime, own)) {
-              g.conflicts++
-              await sendMine(copy, { ...local!, relPath: copy })
+            if (data) {
+              const kept = await this.keepBeside(local!, data, mine, own)
+              if (!kept) break
+              if (kept.made) {
+                g.conflicts++
+                await sendMine(kept.copy, { ...local!, relPath: kept.copy })
+              }
             }
           }
-          if (await this.unlink(dest)) g.deleted++
+          if (await this.unlink(dest, walked.get(localRel) ?? null)) g.deleted++
           delete ledger[localRel]
           state.tombstones[localRel] = { at: theirTombs.get(localRel) ?? now }
           break
@@ -1169,7 +1225,7 @@ export class MemorySync {
           delete ledger[localRel]
           if (d.keep === 'conflict') {
             pull.push(remote!.relPath)
-            g.landings.set(remote!.relPath, { localRel, entry: remote!, as: 'conflict' })
+            g.landings.set(remote!.relPath, { localRel, entry: remote!, as: 'conflict', seen: null })
           }
           break
       }
@@ -1230,6 +1286,7 @@ export class MemorySync {
       const mode = staged.file.mode & 0o777
       const dest = await this.destination(landing.localRel)
       if ('refused' in dest) continue
+      const read = await stat(dest.path).catch(() => null)
       let current: Buffer | null = null
       try {
         current = await this.readContent(dest.path, dest.root, timings)
@@ -1275,7 +1332,7 @@ export class MemorySync {
           const unionSha = await this.hash(unionBuf, timings)
           if (unionSha !== currentSha) {
             if ('refused' in await this.destination(landing.localRel)) continue
-            if (!await this.land(dest.path, unionBuf, mode, Math.max(staged.file.mtime, myMtime, now))) continue
+            if (!await this.land(dest.path, unionBuf, mode, Math.max(staged.file.mtime, myMtime, now), undefined, read)) continue
             written++
           }
           // The ledger says the driver's copy landed: the union on disk differs, so the next round sends it back.
@@ -1285,15 +1342,15 @@ export class MemorySync {
           continue
         }
       }
-      if (landing.keepMine && current) {
-        const copy = join(home, conflictName(landing.localRel, this.copyHost(), now))
-        const st = await stat(dest.path)
-        if (await this.land(copy, current, st.mode & 0o777, Math.floor(st.mtimeMs))) {
+      if (landing.keepMine && current && read && currentSha && (await this.stillAs(dest.path, landing.seen))) {
+        const kept = await this.keepBeside({ relPath: landing.localRel, size: current.length, sha256: currentSha, mode: read.mode, mtime: Math.floor(read.mtimeMs) }, current, g.mine)
+        if (!kept) continue
+        if (kept.made) {
           g.conflicts++
           g.again = true
         }
       }
-      if (!await this.land(dest.path, out, mode, staged.file.mtime)) continue
+      if (!await this.land(dest.path, out, mode, staged.file.mtime, undefined, landing.seen)) continue
       ledger[landing.localRel] = { remote: staged.file.sha256, local: outSha }
       delete state.tombstones[landing.localRel]
       written++
@@ -1309,7 +1366,7 @@ export class MemorySync {
     if (written || g.deleted || g.conflicts || merged || g.journal) this.settleSoon(`${NUDGE_KEY}${g.from}`, () => this.deps.nudgePeers?.({ push: 'memory.nudge', from: this.deps.environmentId }, g.from))
     // A round that changed no file here has the count its exchange walked; any other walks again.
     const changed = written || g.deleted || g.conflicts || merged
-    const files = changed ? (await this.manifest(home, timings)).entries.length : g.files
+    const files = changed ? (await this.manifest(home, timings)).entries.length : g.mine.size
     if (!changed) timings.files += files
     if (written || g.deleted || g.conflicts || merged) this.log(`from ${g.fromName}: ${written} written, ${g.deleted} deleted${merged ? `, ${merged} merged` : ''}${g.conflicts ? `, ${g.conflicts} conflict copies` : ''}`)
     return { files, written, deleted: g.deleted, conflicts: g.conflicts, merged, again: g.again }
