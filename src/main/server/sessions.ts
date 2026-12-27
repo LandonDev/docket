@@ -6901,13 +6901,10 @@ export class SessionRegistry {
     const waiting = this.queues.get(sessionId)?.some(isQueuedCommand) ?? false
     // Words wait behind a compaction, admitted or waiting in the queue, from any door (his pane, another pane, the
     // phone, a forward, a master's message): the queue lets them go after it. Its own released items pass.
-    if (!command && !opts?.echoed && !opts?.released && (this.compactions.has(sessionId) || waiting)) {
-      const { onStored: _stored, owed: _owed, ...kept } = opts ?? {}
-      this.queueAdd(sessionId, text, kept)
-      return 'queued'
-    }
-    // Words that waited since before the boot go first (`sendKeptQueues`).
-    if (!command && !opts?.echoed && !opts?.released && this.keptWaits(sessionId)) {
+    // So do they behind words that waited since before the boot (`sendKeptQueues`). An archived thread is back before
+    // they join, as sendTurn brings it back: nothing lets go of a shelved thread's queue.
+    if (!command && !opts?.echoed && !opts?.released && (this.compactions.has(sessionId) || waiting || this.keptWaits(sessionId))) {
+      this.revive(sessionId)
       const { onStored: _stored, owed: _owed, ...kept } = opts ?? {}
       this.queueAdd(sessionId, text, kept)
       return 'queued'
@@ -13719,6 +13716,8 @@ export class SessionRegistry {
     // A board order starts a failed or stopped master too: his press is the message it waits for.
     const settled = status === 'idle' || status === 'watching' || (afterFailure && (command || this.compactionFailed.delete(sessionId) || !!rest.order))
     if (settled && !this.isTreePaused(sessionId) && !this.owesStart(sessionId)) {
+      // His own word added to an archived thread's queue brings the thread back, as one he sends does.
+      if (admission && opts?.by && writtenByOwner(opts.by)) this.revive(sessionId)
       this.drainQueue(sessionId)
     }
     return { kind: 'queued', item }

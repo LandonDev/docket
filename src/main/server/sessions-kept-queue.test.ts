@@ -346,6 +346,40 @@ describe('a queued message over a restart', () => {
     await vi.waitFor(() => expect([count(texts(), 'WORD paused'), count(texts(), `WORD ${archived}`)]).toEqual([1, 1]))
   })
 
+  it('an archived thread with kept words, brought back by his message, another thread\'s or his Send on a card: all go, once each and in order', async () => {
+    const other: UserTextBy = { kind: 'thread', sessionId: 'other' }
+    const report = { agentId: 'work', title: 'Work', status: 'notice', text: 'REPORT of the card' } as never
+    type Door = (r: SessionRegistry, id: string) => unknown
+    const send = (by: UserTextBy): Door => (r, id) => r.send(id, 'WORD later', { by })
+    const card: Door = (r, id) => (r.revive(id), r.deliverAgentReport(id, report))
+    const doors: Record<string, [Door, string[]]> = {
+      'his message': [send(HIM), ['WORD one', 'WORD two', 'WORD later']],
+      'his message, queued': [(r, id) => r.queueAdd(id, 'WORD later', { by: HIM }), ['WORD one', 'WORD two', 'WORD later']],
+      "another thread's": [send(other), ['WORD one', 'WORD two', 'WORD later']],
+      'his message behind a /compact': [send(HIM), ['/compact', 'WORD two', 'WORD later']],
+      "another thread's behind a /compact": [send(other), ['/compact', 'WORD two', 'WORD later']],
+      'a card': [card, ['REPORT', 'WORD one', 'WORD two']],
+      'a card, his message before the result': [(r, id) => (r.revive(id), send(HIM)(r, id), r.deliverAgentReport(id, report)), ['WORD one', 'REPORT', 'WORD two', 'WORD later']]
+    }
+    for (const [name, [door, expected]] of Object.entries(doors)) {
+      answers = false
+      const id = await working()
+      at.registry.queueAdd(id, name.includes('/compact') ? '/compact' : 'WORD one', { by: HIM })
+      at.registry.queueAdd(id, 'WORD two', { by: other })
+      at.db.exec(`UPDATE sessions SET status = 'idle', archived = 1 WHERE id = '${id}'; DELETE FROM resume_after_boot`)
+      sent = []
+      const next = await boot(copy(join(root, `kill-${id}.db`)))
+      expect([name, texts(), next.store.getSession(id)?.archived]).toEqual([name, [], true])
+      await door(next.registry, id)
+      await wait(150)
+      expect([name, texts().flatMap((t) => t.match(/WORD \w+|REPORT|^\/compact$/g) ?? [])]).toEqual([name, expected])
+      expect([name, queueOf(next.registry, id), next.store.getSession(id)?.archived ?? false]).toEqual([name, [], false])
+      for (const w of expected.filter((e) => e.startsWith('WORD'))) expect([name, w, rowsOf(next.store, id, w)]).toEqual([name, w, 1])
+      await at.registry.delete(id)
+      for (const s of shut.splice(1)) await s()
+    }
+  })
+
   it('a message true only at its moment is not kept; the words beside it are', async () => {
     const id = await working()
     at.registry.queueAdd(id, 'a nudge', { passing: true })
