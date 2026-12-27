@@ -429,6 +429,9 @@ listens on nothing.
   `addEnvironment` takes `sealed: true`). The settings row `devices.given` holds
   only what each letter changes: seq, lease, the given rows and their grants.
   A letter is opened against the pins alone. Pinning sets `givenHost`.
+  "Is this computer given?" is asked of every remote request, so `isGiven` keeps its answer and stats the pins'
+  file and its folder (`pinsStamp`): the vault, whose read takes a lock file, is read again only when they moved.
+  Every change of the pins goes through `savePins`.
 - **The link.** On link up to the box, peer.register carries `proof`: the
   device key's signature over canonicalJson({nonce, from, keyId}), the nonce
   from `devices.challenge` (MacBridge's `proof` dep; no other link waits).

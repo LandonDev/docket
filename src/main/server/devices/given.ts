@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto'
+import { statSync } from 'node:fs'
+import { join } from 'node:path'
 import { accounts as coreAccounts, vault, type ServiceId } from 'aliax-core'
+import { dataDir } from 'aliax-core/config'
 import { accessExpiry, hasRefresh, ownsProfile } from 'aliax-core/sync'
 import { ADDON_SERVICE } from '@shared/addonGrant'
 import { PROVIDER_OF, SERVICE_OF, type AccountProvider, type AccountsSnapshot } from '@shared/accounts'
@@ -130,6 +133,24 @@ export interface SecretStore {
   read(): string | null
   write(raw: string): void
   clear(): void
+  /** What tells this secret as it is now from any other it was or will be, asked without the vault's lock; null when only a read can say. */
+  stamp?(): string | null
+}
+
+/**
+ * The pins' own file, then the folder it is in, by stat alone. A save renames a new file into place and a clear removes
+ * it, so the file says both. The folder is there for a vault moved whole (a new key, Start fresh): while its files are
+ * elsewhere "no file" is not "no pins", and then the folder is gone or another one.
+ */
+function pinsStamp(): string | null {
+  try {
+    const dir = join(dataDir(), 'secrets')
+    const file = statSync(join(dir, `${ADDON_SERVICE}__${PINS_NAME}.bin`), { bigint: true, throwIfNoEntry: false })
+    const at = statSync(dir, { bigint: true })
+    return `${dir} ${at.dev}:${at.ino}:${at.birthtimeNs} ${file ? `${file.ino}:${file.size}:${file.mtimeNs}:${file.ctimeNs}` : 'none'}`
+  } catch {
+    return null
+  }
 }
 
 export const vaultPinsStore: SecretStore = {
@@ -137,6 +158,9 @@ export const vaultPinsStore: SecretStore = {
   write: (raw) => vault.saveSecret(ADDON_SERVICE, PINS_NAME, raw, 'sync'),
   clear: () => vault.deleteProfile(ADDON_SERVICE, PINS_NAME)
 }
+
+/** The vault's pins with their stamp: what a computer runs on. A store handed in without one is read at every ask. */
+export const stampedPinsStore: SecretStore = { ...vaultPinsStore, stamp: pinsStamp }
 
 export function memoryPinsStore(): SecretStore {
   let held: string | null = null
@@ -207,7 +231,7 @@ export class GivenComputer {
   constructor(private readonly deps: GivenDeps) {}
 
   private get pinsStore(): SecretStore {
-    return this.deps.pins ?? vaultPinsStore
+    return this.deps.pins ?? stampedPinsStore
   }
 
   private now(): number {
@@ -221,11 +245,16 @@ export class GivenComputer {
   // ── what is on file ────────────────────────────────────────────────────
 
   pins(): Pins | null {
+    return this.readPins() ?? null
+  }
+
+  /** The pins, null for none, undefined when the vault would not say. */
+  private readPins(): Pins | null | undefined {
     let raw: string | null
     try {
       raw = this.pinsStore.read()
     } catch {
-      return null
+      return undefined
     }
     if (!raw) return null
     try {
@@ -258,9 +287,26 @@ export class GivenComputer {
     return pins && state && state.generation === pins.generation && state.box.envId === pins.box.envId ? { pins, state } : null
   }
 
-  /** Whether this computer was set up from a giver (hostRules.givenHost). */
+  /** The one way the pins change here: `isGiven` asks the vault again after it. */
+  private savePins(pins: Pins | null): void {
+    this.known = null
+    if (pins) this.pinsStore.write(JSON.stringify(pins))
+    else this.pinsStore.clear()
+  }
+
+  private known: { stamp: string; given: boolean } | null = null
+
+  /**
+   * Whether this computer was set up from a giver (hostRules.givenHost). Asked of every remote request and of every
+   * queued job thread, so the vault, whose read makes and removes a lock file, is read only when the pins' stamp moved.
+   * The stamp is taken before the read, so a change in between is seen at the next ask; a read that failed is not kept.
+   */
   isGiven(): boolean {
-    return this.pins() !== null
+    const stamp = this.pinsStore.stamp?.() ?? null
+    if (stamp !== null && this.known?.stamp === stamp) return this.known.given
+    const pins = this.readPins()
+    this.known = stamp !== null && pins !== undefined ? { stamp, given: pins !== null } : null
+    return !!pins
   }
 
   /** Whether the giver's newest manifest made this computer one of his own (hostRules.givenHost.own). */
@@ -377,7 +423,7 @@ export class GivenComputer {
         for (const key of this.denyMarkers()) this.deps.store.setSetting(key, null)
       }
       const pins: Pins = { v: 1, giver: { ...input.giver }, box: { ...input.box }, generation: input.generation, boxKey: input.boxKey, at: this.now() }
-      this.pinsStore.write(JSON.stringify(pins))
+      this.savePins(pins)
       const prior = this.state()
       const keep = prior && prior.generation === input.generation && prior.box.envId === input.box.envId
       this.saveState(
@@ -403,7 +449,7 @@ export class GivenComputer {
       const s = this.state()
       if (s && (s.lastSeq > 0 || s.rows.length > 0)) return
       try {
-        this.pinsStore.clear()
+        this.savePins(null)
       } catch {
         // a locked vault holds them still; a new pin replaces them
       }
@@ -1052,7 +1098,7 @@ export class GivenComputer {
       }
     }
     try {
-      this.pinsStore.clear()
+      this.savePins(null)
     } catch {
       // a vault set aside holds them no longer
     }
