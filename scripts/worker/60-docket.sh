@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Docket as a service, with the box's own stages: the agent apps, the launcher and unit (85), the deploy trigger the
-# app updates itself by (87), the file-name index (86). Then the join command, git, and the first build of master.
+# app updates itself by (87), the file-name index (86). Then the join command and the first build of master.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 box=$WORKER_DIR/../box
@@ -19,11 +19,6 @@ put /usr/local/bin/docket-join 755 <<'EOT'
 # Links this worker to the home box with a setup link from Docket on the Mac; the link is typed at the prompt.
 exec /usr/bin/node /usr/local/lib/docket-worker/docket-join.mjs "$@"
 EOT
-# git asks gh for GitHub's password, which works from the gh sign-in on.
-as_agents git config --global init.defaultBranch main
-as_agents git config --global commit.gpgsign false
-as_agents git config --global credential.https://github.com.helper '!/usr/bin/gh auth git-credential'
-as_agents git lfs install --skip-repo >/dev/null
 # The marker first: from its first start on, this data is a worker's.
 if [[ ! -e $DATA/worker ]]; then
   as_agents bash -c 'umask 077; echo "This computer runs threads for its home box and is home to nothing." > "$1/worker"' bash "$DATA"

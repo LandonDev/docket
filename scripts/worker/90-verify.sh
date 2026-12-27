@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PASS, or the name of everything missing. Reads only. What waits for him (the link, sign-ins, clones) is named apart.
+# PASS, or the name of everything missing. Reads only. What waits for him (the link, the clones) is named apart.
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"
 missing=() waits=()
@@ -39,6 +39,8 @@ ok 'Bun' own bun --version
 ok 'a C compiler, git, git-lfs, gh, ripgrep, jq, uv, Xvfb' own bash -c 'cc --version && make --version && git --version && git lfs version && gh --version && rg --version && jq --version && uv --version && command -v Xvfb'
 for app in claude codex; do ok "$app" own "$app" --version; done
 for app in cursor-agent muse agy; do later "$app (its threads run elsewhere without it)" own "$app" --version; done
+ok 'GitHub is signed in, and its private package reads' own env GIT_TERMINAL_PROMPT=0 git ls-remote https://github.com/LandonDev/work-kit.git HEAD
+ok "git's name and mail" own git config --global user.email
 ok 'Docket says it is a worker' grep -qx TEMP_CODE_WORKER=1 /etc/temp-code.env
 ok "the worker's mark in Docket's data" test -e "$DATA/worker"
 ok 'Docket runs' systemctl is-active --quiet temp-code.service
@@ -58,8 +60,6 @@ ok "the $kind hardware check" hardware_passed "$kind"
 ok 'packages are whole' bash -c '[[ -z $(dpkg --audit) ]]'
 
 later 'the link to the home box: docket-join' bash -c 'docket-join --status'
-later 'the GitHub sign-in: Computers, this machine, GitHub' own gh auth status
-later "git's name and mail: setup.sh --from 80 sets them once GitHub is signed in" own git config --global user.email
 later 'the projects: Computers, this machine, Clone all' bash -c 'compgen -G "/srv/agents/work/*/.git"'
 
 echo

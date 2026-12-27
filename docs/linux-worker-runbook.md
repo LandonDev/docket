@@ -10,8 +10,9 @@ The server needs Ubuntu 24.04, x86_64, a public address and root by ssh key. Wri
 1. **At the order:** give the provider the public key of "Linux workers" (Settings › Servers › Keys, Copy) and the
    Mac's own `~/.ssh/id_ed25519.pub`. If it takes one key, give the Mac's; if it sends a password instead, step 1's
    other way asks for it on a card.
-2. **Allow**, at step 5: the Mac shows three words; press Allow when the server shows the same three.
-3. **GitHub**, at step 6: the code the page shows, typed at github.com/login/device.
+2. **GitHub**, during step 4: it shows a code and waits 15 minutes; type it at github.com/login/device. Docket's own
+   build needs it, and so does every clone and push.
+3. **Allow**, at step 5: the Mac shows three words; press Allow when the server shows the same three.
 4. **Cosmic's private Maven**, for cosmic-sky's Gradle builds only: `cosmicMavenUser` and `cosmicMavenToken` in
    `/srv/agents/home/.gradle/gradle.properties`, mode 600, owned by `agents`.
 
@@ -28,8 +29,8 @@ Run them on the Mac in a Docket checkout on master. A thread can run them too (l
 | 3 | `scripts/worker/apply.sh root@IP --name cosmic-worker-1 --dry-run` | 1 min | nothing changed |
 | 4 | the same without `--dry-run`, with `--second-key linux-workers.pub` | 15 to 25 min | reinstall the server; the login rules alone: `/usr/local/lib/docket-worker/undo-access` |
 | 5 | Join it (below) | 2 min | Computers › the worker › Remove |
-| 6 | Computers › the worker: **Sign in** beside GitHub, then **Clone all** | 5 to 15 min | delete the checkouts |
-| 7 | step 4's command again: it sets git's name and ends in PASS | 1 min | |
+| 6 | Computers › the worker: **Clone all** | 5 to 15 min | delete the checkouts |
+| 7 | step 4's command again: it ends in PASS | 1 min | |
 
 **Step 1, the second key.** The setup turns passwords off only after two keys have each opened a login. Ask any
 thread: "Add the server at IP and put the Linux workers key on it." It uses `server_setup` and `server_key install`, which

@@ -72,7 +72,7 @@ while IFS= read -r stage; do
   ((n >= from && n <= through)) || continue
   # A finished stage runs again when its file, a shared file or the machine's name changed.
   mark=$(cat "$HERE/$stage" "$HERE/lib.sh" "$HERE/../box/lib.sh" <(echo "$name") | sha256sum | cut -d' ' -f1)
-  if ((!DRY_RUN && !again)) && [[ $n -lt 80 && $(cat "$STATE/done/$stage" 2>/dev/null) == "$mark" ]]; then
+  if ((!DRY_RUN && !again)) && [[ $n -lt 90 && $(cat "$STATE/done/$stage" 2>/dev/null) == "$mark" ]]; then
     printf '== %s: done before\n' "$stage"; continue
   fi
   if ((n >= 60 && !DRY_RUN)); then
