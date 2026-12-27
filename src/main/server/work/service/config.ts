@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { LifeosServer, ServiceOrigins } from './wire'
 import { originAliases } from '../../../../shared/publicHosts'
+import { isWorker } from '../../../worker'
 
 /**
  * Where the Work service listens, and which host serves LifeOS's documents
@@ -31,11 +32,18 @@ export function isIsolatedInstance(env: NodeJS.ProcessEnv = process.env): boolea
 }
 
 /**
+ * The installed box itself: behind the tunnel, and the one writer of LifeOS's documents. A worker (src/main/worker.ts)
+ * runs with the box's folder names on another machine, and is neither.
+ */
+export const isBoxService = (env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): boolean =>
+  platform === 'linux' && !isIsolatedInstance(env) && !isWorker()
+
+/**
  * Whether this host's pages reach beyond it at all: the box behind its tunnel, or a proof that names its origin
  * (`TEMP_CODE_WORK_PUBLIC_ORIGIN`). Any other host's service answers on loopback alone, which no phone opens.
  */
 export function servesPublic(env: NodeJS.ProcessEnv = process.env): boolean {
-  return !!env.TEMP_CODE_WORK_PUBLIC_ORIGIN || (process.platform === 'linux' && !isIsolatedInstance(env))
+  return !!env.TEMP_CODE_WORK_PUBLIC_ORIGIN || isBoxService(env)
 }
 
 /** Setting: the origin guest pages are served on once they have their own (`work.guests.setOrigin`); unset, the host's public origin. */
@@ -60,7 +68,7 @@ export const BOX_PUBLIC_ORIGIN = 'https://docket.landonhale.com'
 export function serviceOrigins(guest: string | null, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, meet: string | null = null): ServiceOrigins {
   const isolated = isIsolatedInstance(env)
   const named = env.TEMP_CODE_WORK_PUBLIC_ORIGIN?.replace(/\/$/, '')
-  const own = named || (platform === 'linux' && !isolated ? BOX_PUBLIC_ORIGIN : null)
+  const own = named || (isBoxService(env, platform) ? BOX_PUBLIC_ORIGIN : null)
   // Either public name is the host's own (src/shared/publicHosts.ts); the guest origin is never widened.
   // The meeting pages' origin is in no list a socket is checked against: it opens none.
   return { allowed: [...new Set([...(own ? originAliases(own) : []), guest].filter((o): o is string => !!o))], guest, loopback: isolated, meet }
@@ -117,7 +125,7 @@ export function lifeosServerOf(o: {
     if (named === 'here') return { here: true }
     return { here: false, host: named || null }
   }
-  if ((o.platform ?? process.platform) === 'linux') return { here: true }
+  if (isBoxService(env, o.platform)) return { here: true }
   const box = o.savedHosts.find((h) => h.platform === 'linux')
   return box ? { here: false, host: box.id } : { here: true }
 }

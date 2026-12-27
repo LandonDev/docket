@@ -72,13 +72,15 @@ export const DocketUpdateSchema = z.object({
 export type DocketUpdate = z.infer<typeof DocketUpdateSchema>
 
 /** The Docket this computer runs, and its updater's state. `whenIdle`: it installs a waiting update by itself once
- *  idle (absent where it cannot update: a dev build, the box). */
+ *  idle (absent where it cannot update: a dev build, the box). `deploys`: a worker with the box's updater installed,
+ *  brought to master as the box is (scripts/worker). */
 export const DocketFactSchema = z.object({
   at: Stamp,
   version: z.string(),
   sha: z.string(),
   update: DocketUpdateSchema.optional(),
-  whenIdle: z.boolean().optional()
+  whenIdle: z.boolean().optional(),
+  deploys: z.boolean().optional()
 })
 export type DocketFact = z.infer<typeof DocketFactSchema>
 

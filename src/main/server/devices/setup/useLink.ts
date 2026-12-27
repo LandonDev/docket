@@ -94,6 +94,10 @@ export interface UseLinkDeps {
   /** The harness marker (TEMP_CODE_USER_DATA): an http:// box for the rig proof. */
   allowHttp: boolean
   platform: NodeJS.Platform
+  /** A worker (src/main/worker.ts): accounts alone; Work, LifeOS and folders stay with the computers he sits at and the box. */
+  worker?: boolean
+  /** This host is the installed home box: it is never set up from a link. */
+  home?: boolean
   fetch: typeof fetch
   identity: Pick<DeviceIdentities, 'keys' | 'publicIdentity'>
   given: Pick<GivenComputer, 'pins' | 'pinGiver' | 'abandon'>
@@ -244,6 +248,7 @@ export class SetupThisPc {
   private stepsFor(items: SetupItems): SetupStepRow[] {
     const steps: SetupStep[] = ['link', 'allow']
     if (items.accounts) steps.push('accounts')
+    if (this.deps.worker) return steps.map((step) => ({ step, state: 'waiting' }))
     if (items.lifeos && this.deps.platform === 'win32') steps.push('lifeos')
     if (items.lifeos) steps.push('work')
     if (items.folders) steps.push('folders')
@@ -266,6 +271,7 @@ export class SetupThisPc {
 
   /** Set up this PC: the link step here, the rest as the giver and the window move. */
   async start(link: string): Promise<{ ok: true }> {
+    if (this.deps.home) throw new SetupRefused('This is the home box. Only a worker or one of your other computers is set up by a link.')
     const prior = this.saved()
     if (prior && !prior.steps.every((r) => r.state === 'done') && this.deps.given.pins()) throw new SetupRefused('This computer is being set up already.')
     const o = await this.open(link)
@@ -308,7 +314,8 @@ export class SetupThisPc {
       items: o.bundle.items,
       steps: this.stepsFor(o.bundle.items)
     })
-    if (typeof work === 'boolean') this.deps.setWork(work)
+    if (this.deps.worker) this.deps.setWork(false)
+    else if (typeof work === 'boolean') this.deps.setWork(work)
     this.log(`claimed a setup link from ${o.bundle.giver.name}; waiting for Allow`)
     this.report('link', 'done')
     this.startTick()

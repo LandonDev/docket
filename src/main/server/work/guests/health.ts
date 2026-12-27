@@ -1,6 +1,6 @@
 import { errorText, type HealthRow } from '@shared/work'
 import type { HealthSource, WorkCtx } from '../modules'
-import { isIsolatedInstance } from '../service/config'
+import { isBoxService } from '../service/config'
 import { serviceOf } from '../service/ctx'
 import type { ServiceState } from '../service/supervisor'
 import { DEFAULT_ORIGIN } from './links'
@@ -29,7 +29,7 @@ export interface GuestsHealthDeps {
 /** The origin a guest reaches this host on, or null when this host serves no guest links. */
 export function guestOrigin(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string | null {
   if (env.TEMP_CODE_WORK_PUBLIC_ORIGIN) return env.TEMP_CODE_WORK_PUBLIC_ORIGIN.replace(/\/$/, '')
-  return platform === 'linux' && !isIsolatedInstance(env) ? DEFAULT_ORIGIN : null
+  return isBoxService(env, platform) ? DEFAULT_ORIGIN : null
 }
 
 /** Any HTTP answer from the service: true; else why not. */

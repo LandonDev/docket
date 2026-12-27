@@ -373,17 +373,19 @@ public struct BuildFacts: Codable, Hashable, Sendable {
     public let sha: String?
     public let platform: String
     public let headless: Bool?
+    public let worker: Bool?
 
-    public init(release: Int, version: String, sha: String?, platform: String, headless: Bool? = nil) {
+    public init(release: Int, version: String, sha: String?, platform: String, headless: Bool? = nil, worker: Bool? = nil) {
         self.release = release
         self.version = version
         self.sha = sha
         self.platform = platform
         self.headless = headless
+        self.worker = worker
     }
 
     private enum CodingKeys: String, CodingKey {
-        case release, version, sha, platform, headless
+        case release, version, sha, platform, headless, worker
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -393,6 +395,7 @@ public struct BuildFacts: Codable, Hashable, Sendable {
         try container.encode(sha, forKey: .sha)
         try container.encode(platform, forKey: .platform)
         try container.encodeIfPresent(headless, forKey: .headless)
+        try container.encodeIfPresent(worker, forKey: .worker)
     }
 }
 
@@ -5568,13 +5571,15 @@ public struct HostEntry: Codable, Hashable, Sendable {
             public let sha: String
             public let update: Update?
             public let whenIdle: Bool?
+            public let deploys: Bool?
 
-            public init(at: Double, version: String, sha: String, update: Update? = nil, whenIdle: Bool? = nil) {
+            public init(at: Double, version: String, sha: String, update: Update? = nil, whenIdle: Bool? = nil, deploys: Bool? = nil) {
                 self.at = at
                 self.version = version
                 self.sha = sha
                 self.update = update
                 self.whenIdle = whenIdle
+                self.deploys = deploys
             }
         }
         public struct Checkouts: Codable, Hashable, Sendable {

@@ -996,7 +996,8 @@ export const BuildFactsSchema = z.object({
   version: z.string(),
   sha: z.string().nullable(),
   platform: z.string(),
-  headless: z.boolean().optional()
+  headless: z.boolean().optional(),
+  worker: z.boolean().optional()
 })
 
 /** The relay's host rows (contract-relay.ts HostPresence): a host reachable through this one and its state. */

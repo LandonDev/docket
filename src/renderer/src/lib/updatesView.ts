@@ -93,7 +93,8 @@ export function planComputer(input: {
   rows: Partial<Record<string, DoctorReport>> | undefined;
 }): PlanComputer {
   const { state } = input;
-  const box = input.kind === "box";
+  // The box, or a worker with the box's updater: brought to master, not to a release of its own.
+  const box = input.kind === "box" || !!state.docket?.deploys;
   const docket = docketCell(state, box ? { behind: input.behind, master: input.master } : null);
   const apps: PlanApp[] | null = input.rows
     ? FLEET_APPS.flatMap((id) => {

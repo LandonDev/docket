@@ -342,8 +342,8 @@ export interface CrossHostAgentsDeps {
   link?: (envId: string) => LinkRequest | null
   /** The Mac a thread's bridge names (macTools.ts macPeerOf), if any. */
   macPeerOf: (sessionId: string) => string | null
-  /** This host runs with no window (the box): read by `isBox`. */
-  headless?: () => boolean
+  /** This host is the home box (src/main/worker.ts): read by `isBox`. */
+  home?: () => boolean
   /** What `mac` means here (remote/macChoice.ts); unset, every registered host is a Mac. */
   macs?: MacChoice
   /** Hosts this host knows by name, for the error text. */
@@ -453,9 +453,9 @@ export class CrossHostAgents {
     return this.deps.environmentId
   }
 
-  /** This computer is the box for its own threads: headless, and linked to no other host. `box` then names it. */
+  /** This computer is the box for its own threads: the home box, and linked to no other host. `box` then names it. */
   get isBox(): boolean {
-    return !!this.deps.headless?.() && !this.deps.links.reachable().some((r) => r.via === 'link')
+    return !!this.deps.home?.() && !this.deps.links.reachable().some((r) => r.via === 'link')
   }
 
   /** Why this computer cannot take a start pinned to it with these needs, or null: its own row read as `place` reads a named host's. */

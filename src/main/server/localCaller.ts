@@ -91,7 +91,17 @@ export const OWNER_PRESSES: ReadonlySet<string> = new Set(['session.answer', 'ba
  */
 export const BARE_COPY_ALSO: ReadonlySet<string> = new Set(['work.set'])
 
+/**
+ * What a worker's own shell may ask while it is set up with no window (src/main/worker.ts, scripts/worker/docket-join):
+ * use a setup link, only while the worker is linked to nothing, and read how the setup stands. The link opens nothing
+ * by itself: he allows the computer on his Mac, by the three words both show.
+ */
+export const WORKER_JOIN: ReadonlySet<string> = new Set(['devices.setup.peek', 'devices.setup.start'])
+export const WORKER_READS: ReadonlySet<string> = new Set(['devices.setup.state', 'host.readiness'])
+
 export interface LocalAt {
+  /** This host is a worker: linked to nothing yet (`open`), or set up. */
+  worker?: 'open' | 'linked'
   /** This host runs on an isolated copy, not his data (src/main/ownerKey.ts `hisOwnData`). */
   copy?: boolean
   /** The operator's door stands open (`operatorState`): a host with no window, root made the file, and its time is not up. */
@@ -122,6 +132,7 @@ export function localRefusal(principal: Principal, req: { method: ClientRequest[
   const need = requiredCapability(req)
   if (need !== 'local' && allows(BARE_LOCAL_CAPS as Capability[], need)) return null
   if (bridgeCall(req.method) || BARE_LOCAL_ALSO.has(req.method) || (at.copy && BARE_COPY_ALSO.has(req.method))) return null
+  if ((at.worker && WORKER_READS.has(req.method)) || (at.worker === 'open' && WORKER_JOIN.has(req.method))) return null
   if (BARE_MINT.has(req.method)) return bareMint(req, at)
   return at.doorClosed ? doorClosedWords(req.method) : notHisWords(req.method)
 }

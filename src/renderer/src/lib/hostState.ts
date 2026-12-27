@@ -166,7 +166,8 @@ export function awayWordOf(id: string): string | null {
 
 /** The box's id while it cannot take work past its link's grace (lib/computersPlace.ts `downBox`), else "". */
 function downBoxId(): string {
-  const states = registry.environmentsSnapshot().map((e) => hostStateNow(e.id)).filter((h): h is HostState => h !== null);
+  // The box is a link of this window's own; a Linux computer reached through it (a worker) is never the box.
+  const states = registry.environmentsSnapshot().filter((e) => !e.via).map((e) => hostStateNow(e.id)).filter((h): h is HostState => h !== null);
   return downBox(states)?.id ?? "";
 }
 

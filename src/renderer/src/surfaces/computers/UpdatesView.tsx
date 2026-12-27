@@ -90,9 +90,11 @@ function useRows(): Row[] {
       if (!state) return [];
       const hello = statuses.get(host.id)?.lastHello;
       const drift = driftOf(hello?.build, master);
-      const box = drift.kind === "box";
+      // The box and a worker are both brought to master; only the box is the box.
+      const deploys = drift.kind === "box";
+      const box = deploys && !hello?.build?.worker && !state.docket?.deploys;
       const kind: HostKind | "box" = box ? "box" : (state.kind ?? (state.own ? (caller === "own" ? "own" : "giver") : "given"));
-      return [{ id: host.id, envId: hello?.environmentId ?? host.id, name: host.name, kind, state, behind: box ? drift.behind : null, master: box ? drift.masterVersion : null }];
+      return [{ id: host.id, envId: hello?.environmentId ?? host.id, name: host.name, kind, state, behind: deploys ? drift.behind : null, master: deploys ? drift.masterVersion : null }];
     });
   }, [hosts, states, statuses, master, caller]);
 }
@@ -248,10 +250,10 @@ export function UpdatesTable({
   );
 }
 
-/** The holds a row says: a release of Docket on a Mac or a PC (the box deploys master, never a release), and an app's
+/** The holds a row says: a release of Docket on a Mac or a PC (the box and a worker deploy master, never a release), and an app's
  *  version where that is the one it would take. */
 function heldOn(row: Row, holds: readonly Hold[], apps: Rows | undefined): Hold[] {
-  return holds.filter((h) => (h.item === "docket" ? row.kind !== "box" : !apps || apps[h.item]?.update?.newest === h.version));
+  return holds.filter((h) => (h.item === "docket" ? row.kind !== "box" && !row.state.docket?.deploys : !apps || apps[h.item]?.update?.newest === h.version));
 }
 
 function UpdatesRow(props: {
@@ -270,7 +272,7 @@ function UpdatesRow(props: {
   const online = row.state.link.is === "online";
   const word = hostWord(row.id, clockTime);
   const box = row.kind === "box";
-  const docket = wantedCell(docketCell(row.state, box ? { behind: row.behind, master: row.master } : null), "docket", want, online);
+  const docket = wantedCell(docketCell(row.state, box || row.state.docket?.deploys ? { behind: row.behind, master: row.master } : null), "docket", want, online);
   const line = error ?? held ?? word;
   const cancel = async (): Promise<void> => {
     setBusy(true);

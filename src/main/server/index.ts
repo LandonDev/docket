@@ -301,6 +301,7 @@ import { macBridgeLandingRoot } from './macBridgeLanding'
 import { addEnvironment, refreshEnvironmentKey, environmentKey, listEnvironments, originOf, removeEnvironment, sealEnvironmentKey, sealedEnvironmentKeys } from './remote/environments'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
 import { isHeadless, personsDesktop } from '../headless'
+import { isHomeBox, isWorker, readWorker } from '../worker'
 import type { SelfUpdateOutcome } from '../updateTrigger'
 import { RemoteAuth } from './remote/auth'
 import { isTempCodeOrigin, readLocalTempCodeOrigins, readTempCodeOrigins } from './remote/tempcodeOrigins'
@@ -963,6 +964,8 @@ export async function startServer(
   // renderer can mark a host that is behind (src/shared/deployDrift.ts).
   // `build.version` is also what this host says of itself everywhere below: under a code-only update it is the
   // staged code's, where the number baked into its out/ is its parent's (buildInfo.ts).
+  // A worker is known before anything asks who is home (src/main/worker.ts).
+  if (readWorker({ dataDir: options.dataDir ?? dirname(dbPath), getSetting: (key) => store.getSetting(key) })) console.log('[worker] this host is a worker: home to nothing')
   const build = buildFacts(options.appPath)
   const localSinks = new Set<(push: ServerPush) => void>()
   const masterRelease = new MasterReleaseWatcher({
@@ -1273,7 +1276,7 @@ export async function startServer(
       return { display: !isHeadless(), computer: !!granted?.accessibility && !!granted.screenRecording }
     },
     docket: { version: build.version, sha: build.sha },
-    ...(options.updater ? { updater: () => ({ update: options.updater!.fact(), whenIdle: updateIdleSetting() }) } : {}),
+    ...(options.updater ? { updater: () => ({ update: options.updater!.fact(), whenIdle: updateIdleSetting() }) } : isWorker() ? { updater: () => ({ deploys: hostJobs.deploy.installed() }) } : {}),
     sync: () => syncBookRef?.records() ?? [],
     checkouts: () => checkoutsRef?.snapshot() ?? null,
     apps: doctorVersions,
@@ -1642,7 +1645,7 @@ export async function startServer(
     policy: policyOf('harness'),
     dataDir: options.dataDir ?? dirname(dbPath),
     // The giver and his own computers send and take; the box relays; a given or managed one does neither (decision 12).
-    defaultEnabled: () => harnessSyncDefault(isHeadless(), process.platform, storedKind(store)),
+    defaultEnabled: () => harnessSyncDefault(isHomeBox(), process.platform, storedKind(store)),
     kind: () => storedKind(store),
     // On the giver, files another computer wrote wait for his press (Settings → Sync).
     holds: (id) => givesOn(id),
@@ -1820,7 +1823,7 @@ export async function startServer(
     codexToml: () => join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'config.toml'),
     getSetting: (key) => store.getSetting(key),
     setSetting: (key, value) => store.setSetting(key, value),
-    headless: !!build.headless,
+    headless: !!build.headless || isWorker(),
     onPath: onAgentPath,
     workspaces: () => registry.listWorkspaces().filter((w) => w.kind !== 'work').map((w) => ({ id: w.id, name: w.name })),
     workspaceOf: (s) => workspaceOfThread(s, registry.listWorkspaces(), registry.listProjects())
@@ -2030,7 +2033,7 @@ export async function startServer(
       }
     },
     hub: () => {
-      if (isHeadless()) return null
+      if (isHomeBox()) return null
       const box = peers.all().find((l) => l.connected && l.features?.includes(MOVE_FEATURE))
       return box ?? null
     },
@@ -2038,7 +2041,7 @@ export async function startServer(
     terms: (asker) =>
       moveTermsHere({
         asker,
-        self: isHeadless() ? 'box' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver',
+        self: isHomeBox() ? 'box' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver',
         turnedOn: !!asker.environmentId && fenceOpen.of(asker.environmentId)
       }),
     flush: () => {
@@ -2229,7 +2232,7 @@ export async function startServer(
   // answers, and where it asks whether a job keeps its threads (fleet/keptJobs.ts).
   const boundBox = (): string | null =>
     boundBoxOf(peers.all().map((l) => ({ id: l.id, connected: l.connected, headless: !!l.build?.headless })), {
-      isBox: isHeadless(),
+      isBox: isHomeBox(),
       given: !!givenHost.current(),
       setUpWith: (id) => !!given?.isBox(id),
       givesOn
@@ -2252,8 +2255,8 @@ export async function startServer(
       (await store.searchEvents({ query, sessionIds, perThread: true, limit: INDEX_ROWS })).hits.map((h) => ({ sessionId: h.sessionId, snippet: h.snippet, ts: h.ts })),
     digest: (meta, seq) => ({ digest: registry.sisterOf(meta.id) ? '' : seq === undefined ? cappedThreadDigest(registry, meta) : threadDigestAround(registry, meta, seq, INLINE_DIGEST_MAX_CHARS) }),
     keptJob: (from, job) => keptJobs.answer(from, job),
-    selfTarget: () => (isHeadless() ? 'box' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver'),
-    ...(isHeadless() ? { peers: fleetPeers } : {}),
+    selfTarget: () => (isHomeBox() ? 'box' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver'),
+    ...(isHomeBox() ? { peers: fleetPeers } : {}),
     call: (envId, caller, args, deadlineMs) => hostLinks.call(envId, 'thread.fleet', { caller, args }, deadlineMs),
     box: boundBox,
     workspaceOf: (session) => {
@@ -2266,7 +2269,7 @@ export async function startServer(
   // Who reads what (work/scope.ts `readAnswer`): a job's own limit, asked of its home when that is another computer.
   const keptJobs = new KeptJobs({
     environmentId,
-    isBox: isHeadless,
+    isBox: isHomeBox,
     workspaces: () => registry.listWorkspaces(),
     settings: (id) => store.getWorkspaceWorkSettings(id),
     kindOf: (id) => fleetPeers().find((p) => p.id === id)?.kind ?? null,
@@ -2281,7 +2284,7 @@ export async function startServer(
     lineKept: (id) => keptLineOf(store.getSetting(`${LINE_PREFIX}${id}`))
   })
   setReadGate(keptJobs)
-  const fleetClaims = isHeadless() ? new FleetClaims({ store, hostName: (id) => hostNameOf(id) ?? id, peers: fleetPeers }) : null
+  const fleetClaims = isHomeBox() ? new FleetClaims({ store, hostName: (id) => hostNameOf(id) ?? id, peers: fleetPeers }) : null
   const branchClaims = new BranchClaimer({
     environmentId,
     session: (id) => registry.get(id) ?? null,
@@ -3157,7 +3160,7 @@ export async function startServer(
   hostRelay.setKindOf(kindHere)
   kindOfRef = (envId) => kindHere(envId)?.kind ?? null
   // The box opens no page: a thread here drives one on his computer placement finds (browser/place.ts, remote.ts).
-  if (isHeadless()) {
+  if (isHomeBox()) {
     const placer = new BrowserPlacer({
       here: () => false,
       bridgeMac: (root) => macTools.macPeerOf(root).macPeer,
@@ -3345,7 +3348,7 @@ export async function startServer(
     if (asker === undefined) return undefined
     if (asker === null) throw new Error('forbidden: only his own computers, the giving Mac and his phone move threads')
     if (req.method === 'session.move') {
-      if (isHeadless()) {
+      if (isHomeBox()) {
         const why = moveRefusal({ caller: asker.kind, from: moveEnd(req.params.from ?? environmentId), to: moveEnd(req.params.to) })
         if (why) throw new Error(`forbidden: ${why}`)
       }
@@ -3482,6 +3485,8 @@ export async function startServer(
     environmentId,
     allowHttp: !!process.env.TEMP_CODE_USER_DATA,
     platform: process.platform,
+    worker: isWorker(),
+    home: isHomeBox() && !!options.prodData,
     fetch: (input, init) => fetch(input, init),
     identity: deviceIdentity,
     given,
@@ -3623,7 +3628,7 @@ export async function startServer(
     runtime: options.servers ?? null,
     // The box is home; a computer with a box saved is not, whether or not its link is up.
     home: () => {
-      const box = isHeadless() ? undefined : (peers.all().find((l) => l.env.caps.includes('admin') && !l.env.caps.includes('device')) ?? peers.all().find((l) => !!given?.isBox(l.id)))
+      const box = isHomeBox() ? undefined : (peers.all().find((l) => l.env.caps.includes('admin') && !l.env.caps.includes('device')) ?? peers.all().find((l) => !!given?.isBox(l.id)))
       const request = box ? peerRequest(box.id) : null
       return box ? { env: box.id, name: box.env.name, url: box.env.routes[0]?.url ?? null, request: request && ((method, params) => request(method, params, { timeoutMs: FAR_CALL_MS + 5_000 })) } : null
     },
@@ -3945,7 +3950,7 @@ export async function startServer(
     // A fix ran (a tool installed, gh signed in, the keeper on, checkouts cloned): the setup checklist shows it now.
     onForget: () => void setupThisPc.publish(),
     // The box reads its own rows and its Windows VM's; a managed computer says who administers it (G5).
-    platform: process.platform === 'linux' && isHeadless() ? 'box' : process.platform,
+    platform: process.platform === 'linux' && isHomeBox() ? 'box' : process.platform,
     managed: () => storedManaged(store),
     deploy: () => ({ installed: hostJobs.deploy.installed(), unbound: enforcesCommit() }),
     vm: () => import('./work/winvm/ready').then((m) => m.liveVmFacts()),
@@ -3957,8 +3962,8 @@ export async function startServer(
   readinessRef = readiness
   // Tools and the GitHub sign-in (hostTools.ts, lane M3): rows of the manage table, for the giver and his own computers.
   const hostTools = new HostTools({
-    platform: process.platform === 'linux' && isHeadless() ? 'box' : process.platform,
-    target: () => (isHeadless() ? 'box' : hereTarget()),
+    platform: process.platform === 'linux' && isHomeBox() ? 'box' : process.platform,
+    target: () => (isHomeBox() ? 'box' : hereTarget()),
     run: brokerRun,
     spawn: (file, args, env) => spawnClean(file, args, { env, stdio: 'pipe' }),
     env: harnessEnv,
@@ -3997,7 +4002,7 @@ export async function startServer(
   let homeDefaultOrder: string[] = []
   const crossHostAgents = new CrossHostAgents({
     environmentId,
-    headless: () => isHeadless(),
+    home: () => isHomeBox(),
     carrier: (from) => hostLinks.via(from) === 'link' && hostLinks.offers(from, FORWARD_FEATURE),
     store,
     sessions: registry,
@@ -4790,7 +4795,7 @@ export async function startServer(
   staleStatusTimer.unref?.()
   // Work in progress kept on the box (remote/wipRefs.ts): each settle of a batch thread on a branch of its own sends
   // its tree as it stands to refs/docket/wip/<thread> in the box's mirror of the project; the box writes its own.
-  const wipMirror = isHeadless()
+  const wipMirror = isHomeBox()
     ? new WipMirror({
         root: join(options.dataDir ?? dirname(dbPath), 'wip'),
         checkoutOf: (key) => registry.listProjects().find((p) => p.linkId === key || p.id === key)?.cwd ?? null,
@@ -4801,7 +4806,9 @@ export async function startServer(
     environmentId,
     box: () => {
       if (wipMirror) return { local: true, request: (p) => wipMirror.handle(p) }
-      const link = peers.all().find((l) => l.connected && l.build?.platform === 'linux' && l.env.caps.includes('admin') && !l.env.caps.includes('device'))
+      // A full key's link to the box, or the link one of his own computers (a worker among them) was set up with.
+      const link = peers.all().find((l) => l.connected && l.build?.platform === 'linux' && l.env.caps.includes('admin') && !l.env.caps.includes('device')) ??
+        peers.all().find((l) => l.connected && !!given?.isOwn() && given.isBox(l.id))
       return link ? { request: (p) => link.request('wip.put', p, { timeoutMs: 120_000 }) } : null
     },
     // The box knows a project by its link id; its own by either.
@@ -5476,9 +5483,9 @@ export async function startServer(
     convergeRef?.nudge()
   })
   // Update all (fleet/converge.ts): this computer brings itself to its want. Docket by the updater on a Mac or PC and by
-  // the deploy on the box; agent apps by K2's update. The want and the reports are the box's (its own book there).
+  // the deploy on the box and on a worker (the same root-side trigger, scripts/worker); agent apps by K2's update. The want and the reports are the box's (its own book there).
   const fleetDeployId = (wantId: string): string => `fleet-${wantId}`
-  const fleetDocket: DocketPort | null = fleetWants
+  const fleetDocket: DocketPort | null = fleetWants || isWorker()
     ? {
         target: async (wantId) => {
           const s = hostJobs.deploy.status()
@@ -5493,7 +5500,7 @@ export async function startServer(
           await hostJobs.deploy.deploy('master', fleetDeployId(wantId))
           return 'started'
         },
-        unavailable: "The box's deploy is not installed"
+        unavailable: isWorker() ? "This worker's updater is not installed" : "The box's deploy is not installed"
       }
     : updateIdle?.state().offered
       ? {
@@ -5785,7 +5792,7 @@ export async function startServer(
       // One host sends the phone's digest: a headless host always, a desktop only when it has no saved headless host at all.
       // Two desktops that save each other and no headless host: the one whose id sorts first sends.
       sendsDigest: () => {
-        if (isHeadless()) return true
+        if (isHomeBox()) return true
         const saved = listEnvironments(store)
         return !saved.some((e) => e.platform === 'linux') && saved.every((e) => environmentId < e.id)
       },
@@ -6013,6 +6020,9 @@ export async function startServer(
         return doorNow().state === 'expired'
       },
       copy: !!options.copy,
+      get worker() {
+        return isWorker() ? (setupThisPc.linked() ? ('linked' as const) : ('open' as const)) : undefined
+      },
       capsOf: (kind: 'key' | 'pairing', id: string): readonly string[] | undefined =>
         kind === 'key' ? remoteAuth.getKey(id)?.caps : remoteAuth.pairingCaps(id)
     }

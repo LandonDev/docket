@@ -4,7 +4,7 @@ import type { EnsureLinkedArgs } from "@server/shared/projectLinks";
 import type { EnsureLinkedResult } from "@server/shared/wireSchemas";
 import type { StartOn } from "@server/shared/defaults"
 import { DEFAULT_START_ON } from "@server/shared/threadDefaults";
-import { startOnHostOf } from "@server/shared/linkHomes";
+import { headlessOf, startOnHostOf } from "@server/shared/linkHomes";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
 import { platformOf } from "./hostPlatform";
 import { workspaceStore } from "./tcserver/workspaces";
@@ -65,24 +65,27 @@ export function chooseCopy<P extends Copy>(args: {
   connected: (environmentId: string) => boolean;
   /** This window's own host, taken for `mac` when it is a Mac with a copy. */
   own?: string | null;
+  /** Whether a host is the home box, where its hello says; a worker is not. */
+  homeOf?: (environmentId: string) => boolean | undefined;
 }): P | undefined {
-  const { copies, active, startOn, platformOf, connected, own } = args;
+  const { copies, active, startOn, platformOf, connected, own, homeOf } = args;
   const activeCopy = active?.projectId
     ? copies.find((c) => c.id === active.projectId && c.environmentId === active.environmentId)
     : undefined;
   if (activeCopy) return activeCopy;
-  const named = startOnHostOf(copies, platformOf, startOn, { own });
+  const named = startOnHostOf(copies, platformOf, startOn, { own, ...(homeOf ? { homeOf } : {}) });
   const namedCopy = named ? copies.find((c) => c.environmentId === named) : undefined;
   if (namedCopy && connected(namedCopy.environmentId)) return namedCopy;
   return copies.find((c) => c !== namedCopy && connected(c.environmentId)) ?? namedCopy;
 }
 
 const linkOpen = (id: string) => registry.statusOf(id).transport === "open";
+export const homeOfHost = (id: string) => headlessOf(registry.statusOf(id).lastHello?.build);
 
 /** The host a new thread of these copies starts on with nothing on screen to decide it. */
 export function preferredHost(copies: readonly ProjectMeta[]): string | null {
   if (copies.length === 0) return null;
-  const copy = chooseCopy({ copies, startOn: startOnOf(copies, globalStartOn()), platformOf, connected: linkOpen, own: LOCAL_ENVIRONMENT_ID });
+  const copy = chooseCopy({ copies, startOn: startOnOf(copies, globalStartOn()), platformOf, connected: linkOpen, own: LOCAL_ENVIRONMENT_ID, homeOf: homeOfHost });
   return copy?.environmentId ?? null;
 }
 
@@ -105,6 +108,7 @@ export function newThreadContext<C extends { projectId: string | null; workspace
     platformOf,
     connected: linkOpen,
     own: LOCAL_ENVIRONMENT_ID,
+    homeOf: homeOfHost,
   });
   return copy ? { ...ctx, projectId: copy.id, workspaceId: copy.workspaceId, cwd: copy.cwd } : ctx;
 }

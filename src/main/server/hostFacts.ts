@@ -25,7 +25,7 @@ export interface HostFactsDeps {
   has: () => Pick<HasFact, 'display' | 'computer'>
   docket: { version: string; sha: string | null }
   /** Its updater's state and the setting "Update when idle" (update.ts, updateIdle.ts); absent where it cannot update. */
-  updater?: () => Pick<NonNullable<HostFacts['docket']>, 'update' | 'whenIdle'>
+  updater?: () => Pick<NonNullable<HostFacts['docket']>, 'update' | 'whenIdle' | 'deploys'>
   /** Every sync record this computer keeps (shared/syncStatus.ts), read with the quick parts and on `syncMoved`. */
   sync?: () => SyncStatus[]
   /** This computer's linked checkouts as its last round read them (checkouts.ts), a slow part; null before one. */
@@ -160,7 +160,8 @@ export class HostFactsCollector {
       version: this.deps.docket.version,
       sha: this.deps.docket.sha ?? '',
       ...(updater.update ? { update: updater.update } : {}),
-      ...(updater.whenIdle !== undefined ? { whenIdle: updater.whenIdle } : {})
+      ...(updater.whenIdle !== undefined ? { whenIdle: updater.whenIdle } : {}),
+      ...(updater.deploys ? { deploys: true } : {})
     })
   }
 
