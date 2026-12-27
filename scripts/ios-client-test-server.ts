@@ -1352,6 +1352,15 @@ for (const id of [THREAD_IMPL, THREAD_RESEARCH]) {
 
 // ── the performance proof's fixtures (TC_PROOF_SET=perf, scripts/lib/ios-perf-seeds.ts) ──
 // Made only when asked: 16,000 rows more would slow every boot of the gate's client tests.
+// TC_TEST_MANY_THREADS=<n>: a repo of its own with that many finished threads, for the nav set's long page.
+const many = Number(process.env.TC_TEST_MANY_THREADS ?? 0)
+if (many > 0) {
+  const dir = join(mkdtempSync(join(tmpdir(), 'tc-ios-many-')), 'many-threads')
+  mkdirSync(dir, { recursive: true })
+  const place = await server.registry.createWorkspace(dir, 'many-threads')
+  const long = await server.registry.createProject(place.id, 'many-threads', 'local')
+  for (let i = 0; i < many; i++) await make(`ios-many-${i}`, { projectId: long.id, threadType: 'chat', title: `Finished thread ${i + 1}` })
+}
 // A project of their own holds the threads the runs open; the sessions `/load` moves sit
 // in the second workspace, outside it.
 if (process.env.TC_TEST_PERF_SEEDS === '1') {

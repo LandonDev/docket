@@ -578,7 +578,7 @@ shot() {
 launch_app() {
   local route=$1 thread=${2:-${TC_TEST_THREAD:-}} segment=${3:-} open=${4:-} control=""
   # The server's control, for a run that drives it: a perf run, and work-perf's list-busy, which plays /load.
-  [ -n "${TC_PERF_RUN:-}" ] || [ "${TC_WORK_PERF_RUN:-}" = list-busy ] && control=${TC_TEST_CONTROL_URL:-}
+  [ -n "${TC_PERF_RUN:-}" ] || [ "${TC_WORK_PERF_RUN:-}" = list-busy ] || [ -n "${TC_PAGE_CHECK:-}" ] && control=${TC_TEST_CONTROL_URL:-}
   SIMCTL_CHILD_TC_DUO_POSE="$POSE" \
   SIMCTL_CHILD_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" \
   SIMCTL_CHILD_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
@@ -601,6 +601,7 @@ launch_app() {
   SIMCTL_CHILD_TC_TEST_STREAM_DRAG="${TC_STREAM_DRAG:-}" \
   SIMCTL_CHILD_TC_TEST_DRAWN_ROWS="${TC_DRAWN_ROWS:-}" \
   SIMCTL_CHILD_TC_TEST_HISTORY="${TC_HISTORY_RUN:-}" \
+  SIMCTL_CHILD_TC_TEST_PAGE_CHECK="${TC_PAGE_CHECK:-}" \
   SIMCTL_CHILD_TC_TEST_SCROLL="${TC_SCROLL_RUN:-}" \
   SIMCTL_CHILD_TC_TEST_ACTION="${TC_ACTION:-}" \
   SIMCTL_CHILD_TC_TEST_SHEET="${TC_SHEET:-}" \
@@ -2220,6 +2221,16 @@ nav_set() {
   local dir="$OUT/nav" mode failed=0
   rm -rf "$dir"
   mkdir -p "$dir"
+  # TC_NAV_THREADS=<n>: a repo's page of that many threads alone, scrolled end to end while other places' pushes land.
+  if [ -n "${TC_NAV_THREADS:-}" ]; then
+    local docs
+    docs=$(xcrun simctl get_app_container "$TC_SIM_UDID" "$BUNDLE" data)/Documents
+    rm -f "$docs/page-check.json"
+    TC_JOB=many-threads TC_PAGE_CHECK=$TC_NAV_THREADS shot nav-many workspace "" "" "" 12 || failed=1
+    wait_for "$docs/page-check.json" 240 && cp "$docs/page-check.json" "$dir/page-check.json" && cat "$dir/page-check.json" || failed=1
+    TC_JOB="" shot nav-many-home home || failed=1
+    return $failed
+  fi
   if [ -n "$POSE" ]; then
     fold folded
     TC_JOB=Unify shot nav-1-folded-page workspace "" "" "" 10 || failed=1

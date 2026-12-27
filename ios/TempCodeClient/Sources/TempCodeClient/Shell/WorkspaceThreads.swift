@@ -111,10 +111,11 @@ public struct WorkspaceThreads: Sendable, Equatable {
             let item = held[at], meta = item.meta, host = hosts[item.host]
             let children = depth < 8 ? (batch[at] ?? []).map { make($0, housed: true, depth: depth + 1) } : []
             let unseen = meta.updatedAt > (host.seen[meta.id]?.at ?? host.floor)
-            let own = unseen && Self.unreadCanShow(meta) && (!housed || meta.unreported == true)
             let id = "\(host.environmentId):\(meta.id)"
             let cleared = Self.ownNeed(meta) && NeedCleared.own(meta)
             let running = isMaster(meta) && (meta.status == .watching || meta.status == .idle) && children.contains(where: Self.batchAtWork)
+            // A master over a batch at work reads running, and a running thread is never unread.
+            let own = unseen && !running && Self.unreadCanShow(meta) && (!housed || meta.unreported == true)
             return TabThread(
                 environmentId: host.environmentId, meta: meta, place: workspace(item).flatMap { identity.group($0)?.id },
                 unread: own || children.contains(where: \.unread), unseen: unseen,
