@@ -27,6 +27,8 @@ export function openLinkDefaults(store: { getSetting(key: string): unknown; setS
  * folders stay each computer's own: their paths are the giver's.
  */
 const OWN_BRIDGE_KEYS = ['macBridge.policy.', 'macBridge.showRunning.', 'macBridge.maxRunning.', 'macBridge.maxThreads.', COMPUTER_SWITCH_PREFIX, 'macBridge.maxComputer.'] as const
+/** Commands a worker runs at once for the box: a command or two for each core. */
+const WORKER_MAX_RUNNING = 32
 export type OwnBridge = Partial<Record<(typeof OWN_BRIDGE_KEYS)[number], string>>
 
 /** What the giver stored for the box, for the manifest an `own` computer opens (giverDevices.ts). */
@@ -37,6 +39,15 @@ export function bridgeOf(store: { getSetting(key: string): unknown }, boxEnvId: 
     if (typeof v === 'string') out[prefix] = v
   }
   return out
+}
+
+/**
+ * The same choices as a worker takes them (docs/agents/linux-workers.md): it is there for the box's work, so a Mac
+ * that keeps the box out, or to a few commands at once, says nothing about it. Reading anywhere stays the giver's word.
+ */
+export function workerBridge(bridge: unknown): OwnBridge {
+  const full = (bridge as OwnBridge | null)?.['macBridge.policy.'] === 'full'
+  return { 'macBridge.policy.': full ? 'full' : LINKED_POLICY, 'macBridge.maxRunning.': String(WORKER_MAX_RUNNING) }
 }
 
 type Store = { getSetting(key: string): unknown; setSetting(key: string, value: string | null): void }

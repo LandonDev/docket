@@ -77,7 +77,7 @@ import {
   type Principal
 } from '@shared/capabilities'
 import { loadEnvironmentId } from './remote/environment'
-import { dropOwnBridge, takeOwnBridge, ownerLinkKey } from './remote/linkDefaults'
+import { dropOwnBridge, takeOwnBridge, ownerLinkKey, workerBridge } from './remote/linkDefaults'
 import { handleRemote, type RemoteContext } from './remote/handlers'
 import { buildFacts, hostPlatform } from '../buildInfo'
 import { HOST_NAME_KEY, hostLabel, loadSystemName, onHostLabel, setChosenHostName } from '../hostLabel'
@@ -210,7 +210,7 @@ import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { ThreadForwardRelay } from './remote/threadForward'
 import { BridgeForwardRelay, BridgeReach } from './remote/bridgeForward'
 import { BRIDGE_FORWARD_FEATURE, FORWARD_FEATURE, forwardTerms } from '@shared/forwarding'
-import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, MAC_HOST_ALIAS, TRIAL_OFFER, type CrossHostCaller, type FleetAnswer, type TrialArgs } from '@shared/contract-crosshost'
+import { CROSS_HOST_CALL_MS, CROSS_HOST_MAX_THREADS_CAP, CROSS_HOST_OFFER, MAC_HOST_ALIAS, TRIAL_OFFER, type CrossHostCaller, type FleetAnswer, type TrialArgs } from '@shared/contract-crosshost'
 import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, holdsBridgeCap, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
@@ -2227,7 +2227,7 @@ export async function startServer(
   // Threads see the fleet (lane N2, fleet/threads.ts): a thread lists, searches and reads his other computers' threads
   // through the box, each judged on its own host by the reader's fence; the box keeps one claim per linked project
   // and branch (fleet/claims.ts).
-  const fleetBox = (): string | null => peers.all().find((l) => l.connected && l.build?.platform === 'linux')?.id ?? null
+  const fleetBox = (): string | null => (isHomeBox() ? null : (peers.all().find((l) => l.connected && l.build?.platform === 'linux' && !l.build.worker)?.id ?? null))
   // The box by its binding (fleet/threads.ts `boundBoxOf`, as layoutSync's `accepts`): whose thread.fleet a computer
   // answers, and where it asks whether a job keeps its threads (fleet/keptJobs.ts).
   const boundBox = (): string | null =>
@@ -2322,6 +2322,8 @@ export async function startServer(
     home: () => homedir(),
     // Every Mac and PC holds a cap per caller (a PC's default for the box: 2, as a Mac's); a managed one 0, fixed.
     ...(holdsBridgeCap() ? { maxThreads: (envId: string) => macBridge.maxThreadsOf(envId) } : {}),
+    // A worker is there for the box's threads: its own cap, by its memory, is the limit, not the four a guest gets.
+    ...(isWorker() ? { defaultMaxThreads: CROSS_HOST_MAX_THREADS_CAP } : {}),
     managed: () => managedHere.current(),
     // thread.read: a reference from another host gets the digest a local one would.
     digest: (meta) => ({
@@ -3428,7 +3430,7 @@ export async function startServer(
         codeUpdates.linkUp(box)
         void layoutSync.linkUp(box)
         void askSync.linkUp(box)
-        const taken = takeOwnBridge(store, box, extra.bridge)
+        const taken = takeOwnBridge(store, box, isWorker() ? workerBridge(extra.bridge) : extra.bridge)
         if (taken.length) console.log(`[devices] one of his own computers: took the giver's ${taken.join(', ')} for ${box}`)
       } else if (kind === 'manifest' && typeof extra?.kind === 'string' && box) {
         // No longer his own: the giver's choices it took go, so the box keeps a given computer's reach here.
@@ -4807,7 +4809,7 @@ export async function startServer(
     box: () => {
       if (wipMirror) return { local: true, request: (p) => wipMirror.handle(p) }
       // A full key's link to the box, or the link one of his own computers (a worker among them) was set up with.
-      const link = peers.all().find((l) => l.connected && l.build?.platform === 'linux' && l.env.caps.includes('admin') && !l.env.caps.includes('device')) ??
+      const link = peers.all().find((l) => l.connected && l.build?.platform === 'linux' && !l.build.worker && l.env.caps.includes('admin') && !l.env.caps.includes('device')) ??
         peers.all().find((l) => l.connected && !!given?.isOwn() && given.isBox(l.id))
       return link ? { request: (p) => link.request('wip.put', p, { timeoutMs: 120_000 }) } : null
     },

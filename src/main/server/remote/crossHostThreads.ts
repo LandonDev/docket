@@ -273,6 +273,8 @@ export interface CrossHostThreadsDeps {
    * own: a start past it waits in line here (`callerCap`); a cap of 0 refuses it.
    */
   maxThreads?: (envId: string) => number
+  /** The cap where `crossHost.maxThreads.<envId>` is not set; CROSS_HOST_DEFAULT_MAX_THREADS unless a worker says more. */
+  defaultMaxThreads?: number
   /** Who manages this computer, when the box marks it managed (devices/managedFence.ts): a cap of 0 for every caller. */
   managed?: () => ManagedBy | null
   /** The directories a thread's attachments may sit in (attachmentDir.ts); tests pass their own. */
@@ -673,7 +675,7 @@ export class CrossHostThreads {
   maxThreadsOf(envId: string): number {
     const raw = this.deps.store.getSetting(`${CROSS_HOST_MAX_THREADS_PREFIX}${envId}`)
     const n = raw === null ? NaN : Number(raw)
-    if (!Number.isInteger(n) || n < 0) return CROSS_HOST_DEFAULT_MAX_THREADS
+    if (!Number.isInteger(n) || n < 0) return this.deps.defaultMaxThreads ?? CROSS_HOST_DEFAULT_MAX_THREADS
     return Math.min(n, CROSS_HOST_MAX_THREADS_CAP)
   }
 
