@@ -608,9 +608,13 @@ A row goes when it is met, on this phone or on another device, with
 `Motion.rowAppear`; nothing else moves. With a computer out of reach one
 line at the foot says "As last heard from Studio Mac". Empty, it reads
 "Nothing needs you"; a spinner stands only while a computer makes its first
-link and nothing is held. `NeedsYouFeed` makes the rows, reads each waiting
-thread's open prompt, and gives the tab its count: the number of rows, in
-the warning colour, none at zero. The app icon's badge is the same number.
+link and nothing is held, or while the first prompts are read.
+`NeedsYouFeed` makes the rows and reads each waiting thread's open prompt; a
+new row stands once its prompt is read (2 s at most), so it comes whole and no
+row grows under his thumb (`NeedsList.shown`). It gives the tab its count: the
+number of rows, in the warning colour (`TabBarLook`, through the bar's
+`UITabBarAppearance`: the glass bar reads no badge colour from the item),
+none at zero. The app icon's badge is the same number.
 
 **GitHub** is the desktop's GitHub inbox over `github.inbox`, a page from the
 GitHub glyph in Needs You's bar (`Route.github`; an item is
@@ -3624,9 +3628,10 @@ of `PageRow`s, in this order:
    is his to do, never the state again. At the largest text size a
    device's long line wraps to three lines, its state word first.
 2. **Activity**: `HostActivitySections(client:)` (`Shell/Hosts/`): Waiting
-   for you (a box's), Build, Mac bridge, Devices, in that order; "Host activity" below has
+   for you (a box's), Load (Threads, CPU and Memory as value rows) and Running
+   (below), then Build, Mac bridge, Devices, in that order; "Host activity" below has
    their rules.
-3. **Updates, Sync and Load** (`ComputerFleetSections`, Shell/Hosts/FleetSections.swift), each absent while the box
+3. **Updates and Sync** (`ComputerFleetSections`, Shell/Hosts/FleetSections.swift), each absent while the box
    says nothing of it. Updates: Docket on a Mac or a PC (whose Build row it replaces once the box knows its Docket; on
    the box the section is Agent apps, its Docket being Build's), then each agent app it has, its version the number
    alone (`UpdateWords.short`: "2.1.312 (Claude Code)" reads "2.1.312"),
@@ -3641,7 +3646,7 @@ of `PageRow`s, in this order:
    A computer a release behind has no such section. Sync: one row a
    kind the box keeps a record of (Agent settings, Agents' memory, Skills, …), its state with when it last went
    through ("3 behind, synced 2m ago"), destructive when it needs him, a spinner while a round runs; what is off says
-   nothing, all off is "Nothing syncs"; then Sync Now. Load: Threads, CPU and Memory as value rows.
+   nothing, all off is "Nothing syncs"; then Sync Now.
 4. **This phone may** (the desktop's "It may", said of whom): its four levels, Look only, Run threads, Run
    threads and approve, Manage <computer>, each with one line of what it
    allows, our tick on the one the key holds and the others' titles muted

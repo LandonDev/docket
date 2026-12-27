@@ -30,6 +30,8 @@ struct InlineFieldError: View {
 /// A row's value that opens a menu: the value in muted, the up-down chevron beside it.
 struct MenuValue: View {
     let text: String
+    @Environment(\.pageRowValueLines) private var lines
+    @Environment(\.pageRowValueUnder) private var under
 
     init(_ text: String) { self.text = text }
 
@@ -37,7 +39,9 @@ struct MenuValue: View {
         HStack(spacing: ButtonMetrics.glyphGap) {
             Text(text)
                 .textStep(.title, tint: Ink.muted)
-                .multilineTextAlignment(.trailing)
+                .lineLimit(lines)
+                .multilineTextAlignment(under ? .leading : .trailing)
+                .fixedSize(horizontal: lines == 1, vertical: true)
             Glyph(.chevronUpChevronDown, size: .small)
                 .foregroundStyle(Ink.faint)
                 .accessibilityHidden(true)

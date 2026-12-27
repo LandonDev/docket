@@ -180,6 +180,14 @@ public enum NeedsList {
         return limits.filter { $0.needsHim && !($0.resume.isEmpty && $0.fallback.isEmpty) }.map { Row(id: "limit:\($0.key)", environmentId: "", sessionId: nil, title: $0.title, kind: .limit($0), at: now) } + out
     }
 
+    /// What the screen draws of `all`: the rows that stand stay, and the new ones come together once none of them waits
+    /// for its question (`unread`), so nothing slides under his thumb as the questions land.
+    public static func shown(_ all: [Row], before: [Row], unread: Set<String>) -> [Row] {
+        let standing = Set(before.map(\.id))
+        let waits = all.contains { !standing.contains($0.id) && unread.contains($0.id) }
+        return waits ? all.filter { standing.contains($0.id) } : all
+    }
+
     static func name(_ title: String) -> String { title.isEmpty ? "Untitled" : title }
 
     // MARK: - clearing

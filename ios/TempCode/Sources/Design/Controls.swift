@@ -146,10 +146,18 @@ enum TabBarLook {
     static func apply() {
         let bar = UITabBar.appearance()
         bar.tintColor = UIColor(token: TokenValues.foreground)
-        // A count on a tab is what needs him: the warning colour, never the system's red, which means failed.
-        let item = UITabBarItem.appearance()
-        item.badgeColor = UIColor(token: TokenValues.warning)
-        for state in [UIControl.State.normal, .selected] { item.setBadgeTextAttributes([.foregroundColor: UIColor(token: badgeInkToken)], for: state) }
+        // A count on a tab is what needs him: the warning colour, never the system's red, which means failed. The glass
+        // bar reads it from the bar's appearance alone and passes over `UITabBarItem.appearance().badgeColor`.
+        let look = UITabBarAppearance()
+        look.configureWithDefaultBackground()
+        for items in [look.stackedLayoutAppearance, look.inlineLayoutAppearance, look.compactInlineLayoutAppearance] {
+            for state in [items.normal, items.selected] {
+                state.badgeBackgroundColor = UIColor(token: TokenValues.warning)
+                state.badgeTextAttributes = [.foregroundColor: UIColor(token: badgeInkToken)]
+            }
+        }
+        bar.standardAppearance = look
+        bar.scrollEdgeAppearance = look
         if indicator { bar.selectionIndicatorImage = pill() }
     }
 

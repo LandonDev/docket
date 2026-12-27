@@ -474,6 +474,12 @@ struct PageRow<Control: View>: View {
         self.control = control()
     }
 
+    /// A row whose value opens a menu (`MenuValue(value)` its label): it drops under the title as any value does.
+    init(_ title: String, detail: String? = nil, value: String, @ViewBuilder menu: () -> Control) {
+        self.init(title, detail: detail, control: menu)
+        valueSpan = title.count + value.count
+    }
+
     var body: some View {
         Group {
             if valueSpan != nil && typeSize.isAccessibilitySize {

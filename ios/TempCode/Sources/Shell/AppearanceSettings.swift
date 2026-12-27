@@ -101,7 +101,7 @@ struct AppearanceSettingsScreen: View {
                 Section {
                     ForEach(workspaces) { workspace in
                         let look = WorkspaceLooks.choice(workspace.id, in: WorkspaceLookStore.shared.choices, hosts: hosts).flatMap(Appearance.init)
-                        PageRow(workspace.name) {
+                        PageRow(workspace.name, value: look?.label ?? "Same") {
                             Menu {
                                 Picker(workspace.name, selection: Binding(get: { look }, set: { WorkspaceLookStore.shared.set($0, for: workspace) })) {
                                     Text("Same as Above").tag(Appearance?.none)

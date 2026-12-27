@@ -61,6 +61,11 @@ private func thread(provider: ProviderId, model: String, reasoning: Reasoning) -
         #expect(settled == .init(provider: .claude, model: "claude-fable-5-1", reasoning: .high))
     }
 
+    @Test func `no model named is the provider's own default`() {
+        let settled = ComposerModel.settle(provider: .codex, model: "", reasoning: nil, providers: providers, followsThread: true)
+        #expect(settled == .init(provider: .codex, model: "gpt-6.2-sol", reasoning: .high))
+    }
+
     @Test func `a listed model keeps an offered level and drops another for its default`() {
         #expect(ComposerModel.settle(provider: .codex, model: "gpt-6.2-sol", reasoning: .xhigh, providers: providers, followsThread: true).reasoning == .xhigh)
         #expect(ComposerModel.settle(provider: .codex, model: "gpt-6.2-sol", reasoning: .max, providers: providers, followsThread: false).reasoning == .high)

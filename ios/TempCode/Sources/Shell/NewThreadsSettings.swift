@@ -38,13 +38,13 @@ struct NewThreadsSettingsScreen: View {
         List {
             if let defaults, let choice, let reader {
                 Section {
-                    PageRow("Model") {
+                    PageRow("Model", value: choice.modelLabel) {
                         ModelMenu(choice: choice) { MenuValue(choice.modelLabel) }
                     }
                     .accessibilityIdentifier("new-threads-model")
                     .tcRow(.ruled)
                     if choice.levels.count > 1, let level = choice.reasoning {
-                        PageRow("Effort") {
+                        PageRow("Effort", value: level.label) {
                             ReasoningMenu(choice: choice) { MenuValue(level.label) }
                         }
                         .accessibilityIdentifier("new-threads-effort")

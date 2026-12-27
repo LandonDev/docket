@@ -39,6 +39,14 @@ import TempCodeContract
         #expect(next == ThreadDefaults(provider: .claude, model: "big", reasoning: .high, permission: .auto, startOn: .box, reportTo: set.reportTo))
         #expect(NewThreadDefaults.summary(set, catalog: ["claude": providers[0]]) == "Big")
     }
+
+    @Test func `a set that names no model says its agent app's default`() {
+        let set = ThreadDefaults(provider: .claude, model: "", reasoning: .high, permission: .edits)
+        let named = providers[0].models.first { $0.id == providers[0].defaultModel }?.label
+        #expect(named != nil)
+        #expect(NewThreadDefaults.summary(set, catalog: ["claude": providers[0]]) == named)
+        #expect(NewThreadDefaults.summary(set, catalog: nil) == nil)
+    }
 }
 
 /// Which workspace a screen belongs to, for its own light or dark.

@@ -95,6 +95,11 @@ import Testing
         #expect(!row.out, "one not read may have room")
     }
 
+    @Test func `a provider with nothing read says so once`() throws {
+        let row = try one("codex", computer("codex", [Row(name: "a", unread: true)]))
+        #expect(Usage.notes(row, now: now) == ["No usage reported yet"])
+    }
+
     @Test func `a pay as you go key and a plan with no caps add nothing`() {
         #expect(Usage.rows([computer("meta", [Row(name: "k", used: ["5h": 1])])], now: now).isEmpty)
         #expect(Usage.rows([], now: now).isEmpty)

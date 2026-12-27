@@ -84,6 +84,15 @@ private func held(_ n: Int, session: String? = "t1", state: OutboxItem.State = .
         #expect(rows.map(\.id) == ["limit:back", "limit:other"])
     }
 
+    @Test func `new rows come together once their questions are read, and a standing one stays`() {
+        let all = NeedsList.rows([.init(id: "box", sessions: [meta("a", .waiting, at: 3), meta("b", .error, at: 2), meta("c", .waiting, at: 1)])], now: 1_000)
+        func shown(before: [NeedsList.Row], unread: Set<String>) -> [String?] { NeedsList.shown(all, before: before, unread: unread).map(\.sessionId) }
+        #expect(shown(before: [], unread: ["thread:box:c"]) == [])
+        #expect(shown(before: [], unread: []) == ["a", "b", "c"])
+        #expect(shown(before: [all[1]], unread: ["thread:box:a"]) == ["b"])
+        #expect(shown(before: all, unread: ["thread:box:a"]) == ["a", "b", "c"], "its next question changes the row in place")
+    }
+
     // MARK: - the ask
 
     private func row(_ seq: Int, _ event: AgentEvent) -> EventRow { EventRow(sessionId: "t1", seq: seq, ts: seq, event: event) }

@@ -50,9 +50,16 @@ public enum AgentModels {
 
 /// Settings → New threads: what a thread starts on where nothing was picked (docs/agents/new-thread-access.md).
 public enum NewThreadDefaults {
-    /// The row's value: the model by its name in the catalog.
-    public static func summary(_ defaults: ThreadDefaults, catalog: Catalog?) -> String {
-        catalog?[defaults.provider.rawValue]?.models.first { $0.id == defaults.model }?.label ?? ModelName.short(defaults.model)
+    /// The model the set means: its own, or its agent app's default where it names none ("").
+    public static func model(_ defaults: ThreadDefaults, catalog: Catalog?) -> String {
+        defaults.model.isEmpty ? catalog?[defaults.provider.rawValue]?.defaultModel ?? "" : defaults.model
+    }
+
+    /// The row's value: the model by its name in the catalog; nil while nothing says which.
+    public static func summary(_ defaults: ThreadDefaults, catalog: Catalog?) -> String? {
+        let id = model(defaults, catalog: catalog)
+        guard !id.isEmpty else { return nil }
+        return catalog?[defaults.provider.rawValue]?.models.first { $0.id == id }?.label ?? ModelName.short(id)
     }
 
     /// The defaults with a new model, effort or access, everything else as it stands.

@@ -26,7 +26,8 @@ public enum ComposerModel {
         var listed = find(provider, model, in: providers)
         if listed == nil {
             if followsThread, !model.isEmpty { return Settled(provider: provider, model: model, reasoning: reasoning) }
-            guard let first = providers.first, !first.models.isEmpty else { return Settled(provider: provider, model: model, reasoning: reasoning) }
+            // No model named is the provider's own default, where the computer has that provider.
+            guard let first = providers.first(where: { model.isEmpty && $0.id == provider && !$0.models.isEmpty }) ?? providers.first, !first.models.isEmpty else { return Settled(provider: provider, model: model, reasoning: reasoning) }
             provider = first.id
             model = first.defaultModel.isEmpty ? first.models[0].id : first.defaultModel
             listed = find(provider, model, in: providers)

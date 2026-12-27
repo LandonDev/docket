@@ -29,12 +29,17 @@ struct UsageScreen: View {
                 EmptyState("No Usage Yet", icon: .chartBarDocHorizontal, detail: "The accounts your computers sign in with show here.")
             }
             ForEach(rows) { row in
-                NavigationLink {
-                    UsageAccounts(provider: row.id).sidebarButtonPage()
-                } label: {
-                    UsageBlock(row: row, now: now)
+                Group {
+                    if row.main?.parts.isEmpty == false {
+                        NavigationLink {
+                            UsageAccounts(provider: row.id).sidebarButtonPage()
+                        } label: {
+                            UsageBlock(row: row, now: now)
+                        }
+                    } else {
+                        UsageBlock(row: row, now: now)
+                    }
                 }
-                .disabled(row.main?.parts.isEmpty != false)
                 .accessibilityIdentifier("usage-\(row.id)")
                 .tcRow(.ruled)
             }

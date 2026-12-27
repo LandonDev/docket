@@ -274,12 +274,14 @@ public enum Usage {
             lines.append("Next refill \(refill)")
         }
         let left = row.signedOut + row.unread
-        if left > 0 {
+        // With nothing read at all, one line says so.
+        let blank = row.main == nil && row.others.isEmpty && row.signedOut == 0
+        if left > 0, !blank {
             let why = row.signedOut > 0 && row.unread > 0 ? "\(row.signedOut) signed out and \(row.unread) not read" : row.signedOut > 0 ? "signed out" : "not read"
             lines.append("\(left) account\(left == 1 ? "" : "s") left out, \(why)")
         }
         if row.sizeUnknown > 0 { lines.append("Plan size not known for \(row.sizeUnknown) account\(row.sizeUnknown == 1 ? "" : "s")") }
-        if row.main == nil, row.signedOut == 0 { lines.append("No usage reported yet") }
+        if blank { lines.append("No usage reported yet") }
         return lines
     }
 

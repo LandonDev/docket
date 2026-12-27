@@ -119,9 +119,12 @@ struct AddEnvironmentSheet: View {
                             .tcRow()
                             .rowAppearTransition()
                     }
-                    SectionNote(hint)
-                        .contentTransition(.opacity)
-                        .animation(Motion.crossFade, value: hint)
+                    // A refusal says what to do next: the hint is quiet until he types again.
+                    if error == nil {
+                        SectionNote(hint)
+                            .contentTransition(.opacity)
+                            .animation(Motion.crossFade, value: hint)
+                    }
                 }
             }
             .tcList()

@@ -525,7 +525,5 @@ struct ComputerFleetSections: View {
         let source = fleetSource(model.registry)
         ComputerUpdatesSection(client: client, source: source)
         ComputerSyncSection(environmentId: client.environment.id, source: source)
-        ComputerLoadSection(entry: source?.extras.fleet.hosts?[client.environment.id])
-        ComputerRunningSection(client: client)
     }
 }

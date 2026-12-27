@@ -316,7 +316,7 @@ struct HostDetailView: View {
             // 2. Activity: what the computer is doing (Shell/Hosts/, thread 21).
             HostActivitySections(client: client)
 
-            // 3. Updates, Sync and Load, as the box knows them (Shell/Hosts/FleetSections.swift, plan two's J2).
+            // 3. Updates and Sync, as the box knows them (Shell/Hosts/FleetSections.swift, plan two's J2).
             ComputerFleetSections(client: client)
 
             // 4. This phone may: the four levels of the desktop's "It may", said of whom (the council's round 3), the key's own checked, then the setup rights a key

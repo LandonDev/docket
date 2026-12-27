@@ -38,7 +38,8 @@ struct NeedsYouView: View {
         .animation(Motion.rowAppear, value: rows.map(\.id))
         .overlay {
             if rows.isEmpty {
-                if clients.contains(where: { $0.status.transport == .connecting && $0.completeLists == 0 && $0.currentSessions.isEmpty }) {
+                // A count with no row yet: the first questions are being read.
+                if feed.count > 0 || clients.contains(where: { $0.status.transport == .connecting && $0.completeLists == 0 && $0.currentSessions.isEmpty }) {
                     ProgressView()
                 } else {
                     EmptyState("Nothing needs you", icon: .checkmarkCircle)

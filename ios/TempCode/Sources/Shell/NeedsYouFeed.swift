@@ -11,6 +11,7 @@ import TempCodeContract
 final class NeedsYouFeed {
     static let shared = NeedsYouFeed()
 
+    /// The rows on screen. A question's row stands once its question is read, so it comes whole and never grows.
     private(set) var rows: [NeedsList.Row] = []
     /// The question or approval each waiting thread stands on, by row.
     private(set) var asks: [String: NeedAsk] = [:]
@@ -22,6 +23,10 @@ final class NeedsYouFeed {
     @ObservationIgnored private var due: Task<Void, Never>?
     /// The thread's `updatedAt` its ask was read at: a second question on it reads again.
     @ObservationIgnored private var askedAt: [String: Int] = [:]
+    /// Every row, the ones whose question is still being read too.
+    @ObservationIgnored private var listed: [NeedsList.Row] = []
+    /// The rows whose question is out, for as long as they may wait for it.
+    @ObservationIgnored private var unread: Set<String> = []
     /// Rows he has just cleared, hidden until their computer says so, or until it refuses.
     @ObservationIgnored private var hidden: Set<String> = []
     /// Told each time the count moves (the app icon's badge).
@@ -85,32 +90,54 @@ final class NeedsYouFeed {
         // A cleared row stays hidden only while its computer still lists it: the next need on that thread shows.
         hidden.formIntersection(all.map(\.id))
         let next = all.filter { !hidden.contains($0.id) }
-        if next != rows { withAnimation(Motion.rowAppear) { rows = next } }
+        listed = next
         if count != next.count {
             count = next.count
             counted(count)
         }
         readAsks(clients)
+        show()
         wasRead()
     }
 
+    private func show() {
+        let next = NeedsList.shown(listed, before: rows, unread: unread)
+        if next != rows { withAnimation(Motion.rowAppear) { rows = next } }
+    }
+
     private func readAsks(_ clients: [EnvironmentClient]) {
-        let waiting = rows.filter { $0.kind == .asks }
+        let waiting = listed.filter { $0.kind == .asks }
         let ids = Set(waiting.map(\.id))
         if asks.keys.contains(where: { !ids.contains($0) }) { asks = asks.filter { ids.contains($0.key) } }
         askedAt = askedAt.filter { ids.contains($0.key) }
+        unread.formIntersection(ids)
         for row in waiting where askedAt[row.id] != row.at {
             guard let session = row.sessionId, let client = clients.first(where: { $0.environment.id == row.environmentId }) else { continue }
             askedAt[row.id] = row.at
+            unread.insert(row.id)
+            Task { [weak self] in
+                try? await Task.sleep(for: Self.longest)
+                self?.land(row)
+            }
             Task { [weak self] in
                 let ask = NeedAsk.of(await client.peekTail(session, limit: Self.tail))
                 guard let self, self.askedAt[row.id] == row.at else { return }
                 // Nothing found with the computer out of reach: read again once it answers.
                 if ask == nil, client.status.transport != .open { self.askedAt[row.id] = nil }
                 if self.asks[row.id] != ask { self.asks[row.id] = ask }
+                self.land(row)
             }
         }
     }
+
+    /// The row's question came, or took too long: the row stands with what it has.
+    private func land(_ row: NeedsList.Row) {
+        guard askedAt[row.id] == nil || askedAt[row.id] == row.at, unread.remove(row.id) != nil else { return }
+        show()
+    }
+
+    /// How long a new row waits for its question.
+    private static let longest = Duration.seconds(2)
 
     /// How far back a thread's ask is looked for: subagents' rows and status lines can follow it.
     private static let tail = 60

@@ -1423,7 +1423,7 @@ const seededAccounts: AccountsSnapshot = {
         { name: `agy-1@${server.environmentId}`, nickname: 'studio', color: '#4285f4', createdAt: Date.now() - 3 * 24 * hour, active: true, host: server.environmentId },
         { name: `agy-1@${second.environmentId}`, nickname: 'second host', color: '#34a853', createdAt: Date.now() - 3 * 24 * hour, active: true, host: second.environmentId }
       ],
-      reports: [{ profileName: `agy-1@${server.environmentId}`, windows: [{ label: '5h', usedPercent: 20, resetsAt: Date.now() + 2 * hour, periodMs: 5 * hour }, { label: 'weekly', usedPercent: 35, resetsAt: Date.now() + 4 * 24 * hour, periodMs: 7 * 24 * hour }] }]
+      reports: [{ profileName: `agy-1@${server.environmentId}`, windows: [{ label: '5h', usedPercent: 20, resetsAt: Date.now() + 2 * hour, periodMs: 5 * hour }, { label: 'Weekly', usedPercent: 35, resetsAt: Date.now() + 4 * 24 * hour, periodMs: 7 * 24 * hour }] }]
     }
   }
 }
