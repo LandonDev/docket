@@ -124,7 +124,7 @@ try {
   const master = await rig.rpc<{ id: string }>(X, 'session.create', { provider: 'claude', projectId: projects.get(X), title: 'Master', threadType: 'chat', permission: 'auto' })
   await rig.rpc(X, 'session.setMaster', { sessionId: master.id, master: true })
   const start = (title: string, message: string, over: object = {}): Promise<{ threadId: string; host?: string; placed?: string } | string> =>
-    rig.rpc(X, 'app.startThread', { sessionId: master.id, threadType: 'implementation', firstMessage: message, title, ...over })
+    rig.rpc(X, 'app.startThread', { sessionId: master.id, provider: 'claude', threadType: 'implementation', firstMessage: message, title, ...over })
   const hostOf = async (id: string): Promise<Inst | undefined> => {
     for (const i of all) if (await rig.thread(i, id)) return i
     return undefined
