@@ -1599,7 +1599,9 @@ private enum BoardScrollProof {
 
     private static func find(_ view: UIView, rows: Int) -> UICollectionView? {
         if let list = view as? UICollectionView, (0..<list.numberOfSections).reduce(0, { $0 + list.numberOfItems(inSection: $1) }) >= rows { return list }
-        return view.subviews.lazy.compactMap { find($0, rows: rows) }.first
+        // A plain loop: a lazy `compactMap` asks its closure twice for the first answer, which doubles at each level of the tree.
+        for child in view.subviews { if let list = find(child, rows: rows) { return list } }
+        return nil
     }
 }
 #endif
