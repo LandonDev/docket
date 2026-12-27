@@ -55,5 +55,8 @@ describe('scripts/lib/drawn_rows_check.py', () => {
       [i, look(i * 100, phase, [cell(0, 0), cell(1, 100)], { bottom: false, end: i === 6 ? last : 860 })]))
     expect(run(up(860), 'minute-up', 'up').said).toContain('what was missed never landed')
     expect(run(up(4000), 'minute-up', 'up')).toEqual({ ok: true, said: '' })
+    // A row that joined as the app was leaving is not one it missed.
+    const leaving = { ...up(860), 0: look(0, 'active', [cell(0, 0), cell(1, 100)], { bottom: false, end: 808 }), 1: look(100, 'active', [cell(0, 0), cell(1, 100)], { bottom: false, end: 808 }) }
+    expect(run(leaving, 'minute-up', 'up').said).toContain('what was missed never landed')
   })
 })

@@ -109,7 +109,7 @@ for at in range(1, len(samples)):
             if s['phase'] == 'background':
                 break
             after.append(s)
-        returns.append((before, after))
+        returns.append((before, after, samples[at - 1]))
         under = 0.0
         for s in after:
             if s['t'] - after[0]['t'] > FADE:
@@ -119,7 +119,7 @@ for at in range(1, len(samples)):
         if under > SLACK:
             failures.append(f"return {len(returns)}: a row moved by {round(under, 1)} pt under iOS's picture of the app")
 if place == 'bottom':
-    for n, (_, after) in enumerate(returns, 1):
+    for n, (_, after, _) in enumerate(returns, 1):
         gap = max([abs(s['end']) for s in after[:40]] or [0])
         worst['gap'] = max(worst['gap'], gap)
         off, run = [], []
@@ -132,7 +132,7 @@ if place == 'bottom':
         if looks > 2:
             failures.append(f"return {n}: the reader was off the bottom at {looks} looks, the first at {off[0]['t']} ms by {off[0]['end']} pt")
 else:
-    for n, (before, after) in enumerate(returns, 1):
+    for n, (before, after, _) in enumerate(returns, 1):
         if not before:
             continue
         if before['bottom']:
@@ -151,11 +151,16 @@ else:
         if worst['moved'] > SLACK:
             failures.append(f"return {n}: the reader's row moved by {worst['moved']} pt")
     # The reply streams on while the app is away: a reader whose list never grew kept a place nothing had tried.
-    if returns and returns[-1][0] and returns[-1][1][-1]['end'] <= returns[-1][0]['end'] + SLACK and label.startswith('minute'):
+    # Held against the last look before the return: rows still joined while the app was on its way out.
+    if returns and returns[-1][1][-1]['end'] <= returns[-1][2]['end'] + SLACK and label.startswith('minute'):
         failures.append(f'return {len(returns)}: what was missed never landed, so the run proves nothing')
 
 numbers = ', '.join(f'{k} {round(v, 1)}' for k, v in worst.items())
 print(f'ios-sim-proof: replies {label}: {len(samples)} looks, {len(returns)} returns; worst: {numbers}')
+for n, (_, after, left) in enumerate(returns, 1):
+    joined = next((s for s in after if s['count'] != left['count']), None)
+    if joined:
+        print(f"ios-sim-proof: replies {label}: return {n}: missed rows drawn into the list {joined['t'] - after[0]['t']} ms after the first look, {left['count']} rows to {joined['count']}")
 for f in failures[:12]:
     print(f'ios-sim-proof: replies {label} FAIL: {f}', file=sys.stderr)
 sys.exit(1 if failures else 0)

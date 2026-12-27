@@ -2720,8 +2720,8 @@ replies_landed() {
   local n
   for ((n = 0; n < $2; n += 2)); do
     python3 - "$1" <<'PY' && return 0
-import json, sys
-looks = json.load(open(sys.argv[1]))
+import json, os, sys
+looks = json.load(open(sys.argv[1])) if os.path.exists(sys.argv[1]) else []
 gone = max((i for i, s in enumerate(looks) if s['phase'] == 'background'), default=None)
 sys.exit(0 if gone is not None and looks[-1]['end'] > looks[gone]['end'] + 1 else 1)
 PY
@@ -2729,25 +2729,50 @@ PY
   done
   return 1
 }
+# What a launch had open, from the app's own events (LayoutProbe's `work.route`): each open, and how long until the split
+# said its list shows and closed it. The events stay beside the pictures.
+replies_opens() {
+  cp "$1/layout-events.json" "$OUT/replies/$2-launch-$3.events.json" 2>/dev/null || { echo "ios-sim-proof: replies $2: launch $3 left no events" >&2; return 0; }
+  python3 - "$OUT/replies/$2-launch-$3.events.json" "$2 launch $3" <<'PY' || true
+import json, sys
+opened = None
+for e in json.load(open(sys.argv[1])):
+    if e['key'] != 'work.route': continue
+    root = (e['to'] or 'list > none').split(' > ', 1)[-1]
+    if root != 'none':
+        if opened is not None: continue
+        opened = e['t']; print(f"  {sys.argv[2]}: {root.split('(')[0]} opened {opened} ms after the launch")
+    elif opened is not None:
+        print(f"  {sys.argv[2]}: closed again {e['t'] - opened} ms after it opened"); opened = None
+if opened is None: print(f"  {sys.argv[2]}: nothing open at the end")
+PY
+}
 replies_run() {
-  local name=$1 place=$2 seconds=$3 step docs shots=0 thread="Streaming on the phone" id=ios-streaming film=""; shift 3
+  local name=$1 place=$2 seconds=$3 step docs ready try since shots=0 thread="Streaming on the phone" id=ios-streaming film=""; shift 3
   # Up in the thread there must be rows to be up among: the short thread fits the screen whole.
   case "$name" in *up|often) thread="2,000 rows"; id=ios-long ;; esac
   docs=$(xcrun simctl get_app_container "$TC_SIM_UDID" "$BUNDLE" data)/Documents
-  rm -f "$docs/drawn-rows.json" "$docs/transcript-report.json" "$docs/scroll-hold.json"
   control /quiet >/dev/null
-  if [ "$place" = up ]; then
-    TC_DRAWN_ROWS=1 TC_SCROLL_UP_RUN=1 TC_SIDEBAR=hidden launch_app thread "$thread" chat
-    wait_for "$docs/scroll-hold.json" 90 || echo "ios-sim-proof: replies $name: the reader was not scrolled up" >&2
-  else
-    TC_DRAWN_ROWS=1 TC_SIDEBAR=hidden launch_app thread "$thread" chat
-    wait_for "$docs/transcript-report.json" 90 || echo "ios-sim-proof: replies $name: no landing report" >&2
-  fi
+  # On a busy Mac the split can close the thread the launch opened and leave the app on Home: launch again, and never
+  # walk a run whose thread is not on screen.
+  [ "$place" = up ] && ready="$docs/scroll-hold.json" || ready="$docs/transcript-report.json"
+  for try in 1 2 3; do
+    since=$(date '+%H:%M:%S')
+    rm -f "$docs/drawn-rows.json" "$docs/transcript-report.json" "$docs/scroll-hold.json" "$docs/layout-events.json"
+    if [ "$place" = up ]; then TC_DRAWN_ROWS=1 TC_SCROLL_UP_RUN=1 TC_SIDEBAR=hidden launch_app thread "$thread" chat
+    else TC_DRAWN_ROWS=1 TC_SIDEBAR=hidden launch_app thread "$thread" chat; fi
+    if wait_for "$ready" 90; then replies_opens "$docs" "$name" "$try"; break; fi
+    replies_shot "$name-unopened-$try"
+    echo "ios-sim-proof: replies $name: the thread did not open at launch $try, begun $since" >&2
+    replies_opens "$docs" "$name" "$try"
+  done
+  [ -s "$ready" ] || { REPLIES_UNWALKED="${REPLIES_UNWALKED:-} $name"; return 0; }
   sleep 2
   # TC_REPLIES_FILM=1: the run recorded whole.
   if [ "${TC_REPLIES_FILM:-}" = 1 ]; then xcrun simctl io "$TC_SIM_UDID" recordVideo ${POSE:+--display="$LIT"} --codec h264 --force "$OUT/replies/$name.mov" >/dev/null 2>&1 & film=$!; fi
-  # `turns` plays whole turns (tool groups that fold by themselves, a steer, a table) in place of one long reply.
-  if [ "$name" = turns ] || [ "$name" = away ]; then control /scenario "{\"sessionId\":\"$id\"}" >/dev/null; else control /stream "{\"sessionId\":\"$id\",\"cps\":${TC_REPLIES_CPS:-160},\"seconds\":$seconds,\"intervalMs\":20,\"asClaude\":true}" >/dev/null; fi
+  # `turns` plays whole turns (tool groups that fold by themselves, a steer, a table) in place of one long reply. So does
+  # a run whose reader is up: the list does not measure a row below the screen, so one reply growing there shows nowhere.
+  if [ "$name" = turns ] || [ "$name" = away ] || [ "$name" = minute-up ]; then control /scenario "{\"sessionId\":\"$id\"}" >/dev/null; else control /stream "{\"sessionId\":\"$id\",\"cps\":${TC_REPLIES_CPS:-160},\"seconds\":$seconds,\"intervalMs\":20,\"asClaude\":true}" >/dev/null; fi
   sleep 6
   for step in "$@"; do
     case "$step" in
@@ -2772,7 +2797,7 @@ replies_run() {
 replies_set() {
   [ -n "${TC_TEST_CONTROL_URL:-}" ] || { echo "ios-sim-proof: the replies set needs TC_TEST_CONTROL_URL" >&2; return 2; }
   local run
-  REPLIES_FAILED=0
+  REPLIES_FAILED=0 REPLIES_UNWALKED=""
   mkdir -p "$OUT/replies"
   appearance light
   xcrun simctl ui "$TC_SIM_UDID" content_size "${TC_REPLIES_SIZE:-large}" >/dev/null 2>&1 || true
@@ -2787,7 +2812,7 @@ replies_set() {
       # The reply ends while the app is away.
       ended) replies_run ended bottom 8 leave wait:12 back wait:4 ;;
       minute) replies_run minute bottom 100 leave wait:30 drop wait:30 back wait:5 ;;
-      minute-up) replies_run minute-up up 100 leave wait:30 drop wait:30 back landed:240 wait:10 ;;
+      minute-up) replies_run minute-up up 100 leave wait:30 drop wait:27 back landed:60 wait:10 ;;
       host-gone) replies_run host-gone bottom 60 leave wait:3 hold:15 wait:8 back wait:12 ;;
       keyboard) TC_ACTION="draft:Keep the toggle in the header" replies_run keyboard bottom 40 wait:3 leave wait:5 back wait:3 ;;
       text-size) replies_run text-size bottom 45 size:accessibility-large wait:3 size:extra-small wait:3 size:large wait:3 ;;
@@ -2800,6 +2825,7 @@ replies_set() {
   control /quiet >/dev/null
   xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null 2>&1 || true
   [ "$REPLIES_FAILED" = 0 ] || { echo "ios-sim-proof: replies set FAIL" >&2; return 1; }
+  [ -z "$REPLIES_UNWALKED" ] || { echo "ios-sim-proof: replies set NOT WALKED, no verdict on:$REPLIES_UNWALKED" >&2; return 4; }
   echo "ios-sim-proof: replies set PASS; pictures in $OUT/replies/"
 }
 
