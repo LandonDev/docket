@@ -36,6 +36,17 @@ export function readMarks(raw: unknown): Record<string, HostMark> {
 export const HOSTS_MARKS_KEY = 'hosts.marks'
 /** The setting that keeps "Balance across my computers": absent is on, `off` is off. */
 export const HOSTS_BALANCE_KEY = 'hosts.balance'
+/** The setting that keeps the computers that take no new starts, a JSON list of environment ids; absent is none. */
+export const HOSTS_HELD_KEY = 'hosts.held'
+/** A stored list of environment ids; anything else reads as none. */
+export function parseIds(raw: string | null): string[] {
+  try {
+    const list: unknown = JSON.parse(raw ?? '[]')
+    return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
 /** Whether a batch's starts are placed by load: on unless he turned it off. */
 export const balanceOn = (settings: Pick<HostSettings, 'balance'> | null | undefined): boolean => settings?.balance !== false
 
@@ -45,10 +56,14 @@ export const HostSettingsSchema = z.object({
   /** His mark for each computer, by environment id; a computer with none takes the default. Absent from a set an
    *  older Docket or the order's own editor sends: the marks kept stay (`setHostSettings`); `{}` clears them. */
   marks: z.record(z.string(), HostMarkSchema).optional(),
-  /** "Balance across my computers": a batch's threads start on the first of his computers with room, in his order
+  /** "Balance across my computers": a thread nobody sent to a computer starts on the one with the most free room, his order between equals
    *  (docs/agents/several-computers.md "Placement by load"). On unless he turned it off; absent from a set an
    *  older Docket or the order's own editor sends, which keeps what is stored. */
-  balance: z.boolean().optional()
+  balance: z.boolean().optional(),
+  /** Computers he holds back from new starts (docs/agents/linux-workers.md "Taking one out"): the app places nothing
+   *  there, a thread may not start one there by name, and its threads at rest are moved off for load. What runs there
+   *  goes on, and his own window still starts what he picks it for. Absent keeps what is stored; `[]` clears it. */
+  held: z.array(z.string()).optional()
 })
 export type HostSettings = z.infer<typeof HostSettingsSchema>
 export const NO_HOST_SETTINGS: HostSettings = { order: [], releaseMac: null, marks: {} }

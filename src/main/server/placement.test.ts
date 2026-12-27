@@ -232,16 +232,18 @@ describe('pickHost, a batch start placed by load', () => {
       return { ...h, facts: { ...h.facts, threads: { at: 1, running: n, waiting: 0, cap, free: Math.max(0, cap - n) } } }
     })
 
-  it('a computer running a thread for each of its cores is passed for the next in order, whatever its load says', () => {
-    expect(pickHost(need, running(31, 0, 0), [], 'env_box').host).toBe('env_box')
+  it('a computer running a thread for each of its cores is passed while another is under that line, whatever its load says', () => {
+    // Nine of its ten cores taken is still less room than none of the box's 32.
+    expect(pickHost(need, running(12, 9, 11), [], 'env_box').host).toBe('env_box')
     expect(pickHost(need, running(32, 0, 0), [], 'env_box')).toEqual({ host: 'env_mini', why: 'Mac mini: tempcode-box runs a thread for each of its 32 cores' })
     expect(pickHost(need, running(33, 10, 0), [], 'env_box').host).toBe('env_book')
+    expect(pickHost(need, running(33, 9, 12), [], 'env_box').host).toBe('env_mini')
     // His order is kept: his first computer is passed the same way, and the box is next.
     expect(pickHost(need, running(0, 10, 0), ['env_mini', 'env_box'], 'env_box').host).toBe('env_box')
   })
 
-  it('every open computer past a thread a core: the first open one as before, so no start is held for the count', () => {
-    expect(pickHost(need, running(40, 10, 12), [], 'env_box')).toEqual({ host: 'env_box', why: 'tempcode-box: first in the order of computers' })
+  it('every open computer past a thread a core: the least full one, so no start is held for the count', () => {
+    expect(pickHost(need, running(40, 10, 12), [], 'env_box')).toEqual({ host: 'env_mini', why: 'Mac mini: tempcode-box has less room (40 threads on 32 cores)' })
     // The box at a cap of 36: full there, so the next open one, past its cores too.
     expect(pickHost(need, running(36, 10, 12, 36), [], 'env_box')).toEqual({ host: 'env_mini', why: 'Mac mini: tempcode-box has no free slot' })
     // A cap under the cores is met first.
@@ -263,11 +265,11 @@ describe('pickHost, a batch start placed by load', () => {
     ]
     for (const [what, numbers] of short) {
       const hosts = [...others, mini(numbers)]
-      expect(pickHost(need, hosts, ['env_mini'], 'env_box').host, what).toBe('env_book')
+      expect(pickHost(need, hosts, ['env_mini'], 'env_box').host, what).toBe('env_box')
       // Both others were given a start within the minute: no pick, and the start stays where it was asked.
       expect(pickHost({ ...need, recent: all }, hosts, ['env_mini'], 'env_box'), what).toMatchObject({ host: null })
     }
-    expect(pickHost(need, [...others, mini({ load1: 109 })], ['env_mini', 'env_book'], 'env_box').why).toBe('MacBook Pro: Mac mini is at load 109 on 10 cores')
+    expect(pickHost(need, [...others, mini({ load1: 109 })], ['env_mini', 'env_book'], 'env_box').why).toBe('tempcode-box: Mac mini is at load 109 on 10 cores; MacBook Pro has less room (12 threads on 12 cores, and he is at it)')
   })
 
   it('past a thread a core, a computer given a start within the minute is passed; under it, it still takes them', () => {
@@ -279,8 +281,58 @@ describe('pickHost, a batch start placed by load', () => {
   it('a computer that says no threads or no cores is never past the line, and a start sent by a need reads slots and load alone', () => {
     const [book, mini, box] = running(99, 0, 0, 200)
     expect(pickHost(need, [book, mini, { ...box, facts: { ...box.facts, threads: undefined } }], [], 'env_box').host).toBe('env_box')
-    expect(pickHost(need, [book, mini, { ...box, facts: { ...box.facts, load: undefined } }], [], 'env_box').host).toBe('env_box')
+    // One that says no load at all is taken as half full: behind a computer that says it is free, never out.
+    const mute = { ...box, facts: { ...box.facts, load: undefined } }
+    expect(pickHost(need, [book, mini, mute], [], 'env_box').host).toBe('env_mini')
+    expect(pickHost(need, [mute], [], 'env_box').host).toBe('env_box')
     expect(pickHost({ asker: true, needs: ['linux'] }, [book, mini, box], [], 'env_book').host).toBe('env_box')
   })
 
+  // His words, 2026-12-27: "just load balanced towards whatever can take it at that time".
+  describe('any number of Linux workers', () => {
+    const TB = 10 ** 12
+    const worker = (id: string, o: Numbers & { running?: number; disk?: number; diskTotal?: number; cores?: number } = {}): HostEntry => {
+      const { running: n = 0, disk, diskTotal = 2 * TB, load1 = 1, lagMs = 5, pressure = [], ...load } = o
+      const h = host(id, { platform: 'linux', free: 40 - n })
+      h.facts = {
+        ...h.facts,
+        has: { at: 1, display: false, computer: false },
+        threads: { at: 1, running: n, waiting: 0, cap: 40, free: 40 - n },
+        load: { at: 1, cores: 32, cpu: 1, memUsed: 6 * GIB, memTotal: 180 * GIB, tight: [], ...load },
+        pressure: { at: 1, what: pressure, load1, lagMs, ...(disk === undefined ? {} : { diskFree: disk, diskTotal }) }
+      }
+      return h
+    }
+    const pick = (hosts: HostEntry[], order: string[] = [], more: object = {}) => pickHost({ ...need, ...more }, hosts, order, 'env_box')
+
+    it('the box at 96% of its disk loses to an empty worker, though it is first in his order', () => {
+      const box = worker('env_box', { disk: 0.04 * 1.9 * TB, diskTotal: 1.9 * TB })
+      expect(pick([box, worker('w1', { disk: 1.7 * TB })], ['env_box', 'w1'])).toEqual({ host: 'w1', why: 'w1: env_box has less room (76 GB of disk left)' })
+      // With 400 GB free it is as good as empty: his order says.
+      expect(pick([worker('env_box', { disk: 0.4 * TB }), worker('w1', { disk: 1.7 * TB })], ['env_box', 'w1']).host).toBe('env_box')
+    })
+    it('a disk with nothing left takes no start at all', () => {
+      expect(pick([worker('w1', { disk: 8e9 }), worker('w2', { running: 31 })]).host).toBe('w2')
+      expect(pick([worker('w1', { disk: 8e9 })])).toEqual({ host: null, why: 'no computer of his is open: w1 is down to 8 GB of disk' })
+      expect(pick([worker('w1', { disk: 80e9, pressure: ['disk'] })]).host).toBeNull()
+    })
+    it('each is read against its own size', () => {
+      // Ten threads fill a third of 32 cores and most of 12.
+      expect(pick([worker('small', { running: 8, cores: 12 }), worker('big', { running: 10 })], ['small', 'big']).host).toBe('big')
+      expect(pick([worker('small', { memUsed: 40 * GIB, memTotal: 96 * GIB }), worker('big', { memUsed: 40 * GIB })], ['small', 'big']).host).toBe('big')
+    })
+    it('his order breaks a near tie alone', () => {
+      expect(pick([worker('w1', { running: 3 }), worker('w2', { running: 1 }), worker('w3')], ['w1', 'w2', 'w3']).host).toBe('w1')
+      expect(pick([worker('w1', { running: 8 }), worker('w2', { running: 1 }), worker('w3')], ['w1', 'w2', 'w3']).host).toBe('w2')
+    })
+    it('a burst of forty over three is spread, none past its cores', () => {
+      const n: Record<string, number> = { w1: 0, w2: 0, w3: 0 }
+      for (let i = 0; i < 40; i++) n[pick(Object.keys(n).map((id) => worker(id, { running: n[id] })), ['w1', 'w2', 'w3']).host!]++
+      expect(Math.max(...Object.values(n)) - Math.min(...Object.values(n))).toBeLessThanOrEqual(5)
+    })
+    it('one he holds back takes no start, the asker among them', () => {
+      expect(pick([worker('env_box', { running: 20 }), worker('w1')], [], { held: new Set(['w1']) }).host).toBe('env_box')
+      expect(pick([worker('env_box'), worker('w1', { running: 20 })], [], { held: new Set(['env_box']) }).host).toBe('w1')
+    })
+  })
 })

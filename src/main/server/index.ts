@@ -552,7 +552,7 @@ import { PeerDeploy } from './remote/peerDeploy'
 import { PeerPublish } from './remote/peerPublish'
 import { macChoice } from './remote/macChoice'
 import { hostComputers } from './remote/hostComputers'
-import { balanceOn, HOSTS_BALANCE_KEY, HOSTS_MARKS_KEY, NO_HOST_SETTINGS, type HostsState, type OrderComputer } from '@shared/hostOrder'
+import { balanceOn, HOSTS_BALANCE_KEY, HOSTS_HELD_KEY, HOSTS_MARKS_KEY, NO_HOST_SETTINGS, type HostsState, type OrderComputer } from '@shared/hostOrder'
 import { ReleaseAnnouncer } from './releaseAnnounce'
 import { CodeOffers } from './codeOffer'
 import { CodeUpdates } from './codeUpdates'
@@ -629,7 +629,7 @@ import type { ResumeAsk } from '@shared/resumeAsk'
 import { PARTS_HELLO, readAck } from '@shared/answerParts'
 import { readOwner, readWindow } from '@shared/windowProof'
 import { FocusSet } from './focus'
-import { HostFactsCollector, pressureSeam } from './hostFacts'
+import { diskOf, HostFactsCollector, pressureSeam } from './hostFacts'
 import { LoadMover, setLoadMover, workFolderOf } from './loadMover'
 import { defaultOrder } from './placement'
 import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
@@ -1285,6 +1285,7 @@ export async function startServer(
     load1: () => (build.platform === 'win32' ? null : (loadavg()[0] ?? null)),
     lagMs: sustainedLagMs,
     swap: () => (build.platform === 'linux' ? swapBytes({ readFile: readText }) : null),
+    disk: () => diskOf(options.dataDir ?? dirname(dbPath)),
     override: pressureSeam(process.env.TEMP_CODE_TEST_PRESSURE_FILE, readText)
   })
   onAppVersions(() => hostFacts.appsMoved())
@@ -2399,6 +2400,7 @@ export async function startServer(
     order: () => store.getSetting(HOSTS_ORDER_KEY),
     marks: () => store.getSetting(HOSTS_MARKS_KEY),
     balance: () => store.getSetting(HOSTS_BALANCE_KEY),
+    held: () => store.getSetting(HOSTS_HELD_KEY),
     push: (push) => {
       for (const sink of hostsSinks) sink(push)
     }
@@ -4899,6 +4901,7 @@ export async function startServer(
     environmentId,
     on: () => balanceOn(registry.getHostSettings()),
     fleet: () => crossHostAgents.fleet(),
+    arrived: (host) => crossHostAgents.tookOne(host),
     // A move that names its folder goes straight to the other end: one reached only through the box is no target.
     reachable: (host) => ['registered', 'link'].includes(hostLinks.via(host) ?? '') && hostLinks.refusal(host) === null,
     serves: (host, threadId) => {

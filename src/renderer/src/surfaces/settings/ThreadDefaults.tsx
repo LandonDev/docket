@@ -80,12 +80,12 @@ function ComputersSection() {
   // Balance never disagree.
   const computers = inOrder(state.settings.order.length ? state.settings.order : (state.defaultOrder ?? []), state.computers);
   const nameFor = (id: string): string => nameOf(id, state.computers.find((c) => c.id === id)?.name).name;
-  // The marks are not this section's, and Balance is sent only by its own switch: a set without either keeps what
+  // The marks and the computers held back are not this section's, and Balance is sent only by its own switch: a set without either keeps what
   // the host stores (MarkRow writes the marks).
   const write = async (change: Partial<Pick<HostSettings, "order" | "releaseMac" | "balance">>): Promise<void> => {
     flights.current.push(change);
     const held = confirmed.current ?? state.settings;
-    const { marks: _marks, balance: _balance, ...kept } = Object.assign({}, held, ...flights.current) as HostSettings;
+    const { marks: _marks, balance: _balance, held: _held, ...kept } = Object.assign({}, held, ...flights.current) as HostSettings;
     // With nothing left in flight the page's own read is the set again. No try/finally: the React Compiler takes none.
     const landed = (): void => {
       flights.current = flights.current.filter((c) => c !== change);

@@ -1,7 +1,7 @@
 import { ownComputer, registeredAsMac } from '@shared/hostOrder'
 import type { HostEntry, HostFacts } from '@shared/hostFacts'
 import type { HostKind } from '@shared/computerKind'
-import { numbersOf, pressureOf, pressureWords } from '@shared/hostPressure'
+import { fullness, isTight, numbersOf, pressureOf, pressureWords } from '@shared/hostPressure'
 
 /**
  * Placement (docs/agents/several-computers.md "Placement"): which of his computers takes a thread nobody sent by id.
@@ -11,8 +11,11 @@ import { numbersOf, pressureOf, pressureWords } from '@shared/hostPressure'
  * managed computer or one whose kind the box cannot tell, and the asker only for `any`; the Windows VM is never a host
  * row. Those on the platform a need names (`mac`, `windows`, `linux`), then those that meet every other need, the ones
  * whose facts say so before the silent ones (Work needs an explicit yes); for screen work only those he is not at, while one fits;
- * then his order, the rest by name; then the first that is open (a free slot for the asker and nothing tight). None
- * open: the shortest line, where the start waits (E1).
+ * then, of those that are open (a free slot for the asker and nothing tight), the one with the most free room against its
+ * own size (`fullness`: memory, CPU, threads for its cores, disk; his words, 2026-12-27: "just load balanced towards
+ * whatever can take it at that time"). His order, the rest by name, decides between computers within `NEAR` of the roomiest, and among
+ * Macs, where the first is his default Mac. None open: the shortest line, where the start waits (E1). A computer he
+ * holds back from new starts (`held`) is never picked.
  *
  * A batch start nobody sent anywhere (`balance`, "Placement by load") is ranked the same way, over the computers
  * that hold its project and serve its model. Where he set no order the box is first, then the computers he is not
@@ -31,6 +34,8 @@ export interface Need {
   asker?: boolean
   /** A batch start placed by load: no pick when none is open (the start stays where it was asked). */
   balance?: boolean
+  /** Computers that take no new starts (his switch, `hosts.held`). */
+  held?: ReadonlySet<string>
   /** With `balance`: the computers a start was placed on within the minute. */
   recent?: ReadonlySet<string>
 }
@@ -75,7 +80,27 @@ const isMac = (h: HostEntry): boolean => registeredAsMac(h.platform === 'unknown
 
 /** Open: a free slot for the asker and neither CPU nor memory tight. A computer that says nothing of either is open. */
 export function isOpen(facts: HostFacts): boolean {
-  return (facts.threads?.free ?? 1) > 0 && !facts.load?.tight.length
+  return (facts.threads?.free ?? 1) > 0 && !isTight(facts)
+}
+
+/** Two computers this near in fullness are as good as each other: his order says which. */
+export const NEAR = 0.1
+/** What the computer he sits at is worth to him, as a share of it: work goes there when the others are fuller by this. */
+export const HIS_SHARE = 0.25
+/** A computer that says nothing of its load (an older Docket) is taken as half full. */
+const SILENT = 0.5
+
+const fullOf = (h: HostEntry): { share: number; words: string } => {
+  const numbers = numbersOf(h.facts)
+  return numbers ? fullness(numbers, h.facts.threads?.running) : { share: SILENT, words: 'its load not said' }
+}
+/** How full a computer counts as when a start is placed or a thread is moved: its own fullness, and his share where he sits. */
+export const weightOf = (h: HostEntry): number => fullOf(h).share + (h.facts.here?.here === true ? HIS_SHARE : 0)
+
+/** The computer with the most free room, of a list in his order: the first within `NEAR` of the roomiest. */
+export function roomiest(inOrder: readonly HostEntry[]): HostEntry | undefined {
+  const best = Math.min(...inOrder.map(weightOf))
+  return inOrder.find((h) => weightOf(h) <= best + NEAR)
 }
 
 /** A thread runs here for each core: load and memory are read after a burst has landed, this count before it. A computer
@@ -116,6 +141,9 @@ function shortWords(h: HostEntry): string {
   return isOpen(h.facts) ? `${h.name} runs a thread for each of its ${h.facts.load!.cores} cores` : `${h.name} has no free slot`
 }
 
+/** Why an open computer earlier in his order was passed: the measure that fills it most. */
+const lessRoom = (h: HostEntry): string => `${h.name} has less room (${fullOf(h).words}${h.facts.here?.here === true ? ', and he is at it' : ''})`
+
 /**
  * Words someone else chose (a thread's title, a computer's name) as they go into a line a model reads: one line,
  * no angle brackets (so nothing in them reads as a tag of the host's), 120 characters at most.
@@ -137,7 +165,7 @@ export function pickHost(need: Need, hosts: readonly HostEntry[], order: readonl
   const platforms = all.filter((n) => PLATFORM_NEEDS[n] && n !== 'mac')
   const needs = all.filter((n) => !PLATFORM_NEEDS[n] && n !== 'work')
   const pool = hosts.filter(
-    (h) => h.link === 'up' && (h.environmentId === caller ? !!need.asker : placeable(h.kind)) && (!mac || isMac(h))
+    (h) => h.link === 'up' && !need.held?.has(h.environmentId) && (h.environmentId === caller ? !!need.asker : placeable(h.kind)) && (!mac || isMac(h))
   )
   if (!pool.length) return { host: null, why: `no ${what} of his own is online` }
   const on = pool.filter((h) => platforms.every((n) => meets(h, n)))
@@ -165,15 +193,17 @@ export function pickHost(need: Need, hosts: readonly HostEntry[], order: readonl
 
   // Every open one past a thread a core: the first that was given no start within the minute, so none is filled on a
   // load read before the burst. With none left the start stays with its starter, as when every one is tight.
-  const open = need.balance
-    ? (ranked.find((h) => openNow(h.facts) && !coresTaken(h.facts)) ?? ranked.find((h) => openNow(h.facts) && !need.recent?.has(h.environmentId)))
-    : ranked.find((h) => isOpen(h.facts))
+  const under = ranked.filter((h) => openNow(h.facts) && !coresTaken(h.facts))
+  const able = !need.balance ? ranked.filter((h) => isOpen(h.facts)) : under.length ? under : ranked.filter((h) => openNow(h.facts) && !need.recent?.has(h.environmentId))
+  // One that says it meets the needs comes before the silent ones, whatever their room.
+  const said = able.filter((h) => silentOn(h).length === 0)
+  const open = mac ? able[0] : roomiest(said.length ? said : able)
   if (!open && need.balance) return { host: null, why: `no ${what} of his is open: ${ranked.map(shortWords).join('; ')}` }
   const chosen = open ?? [...ranked].sort((a, b) => (a.facts.threads?.waiting ?? 0) - (b.facts.threads?.waiting ?? 0))[0]
   const why: string[] = []
   if (open) {
     const before = ranked.slice(0, ranked.indexOf(chosen))
-    if (before.length) why.push(before.map(shortWords).join('; '))
+    if (before.length) why.push([...before.filter((h) => !able.includes(h)).map(shortWords), ...before.filter((h) => able.includes(h)).map((h) => lessRoom(h))].join('; '))
     else why.push(place.has(chosen.environmentId) ? `first in ${order.length ? 'his' : 'the'} order of ${what}s` : `the first ${what} that fits`)
   } else {
     const ahead = chosen.facts.threads?.waiting ?? 0

@@ -355,7 +355,7 @@ const plans = { ...DEFAULT_PLAN_SETTINGS, autoImplement: false }
 const review = { ...DEFAULT_REVIEW_SETTINGS, beforeMerge: true }
 // His marks ride the set: a computer's colour and symbol follow the box as the order does.
 // A set as a computer reads it: `balance` is always said (on unless he turned it off).
-const hosts = { order: ['env_box', 'env_mac'], releaseMac: 'env_mac', marks: { env_mac: { color: 2, symbol: 'ghost' } }, balance: true }
+const hosts = { order: ['env_box', 'env_mac'], releaseMac: 'env_mac', marks: { env_mac: { color: 2, symbol: 'ghost' } }, balance: true, held: [] }
 // His kinds of review and one workspace's own table, named by linkId so it is one place on every computer.
 const book = withDefault(SEED_BOOK, { scope: 'workspace', linkId: WS_LINK }, 'docs', 'screens')
 const bookTheirs = withDefault(book, { scope: 'all' }, 'plan', 'screens')
@@ -563,7 +563,7 @@ describe("his computers' marks in the hosts set", () => {
     const { registry, db } = host('m', '/tmp/marks', false)
     try {
       registry.setHostSettings({ order: [], releaseMac: null, marks: { env_mini: { color: 3, symbol: 'cat' } } })
-      expect(registry.getHostSettings()).toEqual({ order: [], releaseMac: null, marks: { env_mini: { color: 3, symbol: 'cat' } }, balance: true })
+      expect(registry.getHostSettings()).toEqual({ order: [], releaseMac: null, marks: { env_mini: { color: 3, symbol: 'cat' } }, balance: true, held: [] })
       // "Balance across my computers": on while nothing is stored, kept off once he turns it off, and left as stored
       // by a set that says nothing of it (an older Docket, the order's own editor).
       expect(balanceOn(registry.getHostSettings())).toBe(true)

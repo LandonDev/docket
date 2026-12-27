@@ -1,3 +1,4 @@
+import { statfsSync } from 'node:fs'
 import os from 'node:os'
 import type { AdmissionState } from '@shared/contract-admission'
 import type { CheckoutsFact } from '@shared/checkouts'
@@ -43,14 +44,16 @@ export interface HostFactsDeps {
   lagMs?: () => number
   /** Swap in use and the whole, in bytes; null where the machine does not say (admission.ts `swapBytes`). */
   swap?: () => { used: number; total: number } | null
+  /** The disk of Docket's data, in bytes; null where it cannot be read. */
+  disk?: () => { free: number; total: number } | null
   /** A proof's seam (`TEMP_CODE_TEST_PRESSURE_FILE`, `pressureSeam`): this computer says these numbers in place of its own. */
-  override?: () => { cpu?: number; memUsed?: number; memTotal?: number; load1?: number; lagMs?: number } | null
+  override?: () => { cpu?: number; memUsed?: number; memTotal?: number; load1?: number; lagMs?: number; diskFree?: number; diskTotal?: number } | null
   now?: () => number
 }
 
 const SLOW_EVERY = SLOW_FACTS_MS / QUICK_FACTS_MS
 /** The table's words in the order `pressureOf` says them. */
-const PRESSURE_ORDER: Pressure[] = ['memory', 'swap', 'lag', 'load', 'cpu']
+const PRESSURE_ORDER: Pressure[] = ['memory', 'swap', 'lag', 'load', 'cpu', 'disk']
 
 type CpuTotals = { busy: number; all: number }
 function cpuTotals(cpus: Pick<os.CpuInfo, 'times'>[]): CpuTotals {
@@ -225,12 +228,14 @@ export class HostFactsCollector {
     const cpu = last && totals.all > last.all ? ((totals.busy - last.busy) / (totals.all - last.all)) * cores : null
     const memTotal = a.memory.budgetMB * 2 ** 20
     const swap = this.deps.swap?.() ?? null
+    const disk = this.deps.disk?.() ?? null
     const load1 = this.deps.load1 ? this.deps.load1() : undefined
     const load = { cores, cpu: cpu === null ? null : Math.round(cpu * 10) / 10, memUsed: Math.max(0, memTotal - a.memory.freeMB * 2 ** 20), memTotal }
     const beside = {
       ...(load1 === undefined ? {} : { load1: load1 === null ? null : Math.round(load1 * 10) / 10 }),
       ...(this.deps.lagMs ? { lagMs: Math.round(this.deps.lagMs()) } : {}),
-      ...(swap ? { swapUsed: swap.used, swapTotal: swap.total } : {})
+      ...(swap ? { swapUsed: swap.used, swapTotal: swap.total } : {}),
+      ...(disk ? { diskFree: disk.free, diskTotal: disk.total } : {})
     }
     const { memUsed, memTotal: total, ...seamed } = this.deps.override?.() ?? {}
     const numbers = { ...load, ...beside, ...seamed, ...(memUsed === undefined ? {} : { memUsed, memTotal: total ?? memTotal }) }
@@ -274,6 +279,16 @@ export class HostFactsCollector {
   }
 }
 
+/** The free and whole bytes of the disk a folder is on, for the `disk` read. */
+export function diskOf(dir: string): { free: number; total: number } | null {
+  try {
+    const s = statfsSync(dir)
+    return { free: s.bavail * s.bsize, total: s.blocks * s.bsize }
+  } catch {
+    return null
+  }
+}
+
 /**
  * A proof's seam: with `TEMP_CODE_TEST_PRESSURE_FILE` naming a JSON file, this computer says that file's numbers in
  * place of its own at each read (`{"memShare": 0.96, "lagMs": 700, "load1": 60, "cpu": 2}`, `cpu` in cores busy), so
@@ -284,14 +299,16 @@ export function pressureSeam(file: string | undefined, read: (path: string) => s
   if (!file) return undefined
   return () => {
     try {
-      const raw = JSON.parse(read(file) ?? 'null') as { cpu?: unknown; memShare?: unknown; lagMs?: unknown; load1?: unknown; memTotal?: unknown } | null
+      const raw = JSON.parse(read(file) ?? 'null') as { cpu?: unknown; memShare?: unknown; lagMs?: unknown; load1?: unknown; memTotal?: unknown; diskFree?: unknown; diskTotal?: unknown } | null
       if (!raw || typeof raw !== 'object') return null
       const total = typeof raw.memTotal === 'number' ? raw.memTotal : os.totalmem()
       return {
         ...(typeof raw.cpu === 'number' ? { cpu: raw.cpu } : {}),
         ...(typeof raw.memShare === 'number' ? { memUsed: Math.round(raw.memShare * total), memTotal: total } : {}),
         ...(typeof raw.lagMs === 'number' ? { lagMs: raw.lagMs } : {}),
-        ...(typeof raw.load1 === 'number' ? { load1: raw.load1 } : {})
+        ...(typeof raw.load1 === 'number' ? { load1: raw.load1 } : {}),
+        ...(typeof raw.diskFree === 'number' ? { diskFree: raw.diskFree } : {}),
+        ...(typeof raw.diskTotal === 'number' ? { diskTotal: raw.diskTotal } : {})
       }
     } catch {
       return null

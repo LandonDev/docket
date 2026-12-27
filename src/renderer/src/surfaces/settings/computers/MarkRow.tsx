@@ -33,9 +33,9 @@ export function MarkRow({ environmentId, rows }: { environmentId: string; rows: 
   const save = async (look: GroupLook): Promise<void> => {
     if (!id) return;
     const state = await link.request<HostsState>("hosts.get", {});
-    const marks = { ...state.settings.marks };
-    marks[id] = markOf(look);
-    await link.request("hosts.set", { settings: { ...state.settings, marks } });
+    // The computers held back are another control's: a set without them keeps what the host stores.
+    const { held: _held, ...kept } = state.settings;
+    await link.request("hosts.set", { settings: { ...kept, marks: { ...kept.marks, [id]: markOf(look) } } });
   };
   return (
     <PageSection>

@@ -183,7 +183,7 @@ export function factsMoved(sent: HostFacts, now: HostFacts): HostFacts | null {
 export type HostEntry = HostPresence & { facts: HostFacts; own?: true }
 /** `hosts.facts`: every computer this host knows, and his order of them (environment ids, first is first). */
 /** `marks`: his mark for each computer (hostOrder.ts `HostMark`); absent from an older host. */
-export type HostsAnswer = { hosts: HostEntry[]; order: string[]; marks?: Record<string, HostMark> }
+export type HostsAnswer = { hosts: HostEntry[]; order: string[]; marks?: Record<string, HostMark>; /** Computers that take no new starts (`hosts.held`); absent from an older Docket. */ held?: string[] }
 
 const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
   z.object({ id: z.string(), method: z.literal(method), params })

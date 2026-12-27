@@ -1,5 +1,5 @@
 import type { HostPresence } from '@shared/contract-relay'
-import { readMarks, type HostMark } from '@shared/hostOrder'
+import { parseIds, readMarks, type HostMark } from '@shared/hostOrder'
 import { factsMoved, mergeFacts, type HostEntry, type HostFacts, type HostsAnswer } from '@shared/hostFacts'
 
 /**
@@ -24,7 +24,9 @@ export interface HostsTableDeps {
   /** "Balance across my computers" as stored (`hosts.balance`): when it moves the set is said again, so a window that
    *  drew from it reads it again. The push keeps its shape (order and marks). */
   balance?: () => string | null
-  push: (push: { push: 'hosts'; host: HostEntry } | { push: 'hosts-order'; order: string[]; marks: Record<string, HostMark> }) => void
+  /** The computers that take no new starts as stored (`hosts.held`). */
+  held?: () => string | null
+  push: (push: { push: 'hosts'; host: HostEntry } | { push: 'hosts-order'; order: string[]; marks: Record<string, HostMark>; held: string[] }) => void
 }
 
 /** Parts true only while the link is up. */
@@ -36,15 +38,7 @@ const presenceKey = (row: HostPresence): string => JSON.stringify({ ...row, last
 /** His order of computers (plan two's A4b): a JSON list of environment ids, the giver, every own computer and the box. */
 export const HOSTS_ORDER_KEY = 'hosts.order'
 
-export function parseOrder(raw: string | null): string[] {
-  if (!raw) return []
-  try {
-    const list: unknown = JSON.parse(raw)
-    return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : []
-  } catch {
-    return []
-  }
-}
+export const parseOrder = parseIds
 
 export function parseMarks(raw: string | null): Record<string, HostMark> {
   if (!raw) return {}
@@ -98,10 +92,11 @@ export class HostsTable {
   orderMoved(): void {
     const order = parseOrder(this.deps.order())
     const marks = parseMarks(this.deps.marks())
-    const key = JSON.stringify({ order, marks, balance: this.deps.balance?.() ?? null })
+    const held = this.held()
+    const key = this.keyOf(order, marks, held)
     if (key === this.saidOrder) return
     this.saidOrder = key
-    this.deps.push({ push: 'hosts-order', order, marks })
+    this.deps.push({ push: 'hosts-order', order, marks, held })
   }
 
   answer(): HostsAnswer {
@@ -110,8 +105,17 @@ export class HostsTable {
     for (const id of this.facts.keys()) if (!known.has(id)) this.facts.delete(id)
     const order = parseOrder(this.deps.order())
     const marks = parseMarks(this.deps.marks())
-    this.saidOrder = JSON.stringify({ order, marks, balance: this.deps.balance?.() ?? null })
-    return { hosts: [this.selfEntry(), ...rows.map((row) => this.entry(row))], order, marks }
+    const held = this.held()
+    this.saidOrder = this.keyOf(order, marks, held)
+    return { hosts: [this.selfEntry(), ...rows.map((row) => this.entry(row))], order, marks, held }
+  }
+
+  private held(): string[] {
+    return parseIds(this.deps.held?.() ?? null)
+  }
+
+  private keyOf(order: string[], marks: Record<string, HostMark>, held: string[]): string {
+    return JSON.stringify({ order, marks, held, balance: this.deps.balance?.() ?? null })
   }
 
   /** One push a computer per tick, after its presence and its facts have both landed. */
