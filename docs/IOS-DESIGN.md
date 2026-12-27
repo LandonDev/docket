@@ -942,7 +942,8 @@ they change; nothing animates on the first paint.
 
 The toolbar's trailing group on a phone and the Duo, left to right: in the
 shell the project's plan chip (`ProjectPlanChip`, when the project has a
-plan), then one button for everything the thread has (`ThingsButton`, "The
+plan), a bar item of its own since it draws late and an item keeps the width it
+first took, then one button for everything the thread has (`ThingsButton`, "The
 thread's things" below), and the ellipsis menu last. An iPad outside its desk
 keeps the agents button and Notes (roots) in that button's place. The button
 (and the iPad's agents button) follows the desktop's cue (`AgentsCue`): while
@@ -1605,8 +1606,10 @@ nothing runs: each background command, server, window or browser the thread or
 its agents hold (`running.get`, read every 5 s while the sheet is up; from a
 host before it, the background tasks on the thread's meta), its glyph, its
 name, one line in the desktop's words (`RunningWords`), its output on a tap
-where it has some, and Stop, which asks first ("Stop Vite dev server on
-Studio?") and turns to a spinner while it is out. The agent app itself has no
+where it has some, and Stop, the word in a small secondary button (its square
+alone read as a box to tick; under the words at accessibility sizes), which
+asks first ("Stop Vite dev server on Studio?") and turns to a spinner while it
+is out. The agent app itself has no
 row (the thread's own Stop ends it), nor has a thing that ended well; one that
 ended badly stays in red with no Stop. Under it one ruled row for each thing
 there is, its one figure at the end: Agents (closes the sheet and pushes the
@@ -1629,7 +1632,8 @@ sends the thread or its agents hold ("2 mails to send", "Couldn't send" in the
 destructive tint), whose Review opens a sheet with each act open, its Send,
 Edit and Discard as in the transcript (`HeldInline`). A send whose own row is
 on screen is not said a second time (`HeldInView`). Who may press is the row's
-own rule and the host's, as before. A row finds its act by number and by the
+own rule and the host's, as before. The lines over the composer stack each over
+the one below, so no dock fade lies on their words. A row finds its act by number and by the
 thread that wrote it, on whichever computer holds it (`OutboxModel.holder`): a
 job's act waits at the job's home, and each computer numbers its own. It reads
 "Was held" only once the lists that could hold it have been read.

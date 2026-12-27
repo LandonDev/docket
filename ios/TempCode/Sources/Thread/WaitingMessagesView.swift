@@ -13,7 +13,8 @@ struct WaitingLine: View {
     var body: some View {
         let session = client.session(sessionId)
         let items = QueueRules.shown(client.waiting.items(sessionId), status: session?.status)
-        Group {
+        // A stack, not a Group: a Group with nothing in it is no view, and the read that fills it never ran.
+        VStack(spacing: 0) {
             if let next = items.first {
                 HStack(spacing: TranscriptMetrics.wordGap) {
                     Glyph(ComposerButton.icon(.queue), size: .small)

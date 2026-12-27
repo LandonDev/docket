@@ -15,7 +15,8 @@ struct ThreadNeedLine: View {
 
     var body: some View {
         let held = held
-        Group {
+        // A stack, not a Group: a Group with nothing in it is no view, and what hangs on it never runs.
+        VStack(spacing: 0) {
             if let need = need(held) {
                 row(need)
             }
