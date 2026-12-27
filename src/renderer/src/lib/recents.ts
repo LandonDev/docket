@@ -18,6 +18,8 @@ export type ArchivedProject = {
 };
 
 export function normalizeProjectPath(path: string): string {
+  // Nearly every path: the history list asks for each row, at each change.
+  if (path && !path.endsWith("/")) return path;
   return path.replace(/\/+$/, "") || "/";
 }
 

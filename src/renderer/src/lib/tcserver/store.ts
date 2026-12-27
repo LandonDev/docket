@@ -573,6 +573,8 @@ class SessionStore {
   private snapshot: Session[] = [];
   private ids: readonly string[] = NO_IDS;
   private shells: SessionShell[] = [];
+  /** The sessions `shells` were made from, one for one: the open ones as of the last flush, so a closed tab's goes with it. */
+  private shelled: Session[] = [];
   private pendingApprovals: ReadonlyMap<string, ApprovalToastNotice> = new Map();
   private approvalListeners = new Set<() => void>();
   private version = 0;
@@ -3923,10 +3925,13 @@ class SessionStore {
    * Recompute the id list and shells, keeping identities where nothing
    * changed. A streamed event bumps once per frame with no shell field
    * touched, so this allocates nothing on that path: a new array only
-   * once a shell differs, copied from the first change on.
+   * once a shell differs, copied from the first change on. A session that is
+   * the same object holds the same shell: only a changed one's fields are read.
    */
   private refreshProjections(): void {
     const sessions = this.currentSnapshot();
+    const was = this.shelled;
+    this.shelled = sessions;
     const sameIds =
       sessions.length === this.ids.length && sessions.every((s, i) => s.id === this.ids[i]);
     if (!sameIds) this.ids = sessions.map((s) => s.id);
@@ -3934,7 +3939,7 @@ class SessionStore {
     for (let i = 0; i < sessions.length; i++) {
       const session = sessions[i];
       const previous = this.shells[i]?.id === session.id ? this.shells[i] : undefined;
-      const shell = shellOf(session, previous);
+      const shell = previous && was[i] === session ? previous : shellOf(session, previous);
       if (!next && shell !== previous) next = this.shells.slice(0, i);
       if (next) next.push(shell);
     }

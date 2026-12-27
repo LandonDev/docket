@@ -18,12 +18,30 @@ import type { Session } from "./session";
 import { workspaceIdOf } from "./tcserver/workspaces";
 import { inProjectScope, type ProjectScope } from "./threadStripModel";
 
+/**
+ * The session of an id in a list, by an index made once for each list, as
+ * `projectIndex` does (tcserver/workspaces.ts): the title bar asks once for each
+ * tab, and a search from the top each time was tabs times sessions. The first
+ * of two equal ids wins, as `find` had it. The store hands out a new list for
+ * every change and changes none in place, so an index is never behind its list.
+ */
+const indexes = new WeakMap<readonly { id: string }[], ReadonlyMap<string, { id: string }>>();
+export function sessionById<S extends { id: string }>(sessions: readonly S[], id: string): S | undefined {
+  let index = indexes.get(sessions) as ReadonlyMap<string, S> | undefined;
+  if (!index) {
+    const made = new Map<string, S>();
+    for (const session of sessions) if (!made.has(session.id)) made.set(session.id, session);
+    indexes.set(sessions, (index = made));
+  }
+  return index.get(id);
+}
+
 export function workspaceTabCwd(
   tab: WorkspaceTab,
   sessions: Session[],
 ): string | null {
   for (const id of leafIds(tab.layout)) {
-    const session = sessions.find((entry) => entry.id === id);
+    const session = sessionById(sessions, id);
     if (session?.cwd && session.cwd !== "~") return session.cwd;
   }
 
@@ -78,7 +96,7 @@ export function tabProjectKey(
   const focused = ids.indexOf(tab.focusedId);
   if (focused > 0) ids.unshift(...ids.splice(focused, 1));
   for (const id of ids) {
-    const session = sessions.find((entry) => entry.id === id);
+    const session = sessionById(sessions, id);
     if (session?.projectId) return session.projectId;
   }
   return null;
@@ -107,11 +125,11 @@ export function filterTabsForWorkspace(
 ): WorkspaceTab[] {
   return tabs.filter((tab) => {
     if (focusedChatOnly) {
-      const focused = sessions.find(s => s.id === tab.focusedId);
+      const focused = sessionById(sessions, tab.focusedId);
       return !!focused && workspaceIdOf(focused, catalog.projects, catalog.workspaces) === workspaceId;
     }
     for (const id of leafIds(tab.layout)) {
-      const session = sessions.find((entry) => entry.id === id);
+      const session = sessionById(sessions, id);
       if (session) return workspaceIdOf(session, catalog.projects, catalog.workspaces) === workspaceId;
     }
     return true;
@@ -342,7 +360,7 @@ export function tabArchived(
   sessions: readonly Pick<Session, "id" | "archived">[],
 ): boolean {
   const tabSessions = leafIds(tab.layout)
-    .map((id) => sessions.find((session) => session.id === id))
+    .map((id) => sessionById(sessions, id))
     .filter((session) => session != null);
   return tabSessions.length > 0 && tabSessions.every((session) => session.archived);
 }

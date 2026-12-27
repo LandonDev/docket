@@ -6,6 +6,7 @@ import { useWorkspaceCatalog, WORK_CHATS, workspaceIdOf } from "../lib/tcserver/
 import {
   filterTabsForProjectId,
   filterTabsForWorkspace,
+  sessionById,
   tabArchived,
 } from "../lib/workspaceTabGroups";
 import { header, stripOrder, stripOrderStore, useHeldStripModel } from "../stores/header";
@@ -327,7 +328,7 @@ function useTitleSessions(metas: readonly SessionMeta[]): Session[] {
 /** The project folder a tab belongs to: its focused thread's, else its
  *  focused file's, else "~". App's callbacks read it from the header store. */
 function tabProjectOf(tab: WorkspaceTab, sessions: readonly Session[]): string {
-  const byId = (id: string | undefined) => sessions.find((session) => session.id === id);
+  const byId = (id: string) => sessionById(sessions, id);
   const focused = byId(tab.focusedId) ?? leafIds(tab.layout).map(byId).find(Boolean);
   if (focused) return projectName(focused.cwd);
   const file = focusedFileTab(tab);
