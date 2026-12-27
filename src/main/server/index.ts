@@ -47,7 +47,7 @@ import { flushLaunchFacts } from './launchFacts'
 import { finishSavesNow } from './saveFile'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { createServer } from 'node:http'
-import { CATALOG, modelInfo, offeredProviders, visibleCatalog } from '@shared/catalog'
+import { CATALOG, modelInfo, offeredProviders, visibleCatalog, type ProviderId } from '@shared/catalog'
 import { actingKind, hostKind, mayAct, type Caller, type ComputerKind, type HostKind, type ManagedBy } from '@shared/computerKind'
 import { bindingsStatus } from '@shared/syncStatus'
 import type { CheckoutsList } from '@shared/checkouts'
@@ -210,7 +210,7 @@ import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { ThreadForwardRelay } from './remote/threadForward'
 import { BridgeForwardRelay, BridgeReach } from './remote/bridgeForward'
 import { BRIDGE_FORWARD_FEATURE, FORWARD_FEATURE, forwardTerms } from '@shared/forwarding'
-import { CROSS_HOST_CALL_MS, CROSS_HOST_MAX_THREADS_CAP, CROSS_HOST_OFFER, MAC_HOST_ALIAS, TRIAL_OFFER, type CrossHostCaller, type FleetAnswer, type TrialArgs } from '@shared/contract-crosshost'
+import { CROSS_HOST_CALL_MS, decodeAgentId, CROSS_HOST_MAX_THREADS_CAP, CROSS_HOST_OFFER, MAC_HOST_ALIAS, TRIAL_OFFER, type CrossHostCaller, type FleetAnswer, type TrialArgs } from '@shared/contract-crosshost'
 import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, holdsBridgeCap, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
@@ -457,6 +457,8 @@ import {
   rulesFor,
   suppressSettleReports,
   farCatalogView,
+  hostCatalogView,
+  type CatalogView,
 } from './orchestration'
 import { PeerCatalogs } from './peerCatalogs'
 import {
@@ -630,7 +632,8 @@ import { PARTS_HELLO, readAck } from '@shared/answerParts'
 import { readOwner, readWindow } from '@shared/windowProof'
 import { FocusSet } from './focus'
 import { diskOf, HostFactsCollector, pressureSeam } from './hostFacts'
-import { LoadMover, setLoadMover, workFolderOf } from './loadMover'
+import { LoadMover, setLoadMover } from './loadMover'
+import { askedFolder, loadFolder, type MoveWork } from './moveFolder'
 import { defaultOrder } from './placement'
 import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
 import { SyncBook } from './remote/syncBook'
@@ -1990,6 +1993,14 @@ export async function startServer(
     deviceBindings.byKey(key)?.envId === id && deviceBindings.ownKey(key),
     peers.get(id), () => givenHost.current() ? !!given?.isBox(id) : givesOn(id) && !!peers.get(id)?.build?.headless)
   registry.projectMovePeer = id => ({ name: hostNameOf(id) ?? id, allowed: projectMoves(id), relay: hostLinks.via(id) === 'relay' })
+  /** A thread's folders as a move reads them (moveFolder.ts). */
+  const moveWork = (s: SessionMeta): MoveWork => ({
+    cwd: s.cwd,
+    projectCwd: (s.projectId ? registry.getProject(s.projectId)?.cwd : null) ?? null,
+    resources: resources.list(s.id),
+    self: environmentId,
+    exists: existsSync
+  })
   const sessionMover = new SessionMover({
     host: {
       db,
@@ -2010,6 +2021,16 @@ export async function startServer(
       projectMoves,
       peerName: id => hostNameOf(id) ?? id,
       plainFolder: (rootId) => registry.plainFolderOf(rootId),
+      moveFolder: async (rootId, forLoad) => {
+        const s = registry.get(rootId)
+        if (!s) return null
+        if (!forLoad) return askedFolder(moveWork(s))
+        // Asked by the app, here or on the master's computer, which sees less of it than this one does.
+        if (s.landing || engineReviewing(s.id) || (s.background?.agents.length ?? 0) > 0) throw new Error('the thread is landing, in review or waiting on a helper')
+        const work = loadFolder(moveWork(s))
+        if ('why' in work) throw new Error(`the thread stays: ${work.why}`)
+        return work.folder
+      },
       // Each computer's `checkouts` fact lists the projects it has a folder for, one that is no repo too.
       holdsProject: async (peer, links) => {
         const rows = (await crossHostAgents.fleet())?.hosts.find((h) => h.environmentId === peer)?.facts.checkouts?.rows
@@ -4902,12 +4923,11 @@ export async function startServer(
     on: () => balanceOn(registry.getHostSettings()),
     fleet: () => crossHostAgents.fleet(),
     arrived: (host) => crossHostAgents.tookOne(host),
-    // A move that names its folder goes straight to the other end: one reached only through the box is no target.
-    reachable: (host) => ['registered', 'link'].includes(hostLinks.via(host) ?? '') && hostLinks.refusal(host) === null,
-    serves: (host, threadId) => {
-      const thread = registry.get(threadId)
-      const info = thread?.model ? farCatalogView(host)?.info(thread.provider, thread.model) : undefined
-      return !!info && (!thread?.reasoning || !info.reasoning.length || info.reasoning.includes(thread.reasoning))
+    reachable: (host) => hostLinks.refusal(host) === null,
+    serves: (host, threadId, masterId) => {
+      const thread = registry.get(threadId) ?? crossHostAgents.recordOf(masterId, decodeAgentId(threadId)?.sessionId ?? threadId)
+      const info = thread?.model ? (host === environmentId ? hostCatalogView('', undefined) as CatalogView : farCatalogView(host))?.info(thread.provider as ProviderId, thread.model) : undefined
+      return !!info && (!thread?.reasoning || !info.reasoning.length || info.reasoning.some((r) => r === thread.reasoning))
     },
     masters: () => registry.list().filter((s) => s.isMaster && !s.parentId && !s.archived && !fencedSession(s) && !protectedBatchThread(s)),
     members: (masterId) =>
@@ -4925,17 +4945,13 @@ export async function startServer(
             // a message waiting, a last turn still settling.
             registry.moveBlocker(m.local.id) !== null
           : !!m.remote?.pending || !!m.remote?.placing || batchRuns.settledMember(masterId, m.id),
-        // Its own worktree by this computer's ledger; null for a far thread and for one that holds a server, an
-        // instance, a simulator or a computer session, or whose work is in the shared checkout.
         // Its own project's link: a target must hold that project, which is not always its master's.
-        project: m.local?.projectId ? (registry.getProject(m.local.projectId)?.linkId ?? null) : null,
-        cwd: m.local
-          ? workFolderOf(m.local, (m.local.projectId ? registry.getProject(m.local.projectId)?.cwd : null) ?? null, resources.list(m.local.id), environmentId, existsSync)
-          : null
+        project: m.local ? (m.local.projectId ? (registry.getProject(m.local.projectId)?.linkId ?? null) : null) : crossHostAgents.movableProject(m.id),
+        carries: !m.local || 'folder' in loadFolder(moveWork(m.local))
       })),
     movable: (id) => crossHostAgents.movable(id),
-    markMovable: (id) => crossHostAgents.markMovable(id),
-    move: (masterId, id, to, cwd) => batchRuns.moveForLoad(masterId, id, to, cwd),
+    markMovable: (id, project) => crossHostAgents.markMovable(id, project),
+    move: (masterId, id, to) => batchRuns.moveForLoad(masterId, id, to),
     note: (masterId, id, why) => crossHostAgents.notePlaced(masterId, id, why),
     tell: (masterId, line) => registry.whisper(masterId, line),
     getSetting: (key) => store.getSetting(key),

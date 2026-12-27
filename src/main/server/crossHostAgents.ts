@@ -596,11 +596,6 @@ export class CrossHostAgents {
   /** The box's answer to `hosts.facts`, kept as long as a computer's quick facts stand (their 15 s read). */
   private fleetAsked: { box: string; at: number; answer: Promise<HostsAnswer | null> } | null = null
 
-  /**
-   * Every computer of his this host can place on, with its facts and his order. The box's own table holds them all; a
-   * desktop's lists only the peers registered to it, so it asks the one box it links to and keeps its own row. One
-   * ask stands for `FLEET_ASK_MS`, so a batch that starts ten threads asks a busy box once.
-   */
   /** The fleet as placement by load reads it, the starts and moves of the last moments counted (`counted`), for the
    *  mover (loadMover.ts): placement's picks and the mover's moves count each other. */
   async fleet(): Promise<HostsAnswer | null> {
@@ -609,15 +604,27 @@ export class CrossHostAgents {
   }
 
   /** The app may place this thread: marked at its start by the rule placement by load reads (apptools.ts
-   *  `balanceEligible`), and again where the mover lands it. The mover moves no thread without the mark. */
-  markMovable(id: string): void {
-    this.deps.store.setSetting(`${MOVABLE_PREFIX}${id}`, '1')
+   *  `balanceEligible`), and again where the mover lands it. The mover moves no thread without the mark. `project`:
+   *  the link id of its project, which a thread on another computer cannot be asked for here. */
+  markMovable(id: string, project?: string | null): void {
+    this.deps.store.setSetting(`${MOVABLE_PREFIX}${id}`, project || '1')
   }
 
   movable(id: string): boolean {
-    return this.deps.store.getSetting(`${MOVABLE_PREFIX}${id}`) === '1'
+    return !!this.deps.store.getSetting(`${MOVABLE_PREFIX}${id}`)
   }
 
+  /** The project a mark names, by its link id; null on a mark from before it did. */
+  movableProject(id: string): string | null {
+    const mark = this.deps.store.getSetting(`${MOVABLE_PREFIX}${id}`)
+    return mark && mark !== '1' ? mark : null
+  }
+
+  /**
+   * Every computer of his this host can place on, with its facts and his order. The box's own table holds them all; a
+   * desktop's lists only the peers registered to it, so it asks the one box it links to and keeps its own row. One
+   * ask stands for `FLEET_ASK_MS`, so a batch that starts ten threads asks a busy box once.
+   */
   private async fleetTable(): Promise<HostsAnswer | null> {
     const said = this.deps.hosts?.()
     if (!said) return null

@@ -58,6 +58,7 @@ import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
 import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, MOVE_THREAD_TOOL_NAME, NEEDS_YOU_TOOL_NAME, RESTART_ELSEWHERE_TOOL_NAME, logTail } from '@shared/gate'
 import { startAgainNow } from './startAgain'
 import { loadMoverNow } from './loadMover'
+import type { ByTool } from '@shared/contract-session-move'
 import { PUBLISH_PHASES, PhaseTracker, deployProgress, formatDuration, readRelayAsk, redProofsNotice } from '@shared/releasePhases'
 import type { DrainHold } from '@shared/updateDrain'
 import { MacCannotSign, MacWentOffline, PUBLISH_DEADLINE_MS, PublishWaits, readAlreadyRunning } from '@shared/contract-publish'
@@ -598,7 +599,7 @@ export interface BatchesDeps {
   /** the batch's children on other hosts; absent where there are none */
   remote?: RemoteBatchLike
   /** a thread moved between two computers, on this host's own word (remote/sessionMover.ts `move`): move_thread's */
-  move?: (p: { sessionId: string; from: string; to: string; byTool: true | 'job'; cwd?: string }) => Promise<{ sessionId: string; to: string }>
+  move?: (p: { sessionId: string; from: string; to: string; byTool: ByTool }) => Promise<{ sessionId: string; to: string }>
   /** where a thread's landing stands while merge_branch still runs for it, else null (mergeReview.ts `landing`): such a child is not done */
   landing?: (sessionId: string) => string | null
   /** the Mac's publish job over the peer link; absent where there is no peer link */
@@ -1940,14 +1941,13 @@ export class Batches {
    * batch's own word, a protected thread never, and both ends' own judgement of the move). `moved`: its id in the
    * batch where it landed, null when it did not move. Never throws.
    */
-  async moveForLoad(masterId: string, threadId: string, to: string, cwd: string): Promise<MovedMember> {
+  async moveForLoad(masterId: string, threadId: string, to: string): Promise<MovedMember> {
     const master = this.deps.registry.get(masterId)
     if (!master || !master.isMaster || master.parentId || master.archived || this.gone(masterId)) return { moved: null, words: 'refused: its master is gone' }
-    return this.moveMember(master, threadId, to, cwd)
+    return this.moveMember(master, threadId, to, true)
   }
 
-  /** `cwd`: the folder whose branch the move carries (the app's move names the thread's own worktree). */
-  private async moveMember(master: SessionMeta, threadId: string, to: string, cwd?: string): Promise<MovedMember> {
+  private async moveMember(master: SessionMeta, threadId: string, to: string, forLoad = false): Promise<MovedMember> {
     const refused = (words: string): MovedMember => ({ moved: null, words })
     if (isReviewSeat(threadId)) return refused(REVIEW_SEAT_REFUSAL)
     if (!this.deps.move) return refused('refused: moving threads is not available here')
@@ -1959,8 +1959,8 @@ export class Batches {
     if (m.status !== 'idle' && m.status !== 'done' && m.status !== 'error') return refused(`refused: "${m.title}" is ${m.status}; a thread moves only at rest`)
     // A far member's host checks the frozen rows. Never trust the batch's cached scope.
     // A job's master he started moves its own job's threads as he would: both computers still ask the job's home first.
-    // The app's own move for load (`cwd`) stays `true`: it moves no protected thread, a job's among them.
-    const job = !cwd && fencedSession(master)
+    // The app's own move for load moves no protected thread, a job's among them.
+    const job = !forLoad && fencedSession(master)
     if (job) {
       // Known before anything moves: a thread the batch could not take back there stays where it is.
       const carried = wireJobOf(this.facts(), master)
@@ -1972,7 +1972,7 @@ export class Batches {
       return refused("refused: a job's thread started it, or its sends wait for his press, so only he can move it, from a window")
     let moved: { sessionId: string; to: string }
     try {
-      moved = await this.deps.move({ sessionId: m.sessionId, from, to, byTool: job ? 'job' : true, ...(cwd ? { cwd } : {}) })
+      moved = await this.deps.move({ sessionId: m.sessionId, from, to, byTool: forLoad ? 'load' : job ? 'job' : true })
     } catch (err) {
       return refused(`refused: "${m.title}" stays where it is (${err instanceof Error ? err.message.split('\n')[0] : String(err)})`)
     }

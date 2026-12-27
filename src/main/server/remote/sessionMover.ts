@@ -1,4 +1,3 @@
-import { realpathSync } from 'node:fs'
 import { ticketBranch } from '../work/links/rule'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -44,6 +43,7 @@ import {
   type MoveHost
 } from '../sessionMove'
 import { BranchFetchFailed, prepareBranch, previewBranch, runGit, type PreparedBranch } from '../sessionMoveBranch'
+import { sameRepo } from '../moveFolder'
 import type { Peers } from './peers'
 import { servePeerCall, type LinkRequest, type LinkRequestOptions } from './peerCalls'
 
@@ -181,21 +181,16 @@ export class SessionMover {
    * other, or (on the box) when it reaches both; otherwise the box this host links to runs it and judges this host as
    * the asker. `asker`: who the box vouched for, passed to each end it calls; absent for this host's own window.
    */
-  async move(params: { sessionId: string; to: string; from?: string; byTool?: ByTool; cwd?: string }, asker?: MoveAsker): Promise<SessionMoveResult> {
+  async move(params: { sessionId: string; to: string; from?: string; byTool?: ByTool }, asker?: MoveAsker): Promise<SessionMoveResult> {
     const from = params.from ?? this.me
     if (from === params.to) throw new Error('the thread is already on that host')
-    // `cwd`: the folder whose branch and changes the move carries in place of the thread's recorded one (its own
-    // worktree, as this host's resources ledger has it; loadMover.ts). This host's own word about a thread it holds:
-    // never another's ask, and only for a move that leaves from here.
-    if (params.cwd && (asker || from !== this.me)) throw new Error('forbidden: a move names its folder only from the computer that holds the thread')
     // Another's ask is judged here of this host when it is an end, as on every end the box calls.
     if (asker && (from === this.me || params.to === this.me)) this.judge(asker)
     const hub = this.deps.hub?.() ?? null
     const route = moveRoute({ me: this.me, from, to: params.to, reach: (id) => !!this.reach(id), hub: !!hub })
     // This host's own ask (its window, or a master's move_thread here) is his; the box judges a Mac's by its socket.
     const by: MoveAsker = asker ?? { environmentId: this.me, kind: 'giver' }
-    if (route === 'push') return this.push(params.sessionId, params.to, by, params.byTool, params.cwd)
-    if (params.cwd) throw new Error('a move that names its folder goes straight to the other computer, which this one cannot reach')
+    if (route === 'push') return this.push(params.sessionId, params.to, by, params.byTool)
     if (route === 'pull') return this.pull(params.sessionId, from, by, params.byTool)
     if (route === 'relay') return this.relay(params.sessionId, from, params.to, by, params.byTool)
     // Another's ask goes no further from here: he asks the box, which judges him; this host's own ask goes to the box,
@@ -210,7 +205,7 @@ export class SessionMover {
     throw new Error('a thread moves between this host and another; move it here first')
   }
 
-  private async push(sessionId: string, to: string, asker?: MoveAsker, byTool?: ByTool, cwd?: string): Promise<SessionMoveResult> {
+  private async push(sessionId: string, to: string, asker?: MoveAsker, byTool?: ByTool): Promise<SessionMoveResult> {
     const { host, registry } = this.deps
     const link = this.link(to)
     const rootId = registry.rootSessionOf(sessionId)
@@ -226,7 +221,7 @@ export class SessionMover {
       let branchLanding: SessionMoveBranchLanding | null = null
       try {
         this.deps.flush?.()
-        const branch = await this.prepare(rootId, moveId, to, byTool, cwd)
+        const branch = await this.prepare(rootId, moveId, to, byTool)
         exp = await MoveExport.build(host, rootId, moveId, to, branch)
         landed = await link.request<SessionImportBeginAnswer>('session.import.begin', { manifest: exp.manifest, ...(asker ? { asker } : {}) }, { timeoutMs: STEP_TIMEOUT_MS })
         if (branch && landed.branchPlan) branchLanding = await this.sendBranch(link, exp, branch, landed.branchPlan.have)
@@ -275,7 +270,7 @@ export class SessionMover {
   }
 
   /** The source's branch step: inspect the root's cwd, push to origin, write the patch. Null when the cwd is not a checkout or the thread is empty. */
-  private async prepare(rootId: string, moveId: string, to: string, byTool?: ByTool, cwd?: string): Promise<PreparedBranch | null> {
+  private async prepare(rootId: string, moveId: string, to: string, byTool?: ByTool): Promise<PreparedBranch | null> {
     // Refuse before prepareBranch can push to origin, then recheck on export.
     const ids = subtreeIds(this.deps.host.db, rootId)
     const mark = this.deps.host.db.prepare('SELECT link_from, far_starter, opened_repo, project_press, scope, workspace_id, project_id FROM sessions WHERE id = ?')
@@ -302,28 +297,20 @@ export class SessionMover {
     // A thread nobody wrote to yet carries nothing: no push, bundle or patch; it lands in the project copy there.
     if (!row || !hasUserText(this.deps.host.db, ids)) return null
     const git = this.deps.host.git ?? runGit
-    if (cwd) {
-      // The folder a move names must be a worktree of the very repository the thread is recorded in: its git common
-      // dir is that checkout's. Anything else (another project's folder, a path a ledger row got wrong) is refused,
-      // so nothing but the thread's own project ever crosses.
-      const common = async (dir: string): Promise<string | null> => {
-        try {
-          return realpathSync((await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).stdout.trim())
-        } catch {
-          return null
-        }
-      }
-      const [named, own] = await Promise.all([common(cwd), common(row.cwd)])
-      if (!named || !own || named !== own) throw new Error("the folder named is no worktree of the thread's own project; the thread stays")
-    }
-    // The thread's own worktree when the move names it: its branch and changes go, never the shared checkout's. A
-    // move that names its folder is the app's own, asked by no one: its commits cross over the link as a bundle and
-    // are never pushed to origin, where only he and the thread's own landing put them.
-    const prepared = await prepareBranch(cwd ?? row.cwd, staging, { git, push: !cwd && !rows.some(protectedMove) })
-    // The app's own move carries the thread's work whole or not at all: where its uncommitted changes could not be
-    // read or are too large to carry, he may still choose to move it himself; the app does not.
-    if (cwd && (!prepared || prepared.descriptor.patchSkipped))
-      throw new Error(`the thread's uncommitted changes cannot be carried (${prepared?.descriptor.patchSkipped ?? 'its folder could not be read'}); the thread stays`)
+    // The thread's own worktree where it has one, never the shared checkout's changes in its place (moveFolder.ts).
+    const forLoad = byTool === 'load'
+    const cwd = (await host.moveFolder?.(rootId, forLoad)) ?? null
+    if (forLoad && !cwd) throw new MoveRefused('this computer cannot say which folder the thread works in')
+    // The folder must be a worktree of the very repository the thread is recorded in, so nothing but the thread's own
+    // project ever crosses.
+    if (cwd && !(await sameRepo(cwd, row.cwd, git))) throw new MoveRefused("the thread's folder is no worktree of its own project; the thread stays")
+    // The app's own move is asked by no one: its commits cross over the link as a bundle and are never pushed to
+    // origin, where only he and the thread's own landing put them.
+    const prepared = await prepareBranch(cwd ?? row.cwd, staging, { git, push: !forLoad && !rows.some(protectedMove) })
+    // It carries the thread's work whole or not at all: where its uncommitted changes could not be read or are too
+    // large to carry, he may still choose to move it himself; the app does not.
+    if (forLoad && (!prepared || prepared.descriptor.patchSkipped))
+      throw new MoveRefused(`the thread's uncommitted changes cannot be carried (${prepared?.descriptor.patchSkipped ?? 'its folder could not be read'}); the thread stays`)
     return prepared
   }
 
@@ -622,10 +609,10 @@ export class SessionMover {
       if (hub) return hub.request<SessionMovePreview>('session.move.preview', { sessionId: params.sessionId, from: params.from }, { timeoutMs: STEP_TIMEOUT_MS })
       return this.link(params.from).request<SessionMovePreview>('session.move.preview', { sessionId: params.sessionId }, { timeoutMs: STEP_TIMEOUT_MS })
     }
-    const row = this.deps.host.db.prepare(`SELECT COALESCE(json_extract(opened_repo, '$.cwd'), cwd) AS cwd FROM sessions WHERE id = ?`)
-      .get(params.sessionId) as { cwd: string } | undefined
+    const row = this.deps.host.db.prepare(`SELECT cwd, json_extract(opened_repo, '$.cwd') AS opened FROM sessions WHERE id = ?`)
+      .get(params.sessionId) as { cwd: string; opened: string | null } | undefined
     if (!row) throw new Error(`unknown session: ${params.sessionId}`)
-    return previewBranch(row.cwd, this.deps.host.git ?? runGit)
+    return previewBranch(row.opened ?? (await this.deps.host.moveFolder?.(params.sessionId, false)) ?? row.cwd, this.deps.host.git ?? runGit)
   }
 
   private result(

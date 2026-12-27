@@ -49,7 +49,8 @@ export interface MoverThread {
 export interface MoverHost {
   id: string
   name: string
-  /** Tight by its own word for `STILL_TIGHT_MS` now: still tight, not a spike. */
+  /** Tight by its own word for `STILL_TIGHT_MS` now (still tight, not a spike), or held back from new work by him:
+   *  its threads at rest leave. */
   tight: boolean
   /** Tight by its own word at this read, however briefly: never a target. */
   tightNow?: boolean
@@ -58,14 +59,14 @@ export interface MoverHost {
   arrived?: number
   /** Room to take moved work: every measure under the table's `room` line, and a free slot. */
   room: boolean
-  /** How full it counts as (placement.ts `weightOf`), and what one more thread adds to that. */
+  /** How full it counts as (hostRoom.ts `weightOf`), and what one more thread adds to that. */
   weight?: number
   step?: number
   /** Slots a thread from here may still take there. */
   free: number
   /** May take this batch's threads: his own, reachable, holding the project. */
   fits: boolean
-  /** Why it is tight, in the table's words ("at 96% memory"). */
+  /** Why threads leave it, in the table's words ("at 96% memory") or his ("held back from new work"). */
   why: string | null
 }
 
@@ -135,41 +136,12 @@ export interface MoverMember {
   status: SessionMeta['status']
   /** A helper at work under it, a landing under way, or anything else that makes "idle" not rest. */
   busy: boolean
-  /**
-   * The folder its work is in, which the move carries: its own worktree, by this computer's resources ledger. Null
-   * when it cannot move for load: it is on another computer (that computer's ledger is not read from here), its
-   * work is in the shared checkout or in several worktrees, or it holds something that lives on its computer (a dev
-   * server on a port, an isolated instance, a simulator, a computer session).
-   */
-  cwd: string | null
+  /** Whether the move can carry its work whole: one folder of its own, and nothing that lives on its computer
+   *  (moveFolder.ts `loadFolder`), by this computer's ledger. A thread on another computer is taken as one that can:
+   *  that computer reads its own ledger at the move, and refuses it there. */
+  carries: boolean
   /** The link id of its own project, or null when that project is not linked (then it does not move). */
   project: string | null
-}
-
-/**
- * The folder a thread's work is in, for a move that must carry it: null when it may not move for load. A build
- * thread starts in the project's shared checkout and makes a worktree of its own; the move's default carries the
- * folder the thread started in, which would be the shared checkout: someone else's changes, and none of its own.
- * So: exactly one live worktree of its own on this computer is its work; with none, a thread whose own folder is
- * not the shared checkout carries that; anything else stays (no worktree and the shared checkout, or several
- * worktrees). A thread that holds something living on a computer (a dev server on a port, an isolated instance, a
- * simulator, a computer session, anywhere) stays too: it would be left behind with no owner beside it.
- */
-export function workFolderOf(
-  session: { cwd: string },
-  projectCwd: string | null,
-  resources: readonly { kind: string; identifier: string; environmentId: string; removedAt: number | null }[],
-  self: string,
-  exists: (path: string) => boolean
-): string | null {
-  const live = resources.filter((r) => r.removedAt === null)
-  if (live.some((r) => r.kind !== 'worktree')) return null
-  if (live.some((r) => r.environmentId !== self)) return null
-  if (live.length > 1) return null
-  // Its own folder somewhere that is neither the shared checkout nor its one worktree: its work is in two places.
-  if (live.length === 1 && session.cwd !== projectCwd && session.cwd !== live[0].identifier) return null
-  const folder = live.length === 1 ? live[0].identifier : session.cwd !== projectCwd ? session.cwd : null
-  return folder && folder.startsWith('/') && exists(folder) ? folder : null
 }
 
 export interface LoadMoverDeps {
@@ -187,14 +159,14 @@ export interface LoadMoverDeps {
   members: (masterId: string) => MoverMember[]
   /** Whether a computer serves a thread as it runs now (its catalog holds the thread's provider, model and effort):
    *  a thread is never moved where its model does not run. */
-  serves: (host: string, threadId: string) => boolean
+  serves: (host: string, threadId: string, masterId: string) => boolean
   /** Whether the app may place a thread (marked at its start, crossHostAgents.ts `movable`). */
   movable: (id: string) => boolean
-  /** The mark follows the thread to its new id. */
-  markMovable: (id: string) => void
-  /** The batch's own move of a member at rest, carrying `cwd` (batch.ts `moveForLoad`): its new id, whether it
-   *  rejoined the batch there, or the refusal in words. */
-  move: (masterId: string, id: string, to: string, cwd: string) => Promise<{ moved: string | null; adopted?: false; words: string }>
+  /** The mark follows the thread to its new id, with its project. */
+  markMovable: (id: string, project: string) => void
+  /** The batch's own move of a member at rest (batch.ts `moveForLoad`): its new id, whether it rejoined the batch
+   *  there, or the refusal in words. */
+  move: (masterId: string, id: string, to: string) => Promise<{ moved: string | null; adopted?: false; words: string }>
   /** Why a moved thread is where it is, kept for `check_agent` (crossHostAgents.ts `notePlaced`). */
   note?: (masterId: string, id: string, why: string) => void
   /** One line to the master's model at its next turn (sessions.ts `whisper`). */
@@ -281,47 +253,46 @@ export class LoadMover {
     for (const id of [...this.tightSince.keys()]) if (!tightNow.has(id)) this.tightSince.delete(id)
     for (const id of tightNow) if (!this.tightSince.has(id)) this.tightSince.set(id, now)
     const still = new Set([...tightNow].filter((id) => now - this.tightSince.get(id)! >= STILL_TIGHT_MS))
-    // Only this computer's own threads are moved: what a thread holds, and which folder its work is in, is read in
-    // this computer's ledger. A thread on another computer never moves by this mover; it moves only where its own
-    // master runs on that same computer.
-    if (!still.has(self)) return
+    // Held back from new starts (`hosts.held`): its threads at rest leave as a tight computer's do, until none is left.
+    const held = new Set(table.held)
+    const leaving = new Set([...still, ...held])
+    if (!leaving.size) return
     const order = table.order.length ? table.order : defaultOrder(table.hosts)
     // Every batch here at once: two masters share one computer's slots and one minute's count.
-    const threads: (MoverThread & { cwd: string; masterId: string; project: string })[] = []
+    const threads: (MoverThread & { masterId: string; project: string })[] = []
     for (const master of masters) {
       for (const m of this.deps.members(master.id)) {
         const project = m.project
-        if (m.environmentId !== null || !m.cwd || !project) continue
+        if (!m.carries || !project) continue
         threads.push({
           id: m.id,
           title: m.title,
-          host: self,
+          host: m.environmentId ?? self,
           atRest: m.status === 'idle' && !m.busy,
           movable: this.deps.movable(m.id),
           movedAt: this.stamp(MOVED_PREFIX, m.id),
           notBefore: this.stamp(REFUSED_PREFIX, m.id),
-          cwd: m.cwd,
           masterId: master.id,
           project
         })
       }
     }
+    if (!threads.some((t) => leaving.has(t.host))) return
     // One project's threads at a time: a target must hold that project. Slots a move of this pass took on a
     // computer are gone for the next project too.
     const taken = new Map<string, number>()
     for (const project of new Set(threads.map((t) => t.project))) {
-      // Held back from new starts (`hosts.held`): nothing is moved onto it either.
-      const hosts = table.hosts.filter((h) => h.environmentId === self || !table.held?.includes(h.environmentId)).map((h) => {
-        const host = this.hostOf(h, self, project, still, tightNow, now, table.order.length > 0)
+      const hosts = table.hosts.map((h) => {
+        const host = this.hostOf(h, self, project, leaving, tightNow, held, now, table.order.length > 0)
         return { ...host, free: Math.max(0, host.free - (taken.get(host.id) ?? 0)) }
       })
-      for (const move of movesFor(threads.filter((t) => t.project === project), hosts, order, now, (t, h) => this.deps.serves(h.id, t.id))) {
+      for (const move of movesFor(threads.filter((t) => t.project === project), hosts, order, now, (t, h) => this.deps.serves(h.id, t.id, t.masterId!))) {
         if (this.disposed) return
         const thread = move.thread as (typeof threads)[number]
         // An earlier move of this pass took seconds: his switch, the thread and the target are read again, and a
         // thread whose state moved meanwhile, or whose target no longer has room, is left for the next pass.
         if (!(await this.stillHolds(thread, move.to.id, project))) continue
-        const done = await this.deps.move(thread.masterId, thread.id, move.to.id, thread.cwd)
+        const done = await this.deps.move(thread.masterId, thread.id, move.to.id)
         if (!done.moved) {
           // Refused by an end or by the batch (it began a turn meanwhile, the far computer would not take it): it
           // stays, and is asked again in a couple of minutes if all still holds.
@@ -336,7 +307,7 @@ export class LoadMover {
         this.deps.setSetting(`${MOVED_PREFIX}${thread.id}`, null)
         this.deps.setSetting(`${REFUSED_PREFIX}${thread.id}`, null)
         this.deps.setSetting(`${MOVED_PREFIX}${done.moved}`, String(now))
-        this.deps.markMovable(done.moved)
+        this.deps.markMovable(done.moved, thread.project)
         this.deps.note?.(thread.masterId, done.moved, `${move.to.name}: moved for load, ${move.from.name} was ${move.from.why ?? 'tight'}`)
         // It landed. Where it did not rejoin the batch, the master is told that too, with the id that brings it back.
         const rejoin = done.adopted === false ? ` It did not rejoin your batch there: adopt_thread {threadId: "${done.moved}"} brings it back.` : ''
@@ -347,34 +318,34 @@ export class LoadMover {
   }
 
   /** Whether a move chosen at the start of the pass still stands, read afresh. */
-  private async stillHolds(thread: { id: string; masterId: string; cwd: string }, to: string, project: string): Promise<boolean> {
+  private async stillHolds(thread: { id: string; masterId: string }, to: string, project: string): Promise<boolean> {
     if (!this.deps.on()) return false
     const m = this.deps.members(thread.masterId).find((x) => x.id === thread.id)
-    if (!m || m.environmentId !== null || m.status !== 'idle' || m.busy || m.cwd !== thread.cwd || m.project !== project || !this.deps.movable(m.id)) return false
+    if (!m || m.status !== 'idle' || m.busy || !m.carries || m.project !== project || !this.deps.movable(m.id)) return false
     const table = await this.deps.fleet()
     const row = table?.hosts.find((h) => h.environmentId === to)
-    if (!row || table!.held?.includes(to)) return false
+    if (!row) return false
     const tightNow = new Set(isTight(row.facts) ? [to] : [])
-    const target = this.hostOf(row, this.deps.environmentId, project, new Set(), tightNow, this.now(), table!.order.length > 0)
-    return target.fits && target.room && !target.tightNow && this.deps.serves(to, thread.id)
+    const target = this.hostOf(row, this.deps.environmentId, project, new Set(), tightNow, new Set(table!.held), this.now(), table!.order.length > 0)
+    return target.fits && target.room && !target.tightNow && this.deps.serves(to, thread.id, thread.masterId)
   }
 
-  private hostOf(h: HostEntry, self: string, project: string, still: ReadonlySet<string>, tightNow: ReadonlySet<string>, now: number, ordered: boolean): MoverHost {
+  private hostOf(h: HostEntry, self: string, project: string, leaving: ReadonlySet<string>, tightNow: ReadonlySet<string>, held: ReadonlySet<string>, now: number, ordered: boolean): MoverHost {
     const own = h.environmentId === self
     const numbers = numbersOf(h.facts)
     const holds = !!h.facts.checkouts?.rows.some((r) => r.project === project && !r.notGit)
     return {
       id: h.environmentId,
       name: h.name,
-      tight: still.has(h.environmentId),
+      tight: leaving.has(h.environmentId),
       tightNow: tightNow.has(h.environmentId),
       // A computer that says no numbers is not known to have room: nothing is moved onto a guess.
       room: !!numbers && !isTight(h.facts) && hasRoom(numbers),
       weight: weightOf(h, ordered),
       step: numbers && numbers.cores > 0 ? 1 / numbers.cores : 0,
       free: h.facts.threads?.free ?? 0,
-      fits: h.link === 'up' && (own || (placeable(h.kind) && this.deps.reachable(h.environmentId) && holds)),
-      why: numbers ? pressureWords(numbers) : null,
+      fits: h.link === 'up' && !held.has(h.environmentId) && holds && (own || (placeable(h.kind) && this.deps.reachable(h.environmentId))),
+      why: held.has(h.environmentId) ? 'held back from new work' : numbers ? pressureWords(numbers) : null,
       left: this.within(this.leftAt, h.environmentId, now),
       arrived: this.within(this.arrivedAt, h.environmentId, now)
     }

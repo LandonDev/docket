@@ -1331,7 +1331,10 @@ async function startThreadAs(
   // Not a job's thread, whose batch the mover leaves alone, nor a research thread, whose report is a file of its computer.
   const movable = !binding && wanted.threadType === 'implementation' && !fencedSession(reg.get(caller.id) ?? caller) && (!!wanted.free || !!wanted.placedBy || !!balanceEligible(reg, caller, wanted))
   const placed = (started: StartedThread | string): StartedThread | string => {
-    if (typeof started !== 'string' && movable && !started.pending) crossHost?.markMovable?.(started.threadId)
+    if (typeof started !== 'string' && movable && !started.pending) {
+      const project = wanted.projectId ?? caller.projectId
+      crossHost?.markMovable?.(started.threadId, project ? reg.getProject(project)?.linkId : null)
+    }
     if (typeof started === 'string' || !at.placed) return started
     // The master hears of a start its batch's thread made that the app placed elsewhere: one line (its own start
     // says the same in its answer).

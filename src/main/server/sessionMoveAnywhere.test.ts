@@ -98,6 +98,9 @@ function boxListener(from: Host): MoveLink {
   }
 }
 
+/** The folder a move carries from a computer (moveFolder.ts), by its id. */
+const folders = new Map<string, string>()
+
 function makeHost(env: string, name: string, kind: ComputerKind | 'box'): Host {
   const dir = join(T, name)
   const home = join(dir, 'home')
@@ -112,6 +115,11 @@ function makeHost(env: string, name: string, kind: ComputerKind | 'box'): Host {
     projectMoves: id => !!hosts.get(env)?.features.includes(PROJECT_MOVE_FEATURE) && !!hosts.get(id)?.features.includes(PROJECT_MOVE_FEATURE),
     peerName: id => hosts.get(id)?.name ?? id,
     plainFolder: id => registry.plainFolderOf(id),
+    moveFolder: async (_id, forLoad) => {
+      const folder = folders.get(env)
+      if (forLoad && !folder) throw new Error('the thread stays: it works in the shared checkout')
+      return folder ?? null
+    },
     holdsProject: async () => holds,
     dataDir: dir,
     home: () => home,
@@ -308,19 +316,21 @@ describe('a move between two computers, through the box', () => {
     expect(row(mini, 'child')).toMatchObject({ moved_to: null, archived: 0 })
   })
 
-  it("a move that names the folder it carries (the app's move for load) is this computer's own word about its own thread, and goes straight to the other end", async () => {
+  it("the app's own move for load is judged where the thread is: what cannot go whole stays, whole, and says why, though the box carries it for another", async () => {
     seed(mini, true)
     seed(pc)
-    const folder = '/Users/tc/work/shop/.claude/worktrees/fix'
-    // Another's ask never names a folder on this computer.
-    await expect(mini.mover.move({ sessionId: ROOT, to: pc.env, cwd: folder }, { environmentId: pc.env, kind: 'own' })).rejects.toThrow(/names its folder only from the computer that holds the thread/)
-    // Nor does this computer name one for a thread another computer holds.
-    await expect(mini.mover.move({ sessionId: ROOT, from: pc.env, to: mini.env, cwd: folder })).rejects.toThrow(/names its folder only from the computer that holds the thread/)
-    // The Mac mini reaches the PC only through the box: such a move is not carried by a third computer.
-    await expect(mini.mover.move({ sessionId: ROOT, to: pc.env, cwd: folder })).rejects.toThrow(/goes straight to the other computer/)
+    const load = () => box.mover.move({ sessionId: ROOT, from: mini.env, to: pc.env, byTool: 'load' })
+    await expect(load()).rejects.toThrow(/the thread stays: it works in the shared checkout/)
+    // A folder this computer cannot read whole is no folder to carry.
+    folders.set(mini.env, join(T, 'not-a-repo'))
+    await expect(load()).rejects.toThrow(/no worktree of its own project/)
     expect(row(mini)).toMatchObject({ moved_to: null, archived: 0 })
     expect(row(pc)).toBeUndefined()
     expect(relays(box)).toBe(0)
+    // His own move of it is judged by his rules, and goes.
+    folders.delete(mini.env)
+    await box.mover.move({ sessionId: ROOT, from: mini.env, to: pc.env })
+    expect(row(pc)).toMatchObject({ moving_from: null, archived: 0 })
   })
 
   it('Mac to Mac: the Mac mini asks its own server, the box carries the thread to the PC and keeps none of it', async () => {

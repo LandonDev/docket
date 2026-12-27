@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import type { HostEntry, HostsAnswer } from '@shared/hostFacts'
-import { LoadMover, MOVE_EVERY_MS, MOVE_WINDOW_MS, MOVES_PER_PASS, REFUSED_PREFIX, RETRY_MS, STILL_TIGHT_MS, movedLine, movesFor, workFolderOf, type LoadMoverDeps, type MoverHost, type MoverMember, type MoverThread } from './loadMover'
+import { LoadMover, MOVE_EVERY_MS, MOVE_WINDOW_MS, MOVES_PER_PASS, REFUSED_PREFIX, RETRY_MS, STILL_TIGHT_MS, movedLine, movesFor, type LoadMoverDeps, type MoverHost, type MoverMember, type MoverThread } from './loadMover'
 
 // The mover (docs/agents/several-computers.md "Moving for load"): the rule as a pure table, then the engine over
 // fake computers.
@@ -64,48 +64,6 @@ describe('movesFor', () => {
   })
 })
 
-describe('workFolderOf', () => {
-  const PROJECT = '/srv/work/docket'
-  const WT = `${PROJECT}/.claude/worktrees/fix-parser`
-  const row = (kind: string, identifier: string, over: Partial<{ environmentId: string; removedAt: number | null }> = {}) => ({ kind, identifier, environmentId: BOX, removedAt: null, ...over })
-  const all = (): boolean => true
-
-  it("a build thread's one worktree is its work: the move carries that, never the shared checkout it started in", () => {
-    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', WT)], BOX, all)).toBe(WT)
-    // A worktree it removed no longer counts.
-    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', `${WT}-old`, { removedAt: 5 }), row('worktree', WT)], BOX, all)).toBe(WT)
-  })
-
-  it('its own folder somewhere that is neither the shared checkout nor its one worktree: its work is in two places, and it stays', () => {
-    expect(workFolderOf({ cwd: `${PROJECT}/.claude/worktrees/other` }, PROJECT, [row('worktree', WT)], BOX, all)).toBeNull()
-    expect(workFolderOf({ cwd: WT }, PROJECT, [row('worktree', WT)], BOX, all)).toBe(WT)
-  })
-
-  it('with no worktree of its own its work is in the shared checkout: it stays, unless its own folder is another', () => {
-    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [], BOX, all)).toBeNull()
-    expect(workFolderOf({ cwd: WT }, PROJECT, [], BOX, all)).toBe(WT)
-  })
-
-  it('several worktrees, a folder that is gone, or a worktree on another computer: it stays', () => {
-    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', WT), row('worktree', `${WT}-2`)], BOX, all)).toBeNull()
-    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', WT)], BOX, () => false)).toBeNull()
-    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', WT, { environmentId: MINI })], BOX, all)).toBeNull()
-    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', 'relative/path')], BOX, all)).toBeNull()
-  })
-
-  it('a thread that holds a dev server, an isolated instance, a simulator or a computer session stays with it', () => {
-    for (const kind of ['port', 'devInstance', 'simulator', 'computer']) {
-      expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', WT), row(kind, 'x')], BOX, all), kind).toBeNull()
-      // Even one that lives on his Mac through the bridge.
-      expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', WT), row(kind, 'x', { environmentId: MINI })], BOX, all), kind).toBeNull()
-    }
-    // One it stopped no longer holds it.
-    expect(workFolderOf({ cwd: PROJECT }, PROJECT, [row('worktree', WT), row('port', '5173', { removedAt: 9 })], BOX, all)).toBe(WT)
-  })
-})
-
-// ── the engine, over fake computers ─────────────────────────────────────
-
 const GIB = 2 ** 30
 const P = 'link-docket'
 function entry(id: string, o: { used?: number; lagMs?: number; tight?: boolean; kind?: string; link?: 'up' | 'down'; free?: number; holds?: boolean; own?: boolean } = {}): HostEntry {
@@ -132,7 +90,7 @@ function entry(id: string, o: { used?: number; lagMs?: number; tight?: boolean; 
 
 function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: boolean; held?: string[]; movable?: (id: string) => boolean; refuse?: string; reachable?: (id: string) => boolean; unadopted?: boolean; serves?: (host: string, threadId: string) => boolean }) {
   const settings = new Map<string, string>()
-  const moves: { id: string; to: string; cwd?: string }[] = []
+  const moves: { id: string; to: string }[] = []
   const told: string[] = []
   const marked: string[] = []
   const notes: string[] = []
@@ -148,9 +106,9 @@ function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: bool
     members: () => o.members,
     movable: o.movable ?? (() => true),
     markMovable: (id) => marked.push(id),
-    move: async (_masterId, id, to, cwd) => {
+    move: async (_masterId, id, to) => {
       if (o.refuse) return { moved: null, words: o.refuse }
-      moves.push({ id, to, cwd })
+      moves.push({ id, to })
       const m = o.members.find((x) => x.id === id)!
       // The batch follows the thread: it is `<host>:<id>` on its new computer now.
       m.id = `${to}:${m.sessionId}-moved`
@@ -173,8 +131,7 @@ function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: bool
   return { mover, deps, moves, told, marked, notes, settings, settle, later: (ms: number) => (now += ms) }
 }
 
-const WT = (id: string): string => `/srv/work/docket/.claude/worktrees/${id}`
-const member = (id: string, over: Partial<MoverMember> = {}): MoverMember => ({ id, sessionId: id, environmentId: null, title: `Thread ${id}`, status: 'idle', busy: false, cwd: WT(id), project: P, ...over })
+const member = (id: string, over: Partial<MoverMember> = {}): MoverMember => ({ id, sessionId: id, environmentId: null, title: `Thread ${id}`, status: 'idle', busy: false, carries: true, project: P, ...over })
 const tightBox = (): HostEntry[] => [entry(BOX, { own: true, used: 0.96, tight: true }), entry(MINI), entry(BOOK)]
 
 describe('LoadMover', () => {
@@ -185,7 +142,7 @@ describe('LoadMover', () => {
     expect(w.moves).toEqual([])
     w.later(STILL_TIGHT_MS)
     await w.mover.tick()
-    expect(w.moves).toEqual([{ id: 'a', to: MINI, cwd: WT('a') }])
+    expect(w.moves).toEqual([{ id: 'a', to: MINI }])
     expect(w.told).toEqual([`Moved "Thread a" to Mac mini (${MINI}:a-moved): tempcode-box was at 96% memory.`])
     expect(w.marked).toEqual([`${MINI}:a-moved`])
     expect(w.notes).toEqual([`${MINI}:a-moved Mac mini: moved for load, tempcode-box was at 96% memory`])
@@ -214,7 +171,7 @@ describe('LoadMover', () => {
   it('never a thread the app may not place, one with a helper or a landing under way, one waiting on him, or one whose work cannot be carried', async () => {
     const w = engine({
       hosts: tightBox,
-      members: [member('pinned'), member('busy', { busy: true }), member('asks', { status: 'waiting' }), member('done', { status: 'done' }), member('stopped', { status: 'stopped' }), member('holds-a-server', { cwd: null })],
+      members: [member('pinned'), member('busy', { busy: true }), member('asks', { status: 'waiting' }), member('done', { status: 'done' }), member('stopped', { status: 'stopped' }), member('holds-a-server', { carries: false })],
       movable: (id) => id !== 'pinned'
     })
     await w.settle()
@@ -223,11 +180,24 @@ describe('LoadMover', () => {
     expect(w.told).toEqual([])
   })
 
-  it("only this computer's own threads are moved: one on another tight computer is that computer's to move", async () => {
-    const hosts = (): HostEntry[] => [entry(BOX, { own: true }), entry(MINI, { used: 0.96, tight: true }), entry(BOOK)]
-    const w = engine({ hosts, members: [member('far', { id: `${MINI}:far`, environmentId: MINI, cwd: null })] })
+  it('a thread on another tight computer is moved from here too, where its master is, and to this one when it has the most room', async () => {
+    const hosts = (): HostEntry[] => [entry(BOX, { own: true, used: 0.1 }), entry(MINI, { used: 0.96, tight: true }), entry(BOOK, { used: 0.6 })]
+    const w = engine({ hosts, members: [member('far', { id: `${MINI}:far`, sessionId: 'far', environmentId: MINI })] })
     await w.settle()
-    expect(w.moves).toEqual([])
+    expect(w.moves).toEqual([{ id: `${MINI}:far`, to: BOX }])
+    expect(w.told[0]).toContain('Mac mini was at 96% memory')
+  })
+
+  it('threads at rest leave a computer he holds back, though it is not tight; a running one stays until it rests', async () => {
+    const hosts = (): HostEntry[] => [entry(BOX, { own: true }), entry(MINI), entry(BOOK, { used: 0.6 })]
+    const members = [member('a', { id: `${MINI}:a`, environmentId: MINI }), member('b', { id: `${MINI}:b`, environmentId: MINI, status: 'running' })]
+    const w = engine({ hosts, members, held: [MINI] })
+    await w.mover.tick()
+    expect(w.moves).toEqual([{ id: `${MINI}:a`, to: BOX }])
+    expect(w.told[0]).toContain('Mac mini was held back from new work')
+    members[1].status = 'idle'
+    await w.mover.tick()
+    expect(w.moves.map((m) => m.id)).toEqual([`${MINI}:a`, `${MINI}:b`])
   })
 
   it('never to a computer that does not serve its model: it goes to the next that does, or stays, and the thread after it still moves', async () => {
@@ -314,8 +284,8 @@ describe('LoadMover', () => {
     const members = [member('a'), member('b')]
     const w = engine({ hosts: tightBox, members })
     const move = w.deps.move
-    w.deps.move = async (masterId, id, to, cwd) => {
-      const done = await move(masterId, id, to, cwd)
+    w.deps.move = async (masterId, id, to) => {
+      const done = await move(masterId, id, to)
       members.find((m) => m.sessionId === 'b')!.status = 'running'
       return done
     }
@@ -326,8 +296,8 @@ describe('LoadMover', () => {
     const hosts = (): HostEntry[] => (full ? [entry(BOX, { own: true, used: 0.96, tight: true }), entry(MINI, { used: 0.95, tight: true })] : [entry(BOX, { own: true, used: 0.96, tight: true }), entry(MINI)])
     const x = engine({ hosts, members: [member('c'), member('d')] })
     const inner = x.deps.move
-    x.deps.move = async (masterId, id, to, cwd) => {
-      const done = await inner(masterId, id, to, cwd)
+    x.deps.move = async (masterId, id, to) => {
+      const done = await inner(masterId, id, to)
       full = true
       return done
     }

@@ -283,8 +283,10 @@ const request = <M extends string, P extends z.ZodType>(
 ): z.ZodObject<{ id: z.ZodString; method: z.ZodLiteral<M>; params: P }> => z.object({ id: z.string(), method: z.literal(method), params })
 
 /** A move a master's `move_thread` asked. `job`: a job's master he started, for a thread of its own job, which `true`
- *  never moves (sessionMove.ts `checkToolMove`); a host from before it refuses the word, and nothing moves. */
-const ByToolSchema = z.union([z.literal(true), z.literal('job')])
+ *  never moves (sessionMove.ts `checkToolMove`); a host from before it refuses the word, and nothing moves. `load`: the
+ *  app's own move for load (loadMover.ts), judged as `true` is, which the computer that holds the thread makes only
+ *  whole and only at rest (moveFolder.ts `loadFolder`); an older host refuses that word too. */
+const ByToolSchema = z.union([z.literal(true), z.literal('job'), z.literal('load')])
 export type ByTool = z.infer<typeof ByToolSchema>
 
 export const SessionMoveRequestSchemas = [
