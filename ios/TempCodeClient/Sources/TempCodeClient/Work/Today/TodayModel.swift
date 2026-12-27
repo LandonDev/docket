@@ -200,8 +200,6 @@ public enum TodayModel {
         public var rows: [TodayRow]
         /// Rows under the fold: how many.
         public var more: Int
-        /// Every late row, folded or not: what the Work list's line counts.
-        public var late: Int
         public var failed: [TodayFailure]
         public var away: Bool
         public var left: Bool
@@ -219,7 +217,7 @@ public enum TodayModel {
         return ShownSection(
             id: def.id, title: def.title, state: state, pending: section.loading, partial: section.partial && !section.rows.isEmpty,
             bones: def.bones, empty: def.empty, earlier: showEarlier ? 0 : past.count, rows: (showEarlier ? past : []) + ahead.prefix(cap),
-            more: ahead.count - cap, late: section.rows.filter(\.late).count, failed: section.failed, away: section.away, left: section.left, note: section.note)
+            more: ahead.count - cap, failed: section.failed, away: section.away, left: section.left, note: section.note)
     }
 
     // MARK: - the page
