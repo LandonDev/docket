@@ -28,6 +28,8 @@ lib=${BOX_UPDATE_LIB:-/usr/local/lib/temp-code/box-update-lib.sh}
 [[ -f $lib ]] || { echo 'ERROR: box-update-lib.sh is missing; reapply stage 85' >&2; exit 1; }
 source "$lib"
 export BOX_UPDATE_ASSET_BASE BOX_UPDATE_FRESH_MODULES=${BOX_UPDATE_FRESH_MODULES:-0}
+# The service's file is root's alone: read here, once.
+host=box; if on_worker; then host=worker; fi
 lib_as_agents() { as_agents bash -c 'source "$0" && "$@"' "$lib" "$@"; }
 link_to() {
   # A build in this folder is linked by its name, so the link holds through the
@@ -44,7 +46,7 @@ probe() {
   read -r version contract < <(expected "$build")
   # The trial's probe also reads every Work pillar (probe-work.mjs); never the live data's.
   local work=0
-  [[ $user_data == "$data" ]] || work=1
+  [[ $user_data == "$data" || $host == worker ]] || work=1
   as_agents env TEMP_CODE_USER_DATA="$user_data" TC_LOCAL_TIMEOUT_MS=10000 TEMP_CODE_PROBE_WORK="$work" \
     node /usr/local/lib/temp-code/box-probe.mjs "$port" "$version" "$contract"
 }
@@ -158,7 +160,7 @@ if [[ $ref =~ ^v1\.0\.[0-9]+$ ]]; then
     as_agents rm -rf -- "$candidate/.asset"
     echo "SOURCE: release asset $(basename "$tarball") (sha256 verified) $sha"
     # The asset is the Mac's out/ alone: the Windows VM's service is built here from the commit's crate (build_script).
-    lib_as_agents computer_source "$repo" "$sha" "$candidate"
+    [[ $host == worker ]] || lib_as_agents computer_source "$repo" "$sha" "$candidate"
   elif ((fetched == 3)); then
     echo "SOURCE: release $ref carries no temp-code-out asset; building from a clone"
   else
@@ -196,13 +198,13 @@ else
   echo "MODULES: installing ($reason)"
 fi
 # A failed build never touches current or the live unit.
-build=$(build_script "$source_kind" "$modules")
+build=$(build_script "$source_kind" "$modules" "$host")
 echo "BUILD: $ref $sha ($source_kind, modules $modules)"
 systemd-run --quiet --wait --pipe --collect --unit="temp-code-build-$$" \
   --property=User=agents --property=Group=agents --property=Slice=agents.slice \
   --property="WorkingDirectory=$candidate" --setenv="HOME=$home" --setenv="PATH=$path" \
   /bin/bash -c "$build"
-[[ -f $candidate/out/main/boot.js && -x $candidate/node_modules/electron/dist/electron && -f $candidate/resources/native/tc-computer.exe ]] ||
+[[ -f $candidate/out/main/boot.js && -x $candidate/node_modules/electron/dist/electron && ( $host == worker || -f $candidate/resources/native/tc-computer.exe ) ]] ||
   { echo 'ERROR: the candidate has no out/main/boot.js, no Electron binary or no resources/native/tc-computer.exe' >&2; exit 1; }
 # A rollback past live resize: older code would wake a virtio Windows on std VGA (box-update-lib.sh).
 lib_as_agents vm_device_warning "$candidate" || true
@@ -227,7 +229,7 @@ systemd-run --quiet --collect --unit="$trial" \
   --setenv="HOME=$scratch/home" --setenv="PATH=$path" --setenv="TMPDIR=$scratch/tmp" \
   --setenv="TEMP_CODE_USER_DATA=$scratch/data" --setenv=TEMP_CODE_HEADLESS=1 \
   --setenv=TEMP_CODE_CLAIM_SHIM=0 --setenv=AGENT_CLI_CREDENTIAL_STORE=file \
-  --setenv="WINVM_DIR=$scratch/no-vm" \
+  --setenv="WINVM_DIR=$scratch/no-vm" --setenv="TEMP_CODE_WORKER=$([[ $host == worker ]] && echo 1 || echo 0)" \
   --setenv="TEMP_CODE_REMOTE_PORT=$port" --setenv=NODE_ENV=production --setenv=SHELL=/bin/bash \
   /usr/local/lib/temp-code/run "$candidate"
 wait_ready "$candidate" "$scratch/data" "$port" "$trial.service"

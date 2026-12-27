@@ -18,7 +18,9 @@ ssh_changed=$FILE_CHANGED
 [[ $(/usr/sbin/sshd -T | awk '$1=="passwordauthentication" {print $2}') == no ]] || die 'PasswordAuthentication overridden'
 [[ $(/usr/sbin/sshd -T | awk '$1=="permitrootlogin" {print $2}') == prohibit-password || $(/usr/sbin/sshd -T | awk '$1=="permitrootlogin" {print $2}') == without-password ]] || die 'PermitRootLogin overridden'
 if ((ssh_changed)); then systemctl reload ssh; changed 'sshd reload'; fi
-if [[ $(hostname) != tempcode-box ]]; then hostnamectl set-hostname tempcode-box; changed 'hostname tempcode-box'; else skip 'hostname'; fi
+# A worker's setup (scripts/worker/10-access.sh) gives the name it was asked for.
+host=${HOST_NAME:-tempcode-box}
+if [[ $(hostname) != "$host" ]]; then hostnamectl set-hostname "$host"; changed "hostname $host"; else skip 'hostname'; fi
 if [[ $(timedatectl show -p Timezone --value) != America/New_York ]]; then timedatectl set-timezone America/New_York; changed 'timezone America/New_York'; else skip 'timezone'; fi
 if [[ ! -f $STATE/full-upgrade.done ]]; then
   apt-get update

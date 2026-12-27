@@ -202,7 +202,7 @@ with tempfile.TemporaryDirectory(prefix='tc-build-once-') as temp:
     assert again.returncode == 1 and 'already exists' in again.stderr, again
     print('PASS: link_modules hardlinks the tree and refuses to overwrite one')
 
-    steps = lambda source, modules: lib('build_script', source, modules).stdout
+    steps = lambda source, modules, *host: lib('build_script', source, modules, *host).stdout.replace('unset TEMP_CODE_BUILD_PARTS TEMP_CODE_BUILD_SOURCES\n', '')
     exe = 'bun scripts/build-tc-computer-win.ts --into resources/native\n'
     # every path builds the Windows VM's service, and a failed build of it fails the deploy (no `|| echo`)
     assert steps('asset', 'reuse') == 'set -euo pipefail\n' + exe
@@ -211,7 +211,10 @@ with tempfile.TemporaryDirectory(prefix='tc-build-once-') as temp:
                                          'node_modules/.bin/electron-builder install-app-deps\n' + exe)
     assert steps('source', 'reuse') == 'set -euo pipefail\nnode_modules/.bin/electron-vite build\n' + exe
     assert steps('source', 'install').endswith('install-app-deps\nnode_modules/.bin/electron-vite build\n' + exe)
-    print('PASS: build_script runs only the steps a path still needs, and tc-computer.exe on every path')
+    # a worker (docs/agents/linux-workers.md) runs no Windows VM: its builds make no tc-computer.exe
+    assert steps('source', 'reuse', 'worker') == 'set -euo pipefail\nnode_modules/.bin/electron-vite build\n'
+    assert steps('source', 'reuse', 'box').endswith(exe)
+    print('PASS: build_script runs only the steps a path still needs, and tc-computer.exe on every path but a worker\'s')
 
     # A tag deploy end to end, up to the trial (2026-11-25: two left the box with no tc-computer.exe): the asset of
     # a commit, its crate laid in from that commit and not a later one, and the build step leaves the exe where the

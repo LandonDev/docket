@@ -311,7 +311,8 @@ export class SetupThisPc {
       boxEnvId: o.bundle.box.envId,
       expiresAt: answer.expiresAt,
       words: setupWords(fields),
-      items: o.bundle.items,
+      // A worker keeps no LifeOS code, even from a link that carries one.
+      items: this.deps.worker ? { accounts: o.bundle.items.accounts, lifeos: false, reader: false, folders: false } : o.bundle.items,
       steps: this.stepsFor(o.bundle.items)
     })
     if (this.deps.worker) this.deps.setWork(false)

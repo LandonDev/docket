@@ -9,6 +9,8 @@ AGENTS_HOME=/srv/agents/home
 CHECKOUT=/srv/agents/temp-code
 DATA=/srv/agents/temp-code-data
 MIN_CODEX=0.177.1
+# 1 from scripts/worker/60-docket.sh: this host runs threads and is home to nothing (docs/agents/linux-workers.md).
+WORKER=${WORKER:-0}
 AGENTS_PATH="$AGENTS_HOME/.local/bin:$AGENTS_HOME/.npm-global/bin:$AGENTS_HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin"
 as_agents() { runuser -u agents -- env HOME="$AGENTS_HOME" PATH="$AGENTS_PATH" "$@"; }
 version_ge() { [[ $(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1) == "$2" ]]; }
@@ -106,11 +108,13 @@ cd "${1:-/srv/agents/temp-code-builds/current}"
 exec env -u ELECTRON_RUN_AS_NODE /usr/bin/xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' \
   /usr/bin/dbus-run-session -- node_modules/electron/dist/electron .
 EOF
-# landon already has host sudo access; keep an explicit launcher rule too.
+# landon already has host sudo access; keep an explicit launcher rule too. A worker has no such user.
+if ((!WORKER)); then
 put /etc/sudoers.d/91-box-update 440 <<'EOF'
 landon ALL=(root) NOPASSWD: /usr/local/sbin/box-update
 EOF
 visudo -cf /etc/sudoers.d/91-box-update
+fi
 
 # -- Ubuntu restricts user namespaces; this one executable may create them,
 #    the way stage 55 grants the Electron proof. The renderer sandbox stays on.
@@ -129,7 +133,8 @@ else skip 'temp-code AppArmor profile loaded'; fi
 
 # -- the service: root-only env (nothing secret in the managed file), the
 #    unit in agents.slice, and tc-local for an operator on the box.
-put /etc/temp-code.env 600 <<'EOF'
+worker_line=; if ((WORKER)); then worker_line=$'\n# Runs threads for the home box, home to nothing (src/main/worker.ts).\nTEMP_CODE_WORKER=1'; fi
+put /etc/temp-code.env 600 <<EOF
 # temp-code.service environment, managed by scripts/box/85-temp-code.sh: a
 # reapply rewrites this file. Nothing secret belongs here; secrets go in
 # /etc/temp-code.secrets.env (root:root, 600), read by the unit when present.
@@ -141,7 +146,7 @@ TEMP_CODE_REMOTE_PORT=7677
 # Node's compile cache for main (src/main/compileCache.ts); pruned by age after boot.
 TEMP_CODE_COMPILE_CACHE=/srv/agents/temp-code-data/compile-cache
 NODE_ENV=production
-SHELL=/bin/bash
+SHELL=/bin/bash$worker_line
 EOF
 put /etc/systemd/system/temp-code.service <<EOF
 [Unit]
