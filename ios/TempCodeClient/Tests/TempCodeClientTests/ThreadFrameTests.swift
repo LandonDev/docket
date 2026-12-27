@@ -379,10 +379,10 @@ private let pendingApproval: [AgentEvent] = [
 
 @Suite struct ThreadMenuTests {
     @Test func `inside the shell a routed thread's account is Account… after Rename; bare, the chip keeps it`() {
-        #expect(ThreadMenuItem.items(root: true, inShell: true, routed: true) == [.rename, .account, .pin, .master, .fleet, .resources, .archive])
-        #expect(ThreadMenuItem.items(root: true, inShell: false, routed: true) == [.rename, .pin, .master, .fleet, .resources, .archive])
-        #expect(ThreadMenuItem.items(root: true, inShell: true, routed: false) == [.rename, .pin, .master, .fleet, .resources, .archive])
-        #expect(ThreadMenuItem.items(root: false, inShell: false, routed: true) == [.rename])
+        #expect(ThreadMenuItem.items(root: true, inShell: true, routed: true) == [.rename, .account, .move, .pin, .master, .fleet, .resources, .archive])
+        #expect(ThreadMenuItem.items(root: true, inShell: false, routed: true) == [.rename, .move, .pin, .master, .fleet, .resources, .archive])
+        #expect(ThreadMenuItem.items(root: true, inShell: true, routed: false) == [.rename, .move, .pin, .master, .fleet, .resources, .archive])
+        #expect(ThreadMenuItem.items(root: false, inShell: false, routed: true) == [.rename, .move])
     }
 }
 

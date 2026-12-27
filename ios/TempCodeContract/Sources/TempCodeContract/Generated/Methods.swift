@@ -1984,6 +1984,92 @@ public enum Methods {
         public typealias Output = NoOutput
     }
 
+    public enum SessionMovePreview: ContractMethod {
+        public static let name = "session.move.preview"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let from: String?
+
+            public init(sessionId: String, from: String? = nil) {
+                self.sessionId = sessionId
+                self.from = from
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let branch: String?
+            public let detached: Bool
+            public let dirty: Int
+
+            public init(branch: String?, detached: Bool, dirty: Int) {
+                self.branch = branch
+                self.detached = detached
+                self.dirty = dirty
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case branch, detached, dirty
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(branch, forKey: .branch)
+                try container.encode(detached, forKey: .detached)
+                try container.encode(dirty, forKey: .dirty)
+            }
+        }
+    }
+
+    public enum SessionMove: ContractMethod {
+        public static let name = "session.move"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public enum ByTool: Codable, Hashable, Sendable {
+                case bool(Bool)
+                case string(String)
+                /// A shape this build does not know, untouched.
+                case unknown(JSONValue)
+
+                public init(from decoder: any Decoder) throws {
+                    let container = try decoder.singleValueContainer()
+                    if let value = try? container.decode(Bool.self) { self = .bool(value); return }
+                    if let value = try? container.decode(String.self) { self = .string(value); return }
+                    self = .unknown(try container.decode(JSONValue.self))
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    var container = encoder.singleValueContainer()
+                    switch self {
+                    case .bool(let value): try container.encode(value)
+                    case .string(let value): try container.encode(value)
+                    case .unknown(let value): try container.encode(value)
+                    }
+                }
+            }
+
+            public let sessionId: String
+            public let to: String
+            public let from: String?
+            public let byTool: ByTool?
+
+            public init(sessionId: String, to: String, from: String? = nil, byTool: ByTool? = nil) {
+                self.sessionId = sessionId
+                self.to = to
+                self.from = from
+                self.byTool = byTool
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public let sessionId: String
+
+            public init(sessionId: String) {
+                self.sessionId = sessionId
+            }
+        }
+    }
+
     public enum SessionStart: ContractMethod {
         public static let name = "session.start"
 

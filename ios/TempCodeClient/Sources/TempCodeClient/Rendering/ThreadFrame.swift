@@ -583,15 +583,15 @@ public struct ThreadHeaderLine: Equatable, Sendable {
 
 /// The thread's ellipsis menu, in order. Inside a project's shell the
 /// account chip has no subtitle to sit in, so it moves here as "Account…",
-/// after Rename, opening the same sheet; a subagent's menu has the block
-/// line and Rename only.
+/// after Rename, opening the same sheet; Move to appears only with another computer.
 public enum ThreadMenuItem: Sendable, Hashable {
-    case rename, account, pin, master, fleet, resources, archive
+    case rename, account, move, pin, master, fleet, resources, archive
 
     /// `routed`: the thread spends from an account (`AccountScope.of` is not nil).
     public static func items(root: Bool, inShell: Bool, routed: Bool) -> [ThreadMenuItem] {
         var items: [ThreadMenuItem] = [.rename]
         if inShell, routed { items.append(.account) }
+        items.append(.move)
         if root { items += [.pin, .master, .fleet, .resources, .archive] }
         return items
     }

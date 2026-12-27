@@ -1210,8 +1210,9 @@
   into one Home row by its `linkId` alone (every host's threads by recency;
   the `HostGlyph` on each thread and agent row with two or more hosts; the
   settings sheet saves on `ProjectLinks.settingsHome`), `HostChip` names a
-  thread's host in the header's subtitle with the five-tone `HostDot` (no
-  move: `session.move` is Mac-local), a `session-moved` push leaves a
+  thread's host in the header's subtitle with the five-tone `HostDot`.
+  Move to in `ThreadMenu` uses `ThreadMove` and the box's `hosts.facts`.
+  `MoveThreadSheet` asks the box for `session.move.preview` and `session.move` (admin). A `session-moved` push leaves a
   `MovedThread` record the open screen shows as "Moved to <host>",
   `CrossHost` places a `<env>:<sid>` child or an `agent-spawned` row's host,
   `PathHost` picks the host of a path or an `fs.media` URL's `&host=` and
