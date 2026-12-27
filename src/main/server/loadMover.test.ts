@@ -130,7 +130,7 @@ function entry(id: string, o: { used?: number; lagMs?: number; tight?: boolean; 
   } as HostEntry
 }
 
-function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: boolean; movable?: (id: string) => boolean; refuse?: string; reachable?: (id: string) => boolean; unadopted?: boolean; serves?: (host: string, threadId: string) => boolean }) {
+function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: boolean; held?: string[]; movable?: (id: string) => boolean; refuse?: string; reachable?: (id: string) => boolean; unadopted?: boolean; serves?: (host: string, threadId: string) => boolean }) {
   const settings = new Map<string, string>()
   const moves: { id: string; to: string; cwd?: string }[] = []
   const told: string[] = []
@@ -141,7 +141,7 @@ function engine(o: { hosts: () => HostEntry[]; members: MoverMember[]; on?: bool
   const deps: LoadMoverDeps = {
     environmentId: BOX,
     on: () => o.on ?? true,
-    fleet: async (): Promise<HostsAnswer> => ({ hosts: o.hosts(), order: [] }),
+    fleet: async (): Promise<HostsAnswer> => ({ hosts: o.hosts(), order: [], ...(o.held ? { held: o.held } : {}) }),
     reachable: o.reachable ?? (() => true),
     serves: o.serves ?? (() => true),
     masters: () => [master],
@@ -193,6 +193,12 @@ describe('LoadMover', () => {
     w.later(MOVE_WINDOW_MS)
     await w.settle()
     expect(w.moves).toHaveLength(1)
+  })
+
+  it('nothing is moved onto a computer he holds back from new work', async () => {
+    const w = engine({ hosts: tightBox, members: [member('a')], held: [MINI] })
+    await w.settle()
+    expect(w.moves.map((m) => m.to)).toEqual([BOOK])
   })
 
   it('a running thread does not move; it moves once it rests', async () => {

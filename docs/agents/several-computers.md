@@ -22,7 +22,8 @@ fence with a thread cap per caller on every PC (lane G2a), and a window that see
                    \________ each dials _______ the box ______/______________/
 ```
 
-The box is home for every synced kind and the only road between two computers. A Mac never links to another Mac.
+The box is home for every synced kind and the only road between two computers. Any number of Linux workers dial it
+too ([linux-workers.md](linux-workers.md)): they run its threads and are home to nothing. A Mac never links to another Mac.
 Today only the 14-inch is linked. The 16-inch is a copy that must not be opened (see "A copied install"). The mini
 is not set up.
 
@@ -497,6 +498,7 @@ Every computer but the box has one kind (src/shared/computerKind.ts):
 | `giver` | his main Mac, the one key the box knows as the giver (pc-setup.md "The giver and the caps") | Gives accounts |
 | `own` | a computer that is his alone, any platform; admin less a deny list (pc-setup.md "One of his own computers") | Yours alone |
 | `given` | set up by link: accounts lent, nothing more | Given |
+| `own`, a worker | a Linux server with no window ([linux-workers.md](linux-workers.md)): the same kind, never a box, `build.worker` on the wire | Yours alone |
 | `managed` | someone else administers it (his Purdue PC), with who and the one Work sector it serves | Managed by Purdue |
 
 `KIND_RULES` says what each kind gets: its default for every synced kind (follow and edit, follow, or off; the values
@@ -1157,8 +1159,8 @@ free slot", "Mac mini: tempcode-box is at 97% memory"; `shortWords`). Who calls 
 
 ### Placement by load
 
-His words, 2026-12-21: "auto load balance -> box first -> mac mini -> then any other available machine". A batch's
-build or research thread that names no computer and no need is placed by the app, not by the master's good will.
+His words, 2026-12-27: "I don't want us to strictly decide where every work goes, just load balanced towards whatever
+can take it at that time." No project belongs to a computer. A batch's build or research thread that names no computer and no need is placed by the app, not by the master's good will.
 
 - **Which starts.** `placeBatchStart` (apptools.ts), asked by `app_start_thread` before `placeStart`: an
   `implementation` or `research` thread started by a master or a thread of its batch on this host, in a linked project, with
@@ -1186,12 +1188,16 @@ build or research thread that names no computer and no need is placed by the app
   catalog is never picked). The box reads its own
   table; a desktop asks the one box it links to (`fleetTable`, one ask for ten seconds of starts, 2.5 s at most) and
   stays on itself when the box does not answer.
-- **The pick.** `pickHost` with `balance`: his order, and where he set none `defaultOrder` (a computer with no
-  screen first, the box; then those he is not at; then the one he is at; no name is written anywhere). The first
-  that is open (a free slot and nothing tight, host-load.md "Tight, measured") and runs fewer threads than it has
-  cores (`coresTaken`): load and memory are read after a burst has landed, a count of threads before it. Every open
-  one past that line: the first that was given no start within the minute, so none is filled on a load read before the
-  burst; with none left the start stays where it was asked. Tight is read here from the numbers of the newest report
+- **The pick.** `pickHost` with `balance`: of the computers that are open (a free slot and nothing tight, host-load.md
+  "Tight, measured") and run fewer threads than they have cores (`coresTaken`), the one with the most free room
+  (`roomiest`, src/shared/hostRoom.ts). How full a computer is (`fullness`) is the fullest of its memory, its CPU (cores busy
+  or the load a core), its threads a core and its disk, each a share of its own size; the disk counts free bytes under
+  200 GB, or under a quarter of a smaller disk. Two within a tenth (`NEAR`) are as good as each other, and his order says
+  which: where he set none, `defaultOrder` (a computer with no screen first; then those he is not at; then the one he
+  is at; no name is written anywhere). The computer he sits at counts a quarter fuller (`HIS_SHARE`) while he set no
+  order; in an order of his own he has said where it stands. A `mac` start keeps his order: the first Mac that is open.
+  Every open one past a thread a core: the first that was given no start within the minute, so none is filled on a load
+  read before the burst; with none left the start stays where it was asked. Tight is read here from the numbers of the newest report
   alone (`openNow`), though a computer calls itself tight only once two reads agree. A computer not heard from in 90 s
   (`HEARD_WITHIN_MS`: each says it is alive once a minute) reads as down, by the clock of the host that wrote the
   table: one that fell off the network keeps its link "up" until its socket ends. Each pick counts as a
@@ -1218,7 +1224,11 @@ build or research thread that names no computer and no need is placed by the app
   (`recordOf`: a run plan's wait for what landed); one he archived there by hand keeps its record and does not count.
   At the cap the hosts are asked first (`hasRoom`), so one archived or deleted there frees its place. A held record is
   never cut to keep a list short. `archive_threads` takes a master's far subagents by id too (`archiveHeld`).
-- **What is said.** The answer's `placed` ("Mac mini: tempcode-box is at 97% memory and 700 ms behind"), kept on
+- **Held back.** `hosts.held` (`HostSettings.held`, kept by the box beside his order): computers that take no new
+  starts. Placement never picks one, the mover moves nothing onto it, and a thread's start that names it is refused in
+  words; a start he makes there himself goes through. What runs there goes on.
+- **What is said.** The answer's `placed` ("Mac mini: tempcode-box is at 97% memory and 700 ms behind", or "has less
+  room: 88% of its disk's room gone"), kept on
   the far record (`notePlaced`) so `check_agent` says it again; a start a batch thread made is one line to the
   master's model at its next turn (`whisper`, which starts no turn), "Asked for" in place of "Started" while its
   computer has not taken it. No row is added to the master's transcript: the thread stands on its board under its
@@ -1233,7 +1243,14 @@ build or research thread that names no computer and no need is placed by the app
   answers (`getHostSettings`), so off and then on again reaches every follower; only a set from an older Docket
   leaves it out, and that keeps what is stored.
 
-Tests: `placement.test.ts` ("a batch start placed by load": the night of 2026-12-21, a thread a core, a need beats load, none open,
+**His own starts.** A thread he starts in the window with no computer chosen is balanced too (`leastFull`,
+lib/startBalance.ts, read by `chooseCopy`): among the box and the Linux workers that hold a copy of the project, whose
+links are open and which are not held, the one with the most room by the same rule. Only while "New threads start on"
+is the box and his switch is on. A computer he picks wins; so does his Mac when a thread there is on screen; a
+draft with unsent words opens where it is. His Macs are not in this pool: a chat he starts may need nothing from them,
+and "New threads start on" already names them. The phone still starts by its own rule.
+
+Tests: `startBalance.test.ts` (his own starts), `placement.test.ts` ("a batch start placed by load": the night of 2026-12-21, a thread a core, a need beats load, none open,
 kinds), `crossHostAgents.test.ts` ("placement by load"), `placeBatchStart.test.ts` (which starts, the switch, the
 master's line), `work/links/across.test.ts` (a job's), `rulesSync.test.ts` (the switch kept), `ThreadDefaults.dom.test.tsx`. 
 
@@ -1247,10 +1264,10 @@ is moved to one of his computers with room, by the app, and its master's model i
   slots). For each computer that is still tight (tight by its own word for 30 s without a break, `STILL_TIGHT_MS`:
   two of its own reads, never one reading seen twice): its threads at rest that the app may place, has not moved
   in the last 15 minutes (`MOVE_EVERY_MS`) and was not refused a moment ago, until two have left it within the
-  minute (`MOVES_PER_PASS`, `MOVE_WINDOW_MS`: the time a load average takes to move); each to the first computer
-  in his order (the default order where he set none) that is his own, reachable, holds the thread's own project (not always its master's), is not tight
+  minute (`MOVES_PER_PASS`, `MOVE_WINDOW_MS`: the time a load average takes to move); each to the computer with the
+  most free room, by placement's own measure and tie rule, that is his own, reachable, holds the thread's own project (not always its master's), is not tight
   at this read, has room by the table's second column (`hasRoom`: memory under 75%, a load under 1 a core, cores
-  under 70% busy, the loop under 100 ms behind), has a slot left after the moves already chosen, has taken
+  under 70% busy, the loop under 100 ms behind, the disk under 85% of its spare gone), has a slot left after the moves already chosen, has taken
   fewer than two within the minute, and serves the thread as it runs (its catalog holds the thread's provider,
   model and effort: a Gemini thread never goes where Gemini is not). A computer that says no numbers is never a
   target, nor one reached only through the box (a move that names its folder goes straight to the other end).
@@ -1277,6 +1294,9 @@ is moved to one of his computers with room, by the app, and its master's model i
   `balanceEligible` rule `placeBatchStart` reads) whether it was placed elsewhere or stayed. A thread started on a
   named computer, with a need, with `here`, for computer use, from a plan, a job's or a marked one carries no mark
   and never moves for load. The mark follows a moved thread to its new id.
+- **One count.** The mover reads the fleet as placement counts it (`fleet`, `counted`): a start placed a moment ago
+  counts against its computer here, and a thread moved there counts for the next placement (`tookOne`), until that
+  computer says its threads again.
 - **No flap.** One move a thread per quarter hour; a target must have room, a band well under tight, so a thread
   goes back where it came from only when that computer has room again and its new one is tight, and no sooner
   than a quarter hour after. A move an end refuses (the thread began a turn meanwhile) is asked again after two
@@ -1304,7 +1324,7 @@ flap, two a minute, two masters sharing slots; `workFolderOf`; the engine over f
 name a move's folder), `placeBatchStart.test.ts` ("marks a start the app may place").
 
 **Not built.** A thread on a tight computer whose master runs on another computer (its ledger is not read from
-the master's); picks made by placement in the same minute are not counted in the mover's minute. The board's line
+the master's). The board's line
 for where a batch's threads run and which computer is tight (the board is one
 surface shared with Classic, and its wait kinds are the phone's contract); a new helper held while its computer is
 tight by the table (it reads its parent's worktree and has nowhere else to go; the running cap still holds it on

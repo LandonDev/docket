@@ -72,7 +72,7 @@ describe('the pressure table', () => {
     expect(pressureWords({ ...idle, memUsed: 92 * GIB, lagMs: 700, tight: ['cpu', 'memory'], pressure: ['memory', 'lag'] })).toBe('at 96% memory and 700 ms behind')
     expect(pressureWords({ ...idle, cpu: 31, tight: ['cpu'] })).toBe('at 97% CPU')
     // A word a newer Docket added reads as busy, never as nothing.
-    expect(pressureWords({ ...idle, tight: ['cpu'], pressure: ['disk'] })).toBe('busy')
+    expect(pressureWords({ ...idle, tight: ['cpu'], pressure: ['gpu'] })).toBe('busy')
   })
 
   it('reads a computer\'s numbers out of its load and pressure parts, and the load alone from an older Docket', () => {

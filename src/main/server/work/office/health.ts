@@ -4,7 +4,7 @@ import { basename, join } from 'node:path'
 import { OFFICE_APPS, type OfficeApp, type OfficeAppState, type TeamsLibrary, type VmOfficeStatus } from '@shared/contract-work-office'
 import type { HealthFix, HealthRow } from '@shared/work'
 import type { WorkCtx } from '../modules'
-import { isIsolatedInstance } from '../service/config'
+import { isBoxService } from '../service/config'
 import { AddinKeys } from './addin/keys'
 import { librariesOf, libraryId, rootsOf } from './files/library'
 import { lastReadFailure, missingLibraries, readVmBehind, storedStatus, vmLibraries, vmOfficeStatus } from './vm/files'
@@ -195,7 +195,7 @@ export function officeProbe(ctx: WorkCtx, route: () => { accounts: string[]; err
     route,
     addin: () => ({
       paired: new AddinKeys(ctx.db).list().length,
-      holds: platform === 'linux' && !isIsolatedInstance(env),
+      holds: isBoxService(env, platform),
       // Whether it is sideloaded lives in each Office app's own container, and reading another app's container raises macOS's
       // "access data from other apps" prompt: a check never does that, so it says only paired or not.
       sideloaded: []

@@ -11,8 +11,8 @@ export interface HostBuild {
 }
 
 /**
- * Whether a host is headless (the box), as its hello's build says: the
- * `headless` field, else, from a build older than the field, a linux host
+ * Whether a host is the home box, as its hello's build says: the `headless`
+ * field (a worker says false there: src/main/worker.ts), else, from a build older than the field, a linux host
  * (only the box ran linux then). Undefined until the host is heard from.
  */
 export function headlessOf(build: HostBuild | null | undefined): boolean | undefined {
@@ -39,8 +39,8 @@ export function settingsHomeOf(
 
 /**
  * The host among `copies` that a "New threads start on" value names: for
- * `box` a host that is not a Mac, the environment id sorting first among
- * several; for `mac` a Mac (a platform not heard yet counts as not darwin, as
+ * `box` the home box as `homeOf` tells it (a worker is not it), else a host
+ * that is not a Mac, the environment id sorting first among several; for `mac` a Mac (a platform not heard yet counts as not darwin, as
  * above): `own`, the asker's own Mac, when it holds a copy, else the default
  * Mac among them (hostOrder.ts `defaultMac`), never a PC. Null when no copy
  * sits on such a host.
@@ -49,10 +49,10 @@ export function startOnHostOf(
   copies: readonly { environmentId: string }[],
   platformOf: (environmentId: string) => string | undefined,
   startOn: StartOn,
-  mac: { own?: string | null; order?: readonly string[]; giver?: string | null } = {}
+  mac: { own?: string | null; order?: readonly string[]; giver?: string | null; homeOf?: (environmentId: string) => boolean | undefined } = {}
 ): string | null {
   const ids = [...new Set(copies.map((c) => c.environmentId))].sort()
-  if (startOn === 'box') return ids.find((id) => platformOf(id) !== 'darwin') ?? null
+  if (startOn === 'box') return ids.find((id) => mac.homeOf?.(id) === true) ?? ids.find((id) => platformOf(id) !== 'darwin') ?? null
   const macs = ids.filter((id) => platformOf(id) === 'darwin')
   if (mac.own && macs.includes(mac.own)) return mac.own
   return defaultMac(mac.order ?? [], macs, mac.giver ?? null)

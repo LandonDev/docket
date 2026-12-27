@@ -484,7 +484,7 @@ describe('CrossHostAgents: placement (E2)', () => {
     })
 
     it('a burst of starts counts its own picks: the box\'s two free slots take two, the third goes to the mini', async () => {
-      const two = { ...box(), facts: { ...box().facts, threads: { at: 1, running: 6, waiting: 0, cap: 8, free: 2 } } }
+      const two = { ...box(), facts: { ...box().facts, threads: { at: 1, running: 0, waiting: 0, cap: 2, free: 2 } } }
       const rows = [two, mini(), book()]
       const { agents } = balanced(rows)
       const picks: (string | undefined)[] = []
@@ -492,7 +492,7 @@ describe('CrossHostAgents: placement (E2)', () => {
       expect(picks).toEqual([BOX, BOX, MINI])
       expect((await agents.placeBalanced({ project: P, serves: all }))?.why).toBe('Mac mini: The box has no free slot')
       // The box says its threads again (a newer stamp): its own count stands, and the picks before it no longer count.
-      rows[0] = { ...two, facts: { ...two.facts, threads: { at: 2, running: 7, waiting: 0, cap: 8, free: 1 } } }
+      rows[0] = { ...two, facts: { ...two.facts, threads: { at: 2, running: 1, waiting: 0, cap: 2, free: 1 } } }
       expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(BOX)
     })
 
@@ -513,7 +513,7 @@ describe('CrossHostAgents: placement (E2)', () => {
         return landed
       }
 
-      it('fills each computer to a thread a core, its own picks counted on every one, then goes on by his order', async () => {
+      it('fills each computer to a thread a core, its own picks counted on every one, then keeps the rest where they were asked', async () => {
         expect(await burst(idle(64), 60)).toEqual([32, 10, 18])
         // Past a thread a core everywhere, with no load said since: the rest run where they were asked. No Mac is filled on.
         expect(await burst(idle(64), 74)).toEqual([46, 10, 18])
@@ -527,7 +527,7 @@ describe('CrossHostAgents: placement (E2)', () => {
 
       it('a computer that goes offline, or holds no copy of the project, takes none of it', async () => {
         const rows = idle(64)
-        expect(await burst(rows, 50, (i) => i === 38 && (rows[1] = { ...rows[1], link: 'down' }))).toEqual([32, 6, 12])
+        expect(await burst(rows, 50, (i) => i === 38 && (rows[1] = { ...rows[1], link: 'down' }))).toEqual([31, 7, 12])
         const lacks = idle(64)
         lacks[1].facts.checkouts!.rows = []
         expect(await burst(lacks, 60)).toEqual([42, 0, 18])
@@ -550,10 +550,11 @@ describe('CrossHostAgents: placement (E2)', () => {
         }
       })
 
-      it('goes back to a computer whose own count, said again, is under its cores', async () => {
+      it('reads a computer by its own count once it says it again', async () => {
         const rows = idle(64)
         const said = { ...rows[0], facts: { ...rows[0].facts, threads: { at: 2, running: 30, waiting: 0, cap: 64, free: 34 } } }
-        expect(await burst(rows, 40, (i) => i === 36 && (rows[0] = said))).toEqual([34, 6, 0])
+        // Forty spread by size; the box, at 30 of its 32 by its own word, takes none of the last four.
+        expect(await burst(rows, 40, (i) => i === 36 && (rows[0] = said))).toEqual([22, 9, 9])
       })
     })
 
@@ -596,21 +597,41 @@ describe('CrossHostAgents: placement (E2)', () => {
       // threads fact keeps the stamp it had, and stops once the box says its threads again.
       for (const skew of [7 * 86_400_000, -7 * 86_400_000]) {
         const stamp = Date.now() + skew
-        const one = { ...box(), facts: { ...box().facts, threads: { at: stamp, running: 7, waiting: 0, cap: 8, free: 1 } } }
+        const one = { ...box(), facts: { ...box().facts, threads: { at: stamp, running: 0, waiting: 0, cap: 1, free: 1 } } }
         const rows = [one, mini(), book()]
         const { agents } = balanced(rows)
         expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(BOX)
         expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(MINI)
-        rows[0] = { ...one, facts: { ...one.facts, threads: { at: stamp + 15_000, running: 7, waiting: 0, cap: 8, free: 1 } } }
+        rows[0] = { ...one, facts: { ...one.facts, threads: { at: stamp + 15_000, running: 0, waiting: 0, cap: 1, free: 1 } } }
         expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(BOX)
       }
+    })
+
+    it('a move the mover made counts for the next start, and a start for the next move (docs/agents/linux-workers.md)', async () => {
+      const { agents } = balanced([box(NIGHT), { ...mini(), facts: { ...mini().facts, threads: { at: 1, running: 0, waiting: 0, cap: 2, free: 2 } } }, book()])
+      agents.tookOne(MINI)
+      expect((await agents.fleet())!.hosts.find((h) => h.environmentId === MINI)!.facts.threads).toMatchObject({ running: 1, free: 1 })
+      expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(MINI)
+      expect((await agents.fleet())!.hosts.find((h) => h.environmentId === MINI)!.facts.threads).toMatchObject({ running: 2, free: 0 })
+      expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(MAC)
+    })
+
+    it('a computer he holds back takes no start: not by load, not by `any`, not by its name', async () => {
+      const rows = [box(NIGHT), mini(), book()]
+      const made = setup({ hosts: () => ({ hosts: rows, order: [], held: [MINI] }) })
+      made.calls.drop(1)
+      mac(made.calls, MAC, async () => ({}), 1, true, { platform: 'darwin', keyId: GIVER_KEY })
+      mac(made.calls, MINI, async () => ({}), 3, true, { platform: 'darwin' })
+      expect((await made.agents.placeBalanced({ project: P, serves: all }))?.host).toBe(MAC)
+      expect(made.agents.place('box-thread', 'any').host).toBe(MAC)
+      expect(() => made.agents.place('box-thread', MINI)).toThrow('Mac mini takes no new threads: the person holds it back.')
     })
 
     it('a pick stops counting after a minute even when the computer never said its threads again', async () => {
       vi.useFakeTimers({ toFake: ['Date'] })
       try {
         vi.setSystemTime(1_000_000)
-        const one = { ...box(), facts: { ...box().facts, threads: { at: 1, running: 7, waiting: 0, cap: 8, free: 1 } } }
+        const one = { ...box(), facts: { ...box().facts, threads: { at: 1, running: 0, waiting: 0, cap: 1, free: 1 } } }
         const { agents } = balanced([one, mini(), book()])
         expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(BOX)
         expect((await agents.placeBalanced({ project: P, serves: all }))?.host).toBe(MINI)

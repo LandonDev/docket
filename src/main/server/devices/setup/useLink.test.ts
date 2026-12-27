@@ -173,6 +173,25 @@ describe('the one checklist on the computer', () => {
 
 })
 
+describe('who a setup link sets up', () => {
+  it('refuses the home box before it opens the link', async () => {
+    let asked = 0
+    const pc = new SetupThisPc({ home: true, platform: 'linux', fetch: async () => (asked++, new Response('{}')), store: { getSetting: () => null, setSetting: () => {} } } as unknown as UseLinkDeps)
+    made.push(pc)
+    await expect(pc.start('https://box.example/#setup=x')).rejects.toThrow('This is the home box')
+    expect(asked).toBe(0)
+  })
+
+  it('gives a worker its accounts and nothing of Work, LifeOS or folders', () => {
+    const stepsOf = (worker: boolean) =>
+      (new SetupThisPc({ worker, platform: 'linux', store: { getSetting: () => null, setSetting: () => {} } } as unknown as UseLinkDeps) as unknown as { stepsFor(i: unknown): SetupStepRow[] })
+        .stepsFor({ accounts: true, lifeos: true, reader: false, folders: true })
+        .map((r) => r.step)
+    expect(stepsOf(true)).toEqual(['link', 'allow', 'accounts'])
+    expect(stepsOf(false)).toEqual(['link', 'allow', 'accounts', 'work', 'folders'])
+  })
+})
+
 describe('a launch link on a linked computer', () => {
   const bare = (over: Partial<UseLinkDeps>) => {
     const settings = new Map<string, string>()

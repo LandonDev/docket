@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { actingCaps, bareLocal, LOCAL_PRINCIPAL, METHOD_CAPABILITY, requiredCapability, type Principal } from '@shared/capabilities'
 import { approverOf, assertMayAnswer, ADDON_APPROVE_REFUSAL } from '@shared/addons'
 import type { ClientRequest } from '@shared/contract'
-import { BARE_COPY_ALSO, BARE_LOCAL_ALSO, BARE_MINT, doctorDoor, doorClosedWords, localRefusal, markOwnerKey, notHisWords, OPERATOR_LIFE_MS, operatorOpen, operatorState, OWNER_PRESSES, ownerPressRefusal, pressesAsHim, watchDoor, type LocalAt } from './localCaller'
+import { BARE_COPY_ALSO, BARE_LOCAL_ALSO, BARE_MINT, doctorDoor, doorClosedWords, localRefusal, markOwnerKey, notHisWords, OPERATOR_LIFE_MS, operatorOpen, operatorState, OWNER_PRESSES, ownerPressRefusal, pressesAsHim, watchDoor, WORKER_JOIN, WORKER_READS, type LocalAt } from './localCaller'
 
 const shut: LocalAt = { operator: false, capsOf: () => undefined }
 const bare = (): Principal => ({ kind: 'local', socket: true })
@@ -46,6 +46,17 @@ it("keeps the deploy trial's switch on a copy alone, never on his data", () => {
     expect(localRefusal(bare(), ask(method), shut)).toBe(notHisWords(method))
     expect(localRefusal(bare(), ask(method), { ...shut, copy: true })).toBeNull()
   }
+})
+
+it("lets a worker's own shell use a setup link while it is linked to nothing, and only read how it stands after", () => {
+  for (const method of [...WORKER_JOIN, ...WORKER_READS]) {
+    if (localRefusal(bare(), ask(method), shut) === null) throw new Error(`${method} is open to a bare socket anyway`)
+    expect(localRefusal(bare(), ask(method), { ...shut, worker: 'open' }), method).toBeNull()
+  }
+  for (const method of WORKER_JOIN) expect(localRefusal(bare(), ask(method), { ...shut, worker: 'linked' }), method).toBe(notHisWords(method))
+  for (const method of WORKER_READS) expect(localRefusal(bare(), ask(method), { ...shut, worker: 'linked' }), method).toBeNull()
+  // Nothing else opens with it.
+  for (const method of ['devices.setGiver', 'work.outbox.send', 'remote.hosts.add', 'devices.remove']) expect(localRefusal(bare(), ask(method), { ...shut, worker: 'open' }), method).toBe(notHisWords(method))
 })
 
 it('lets a bare socket make and end only keys and pairings that read, which press nothing', () => {

@@ -163,7 +163,9 @@ names the far child).
   no row takes a prop; the strip passes the answer to its chips.
   `lib/projectHostChoice.ts` picks a new thread's host (`chooseCopy`: the
   thread on screen's when it is in the project, else the host "New threads
-  start on" names when it has a copy and its link is open, else another
+  start on" names when it has a copy and its link is open (where that is the box
+  and Linux workers hold copies, the one of them with the most free room:
+  several-computers.md "His own starts"), else another
   connected host with a copy, else the named one offline; the draft
   rebuild's `preferredHost` reads the same). "New threads start on" is
   `box` (a host that is not a Mac, `startOnHostOf` in

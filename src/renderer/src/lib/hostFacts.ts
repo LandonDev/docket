@@ -23,6 +23,9 @@ type State = {
   orders: Readonly<Record<string, readonly string[]>>;
   /** His mark for each computer, by environment id, as each link's last answer had them (lib/hostMarks.ts). */
   marks: Readonly<Record<string, Readonly<Record<string, HostMark>>>>;
+  /** The computers he holds back from new starts, and "Balance across my computers", as each link's last answer had them. */
+  held: Readonly<Record<string, readonly string[]>>;
+  balance: Readonly<Record<string, boolean>>;
   /** Under each link id, every other computer it lists, by environment id, while that link is open. */
   rows: Readonly<Record<string, Readonly<Record<string, HostEntry>>>>;
   /** Last known link state (`up` | `down`) of each relayed host under each carrier, kept across carrier blips
@@ -30,7 +33,7 @@ type State = {
   lastLinks: Readonly<Record<string, Readonly<Record<string, HostEntry["link"]>>>>;
 };
 
-export const hostFactsStore = createStore<State>(() => ({ facts: {}, ids: {}, orders: {}, marks: {}, rows: {}, lastLinks: {} }));
+export const hostFactsStore = createStore<State>(() => ({ facts: {}, ids: {}, orders: {}, marks: {}, held: {}, balance: {}, rows: {}, lastLinks: {} }));
 
 const NO_ORDER: readonly string[] = [];
 
@@ -83,6 +86,26 @@ export function takeMarks(linkId: string, marks: Readonly<Record<string, HostMar
   hostFactsStore.setState((s) => ({ marks: { ...s.marks, [linkId]: marks } }));
 }
 
+/** The computers held back from new starts, by environment id, by the rule of `hisOrder`. */
+export function heldBack(held: State["held"]): readonly string[] {
+  const linked = Object.keys(held)
+    .filter((id) => id !== LOCAL_ENVIRONMENT_ID)
+    .sort()[0];
+  return held[linked ?? LOCAL_ENVIRONMENT_ID] ?? NO_ORDER;
+}
+
+/** Whether his starts are balanced: every link that says so agrees with the box, whose setting it is. */
+export function balanceSaid(balance: State["balance"]): boolean {
+  return !Object.values(balance).includes(false);
+}
+
+/** What a link says of placement, whole; an older host says neither. */
+export function takePlacing(linkId: string, said: { held?: readonly string[]; balance?: boolean }): void {
+  const s = hostFactsStore.getState();
+  if (said.held && said.held.join("\0") !== (s.held[linkId] ?? NO_ORDER).join("\0")) hostFactsStore.setState((cur) => ({ held: { ...cur.held, [linkId]: said.held! } }));
+  if (said.balance !== undefined && said.balance !== s.balance[linkId]) hostFactsStore.setState((cur) => ({ balance: { ...cur.balance, [linkId]: said.balance! } }));
+}
+
 export function takeAnswer(linkId: string, answer: HostsAnswer): void {
   const own = answer.hosts.find((h) => h.own);
   if (own) takeOwn(linkId, own, true);
@@ -95,6 +118,7 @@ export function takeAnswer(linkId: string, answer: HostsAnswer): void {
   }));
   takeOrder(linkId, answer.order);
   takeMarks(linkId, answer.marks);
+  takePlacing(linkId, answer);
 }
 
 /** A link that closed: what it said of other computers is no longer known (its own facts stay, as on Overview,
@@ -150,6 +174,7 @@ function feed(id: string): void {
       else if (push.push === "hosts-order") {
         takeOrder(id, push.order);
         takeMarks(id, push.marks);
+        takePlacing(id, push);
       }
     }),
     link.onOpen(ask),
@@ -197,6 +222,13 @@ export function checkoutsOf(s: State, environmentId: string): CheckoutsFact | un
     if (fact && (!found || fact.at > found.at)) found = fact;
   }
   return found;
+}
+
+/** A computer's row, by the window's id for it: its own link's facts, else what the box lists of it. */
+export function entryOf(s: State, id: string): Pick<HostEntry, "environmentId" | "facts"> | undefined {
+  if (s.facts[id]) return { environmentId: s.ids[id] ?? id, facts: s.facts[id] };
+  for (const rows of Object.values(s.rows)) if (rows[id]) return rows[id];
+  return undefined;
 }
 
 export function useCheckoutsFact(environmentId: string): CheckoutsFact | undefined {

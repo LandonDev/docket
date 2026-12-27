@@ -77,7 +77,7 @@ import {
   type Principal
 } from '@shared/capabilities'
 import { loadEnvironmentId } from './remote/environment'
-import { dropOwnBridge, takeOwnBridge, ownerLinkKey } from './remote/linkDefaults'
+import { dropOwnBridge, takeOwnBridge, ownerLinkKey, workerBridge } from './remote/linkDefaults'
 import { handleRemote, type RemoteContext } from './remote/handlers'
 import { buildFacts, hostPlatform } from '../buildInfo'
 import { HOST_NAME_KEY, hostLabel, loadSystemName, onHostLabel, setChosenHostName } from '../hostLabel'
@@ -210,7 +210,7 @@ import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { ThreadForwardRelay } from './remote/threadForward'
 import { BridgeForwardRelay, BridgeReach } from './remote/bridgeForward'
 import { BRIDGE_FORWARD_FEATURE, FORWARD_FEATURE, forwardTerms } from '@shared/forwarding'
-import { CROSS_HOST_CALL_MS, CROSS_HOST_OFFER, MAC_HOST_ALIAS, TRIAL_OFFER, type CrossHostCaller, type FleetAnswer, type TrialArgs } from '@shared/contract-crosshost'
+import { CROSS_HOST_CALL_MS, CROSS_HOST_MAX_THREADS_CAP, CROSS_HOST_OFFER, MAC_HOST_ALIAS, TRIAL_OFFER, type CrossHostCaller, type FleetAnswer, type TrialArgs } from '@shared/contract-crosshost'
 import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, holdsBridgeCap, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
@@ -301,6 +301,7 @@ import { macBridgeLandingRoot } from './macBridgeLanding'
 import { addEnvironment, refreshEnvironmentKey, environmentKey, listEnvironments, originOf, removeEnvironment, sealEnvironmentKey, sealedEnvironmentKeys } from './remote/environments'
 import { LIVE_STATUSES } from '@shared/session-lifecycle'
 import { isHeadless, personsDesktop } from '../headless'
+import { isHomeBox, isWorker, readWorker } from '../worker'
 import type { SelfUpdateOutcome } from '../updateTrigger'
 import { RemoteAuth } from './remote/auth'
 import { isTempCodeOrigin, readLocalTempCodeOrigins, readTempCodeOrigins } from './remote/tempcodeOrigins'
@@ -551,7 +552,7 @@ import { PeerDeploy } from './remote/peerDeploy'
 import { PeerPublish } from './remote/peerPublish'
 import { macChoice } from './remote/macChoice'
 import { hostComputers } from './remote/hostComputers'
-import { balanceOn, HOSTS_BALANCE_KEY, HOSTS_MARKS_KEY, NO_HOST_SETTINGS, type HostsState, type OrderComputer } from '@shared/hostOrder'
+import { balanceOn, HOSTS_BALANCE_KEY, HOSTS_HELD_KEY, HOSTS_MARKS_KEY, NO_HOST_SETTINGS, type HostsState, type OrderComputer } from '@shared/hostOrder'
 import { ReleaseAnnouncer } from './releaseAnnounce'
 import { CodeOffers } from './codeOffer'
 import { CodeUpdates } from './codeUpdates'
@@ -628,7 +629,7 @@ import type { ResumeAsk } from '@shared/resumeAsk'
 import { PARTS_HELLO, readAck } from '@shared/answerParts'
 import { readOwner, readWindow } from '@shared/windowProof'
 import { FocusSet } from './focus'
-import { HostFactsCollector, pressureSeam } from './hostFacts'
+import { diskOf, HostFactsCollector, pressureSeam } from './hostFacts'
 import { LoadMover, setLoadMover, workFolderOf } from './loadMover'
 import { defaultOrder } from './placement'
 import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
@@ -963,6 +964,8 @@ export async function startServer(
   // renderer can mark a host that is behind (src/shared/deployDrift.ts).
   // `build.version` is also what this host says of itself everywhere below: under a code-only update it is the
   // staged code's, where the number baked into its out/ is its parent's (buildInfo.ts).
+  // A worker is known before anything asks who is home (src/main/worker.ts).
+  if (readWorker({ dataDir: options.dataDir ?? dirname(dbPath), getSetting: (key) => store.getSetting(key) })) console.log('[worker] this host is a worker: home to nothing')
   const build = buildFacts(options.appPath)
   const localSinks = new Set<(push: ServerPush) => void>()
   const masterRelease = new MasterReleaseWatcher({
@@ -1273,7 +1276,7 @@ export async function startServer(
       return { display: !isHeadless(), computer: !!granted?.accessibility && !!granted.screenRecording }
     },
     docket: { version: build.version, sha: build.sha },
-    ...(options.updater ? { updater: () => ({ update: options.updater!.fact(), whenIdle: updateIdleSetting() }) } : {}),
+    ...(options.updater ? { updater: () => ({ update: options.updater!.fact(), whenIdle: updateIdleSetting() }) } : isWorker() ? { updater: () => ({ deploys: hostJobs.deploy.installed() }) } : {}),
     sync: () => syncBookRef?.records() ?? [],
     checkouts: () => checkoutsRef?.snapshot() ?? null,
     apps: doctorVersions,
@@ -1282,6 +1285,7 @@ export async function startServer(
     load1: () => (build.platform === 'win32' ? null : (loadavg()[0] ?? null)),
     lagMs: sustainedLagMs,
     swap: () => (build.platform === 'linux' ? swapBytes({ readFile: readText }) : null),
+    disk: () => diskOf(options.dataDir ?? dirname(dbPath)),
     override: pressureSeam(process.env.TEMP_CODE_TEST_PRESSURE_FILE, readText)
   })
   onAppVersions(() => hostFacts.appsMoved())
@@ -1642,7 +1646,7 @@ export async function startServer(
     policy: policyOf('harness'),
     dataDir: options.dataDir ?? dirname(dbPath),
     // The giver and his own computers send and take; the box relays; a given or managed one does neither (decision 12).
-    defaultEnabled: () => harnessSyncDefault(isHeadless(), process.platform, storedKind(store)),
+    defaultEnabled: () => harnessSyncDefault(isHomeBox(), process.platform, storedKind(store)),
     kind: () => storedKind(store),
     // On the giver, files another computer wrote wait for his press (Settings → Sync).
     holds: (id) => givesOn(id),
@@ -1820,7 +1824,7 @@ export async function startServer(
     codexToml: () => join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'config.toml'),
     getSetting: (key) => store.getSetting(key),
     setSetting: (key, value) => store.setSetting(key, value),
-    headless: !!build.headless,
+    headless: !!build.headless || isWorker(),
     onPath: onAgentPath,
     workspaces: () => registry.listWorkspaces().filter((w) => w.kind !== 'work').map((w) => ({ id: w.id, name: w.name })),
     workspaceOf: (s) => workspaceOfThread(s, registry.listWorkspaces(), registry.listProjects())
@@ -2030,7 +2034,7 @@ export async function startServer(
       }
     },
     hub: () => {
-      if (isHeadless()) return null
+      if (isHomeBox()) return null
       const box = peers.all().find((l) => l.connected && l.features?.includes(MOVE_FEATURE))
       return box ?? null
     },
@@ -2038,7 +2042,7 @@ export async function startServer(
     terms: (asker) =>
       moveTermsHere({
         asker,
-        self: isHeadless() ? 'box' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver',
+        self: isHomeBox() ? 'box' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver',
         turnedOn: !!asker.environmentId && fenceOpen.of(asker.environmentId)
       }),
     flush: () => {
@@ -2224,12 +2228,12 @@ export async function startServer(
   // Threads see the fleet (lane N2, fleet/threads.ts): a thread lists, searches and reads his other computers' threads
   // through the box, each judged on its own host by the reader's fence; the box keeps one claim per linked project
   // and branch (fleet/claims.ts).
-  const fleetBox = (): string | null => peers.all().find((l) => l.connected && l.build?.platform === 'linux')?.id ?? null
+  const fleetBox = (): string | null => (isHomeBox() ? null : (peers.all().find((l) => l.connected && l.build?.platform === 'linux' && !l.build.worker)?.id ?? null))
   // The box by its binding (fleet/threads.ts `boundBoxOf`, as layoutSync's `accepts`): whose thread.fleet a computer
   // answers, and where it asks whether a job keeps its threads (fleet/keptJobs.ts).
   const boundBox = (): string | null =>
     boundBoxOf(peers.all().map((l) => ({ id: l.id, connected: l.connected, headless: !!l.build?.headless })), {
-      isBox: isHeadless(),
+      isBox: isHomeBox(),
       given: !!givenHost.current(),
       setUpWith: (id) => !!given?.isBox(id),
       givesOn
@@ -2252,8 +2256,8 @@ export async function startServer(
       (await store.searchEvents({ query, sessionIds, perThread: true, limit: INDEX_ROWS })).hits.map((h) => ({ sessionId: h.sessionId, snippet: h.snippet, ts: h.ts })),
     digest: (meta, seq) => ({ digest: registry.sisterOf(meta.id) ? '' : seq === undefined ? cappedThreadDigest(registry, meta) : threadDigestAround(registry, meta, seq, INLINE_DIGEST_MAX_CHARS) }),
     keptJob: (from, job) => keptJobs.answer(from, job),
-    selfTarget: () => (isHeadless() ? 'box' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver'),
-    ...(isHeadless() ? { peers: fleetPeers } : {}),
+    selfTarget: () => (isHomeBox() ? 'box' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver'),
+    ...(isHomeBox() ? { peers: fleetPeers } : {}),
     call: (envId, caller, args, deadlineMs) => hostLinks.call(envId, 'thread.fleet', { caller, args }, deadlineMs),
     box: boundBox,
     workspaceOf: (session) => {
@@ -2266,7 +2270,7 @@ export async function startServer(
   // Who reads what (work/scope.ts `readAnswer`): a job's own limit, asked of its home when that is another computer.
   const keptJobs = new KeptJobs({
     environmentId,
-    isBox: isHeadless,
+    isBox: isHomeBox,
     workspaces: () => registry.listWorkspaces(),
     settings: (id) => store.getWorkspaceWorkSettings(id),
     kindOf: (id) => fleetPeers().find((p) => p.id === id)?.kind ?? null,
@@ -2281,7 +2285,7 @@ export async function startServer(
     lineKept: (id) => keptLineOf(store.getSetting(`${LINE_PREFIX}${id}`))
   })
   setReadGate(keptJobs)
-  const fleetClaims = isHeadless() ? new FleetClaims({ store, hostName: (id) => hostNameOf(id) ?? id, peers: fleetPeers }) : null
+  const fleetClaims = isHomeBox() ? new FleetClaims({ store, hostName: (id) => hostNameOf(id) ?? id, peers: fleetPeers }) : null
   const branchClaims = new BranchClaimer({
     environmentId,
     session: (id) => registry.get(id) ?? null,
@@ -2319,6 +2323,8 @@ export async function startServer(
     home: () => homedir(),
     // Every Mac and PC holds a cap per caller (a PC's default for the box: 2, as a Mac's); a managed one 0, fixed.
     ...(holdsBridgeCap() ? { maxThreads: (envId: string) => macBridge.maxThreadsOf(envId) } : {}),
+    // A worker is there for the box's threads: its own cap, by its memory, is the limit, not the four a guest gets.
+    ...(isWorker() ? { defaultMaxThreads: CROSS_HOST_MAX_THREADS_CAP } : {}),
     managed: () => managedHere.current(),
     // thread.read: a reference from another host gets the digest a local one would.
     digest: (meta) => ({
@@ -2394,6 +2400,7 @@ export async function startServer(
     order: () => store.getSetting(HOSTS_ORDER_KEY),
     marks: () => store.getSetting(HOSTS_MARKS_KEY),
     balance: () => store.getSetting(HOSTS_BALANCE_KEY),
+    held: () => store.getSetting(HOSTS_HELD_KEY),
     push: (push) => {
       for (const sink of hostsSinks) sink(push)
     }
@@ -3157,7 +3164,7 @@ export async function startServer(
   hostRelay.setKindOf(kindHere)
   kindOfRef = (envId) => kindHere(envId)?.kind ?? null
   // The box opens no page: a thread here drives one on his computer placement finds (browser/place.ts, remote.ts).
-  if (isHeadless()) {
+  if (isHomeBox()) {
     const placer = new BrowserPlacer({
       here: () => false,
       bridgeMac: (root) => macTools.macPeerOf(root).macPeer,
@@ -3345,7 +3352,7 @@ export async function startServer(
     if (asker === undefined) return undefined
     if (asker === null) throw new Error('forbidden: only his own computers, the giving Mac and his phone move threads')
     if (req.method === 'session.move') {
-      if (isHeadless()) {
+      if (isHomeBox()) {
         const why = moveRefusal({ caller: asker.kind, from: moveEnd(req.params.from ?? environmentId), to: moveEnd(req.params.to) })
         if (why) throw new Error(`forbidden: ${why}`)
       }
@@ -3425,7 +3432,7 @@ export async function startServer(
         codeUpdates.linkUp(box)
         void layoutSync.linkUp(box)
         void askSync.linkUp(box)
-        const taken = takeOwnBridge(store, box, extra.bridge)
+        const taken = takeOwnBridge(store, box, isWorker() ? workerBridge(extra.bridge) : extra.bridge)
         if (taken.length) console.log(`[devices] one of his own computers: took the giver's ${taken.join(', ')} for ${box}`)
       } else if (kind === 'manifest' && typeof extra?.kind === 'string' && box) {
         // No longer his own: the giver's choices it took go, so the box keeps a given computer's reach here.
@@ -3482,6 +3489,8 @@ export async function startServer(
     environmentId,
     allowHttp: !!process.env.TEMP_CODE_USER_DATA,
     platform: process.platform,
+    worker: isWorker(),
+    home: isHomeBox() && !!options.prodData,
     fetch: (input, init) => fetch(input, init),
     identity: deviceIdentity,
     given,
@@ -3623,7 +3632,7 @@ export async function startServer(
     runtime: options.servers ?? null,
     // The box is home; a computer with a box saved is not, whether or not its link is up.
     home: () => {
-      const box = isHeadless() ? undefined : (peers.all().find((l) => l.env.caps.includes('admin') && !l.env.caps.includes('device')) ?? peers.all().find((l) => !!given?.isBox(l.id)))
+      const box = isHomeBox() ? undefined : (peers.all().find((l) => l.env.caps.includes('admin') && !l.env.caps.includes('device')) ?? peers.all().find((l) => !!given?.isBox(l.id)))
       const request = box ? peerRequest(box.id) : null
       return box ? { env: box.id, name: box.env.name, url: box.env.routes[0]?.url ?? null, request: request && ((method, params) => request(method, params, { timeoutMs: FAR_CALL_MS + 5_000 })) } : null
     },
@@ -3945,7 +3954,7 @@ export async function startServer(
     // A fix ran (a tool installed, gh signed in, the keeper on, checkouts cloned): the setup checklist shows it now.
     onForget: () => void setupThisPc.publish(),
     // The box reads its own rows and its Windows VM's; a managed computer says who administers it (G5).
-    platform: process.platform === 'linux' && isHeadless() ? 'box' : process.platform,
+    platform: process.platform === 'linux' && isHomeBox() ? 'box' : process.platform,
     managed: () => storedManaged(store),
     deploy: () => ({ installed: hostJobs.deploy.installed(), unbound: enforcesCommit() }),
     vm: () => import('./work/winvm/ready').then((m) => m.liveVmFacts()),
@@ -3957,8 +3966,8 @@ export async function startServer(
   readinessRef = readiness
   // Tools and the GitHub sign-in (hostTools.ts, lane M3): rows of the manage table, for the giver and his own computers.
   const hostTools = new HostTools({
-    platform: process.platform === 'linux' && isHeadless() ? 'box' : process.platform,
-    target: () => (isHeadless() ? 'box' : hereTarget()),
+    platform: process.platform === 'linux' && isHomeBox() ? 'box' : process.platform,
+    target: () => (isHomeBox() ? 'box' : hereTarget()),
     run: brokerRun,
     spawn: (file, args, env) => spawnClean(file, args, { env, stdio: 'pipe' }),
     env: harnessEnv,
@@ -3997,7 +4006,7 @@ export async function startServer(
   let homeDefaultOrder: string[] = []
   const crossHostAgents = new CrossHostAgents({
     environmentId,
-    headless: () => isHeadless(),
+    home: () => isHomeBox(),
     carrier: (from) => hostLinks.via(from) === 'link' && hostLinks.offers(from, FORWARD_FEATURE),
     store,
     sessions: registry,
@@ -4790,7 +4799,7 @@ export async function startServer(
   staleStatusTimer.unref?.()
   // Work in progress kept on the box (remote/wipRefs.ts): each settle of a batch thread on a branch of its own sends
   // its tree as it stands to refs/docket/wip/<thread> in the box's mirror of the project; the box writes its own.
-  const wipMirror = isHeadless()
+  const wipMirror = isHomeBox()
     ? new WipMirror({
         root: join(options.dataDir ?? dirname(dbPath), 'wip'),
         checkoutOf: (key) => registry.listProjects().find((p) => p.linkId === key || p.id === key)?.cwd ?? null,
@@ -4801,7 +4810,9 @@ export async function startServer(
     environmentId,
     box: () => {
       if (wipMirror) return { local: true, request: (p) => wipMirror.handle(p) }
-      const link = peers.all().find((l) => l.connected && l.build?.platform === 'linux' && l.env.caps.includes('admin') && !l.env.caps.includes('device'))
+      // A full key's link to the box, or the link one of his own computers (a worker among them) was set up with.
+      const link = peers.all().find((l) => l.connected && l.build?.platform === 'linux' && !l.build.worker && l.env.caps.includes('admin') && !l.env.caps.includes('device')) ??
+        peers.all().find((l) => l.connected && !!given?.isOwn() && given.isBox(l.id))
       return link ? { request: (p) => link.request('wip.put', p, { timeoutMs: 120_000 }) } : null
     },
     // The box knows a project by its link id; its own by either.
@@ -4890,6 +4901,7 @@ export async function startServer(
     environmentId,
     on: () => balanceOn(registry.getHostSettings()),
     fleet: () => crossHostAgents.fleet(),
+    arrived: (host) => crossHostAgents.tookOne(host),
     // A move that names its folder goes straight to the other end: one reached only through the box is no target.
     reachable: (host) => ['registered', 'link'].includes(hostLinks.via(host) ?? '') && hostLinks.refusal(host) === null,
     serves: (host, threadId) => {
@@ -5476,9 +5488,9 @@ export async function startServer(
     convergeRef?.nudge()
   })
   // Update all (fleet/converge.ts): this computer brings itself to its want. Docket by the updater on a Mac or PC and by
-  // the deploy on the box; agent apps by K2's update. The want and the reports are the box's (its own book there).
+  // the deploy on the box and on a worker (the same root-side trigger, scripts/worker); agent apps by K2's update. The want and the reports are the box's (its own book there).
   const fleetDeployId = (wantId: string): string => `fleet-${wantId}`
-  const fleetDocket: DocketPort | null = fleetWants
+  const fleetDocket: DocketPort | null = fleetWants || isWorker()
     ? {
         target: async (wantId) => {
           const s = hostJobs.deploy.status()
@@ -5493,7 +5505,7 @@ export async function startServer(
           await hostJobs.deploy.deploy('master', fleetDeployId(wantId))
           return 'started'
         },
-        unavailable: "The box's deploy is not installed"
+        unavailable: isWorker() ? "This worker's updater is not installed" : "The box's deploy is not installed"
       }
     : updateIdle?.state().offered
       ? {
@@ -5785,7 +5797,7 @@ export async function startServer(
       // One host sends the phone's digest: a headless host always, a desktop only when it has no saved headless host at all.
       // Two desktops that save each other and no headless host: the one whose id sorts first sends.
       sendsDigest: () => {
-        if (isHeadless()) return true
+        if (isHomeBox()) return true
         const saved = listEnvironments(store)
         return !saved.some((e) => e.platform === 'linux') && saved.every((e) => environmentId < e.id)
       },
@@ -6013,6 +6025,9 @@ export async function startServer(
         return doorNow().state === 'expired'
       },
       copy: !!options.copy,
+      get worker() {
+        return isWorker() ? (setupThisPc.linked() ? ('linked' as const) : ('open' as const)) : undefined
+      },
       capsOf: (kind: 'key' | 'pairing', id: string): readonly string[] | undefined =>
         kind === 'key' ? remoteAuth.getKey(id)?.caps : remoteAuth.pairingCaps(id)
     }
@@ -9674,6 +9689,11 @@ export async function startServer(
   } catch (error) {
     console.error('[resume] looking for threads an earlier boot failed:', error)
   }
+  // On a computer that runs on given accounts nothing is signed in but those rows, and a thread is given one from the
+  // first read of the vault: resumed before it, its turn went out with no account and failed (a worker's restart,
+  // scripts/e2e-workers.ts). The read asks no provider; a vault that does not answer holds the resume 10 s at most.
+  if (givenHost.current())
+    await Promise.race([accounts.routeNow(), new Promise<void>((resolve) => setTimeout(resolve, 10_000).unref())]).catch((error) => console.error('[resume] the accounts were not read first:', error))
   const bootResume = bootResumer.run().catch((error) => console.error('[resume] boot resume failed:', error))
   // The limit resumer starts once the boot resumer has claimed its threads (`run` fills `resumePending` before its
   // first wait), so a thread both could bring back has one owner. Proof seams (scripts/e2e-limit-resume.ts): how

@@ -3316,11 +3316,15 @@ public enum Methods {
             public let hosts: [HostEntry]
             public let order: [String]
             public let marks: [String: Mark]?
+            public let held: [String]?
+            public let balance: Bool?
 
-            public init(hosts: [HostEntry], order: [String], marks: [String: Mark]? = nil) {
+            public init(hosts: [HostEntry], order: [String], marks: [String: Mark]? = nil, held: [String]? = nil, balance: Bool? = nil) {
                 self.hosts = hosts
                 self.order = order
                 self.marks = marks
+                self.held = held
+                self.balance = balance
             }
         }
     }

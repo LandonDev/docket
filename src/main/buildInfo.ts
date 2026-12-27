@@ -7,6 +7,7 @@ import { versionLine } from '../shared/codeUpdate'
 import { APP_NAME } from '../shared/appName'
 import { codeBoot } from './codeBoot'
 import { isHeadless } from './headless'
+import { isWorker } from './worker'
 
 /**
  * What this process runs: the release number every green master commit
@@ -125,15 +126,17 @@ export function hostPlatform(env: NodeJS.ProcessEnv = process.env): string {
 /** Whether this host is headless as the hello says it (the settings home
  *  reads it, projectLinks.ts `settingsHomeOf`). A platform played through
  *  `TEMP_CODE_BUILD_PLATFORM` plays the desktop too: only a played linux
- *  host may be headless, so a proof's Mac on the box is never the home. */
-export function hostHeadless(env: NodeJS.ProcessEnv = process.env): boolean {
+ *  host may be headless, so a proof's Mac on the box is never the home.
+ *  Every peer, and every build before workers, reads this field as "the box":
+ *  a worker (worker.ts) says false, and `worker` beside it. */
+export function hostHeadless(env: NodeJS.ProcessEnv = process.env, worker: boolean = isWorker()): boolean {
   const played = env.TEMP_CODE_BUILD_PLATFORM?.trim()
-  return isHeadless(env) && (!played || played === 'linux')
+  return !worker && isHeadless(env) && (!played || played === 'linux')
 }
 
 /** The hello's `build`: this build plus the platform that decides how it is brought up to master, and whether it is headless. */
 export function buildFacts(appPath?: string, platform: string = hostPlatform(), headless: boolean = hostHeadless()): BuildFacts {
-  return { ...buildInfo(appPath), platform, headless }
+  return { ...buildInfo(appPath), platform, headless, ...(isWorker() ? { worker: true } : {}) }
 }
 
 /** Where a checkout's package.json lives for a path inside it (tests and tools). */

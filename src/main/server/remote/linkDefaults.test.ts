@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bridgeOf, dropOwnBridge, takeOwnBridge } from './linkDefaults'
+import { bridgeOf, dropOwnBridge, takeOwnBridge, workerBridge } from './linkDefaults'
 
 const store = (init: Record<string, string> = {}) => {
   const m = new Map(Object.entries(init))
@@ -19,6 +19,14 @@ describe("one of his own computers takes the giver's Mac-bridge choices for the 
     expect(own.m.get('macBridge.maxThreads.box')).toBe('1')
     expect(own.m.has('macBridge.shared.box')).toBe(false)
     expect(takeOwnBridge(own, 'box', null)).toEqual([])
+  })
+})
+
+describe('a worker takes its own terms for the box', () => {
+  it("whatever his Mac lets the box do; reading anywhere only where the Mac said so", () => {
+    for (const mac of [null, {}, { 'macBridge.policy.': 'off', 'macBridge.maxRunning.': '2' }, { 'macBridge.policy.': 'read' }])
+      expect(workerBridge(mac)).toEqual({ 'macBridge.policy.': 'read+run', 'macBridge.maxRunning.': '32' })
+    expect(workerBridge({ 'macBridge.policy.': 'full' })['macBridge.policy.']).toBe('full')
   })
 })
 

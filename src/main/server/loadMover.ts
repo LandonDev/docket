@@ -1,6 +1,7 @@
 import type { SessionMeta } from '@shared/events'
 import type { HostEntry, HostsAnswer } from '@shared/hostFacts'
-import { hasRoom, numbersOf, pressureWords } from '@shared/hostPressure'
+import { hasRoom, isTight, numbersOf, pressureWords } from '@shared/hostPressure'
+import { NEAR, weightOf } from '@shared/hostRoom'
 import { defaultOrder, placeable, plainWords } from './placement'
 
 /**
@@ -57,6 +58,9 @@ export interface MoverHost {
   arrived?: number
   /** Room to take moved work: every measure under the table's `room` line, and a free slot. */
   room: boolean
+  /** How full it counts as (placement.ts `weightOf`), and what one more thread adds to that. */
+  weight?: number
+  step?: number
   /** Slots a thread from here may still take there. */
   free: number
   /** May take this batch's threads: his own, reachable, holding the project. */
@@ -74,9 +78,9 @@ export interface Move {
 /**
  * The moves of one pass, pure, over every open batch's threads at once (two masters share one computer's slots).
  * For each computer that is still tight: its threads at rest that the app may place, has not moved in the last
- * `MOVE_EVERY_MS` and was not refused a moment ago, until two have left it within the minute; each to the first
- * computer in his order that fits, has room, is not tight at this read, has a slot left after the moves already
- * chosen and has taken fewer than two within the minute. A thread is never moved to a computer that is tight or
+ * `MOVE_EVERY_MS` and was not refused a moment ago, until two have left it within the minute; each to the computer with
+ * the most free room, by the measure placement reads (his order between near equals), that fits, has room, is not tight
+ * at this read, has a slot left after the moves already chosen and has taken fewer than two within the minute. A thread is never moved to a computer that is tight or
  * between the lines, so it goes back where it came from only when that computer has room again and its new one is
  * tight, and then no sooner than `MOVE_EVERY_MS` after.
  */
@@ -92,6 +96,7 @@ export function movesFor(
   const ranked = [...hosts].sort((a, b) => (place.get(a.id) ?? Infinity) - (place.get(b.id) ?? Infinity) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
   const slots = new Map(hosts.map((h) => [h.id, h.free]))
   const arrived = new Map(hosts.map((h) => [h.id, h.arrived ?? 0]))
+  const weight = new Map(hosts.map((h) => [h.id, h.weight ?? 0]))
   const out: Move[] = []
   for (const from of hosts.filter((h) => h.tight)) {
     let gone = from.left ?? 0
@@ -100,10 +105,13 @@ export function movesFor(
       if (thread.host !== from.id || !thread.atRest || !thread.movable) continue
       if (thread.movedAt !== null && now - thread.movedAt < MOVE_EVERY_MS) continue
       if (thread.notBefore != null && now < thread.notBefore) continue
-      const to = ranked.find((h) => h.id !== from.id && h.fits && h.room && !h.tight && !h.tightNow && (slots.get(h.id) ?? 0) > 0 && (arrived.get(h.id) ?? 0) < MOVES_PER_PASS && serves(thread, h))
+      const able = ranked.filter((h) => h.id !== from.id && h.fits && h.room && !h.tight && !h.tightNow && (slots.get(h.id) ?? 0) > 0 && (arrived.get(h.id) ?? 0) < MOVES_PER_PASS && serves(thread, h))
+      const least = Math.min(...able.map((h) => weight.get(h.id)!))
+      const to = able.find((h) => weight.get(h.id)! <= least + NEAR)
       // No computer for this thread (none serves its model): the next thread may still have one.
       if (!to) continue
       slots.set(to.id, (slots.get(to.id) ?? 0) - 1)
+      weight.set(to.id, weight.get(to.id)! + (to.step ?? 0))
       arrived.set(to.id, (arrived.get(to.id) ?? 0) + 1)
       out.push({ thread, from, to })
       gone++
@@ -170,6 +178,8 @@ export interface LoadMoverDeps {
   on: () => boolean
   /** Every computer of his with its facts and his order (crossHostAgents.ts `fleet`). */
   fleet: () => Promise<HostsAnswer | null>
+  /** A computer was sent a thread: placement counts it there until that computer says its threads again. */
+  arrived?: (host: string) => void
   /** Whether a computer can be reached from here now. */
   reachable: (host: string) => boolean
   /** The masters of this computer whose batches are open. */
@@ -267,7 +277,7 @@ export class LoadMover {
     if (!table) return
     const self = this.deps.environmentId
     const now = this.now()
-    const tightNow = new Set(table.hosts.filter((h) => (h.facts.load?.tight.length ?? 0) > 0).map((h) => h.environmentId))
+    const tightNow = new Set(table.hosts.filter((h) => isTight(h.facts)).map((h) => h.environmentId))
     for (const id of [...this.tightSince.keys()]) if (!tightNow.has(id)) this.tightSince.delete(id)
     for (const id of tightNow) if (!this.tightSince.has(id)) this.tightSince.set(id, now)
     const still = new Set([...tightNow].filter((id) => now - this.tightSince.get(id)! >= STILL_TIGHT_MS))
@@ -300,8 +310,9 @@ export class LoadMover {
     // computer are gone for the next project too.
     const taken = new Map<string, number>()
     for (const project of new Set(threads.map((t) => t.project))) {
-      const hosts = table.hosts.map((h) => {
-        const host = this.hostOf(h, self, project, still, tightNow, now)
+      // Held back from new starts (`hosts.held`): nothing is moved onto it either.
+      const hosts = table.hosts.filter((h) => h.environmentId === self || !table.held?.includes(h.environmentId)).map((h) => {
+        const host = this.hostOf(h, self, project, still, tightNow, now, table.order.length > 0)
         return { ...host, free: Math.max(0, host.free - (taken.get(host.id) ?? 0)) }
       })
       for (const move of movesFor(threads.filter((t) => t.project === project), hosts, order, now, (t, h) => this.deps.serves(h.id, t.id))) {
@@ -318,6 +329,7 @@ export class LoadMover {
           this.deps.log?.(`"${thread.title}" stays on ${move.from.name}: ${done.words.slice(0, 200)}`)
           continue
         }
+        this.deps.arrived?.(move.to.id)
         taken.set(move.to.id, (taken.get(move.to.id) ?? 0) + 1)
         this.leftAt.set(move.from.id, [...(this.leftAt.get(move.from.id) ?? []), now])
         this.arrivedAt.set(move.to.id, [...(this.arrivedAt.get(move.to.id) ?? []), now])
@@ -341,13 +353,13 @@ export class LoadMover {
     if (!m || m.environmentId !== null || m.status !== 'idle' || m.busy || m.cwd !== thread.cwd || m.project !== project || !this.deps.movable(m.id)) return false
     const table = await this.deps.fleet()
     const row = table?.hosts.find((h) => h.environmentId === to)
-    if (!row) return false
-    const tightNow = new Set((row.facts.load?.tight.length ?? 0) > 0 ? [to] : [])
-    const target = this.hostOf(row, this.deps.environmentId, project, new Set(), tightNow, this.now())
+    if (!row || table!.held?.includes(to)) return false
+    const tightNow = new Set(isTight(row.facts) ? [to] : [])
+    const target = this.hostOf(row, this.deps.environmentId, project, new Set(), tightNow, this.now(), table!.order.length > 0)
     return target.fits && target.room && !target.tightNow && this.deps.serves(to, thread.id)
   }
 
-  private hostOf(h: HostEntry, self: string, project: string, still: ReadonlySet<string>, tightNow: ReadonlySet<string>, now: number): MoverHost {
+  private hostOf(h: HostEntry, self: string, project: string, still: ReadonlySet<string>, tightNow: ReadonlySet<string>, now: number, ordered: boolean): MoverHost {
     const own = h.environmentId === self
     const numbers = numbersOf(h.facts)
     const holds = !!h.facts.checkouts?.rows.some((r) => r.project === project && !r.notGit)
@@ -357,7 +369,9 @@ export class LoadMover {
       tight: still.has(h.environmentId),
       tightNow: tightNow.has(h.environmentId),
       // A computer that says no numbers is not known to have room: nothing is moved onto a guess.
-      room: !!numbers && !numbers.tight.length && hasRoom(numbers),
+      room: !!numbers && !isTight(h.facts) && hasRoom(numbers),
+      weight: weightOf(h, ordered),
+      step: numbers && numbers.cores > 0 ? 1 / numbers.cores : 0,
       free: h.facts.threads?.free ?? 0,
       fits: h.link === 'up' && (own || (placeable(h.kind) && this.deps.reachable(h.environmentId) && holds)),
       why: numbers ? pressureWords(numbers) : null,

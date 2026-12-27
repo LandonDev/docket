@@ -337,16 +337,17 @@ and in the `pressure` part (its own words and the numbers).
 | One-minute load average a core | 1.5 | 1.0 | 1.9 to 8.3 |
 | Cores busy, of the cores | 90% | 70% | |
 | Docket's own loop: the middle of its last 15 one-second worst delays (stalls.ts `sustainedLagMs`) | 250 ms | 100 ms | 500 to 1,000 ms |
+| Free disk under 200 GB, or under a quarter of a smaller disk (`diskShare`), as a share of that | 95% | 85% | |
 
-The loop's measure is a median on purpose: one long pause in a quiet
+The disk is the one Docket's data is on. The loop's measure is a median on purpose: one long pause in a quiet
 quarter minute reads as nothing, and a loop behind in most seconds reads as
 behind. `room` (`hasRoom`) is lower than `tight`: a computer takes work
 moved off another only with room to spare, so two computers near the line
 never pass a thread back and forth. The mover reads it
 (several-computers.md "Moving for load").
 
-Who reads it: placement (`isOpen` reads `load.tight`; several-computers.md
-"Placement by load"), the mover (loadMover.ts: tight for 30 s without a break to
+Who reads it: placement (`isOpen`, and `fullness` for which has the most room;
+src/shared/hostRoom.ts, several-computers.md "Placement by load"), the window's own starts (lib/startBalance.ts), the mover (loadMover.ts: tight for 30 s without a break to
 leave, `hasRoom` to arrive), `list_hosts` (`load.why`, "at 97% memory and 700 ms
 behind", `pressureWords` over `numbersOf`). The measure moves no admission:
 the running cap still holds new starts on memory alone ("Waiting for

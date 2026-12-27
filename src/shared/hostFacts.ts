@@ -72,13 +72,15 @@ export const DocketUpdateSchema = z.object({
 export type DocketUpdate = z.infer<typeof DocketUpdateSchema>
 
 /** The Docket this computer runs, and its updater's state. `whenIdle`: it installs a waiting update by itself once
- *  idle (absent where it cannot update: a dev build, the box). */
+ *  idle (absent where it cannot update: a dev build, the box). `deploys`: a worker with the box's updater installed,
+ *  brought to master as the box is (scripts/worker). */
 export const DocketFactSchema = z.object({
   at: Stamp,
   version: z.string(),
   sha: z.string(),
   update: DocketUpdateSchema.optional(),
-  whenIdle: z.boolean().optional()
+  whenIdle: z.boolean().optional(),
+  deploys: z.boolean().optional()
 })
 export type DocketFact = z.infer<typeof DocketFactSchema>
 
@@ -181,7 +183,7 @@ export function factsMoved(sent: HostFacts, now: HostFacts): HostFacts | null {
 export type HostEntry = HostPresence & { facts: HostFacts; own?: true }
 /** `hosts.facts`: every computer this host knows, and his order of them (environment ids, first is first). */
 /** `marks`: his mark for each computer (hostOrder.ts `HostMark`); absent from an older host. */
-export type HostsAnswer = { hosts: HostEntry[]; order: string[]; marks?: Record<string, HostMark> }
+export type HostsAnswer = { hosts: HostEntry[]; order: string[]; marks?: Record<string, HostMark>; /** Computers that take no new starts (`hosts.held`); absent from an older Docket. */ held?: string[]; /** "Balance across my computers"; absent from an older Docket, which is on. */ balance?: boolean }
 
 const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
   z.object({ id: z.string(), method: z.literal(method), params })

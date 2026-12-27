@@ -71,7 +71,7 @@ const DOCK_PREFIX = "dock:";
 export const dockDraftKey = (subject: string): string => DOCK_PREFIX + subject;
 /** Whether `key` is a dock's draft, not a project's or a workspace's. */
 export const isDockDraftKey = (key: string): boolean => key.startsWith(DOCK_PREFIX);
-const holdsNothing = (record: Pick<DraftRecord, "segments" | "attachments">): boolean =>
+export const holdsNothing = (record: Pick<DraftRecord, "segments" | "attachments">): boolean =>
   record.attachments.length === 0 && record.segments.every((s) => "text" in s && !s.text.trim());
 /** Projects kept; the least recently seen go first. */
 export const PROJECT_DRAFTS_CAP = 64;

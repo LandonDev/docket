@@ -59,6 +59,11 @@ describe('HostFactsCollector', () => {
     expect(told()).toBe(0)
   })
 
+  it("says a worker's own updater brings it to master", () => {
+    expect(make({ updater: () => ({ deploys: true }) }).facts.snapshot().docket).toEqual({ at: 1_000, version: '1.0.9', sha: 'abc', deploys: true })
+    expect(make({ updater: () => ({ deploys: false }) }).facts.snapshot().docket).toEqual({ at: 1_000, version: '1.0.9', sha: 'abc' })
+  })
+
   it('stays quiet while nothing moved past its step, and speaks when a thread starts', () => {
     const { facts, cpu, told, set, later } = make()
     cpu.step(0.2)

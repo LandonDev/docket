@@ -69,10 +69,14 @@ expect_commit() {
   return 1
 }
 
-# build_script <source|asset> <reuse|install> → the bash the build unit
+# on_worker: whether this host is a worker (docs/agents/linux-workers.md), by the service's own environment file. It
+# runs no Windows VM, so its builds carry no tc-computer.exe, and its trial asks nothing of Work.
+on_worker() { grep -qx 'TEMP_CODE_WORKER=1' "${BOX_SERVICE_ENV:-/etc/temp-code.env}" 2>/dev/null; }
+
+# build_script <source|asset> <reuse|install> [worker] → the bash the build unit
 # runs, or nothing when the candidate is complete as laid out.
 build_script() {
-  local source=$1 modules=$2 steps=()
+  local source=$1 modules=$2 host=${3:-box} steps=()
   if [[ $modules == install ]]; then
     steps+=('bun install --frozen-lockfile'
       '[[ -x node_modules/electron/dist/electron ]] || node node_modules/electron/install.js'
@@ -82,7 +86,7 @@ build_script() {
   # tc-computer.exe for the Windows VM (src/main/server/work/winvm/serviceBin.ts), cross-built with cargo-xwin into
   # the build's resources/native on both paths. A build without it fails here: its keeper could never wake the VM
   # (2026-11-25: two tag deploys shipped none and the Computers page looped on the wake).
-  steps+=('bun scripts/build-tc-computer-win.ts --into resources/native')
+  [[ $host == worker ]] || steps+=('bun scripts/build-tc-computer-win.ts --into resources/native')
   printf 'set -euo pipefail\n'
   # A deploy is always a whole build (scripts/lib/buildParts.ts).
   printf 'unset TEMP_CODE_BUILD_PARTS TEMP_CODE_BUILD_SOURCES\n'

@@ -1,5 +1,7 @@
-import { z } from 'zod'
-import { LOAD_TIGHT, MEMORY_TIGHT } from './hostLoad'
+// No zod here: the window's start of a thread reads it in the first paint (shared/hostRoom.ts).
+export const MEMORY_TIGHT = 0.9
+/** A load average this many times the cores is a queue, whatever the busy figure says. */
+export const LOAD_TIGHT = 1.5
 
 /**
  * When a computer is tight, and when it has room to take another's work (docs/agents/host-load.md "Tight, measured").
@@ -24,11 +26,14 @@ export const PRESSURE = {
   cpu: { tight: 0.9, room: 0.7 },
   /** Docket's own event loop, in ms: the middle of the last 15 one-second worst delays (stalls.ts `sustainedLagMs`),
    *  so one long pause is not a tight computer and a loop behind in most seconds is. */
-  lagMs: { tight: 250, room: 100 }
+  lagMs: { tight: 250, room: 100 },
+  /** The disk Docket's data and the checkouts are on: free bytes under a quarter of it, 200 GB at most, count as used
+   *  (`diskShare`). Tight is 10 GB of those 200: a build or a checkout may not end there. */
+  disk: { tight: 0.95, room: 0.85, spare: 200 * 10 ** 9 }
 } as const
 
 /** What is short. An open list on the wire: a newer Docket's word is kept and read as tight. */
-export type Pressure = 'memory' | 'swap' | 'load' | 'cpu' | 'lag'
+export type Pressure = 'memory' | 'swap' | 'load' | 'cpu' | 'lag' | 'disk'
 
 /** The numbers the table reads: a load fact, of which an older Docket sends only the first four. */
 export interface PressureFacts {
@@ -40,6 +45,8 @@ export interface PressureFacts {
   lagMs?: number
   swapUsed?: number
   swapTotal?: number
+  diskFree?: number
+  diskTotal?: number
 }
 
 /**
@@ -47,41 +54,78 @@ export interface PressureFacts {
  * (docs/agents/host-load.md "Host facts"). A part of its own, kept by a Docket that does not know it, so the load
  * part and the phone's contract stand as they were. Read every 15 s with the load, said when it moved (`pressureMoved`).
  */
-export const PressureFactSchema = z.object({
-  at: z.number(),
+export interface PressureFact {
+  at: number
   /** What is short (`Pressure`), an open list: a newer Docket's word is kept and read as tight. */
-  what: z.array(z.string()),
+  what: string[]
   /** The one-minute load average; null on Windows. */
-  load1: z.number().nullable().optional(),
+  load1?: number | null
   /** Docket's own loop: the middle of its last 15 one-second worst delays, in ms (stalls.ts `sustainedLagMs`). */
-  lagMs: z.number().optional(),
+  lagMs?: number
   /** Swap in use and the whole, in bytes, where the machine says them (Linux). */
-  swapUsed: z.number().optional(),
-  swapTotal: z.number().optional()
-})
-export type PressureFact = z.infer<typeof PressureFactSchema>
+  swapUsed?: number
+  swapTotal?: number
+  /** The disk of Docket's data, in bytes: free and whole. */
+  diskFree?: number
+  diskTotal?: number
+}
+
+/** A pressure part off the wire, each number that is one; null where it is no such part. */
+function readPressure(raw: unknown): Omit<PressureFact, 'at'> | null {
+  const r = raw as Partial<Record<keyof PressureFact, unknown>> | null | undefined
+  if (!r || typeof r !== 'object' || !Array.isArray(r.what) || !r.what.every((w) => typeof w === 'string')) return null
+  const out: Omit<PressureFact, 'at'> = { what: r.what }
+  for (const key of ['lagMs', 'swapUsed', 'swapTotal', 'diskFree', 'diskTotal'] as const) if (typeof r[key] === 'number') out[key] = r[key]
+  if (typeof r.load1 === 'number' || r.load1 === null) out.load1 = r.load1
+  return out
+}
 
 const lagBand = (ms: number): number => (ms >= PRESSURE.lagMs.tight ? 2 : ms > PRESSURE.lagMs.room ? 1 : 0)
 
 /** The part moves when what is short changes, the load by a quarter of itself (at least 1), the loop when it crosses
- *  a line of the table or by a quarter second, the swap by a tenth of it. Smaller drift is not said. */
+ *  a line of the table or by a quarter second, the swap by a tenth of it, the disk's free part by 5 GB or a twentieth of itself. Smaller drift is not said. */
 export function pressureMoved(a: PressureFact, b: PressureFact): boolean {
   if ((a.what ?? []).join() !== (b.what ?? []).join()) return true
   if ((a.load1 == null) !== (b.load1 == null) || Math.abs((a.load1 ?? 0) - (b.load1 ?? 0)) >= Math.max(1, (a.load1 ?? 0) / 4)) return true
   if (lagBand(a.lagMs ?? 0) !== lagBand(b.lagMs ?? 0) || Math.abs((a.lagMs ?? 0) - (b.lagMs ?? 0)) >= 250) return true
+  if (a.diskTotal !== b.diskTotal || Math.abs((a.diskFree ?? 0) - (b.diskFree ?? 0)) >= Math.max(5e9, (a.diskFree ?? 0) / 20)) return true
   return a.swapTotal !== b.swapTotal || Math.abs((a.swapUsed ?? 0) - (b.swapUsed ?? 0)) > (b.swapTotal ?? 0) / 10
 }
 
 /** A computer's numbers for the table and its words, out of its facts: the load part and the pressure part. Null with no load said. */
 export function numbersOf(facts: { load?: (PressureFacts & { tight: readonly string[] }) | undefined; pressure?: unknown }): (PressureFacts & { tight: readonly string[]; pressure?: readonly string[] }) | null {
   if (!facts.load) return null
-  const read = PressureFactSchema.safeParse(facts.pressure)
-  if (!read.success) return facts.load
-  const { what, load1, lagMs, swapUsed, swapTotal } = read.data
-  return { ...facts.load, pressure: what, ...(load1 === undefined ? {} : { load1 }), ...(lagMs === undefined ? {} : { lagMs }), ...(swapUsed === undefined ? {} : { swapUsed }), ...(swapTotal === undefined ? {} : { swapTotal }) }
+  const read = readPressure(facts.pressure)
+  if (!read) return facts.load
+  const { what, ...numbers } = read
+  return { ...facts.load, ...numbers, pressure: what }
 }
 
 const share = (used: number, total: number): number => (total > 0 ? used / total : 0)
+
+/** How much of the disk's spare room is gone, 0 to 1; null where a computer does not say its disk. A disk three quarters
+ *  full, or with 200 GB free, is as good as an empty one. */
+export function diskShare(f: Pick<PressureFacts, 'diskFree' | 'diskTotal'>): number | null {
+  if (f.diskFree === undefined || !f.diskTotal) return null
+  return Math.min(1, Math.max(0, 1 - f.diskFree / Math.min(PRESSURE.disk.spare, f.diskTotal / 4)))
+}
+
+/**
+ * How full a computer is against its own size: the measure nearest its end, of memory, the CPU (cores busy or the queue
+ * for them), threads for its cores, and the disk. 0 is empty; past 1 work queues.
+ * Placement and the mover read this one number, so both send work to the same computer (hostRoom.ts `roomiest`).
+ */
+export function fullness(f: PressureFacts, running?: number): { share: number; words: string } {
+  const cpu = f.cores > 0 ? Math.max((f.cpu ?? 0) / f.cores, (f.load1 ?? 0) / f.cores) : 0
+  const disk = diskShare(f)
+  const parts: { share: number; words: string }[] = [
+    { share: share(f.memUsed, f.memTotal), words: `memory ${percent(share(f.memUsed, f.memTotal))}` },
+    { share: cpu, words: `CPU ${percent(cpu)}` },
+    ...(running !== undefined && f.cores > 0 ? [{ share: running / f.cores, words: `${running} thread${running === 1 ? '' : 's'} on ${f.cores} cores` }] : []),
+    ...(disk === null ? [] : [{ share: disk, words: `${gb(f.diskFree!)} of disk left` }])
+  ]
+  return parts.reduce((a, b) => (b.share > a.share ? b : a))
+}
 
 /**
  * Every measure past its line, each judged alone, in the table's order. The computer holds each over two reads
@@ -96,6 +140,7 @@ export function measuresOf(f: PressureFacts): Pressure[] {
   if ((f.lagMs ?? 0) >= PRESSURE.lagMs.tight) out.push('lag')
   if (f.cores > 0 && f.load1 != null && f.load1 / f.cores >= PRESSURE.load.tight) out.push('load')
   if (f.cores > 0 && f.cpu !== null && f.cpu / f.cores > PRESSURE.cpu.tight) out.push('cpu')
+  if ((diskShare(f) ?? 0) >= PRESSURE.disk.tight) out.push('disk')
   return out
 }
 
@@ -112,10 +157,12 @@ export function hasRoom(f: PressureFacts): boolean {
   if ((f.lagMs ?? 0) > PRESSURE.lagMs.room) return false
   if (f.cores > 0 && f.load1 != null && f.load1 / f.cores > PRESSURE.load.room) return false
   if (f.cores > 0 && f.cpu !== null && f.cpu / f.cores > PRESSURE.cpu.room) return false
+  if ((diskShare(f) ?? 0) > PRESSURE.disk.room) return false
   return true
 }
 
-/** The two words every Docket reads (`load.tight`): swap is memory's, the load and the loop are the CPU's. */
+/** The two words every Docket reads (`load.tight`): swap is memory's, the load and the loop are the CPU's. A full disk has
+ *  neither: it is said in `pressure` alone, which placement reads (`isTight`). */
 export function wireTight(pressure: readonly Pressure[]): ('cpu' | 'memory')[] {
   const out: ('cpu' | 'memory')[] = []
   if (pressure.some((p) => p === 'cpu' || p === 'load' || p === 'lag')) out.push('cpu')
@@ -123,7 +170,14 @@ export function wireTight(pressure: readonly Pressure[]): ('cpu' | 'memory')[] {
   return out
 }
 
+/** Tight by its own word: `load.tight` as every Docket says it, or a word of `pressure` those two do not carry. */
+export const isTight = (facts: Parameters<typeof numbersOf>[0]): boolean => {
+  const f = numbersOf(facts)
+  return !!f && (f.tight.length > 0 || !!f.pressure?.length)
+}
+
 const percent = (n: number): string => `${Math.round(n * 100)}%`
+const gb = (bytes: number): string => `${Math.round(bytes / 10 ** 9)} GB`
 
 /** One thing that is short, as the end of a sentence about the computer: "at 96% memory", "700 ms behind". */
 function wordsOf(what: string, f: PressureFacts): string {
@@ -138,6 +192,8 @@ function wordsOf(what: string, f: PressureFacts): string {
       return `at load ${Math.round(f.load1 ?? 0)} on ${f.cores} cores`
     case 'cpu':
       return f.cpu === null ? 'out of CPU' : `at ${percent(share(f.cpu, f.cores))} CPU`
+    case 'disk':
+      return f.diskFree === undefined ? 'out of disk' : `down to ${gb(f.diskFree)} of disk`
     default:
       return 'busy'
   }

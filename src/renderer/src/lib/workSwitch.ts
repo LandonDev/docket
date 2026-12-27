@@ -380,7 +380,7 @@ export const WORK_HOME_KEY = "work.home.v1";
  * owner's default), else this machine, else any; always one whose switch is
  * on. Null while no host has Work on.
  */
-export function workHome(environments: readonly Pick<Environment, "id" | "platform">[], primary: string): string | null {
+export function workHome(environments: readonly Pick<Environment, "id" | "platform" | "via">[], primary: string): string | null {
   const candidates = environments.filter((e) => reachable.has(e.id));
   let picked: string | null = null;
   try {
@@ -389,7 +389,7 @@ export function workHome(environments: readonly Pick<Environment, "id" | "platfo
     picked = null;
   }
   if (picked && candidates.some((e) => e.id === picked)) return picked;
-  return (candidates.find((e) => e.platform === "linux") ?? candidates.find((e) => e.id === primary) ?? candidates[0])?.id ?? null;
+  return (candidates.find((e) => e.platform === "linux" && !e.via) ?? candidates.find((e) => e.id === primary) ?? candidates[0])?.id ?? null;
 }
 
 /**

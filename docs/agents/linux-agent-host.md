@@ -1,5 +1,7 @@
 # The Linux agent host: headless mode on the box
 
+This is the home box. A Linux server that only runs its threads is a worker: [linux-workers.md](linux-workers.md).
+
 - `TEMP_CODE_HEADLESS=1` (src/main/headless.ts) runs the main process with no
   window, menu, dock or updater; the server, gateway, fixed-port listener and
   html preview's hidden window run as usual. A Linux process with no display

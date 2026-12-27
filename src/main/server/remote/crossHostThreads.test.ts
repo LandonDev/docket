@@ -214,6 +214,7 @@ function service(
     exists?: (p: string) => boolean
     link?: (m: string, p: unknown) => Promise<unknown>
     maxThreads?: (envId: string) => number
+    defaultMaxThreads?: number
     managed?: () => { by: string; sector: string } | null
     ensureLinked?: ConstructorParameters<typeof CrossHostThreads>[0]['ensureLinked']
     startFromWip?: ConstructorParameters<typeof CrossHostThreads>[0]['startFromWip']
@@ -236,6 +237,7 @@ function service(
   const pushed: string[] = []
   const svc = new CrossHostThreads({
     ...(opts.maxThreads ? { maxThreads: opts.maxThreads } : {}),
+    ...(opts.defaultMaxThreads ? { defaultMaxThreads: opts.defaultMaxThreads } : {}),
     ...(opts.managed ? { managed: opts.managed } : {}),
     ...(opts.ensureLinked ? { ensureLinked: opts.ensureLinked } : {}),
     ...(opts.startFromWip ? { startFromWip: opts.startFromWip } : {}),
@@ -1090,6 +1092,12 @@ describe('CrossHostThreads: the box serving the Mac', () => {
     expect(registry.get(r.sessionId)?.startedBy).toBe('box-thread')
     await expect(svc.handleRequest('thread.check', { caller, args: { sessionId: r.sessionId } }, null)).rejects.toThrow('peer.register')
     expect(svc.handleRequest('session.list', {}, BOX)).toBeNull()
+  })
+  it("a worker's default is its own (docs/agents/linux-workers.md), and a settings row still stands over it", () => {
+    const { svc, settings } = service({ defaultMaxThreads: 32 })
+    expect(svc.capOf(BOX)).toBe(32)
+    settings.set(`crossHost.maxThreads.${BOX}`, '3')
+    expect(svc.capOf(BOX)).toBe(3)
   })
   it("without a Mac bridge cap this host's own crossHost.maxThreads.<env> is the line's cap (default 4), and a settings row changes it", async () => {
     const { svc, settings } = service()

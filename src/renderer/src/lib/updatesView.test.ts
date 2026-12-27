@@ -77,6 +77,8 @@ describe("planComputer", () => {
     expect(c).toMatchObject({ online: true, here: false, running: 2, docket: { version: "1.0.512", newer: "1.0.515", canUpdate: true } });
     expect(c.apps).toEqual([{ id: "codex", name: "Codex", version: "0.40.1", newest: "0.41.0", behind: true, canUpdate: true }]);
     expect(planComputer({ id: "box", name: "The box", kind: "box", state: { ...state, docket: { at: 0, version: "1.0.510", sha: "" } }, behind: 2, master: "1.0.512", rows: {} }).docket).toEqual({ version: "1.0.510", newer: "1.0.512", canUpdate: true, behind: 2 });
+    // A worker keeps its kind and is brought to master like the box.
+    expect(planComputer({ id: "w1", name: "cosmic-worker-1", kind: "own", state: { ...state, docket: { at: 0, version: "1.0.510", sha: "", deploys: true } }, behind: 2, master: "1.0.512", rows: {} }).docket).toEqual({ version: "1.0.510", newer: "1.0.512", canUpdate: true, behind: 2 });
     // A dev build carries no updater setting: it cannot update itself.
     expect(planComputer({ id: "x", name: "x", kind: "own", state: { ...state, docket: { at: 0, version: "1", sha: "" } }, behind: null, master: null, rows: undefined })).toMatchObject({ docket: { canUpdate: false }, apps: null });
   });
