@@ -31,7 +31,6 @@ struct CommentSheet: View {
                     // Locked while the post is on its way: the words sent are the words he sees.
                     .disabled(posting)
                     .onChange(of: text) { error = nil }
-                    .padding(.vertical, Layout.rowVertical)
                     .tcField(focused: focused)
                     .accessibilityIdentifier("comment-text")
                     .padding(.vertical, Layout.rowVertical)

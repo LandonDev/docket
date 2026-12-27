@@ -294,7 +294,6 @@ struct AskSheet: View {
                 TextField("Ask about it", text: $text, prompt: Text("Ask about it").foregroundStyle(Ink.faint), axis: .vertical)
                     .lineLimit(2...10)
                     .focused($focused)
-                    .padding(.vertical, Layout.rowVertical)
                     .tcField(focused: focused)
                     .accessibilityIdentifier("ask-text")
                     .padding(.vertical, Layout.rowVertical)

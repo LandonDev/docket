@@ -580,7 +580,7 @@ extension PageRow where Control == PageRowEnd {
 
 extension View {
     /// A field (the desktop's input): a 1 pt `input` edge on no fill at the
-    /// field corner, its words 12 pt in, 44 pt tall. The field's focus stays
+    /// field corner, its words 12 pt in and 6 from the top, at least 44 pt tall. The field's focus stays
     /// the caller's own: pass `focused:` from the caller's focus binding
     /// (`.tcField(focused: field == .name)`) and the edge takes `accent` while
     /// it holds the caret; with no `focused:` the edge stays `input`.
@@ -598,6 +598,8 @@ private struct FieldModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, Layout.fieldPadding)
+            // A field of several lines starts its words at the top: never on the edge.
+            .padding(.vertical, Layout.rowVertical)
             .frame(minHeight: Layout.rowHeight)
             .overlay {
                 RoundedRectangle.corner(Radius.field)
