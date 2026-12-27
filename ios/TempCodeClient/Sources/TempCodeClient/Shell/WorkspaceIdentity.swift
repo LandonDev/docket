@@ -128,6 +128,9 @@ public struct WorkspaceIdentity: Sendable, Equatable {
 
     public func tab(_ key: String) -> WorkspaceTab? { tabs.first { $0.id == key } }
 
+    /// The first row that holds a job or a repo, by its group's key.
+    func owner(_ group: String) -> String? { owners[group]?.first }
+
     /// The job or repo a computer's workspace is a copy of.
     public func group(_ ref: WorkspaceRef) -> WorkspaceGroup? { members[ref].flatMap { groups[$0] } }
 

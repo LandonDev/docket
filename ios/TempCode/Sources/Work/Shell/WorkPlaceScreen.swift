@@ -116,10 +116,11 @@ extension View {
         }
     }
 
-    /// The list's top row kept in the navigator's memory by its route (`ShellNavigator.tops`), so a list a fold
-    /// or a pose change builds again comes back at its row. Written once a scroll settles, never under a moving
+    /// The list's top row kept in the navigator's memory by its route (`ShellNavigator.tops`; nil: the tab's own list),
+    /// so a list a fold or a pose change builds again comes back at its row; a second press on its tab brings it to its
+    /// first (`ShellNavigator.toTop`). Written once a scroll settles, never under a moving
     /// finger. `ScrollPosition` reads the settled top; a `ScrollViewReader` brings the list back to it.
-    func placeTop(_ list: Route, ids: [String]) -> some View {
+    func placeTop(_ list: Route?, ids: [String]) -> some View {
         modifier(PlaceTop(route: ShellPaths.identity(of: list), ids: ids))
     }
 
@@ -182,6 +183,7 @@ private struct PlaceTop: ViewModifier {
     @State private var position = ScrollPosition(idType: String.self)
     /// This list has been brought to its remembered row, or had none to come back to.
     @State private var restored = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
@@ -192,6 +194,11 @@ private struct PlaceTop: ViewModifier {
                     if phase == .idle { settled() }
                 }
                 .onChange(of: ids, initial: true) { restore(proxy) }
+                .onChange(of: navigator.topAsk) {
+                    guard route == ShellPaths.identity(of: navigator.sidebarPath.last) else { return }
+                    navigator.tops[route] = nil
+                    withAnimation(reduceMotion ? nil : Motion.layout) { position.scrollTo(edge: .top) }
+                }
         }
     }
 

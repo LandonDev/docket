@@ -100,7 +100,7 @@ public struct DeskKey: Sendable, Hashable, Identifiable {
         case nextThread, previousThread
         case thread1, thread2, thread3, thread4, thread5, thread6, thread7, thread8, lastThread
         case back, today, computers
-        case goHome, goWork, goInbox, settings
+        case goHome, goInbox, settings
         case close
         case listUp, listDown, listOpen
         case send, newLine
@@ -281,9 +281,8 @@ public enum DeskKeys {
         DeskKey(.back, .go, "Back", "⌘[", takenFirstBy: [.sheet, .hostedEditor]),
         DeskKey(.today, .go, "Today", "⇧⌘T"),
         DeskKey(.computers, .go, "Computers", "⇧⌘L"),
-        // The tabs, with no key (the desktop has none). The Search tab is the Search… row above: one row a place.
+        // The tabs, with no key (the desktop has none). Today and Search are the rows above: one row a place.
         DeskKey(.goHome, .go, "Home"),
-        DeskKey(.goWork, .go, "Work"),
         DeskKey(.goInbox, .go, "Needs You"),
         DeskKey(.settings, .app, "Settings…", "⌘,"),
         DeskKey(.close, .view, "Close", "⎋", takenFirstBy: [.sheet, .searchField, .mentionList, .softwareKeyboard]),
@@ -347,7 +346,7 @@ public enum DeskKeys {
             return c.canStartThread
         case .search, .computers, .goHome, .goInbox, .settings, .listUp, .listDown, .listOpen:
             return true
-        case .searchWork, .today, .goWork:
+        case .searchWork, .today:
             return c.workOn
         case .toggleSidebar:
             // A stack has no sidebar to show.

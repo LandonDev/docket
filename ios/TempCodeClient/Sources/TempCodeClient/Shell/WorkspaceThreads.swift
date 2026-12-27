@@ -50,6 +50,8 @@ public struct WorkspaceThreads: Sendable, Equatable {
     public private(set) var counts: [String: Counts] = [:]
     /// Which row each root is in, by `TabThread.id`.
     public private(set) var tabOf: [String: String] = [:]
+    /// How many threads he archived, by row.
+    public private(set) var archived: [String: Int] = [:]
     /// The newest activity in each job's own threads and each repo's.
     private var newest: [String: Int] = [:]
 
@@ -63,7 +65,11 @@ public struct WorkspaceThreads: Sendable, Equatable {
         held.reserveCapacity(hosts.reduce(0) { $0 + $1.sessions.count })
         var byId: [String: Int] = [:]
         for (at, host) in hosts.enumerated() {
-            for meta in host.sessions where !meta.archived {
+            for meta in host.sessions {
+                guard !meta.archived else {
+                    if meta.parentId == nil, let tab = identity.tab(of: meta, on: host) { archived[tab, default: 0] += 1 }
+                    continue
+                }
                 // A moved thread can stand on both computers for a moment: the newer row is the thread.
                 if let other = byId[meta.id] {
                     if held[other].meta.updatedAt < meta.updatedAt { held[other] = Held(host: at, meta: meta) }
@@ -270,10 +276,12 @@ public struct WorkspacePage: Sendable, Equatable {
     public var needs: [Row]
     public var running: [Row]
     public var places: [Place]
+    /// The threads he archived, on a page of their own.
+    public var archived = 0
 
     /// A page of one place has one list and no heading.
     public var headed: Bool { places.count > 1 }
-    public var isEmpty: Bool { needs.isEmpty && running.isEmpty && places.allSatisfy { $0.rows.isEmpty && $0.rest.isEmpty } }
+    public var isEmpty: Bool { needs.isEmpty && running.isEmpty && places.allSatisfy { $0.rows.isEmpty && $0.rest.isEmpty } && archived == 0 }
 
     /// Work Chats' heading on the Chats page, the desktop's words (words.ts).
     public static let acrossJobs = "Chats across jobs"
@@ -295,6 +303,23 @@ extension WorkspaceThreads {
             threads[root.place.flatMap { known.contains($0) ? $0 : nil } ?? places[0].id, default: []].append(root)
         }
         return page(key, tab.label, tab, places.map { ($0.id, $0.label, $0.lead, threads[$0.id] ?? []) })
+    }
+
+    /// The rows of the threads he names by id, in that order, each saying the job or repo it is in; one no list holds, or
+    /// that he archived, is left out.
+    func rows(of ids: [String], identity: WorkspaceIdentity) -> [WorkspacePage.Row] {
+        let wanted = Set(ids)
+        var found: [String: WorkspacePage.Row] = [:]
+        for (tab, threads) in roots {
+            var family = threads, at = 0
+            while at < family.count {
+                let thread = family[at]
+                if wanted.contains(thread.id) { found[thread.id] = row(thread, repo: identity.tab(tab)?.label ?? "Chats") }
+                family += thread.children
+                at += 1
+            }
+        }
+        return ids.compactMap { found[$0] }
     }
 
     private func page(_ key: String, _ label: String, _ tab: WorkspaceTab?, _ sources: [(id: String, label: String, lead: HomeWorkspace.Member?, roots: [TabThread])]) -> WorkspacePage {
@@ -325,6 +350,7 @@ extension WorkspaceThreads {
             place.rest.sort { ($0.meta.updatedAt, $0.id) > ($1.meta.updatedAt, $1.id) }
             out.places.append(place)
         }
+        out.archived = (tab == nil ? sources.map(\.id) : [key]).reduce(0) { $0 + (archived[$1] ?? 0) }
         out.needs = needs.sorted { ($0.since, $0.row.id) < ($1.since, $1.row.id) }.map(\.row)
         return out
     }

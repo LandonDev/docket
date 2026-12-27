@@ -89,6 +89,7 @@ struct ComposerRowView: View {
                     .fixedSize()
                     .layoutPriority(1)
             }
+            SwitcherButton() // Shell/Switcher.swift: nothing beside a list
         }
     }
 

@@ -56,9 +56,14 @@
 #           (`tc.work`) through the delegate's route (TC_TEST_ROUTE=payload): the day's digest, and an
 #           interrupt opening a held item, a thread and nothing. Light and dark; each notice's payload and
 #           the layout report after it land in $OUT/payloads/.
-#   shell   Home, a workspace's project cards, the archived list, Needs You, GitHub's list,
-#           Search with results, Settings, Hosts, a thread in its project's
-#           shell and a project card's landing (route project), in light and
+#   nav     The shell walked as a thumb would (ios/TempCode/UITests/NavigationTests.swift): Home, a job's page, a
+#           thread, the switcher, Back by the edge, a second press on a tab, a notice's Back, the app closed and
+#           opened again; a line a step in nav/nav.log, each with a shot. Then the looks in light, dark and the
+#           largest text. Under TC_DUO_POSE: a job's page with a thread carried folded, open and folded back, live,
+#           and each pose's Home, page and thread.
+#   shell   Home, a repo's page, the archived list, Needs You, GitHub's list,
+#           Search with results, Settings, Hosts and a thread in its
+#           shell, in light and
 #           dark, Home and the workspace once more at an accessibility text size, and Home with the host gone (the status row) when
 #           TC_PROOF_KILL_CMD says how to stop the host.
 #           TC_TEST_THREAD="part of a title" picks the thread shot (else the newest);
@@ -668,7 +673,7 @@ if [ "$SET" = looks ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_P
 # The video set opens streams: video.open needs approve, which the acting key has.
 if [ "$SET" = video ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 # The replies set types under the keyboard, which a key that only reads cannot.
-if [ "$SET" = replies ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
+if { [ "$SET" = replies ] || [ "$SET" = nav ]; } && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 # The orders set shows the presses a key that may act gets: Answer and Take all recommended, the add sheet's Add.
 if [ "$SET" = orders ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 # The board set shows Mark seen, which a key that only reads does not get.
@@ -692,7 +697,6 @@ shell_set() {
   shot 05-settings-light settings
   shot 06-hosts-light hosts
   shot 07-thread-light thread
-  shot 07b-project-light project
   appearance dark
   shot 08-home-dark home
   shot 08b-workspace-dark workspace
@@ -705,14 +709,12 @@ shell_set() {
   shot 12-settings-dark settings
   shot 13-hosts-dark hosts
   shot 14-thread-dark thread
-  shot 14b-project-dark project
   appearance light
   xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null
   shot 15-home-a11y home
   shot 15a-workspace-a11y workspace
   shot 15a-needs-a11y inbox
   shot 15b-inbox-a11y inbox "" "" github
-  shot 15c-project-a11y project
   xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
 }
 
@@ -2131,7 +2133,7 @@ work_m46() {
   shot w15-held-inline-light thread "Venue for the spring LAN" "" held
   TC_SHEET=results shot w16-results-light thread "Venue for the spring LAN"
   TC_SHEET=new-work shot w17-new-work-workspace-light home
-  TC_SHEET=new-thread-here shot w18-new-work-chat-light work-chats
+  TC_JOB=Purdue TC_SHEET=new-thread-here shot w18-new-work-chat-light work-workspace
   shot w20-house-rules-light house-rules
   TC_ACTION=outbox-grant-send launch_app outbox-item
   sleep 6; snap w19-grant-capsule-light
@@ -2211,6 +2213,43 @@ files_anywhere_set() {
   xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
   appearance light
   [ -s "$dir/files.log" ] && ! /usr/bin/grep -qE "WRONG|NO LINK" "$dir/files.log" || { echo "ios-sim-proof: see $dir/files.log" >&2; return 1; }
+}
+
+# The nav set (TC_PROOF_SET=nav): see the header.
+nav_set() {
+  local dir="$OUT/nav" mode failed=0
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  if [ -n "$POSE" ]; then
+    fold folded
+    TC_JOB=Unify shot nav-1-folded-page workspace "" "" "" 10 || failed=1
+    TC_JOB="" shot nav-2-folded-thread thread-in-project "Overdue invoices" "" "" 10 || failed=1
+    fold unfolded live; sleep 3; snap nav-3-open || failed=1
+    fold half-open live; sleep 3; snap nav-4-half-open || failed=1
+    fold folded live; sleep 3; snap nav-5-folded-again || failed=1
+    for mode in folded unfolded unfolded-portrait folded-landscape half-open tabletop; do
+      fold "$mode"
+      shot nav-home home "" "" "" 8 || failed=1
+      TC_JOB=Unify shot nav-page workspace "" "" "" 8 || failed=1
+      shot nav-thread thread-in-project "Overdue invoices" "" "" 10 || failed=1
+    done
+    return $failed
+  fi
+  TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
+  TEST_RUNNER_TC_NAV_OUT="$dir" ui_tests "$dir" NavigationTests
+  for mode in light dark a11y; do
+    if [ "$mode" = a11y ]; then appearance light; xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null; else appearance "$mode"; fi
+    shot "nav-home-$mode" home
+    TC_JOB=Unify shot "nav-job-$mode" workspace
+    TC_JOB=ios-workspace shot "nav-repo-$mode" workspace
+    shot "nav-chats-$mode" chats
+    shot "nav-today-$mode" work
+    shot "nav-switcher-$mode" switcher "Overdue invoices" "" "" 8
+    shot "nav-needs-$mode" inbox
+  done
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
+  appearance light
+  [ -s "$dir/nav.log" ] && ! /usr/bin/grep -q "WRONG" "$dir/nav.log" || { echo "ios-sim-proof: see $dir/nav.log" >&2; return 1; }
 }
 
 return_set() {
@@ -3194,6 +3233,7 @@ case "$SET" in
   return) return_set ;;
   keys) keys_set ;;
   files-anywhere) files_anywhere_set ;;
+  nav) nav_set ;;
   work) work_set ;;
   all) shell_set; threads_set; scroll_set; actions_set; computer_set; push_set; host_gone_set ;;
   *) echo "ios-sim-proof: unknown TC_PROOF_SET $SET" >&2; exit 2 ;;

@@ -255,49 +255,6 @@ private func shown(_ env: String, _ sid: String) -> (environmentId: String, sess
     }
 }
 
-@Suite struct ProjectLandingTests {
-    private let workspace = ws("wa", "/repo/a")
-    private let projects = [project("p1", "wa")]
-
-    private func landing(_ sessions: [SessionMeta], shown: (String, String)? = nil) -> ProjectLanding.Landing? {
-        let hosts = [host("h1", workspaces: [workspace], projects: projects, sessions: sessions)]
-        guard let scope = ThreadStrip.scope(project: "h1:p1", hosts: hosts) else { return nil }
-        return ProjectLanding.active(scope: scope, hosts: hosts, shown: shown.map { (environmentId: $0.0, sessionId: $0.1) })
-    }
-
-    @Test func `the most recent active root by its last event`() {
-        let found = landing([
-            meta("old", projectId: "p1", status: .running, lastEventAt: 10),
-            meta("new", projectId: "p1", status: .waiting, lastEventAt: 90),
-            meta("idle", projectId: "p1", lastEventAt: 99)
-        ])
-        #expect(found?.meta.id == "new")
-        #expect(found?.environmentId == "h1")
-    }
-
-    @Test func `a batch thread lands on its master`() {
-        let found = landing([
-            meta("plain", projectId: "p1", status: .running, lastEventAt: 50),
-            meta("master", projectId: "p1", status: .watching, isMaster: true, lastEventAt: 20),
-            meta("kid", projectId: "p1", status: .running, masterId: "master", lastEventAt: 80)
-        ])
-        #expect(found?.meta.id == "master")
-    }
-
-    @Test func `nothing when nothing is active, or the thread on screen is already in the project`() {
-        #expect(landing([meta("idle", projectId: "p1")]) == nil)
-        #expect(landing([meta("a", projectId: "p1", status: .running, lastEventAt: 9), meta("b", projectId: "p1")], shown: ("h1", "b")) == nil)
-    }
-
-    @Test func `failed, stopped and plan-ready threads are not active; a subagent never counts`() {
-        #expect(!ProjectLanding.isActive(meta("e", status: .error)))
-        #expect(!ProjectLanding.isActive(meta("s", status: .stopped)))
-        #expect(!ProjectLanding.isActive(meta("p", threadType: .planning, planCompletedAt: 5)))
-        #expect(ProjectLanding.isActive(meta("q", status: .queued)))
-        #expect(landing([meta("root", projectId: "p1"), meta("sub", parentId: "root", projectId: "p1", status: .running, lastEventAt: 5)]) == nil)
-    }
-}
-
 /// The cheap lookups behind the strip: a `loose:` key finds its workspace
 /// without grouping every other one, and a root is found with one scan.
 @Suite struct ThreadStripLookupTests {

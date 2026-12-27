@@ -45,7 +45,7 @@ public extension ShellPaths {
     /// pages on the hinge when they have the width.
     static let wideViews: Set<String> = ["mail", "tasks", "agenda"]
 
-    /// The places of the Work tab that are LifeOS's own screens: each is a whole screen with its own list and
+    /// The places of the Today tab that are LifeOS's own screens: each is a whole screen with its own list and
     /// pages, so it takes the detail rather than the sidebar, and it is wide.
     static let lifePlaces: Set<WorkPlace> = [.mail, .tasks, .agenda]
 

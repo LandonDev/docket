@@ -30,126 +30,202 @@ no workspace, no thread type, no status, generic chevrons.
 
 ## Information architecture
 
+### The shape: one place
+
+A job and a repo are the same kind of thing: a workspace, with threads in
+it. A repo that is part of a job shows inside the job. The phone follows
+One Docket's identity rules ([one-docket.md](agents/one-docket.md)): the
+same keys, the same owner for each thread, the same counts. The words "work
+thread" and "code thread" are gone, and so is the level of projects under a
+repo.
+
 ```
-Home                      Work                      Inbox       Search
-├ Masters (every master)  │
-├ Chats (code threads     ├ places for every job
-│  outside every           │  (the Outbox; Today, Mail,
-│  workspace)              │  Tasks… as each ships)
-└ Code workspace rows     ├ Jobs: a row a Work workspace
-   └ Workspace (pushed):  │  └ the job's page (pushed)
-      the desktop's       ├ Work Chats
-      middle sidebar      └ Digest, Computers while driven
-Project shell (the detail): the strip, then the thread its chip selects
-   (one screen, five shapes by type; subagents push over it) or the draft
-Thread, bare: one no host has listed yet
-Settings (hosts, notifications, appearance) from the Home header
+Home                          Today                 Needs You  Search
+├ Masters                     ├ Today, Outbox,
+├ Chats                       │  Mail, Messages,
+├ the jobs and the repos      │  Tasks, Agenda,
+│  with no job, one list      │  Files, People:
+│  └ its page (pushed):       │  every job at once
+│     its places, then its    └ Review, Digest,
+│     threads                    Computers
+└ Computers, Servers
+Thread (the detail): the strip of its workspace, the thread, the composer
 ```
 
-Tab bar with four tabs: Home, Work, Inbox, Search. Home is code alone. Work is
-absent while every host has Work off, and then the bar is the three it was.
-Settings is a button in the Home navigation bar, as in Apple's own apps; the
-Work list's bar has Work's own settings. No tab for hosts.
+**The tab bar holds four at most: Home, Today, Needs You, Search.** Home is
+every thread there is. Today is the places for every job at once; it opens
+on Today itself on the first visit of a day. The bar is the lowest thing on
+the screen, so it goes to what he opens most with a thumb, and mail and the
+day are a different errand from threads: with both in one tab, every trip
+to the mail would cost him the thread he had open. With Work off on every
+computer the Today tab is not there. Settings stays in Home's bar. A Masters
+tab was the other choice; Masters is one tap on Home and one in the switcher
+(below), and it says nothing on most days.
 
-**The Work tab** is one more `ShellSplit` on its own `ShellNavigator`, the
-engine Home uses, so a fold is a size change and nothing else. Its sidebar
-root is the **Work list** (Work/Shell/WorkListView.swift on the client
-package's `WorkList.sections`): the places for every job at once, then
-**Jobs** (a row a Work workspace, led by its sector's dot, the rail's one
-status mark, + in the header for a new one), then Work Chats, the Digest, and
-Computers while something is driven or a computer of his can show its
-screen. A place has a row only once the build
-draws it (`WorkPlace.shipped`: the Outbox, the Digest and Computers today; the
-order to come is Today, Outbox, Mail, Messages, Tasks, Agenda, Files, People,
-then the jobs, Work Chats, Review, Digest, Computers, Connections). **A place
-is a list**: its row pushes `Route.place(place, job:)` in the sidebar column
-and what he picks opens in the detail, so on a phone it is list then thing and
-on the open Duo two columns with a back chevron to the Work list. A job's row
-pushes the job's page (`WorkspaceScreen`), whose title is a menu of the jobs.
-The rules, all pure and tested in WorkTabTests:
+**One list.** Masters, Chats, then each job and each repo with no job. The
+order is the desktop's (`workspaceOrder`, `insertNewTabs`): the first time,
+by latest activity; after that a row never moves by itself, a new job joins
+under the last job and a new repo at the end. The order is kept on the
+phone, and is the computers' own where a host will say it. A row is the
+mark (a job's sector dot, a repo's icon), the name, and at its end what the
+desktop's tab says: how many threads are unread, then how many are at work.
+A row that waits on him says that instead, since on a phone there is no
+status line under the tabs to say it.
+
+**A job's page.** At the top its own places, four across, a mark over a
+word: Mail, Tasks, Agenda, Files, People, Outbox, Resources, and the rest
+under More.
+Then the threads as the desktop's side column has them: Needs you, Running,
+then the job's own threads and each linked repo's under the repo's name, and
+last the finished ones behind one row. A thread in Needs you or Running
+names its repo; under the repo's own heading it does not. Each heading has a
+plus that starts a thread there. A repo's page is the same page without the
+places.
+
+**A thread belongs to one workspace** (`ownerTab`): the job it was started
+from (`linkFrom`), else the oldest job its repo is linked to, else its repo.
+The strip at the top of a thread holds that whole workspace's live threads,
+its repos' too, so a sibling is one tap away wherever it runs.
+
+**Moving about.** From an open thread:
+
+| To | How | Taps |
+| --- | --- | --- |
+| A sibling | its chip in the strip | 1 |
+| Its job | Back | 1 |
+| The last thread | the switcher, first row | 2 |
+| What needs him | the switcher, next rows | 2 |
+| Another job or repo | the switcher, its row | 2 |
+
+The **switcher** is one button low in the composer's row, under the thumb.
+It opens a sheet: the last threads, what needs him, then the list of Home.
+It is there where the list is not (the stack); beside a sidebar it would say
+the list twice.
+
+- **Back** goes up the shape, never through history: a thread to its
+  workspace's page, that page to Home, a mail to the mail list. A thread
+  opened from a notice, a link, a widget, Search's own result or the
+  switcher stands on its workspace's page, as if he had walked there. The
+  edge swipe is the system's and works wherever Back does.
+- **A second press on a tab** goes to the tab's top: its list, at its first
+  row.
+- **Masters** is a list, so it opens in the list's column, and Back from a
+  master he opened there is Masters.
+- **The app comes back where he left it**: the tab, each tab's list and its
+  thread, folded or open.
+
+**From outside.** Everything that names a thread opens it in Home; what
+names a mail, a held item, a meeting or a task opens it in Today over its
+own list. Search keeps its results: a result opens over them.
+
+**Saved places move over.** A save from the older shape is read once the
+lists are known (`NavigationSnapshot`): a project's shell, a Work
+workspace's page and Work Chats become the workspace that holds them now;
+what the Work tab held of threads moves to Home, and its places stay. If
+both tabs had a thread open, the one he was looking at stays open and the
+other is the switcher's last thread.
+
+**The Duo and the iPad.** Open, the list is on the left and the thread on
+the right, and the same two columns hold Home's list and a job's page.
+Folded, they are one stack over the same values, so a fold changes no place
+in either direction. Every pose is in "iPhone Duo" below; the desk is in
+"iPad".
+
+**Speed.** The rows are worked out off the main thread's bodies, from what
+the phone holds, and drawn before any host answers. The lists keep a row
+until what it draws changes, so a push touches the rows it names. The links between jobs and repos are kept on disk, so the first paint
+folds a repo into its job at once.
+
+### The screens in detail
+
+Where each part lives: the rules are the client package's, pure and tested
+(`WorkspaceIdentity`, `WorkspaceThreads`, `WorkspaceShape`, `ShellPaths`,
+`WorkTab`; Fixtures/identity.json is the desktop's own answers, so a rule
+changed there and not here fails a test). The app draws them: `HomeView`,
+`WorkspaceScreen`, `JobPlaces`, `WorkListView`, `Switcher`.
+
+**The Today tab** (`AppTab.work`) is one more `ShellSplit` on its own
+`ShellNavigator`, the engine every tab uses, so a fold is a size change and
+nothing else. Its root is titled "All Jobs" (Work/Shell/WorkListView.swift on
+`WorkList.sections`): the places for every job at once, then Review, the
+Digest, Computers while something is driven or a computer of his can show
+its screen, and Connections while one does not work. A place has a row only
+once the build draws it (`WorkPlace.shipped`). **A place is a list**: its row
+pushes `Route.place(place, job:)` in the sidebar column and what he picks
+opens in the detail, so on a phone it is list then thing and on the open Duo
+two columns. The rules, tested in WorkTabTests:
 
 - **Where it opens.** His own entry into the tab (a press on it, a launch on
   it, the first foreground of a day) opens the day's first place on the first
   entry of each local day and when nothing was ever saved for the tab, else
-  where he was (`WorkTab.opensFirstPlace`; the first place is Today, and the
-  Outbox until Today ships). A draft he left in the detail is never covered:
-  a project's draft, or an open thread whose box holds words, a chip or a
-  photo (`WorkTab.holdsDraft`, `UnsentThreads`). The first foreground means
-  a return from the background, never the return from `.inactive` that the
-  system's Face ID sheet or Control Center makes mid-press.
-  What brings him there (a notice, a link, a new thread) stamps the day, so it
-  is that day's first entry and stays on screen.
-- **A second press on the tab** goes back to the Work list
-  (`WorkTab.popsToList`).
-- **Both landings are seen.** The day's first place and the Work list after a
-  second press clear the detail, so on the open Duo, with his sidebar hidden,
-  the split would show "Nothing Selected" alone. Each is a landing
-  (`WorkTab.ListLanding`, `ShellNavigator.landOnList`): in a split pose the
-  sidebar shows its list while that list stays on top, beside the row it
+  where he was (`WorkTab.opensFirstPlace`; the first place is Today). A draft
+  he left in the detail is never covered (`WorkTab.holdsDraft`,
+  `UnsentThreads`). The first foreground means a return from the background,
+  never the return from `.inactive` that the system's Face ID sheet or Control
+  Center makes mid-press. What brings him there (a notice, a link) stamps the
+  day, so it is that day's first entry and stays on screen.
+- **A landing is seen.** The day's first place, and a list a notice names (the
+  Digest, `WorkTab.noticeLands`), clear the detail, so on the open Duo, with
+  his sidebar hidden, the split would show "Nothing Selected" alone. Each is a
+  landing (`WorkTab.ListLanding`, `ShellNavigator.landOnList`): in a split pose
+  the sidebar shows its list while that list stays on top, beside the row it
   picks or over the empty detail, without writing his toggle. It follows him
-  within that column (a place tapped in the Work list, Back from Today), and is
-  kept across a same-day relaunch; his own press on the sidebar button over an
-  ordinary route, or a pick that closes an overlay, ends it, and his saved
-  choice decides again. His press over a wide route (Mail) is that route's
-  alone and keeps the landing (`ListLanding.afterPress`), so the list he goes
-  back to still shows at his next pick. A notice that names a list (the day's
-  Digest) lands the same way (`WorkTab.noticeLands`), never behind wide Mail or
-  a hidden sidebar; one that names an item opens over its list.
+  within that column and is kept across a same-day relaunch; his own press on
+  the sidebar button over an ordinary route, or a pick that closes an overlay,
+  ends it, and his saved choice decides again. His press over a wide route
+  (Mail) is that route's alone and keeps the landing (`ListLanding.afterPress`).
 - **A locked Mac.** Through the box with its screen locked, a Mac's job page,
   the places for every job and Today say "<Mac> is locked.", not that the key
   can't read LifeOS (`KeyMay.lifeosLocked`, `LifeReach.Host.locked`,
   `TodayDown.locked`). A key without approve says the key.
-- **What opens where.** A route something outside a tab names opens in the
-  tab `ShellPaths.tab(of:isWork:)` gives: Work's places and screens, a Work
-  thread (its scope), a Work workspace and Work Chats in the Work tab, the
-  rest on Home; a thread no host lists yet opens on Home, as before. New
-  Thread in a Work workspace focuses its draft in the Work tab; a file's Ask
-  opens its thread in the tab the file is in. With Work off everywhere such a
-  route opens on Home.
-- **A held notice** lands the Outbox, then the item, in that order
-  (`ShellPaths.list(under:)`), so Back at compact width is the list, then the
-  Work list.
-- **Memory.** The place is kept per tab under `navigation.memory.v3` as
-  before, and each tab keeps its own sidebar toggle
-  (`ColumnMemory.sidebarShown`). A save from before the Work tab
-  (`hasWorkTab` absent) keeps its shape until the hosts' cached lists are
-  read, then `NavigationSnapshot.movingWork` moves what Home held of Work (the
-  sidebar when its first list is Work's, the detail and its stack when its
-  root is) to the Work tab, a place under its old route (`.outbox`, `.digest`,
-  `.computers`) becoming `Route.place`, and the tab follows what he was looking
-  at. A launch on the Work tab keeps the tab until the hosts are read
-  (`WorkTab.shows`).
 
-Home is the desktop's sidebar in two pushed levels of one
-NavigationStack: Home is the far-left workspace column, a workspace is the
-middle sidebar. A project is no list: it is the project's shell in the
-detail column, the desktop's project home. Each level is a plain `List`
-under an inline title; the rules are the client package's `HomeSections`
-(Shell/HomeSections.swift: `home`, `workspace`),
-ported from the desktop's, so the phone and the desktop never disagree
-about what is active or what a workspace's state is.
+**A second press on any tab** (`ShellNavigator.toTop`): in a stack the tab's
+root at its first row; beside a list the thread he has open stays, the list
+goes to its root and its first row, and it comes back over his hidden sidebar
+as a landing does.
 
-**Home: the workspaces.** One row per workspace across every paired host;
-copies linked across hosts (one `linkId`) are one row, bare, with no rule.
-The row is the workspace's mark in the 20 pt glyph column (the repo icon in
-a continuous `size / 4` corner with a hairline outline, else the git host's
-mark, else a folder), the name in the title step, regular at rest and
-medium while unread or waiting on him (a name two rows share gets one meta
-line under it: the computer's name when the copies span computers, with
-the shortest parent folders that differ before it only where two copies on
-one computer still tie ("work on Mac"), and the folders alone when every copy
-is on one computer, `HomeSections.nameHints`), and the
-desktop column's one status,
-loudest first (useProjectSignals.ts `workspaceRailStatuses`): paused (the
-pause glyph in muted), needs you (the dot in a ring in warning: waiting on
-an answer, failed, or recoverable), working, unread (the 6 pt `foreground`
-dot), else nothing. A
-working workspace has no mark: the line under its name says what runs,
-the spinner, the newest working thread's title and "+2" for the others.
-Masters leads ("Masters" below), then threads outside every workspace as
-one "Chats" row (there before the first chat, so it can start one), and the workspaces follow under a "Workspaces" heading. The whole row
-pushes; a long press offers New Thread. There is no Needs you or Running
-section: the marks say where to look, one tap away.
+**From outside** (`ShellNavigator.arrive`): a notice, a link, a widget, the
+Live Activity, a sheet that started a thread and the switcher all set the
+router's one `pending` route. Its tab is `ShellPaths.tab(of:)`. An item opens
+over its list (`ShellPaths.list(under:)`: a held act over the Outbox); a
+thread opens at once and its page (`ShellPaths.page(under:)`) is put under it
+once the push has landed, since in the collapsed split two changes at once
+keep only one. A thread no computer has listed yet opens bare and is moved,
+and its page put under it, when the list lands (`placeListed`). With Work off
+everywhere a place's route opens on Home.
+
+**The switcher** (Shell/Switcher.swift): up to four last threads
+(`ThreadTrail`, written as a thread takes the detail and kept over launches),
+what needs him as Needs You has it, the first five and "N more", a thread
+named once, then Masters, Chats and Home's rows. The threads are those of the
+moment the sheet rose, so no row moves under his finger; each names its job or
+repo.
+
+**Memory.** The place is kept per tab under `navigation.memory.v3`, each tab
+with its own sidebar toggle (`ColumnMemory.sidebarShown`). A save from before
+the one list (`oneList` absent) keeps its mark until the hosts' cached lists
+are read, then `NavigationSnapshot.joining` moves it: each tab's place goes
+whole, by where it starts, a place's to Today, a job's, a repo's or a thread's
+to Home; every old key becomes the row that holds it now
+(`WorkspaceIdentity.resolve`); a draft keeps the key its words are saved
+under. A launch on Today keeps the tab until the hosts are read
+(`WorkTab.shows`).
+
+**Home: the one list.** `HomeFeed` over `WorkspaceShape.rows`. A row is the
+workspace's mark in the 20 pt glyph column (a job's sector dot; a repo's icon
+in a continuous `size / 4` corner with a hairline outline, else the git host's
+mark, else a folder), the name in the title step, regular at rest and medium
+while something in it is unread or waits on him, and at its end the count
+that matters: threads that wait on him, alone, in the needs-you mark; else the
+unread ones, then those at work. One thread is its mark with no number. A name
+two rows share gets one meta line under it: the computer's name when the
+copies span computers, the shortest parent folders that differ where two copies
+on one computer still tie (`HomeSections.nameHints`). Masters leads, then
+Chats, one row for the chats outside every workspace and those across jobs,
+there before the first one. Then the "Workspaces" heading, whose + makes a
+job. The whole row pushes; a long press offers New Thread and Away. A row
+whose every computer is down reads muted. Servers and the computers stand at
+the foot.
 
 **Hosts.** One host is the common case and must never cost a tap: its
 menu (the fleet switches) sits in Home's navigation bar and its name
@@ -190,67 +266,32 @@ drawn; a limit the host clears by itself wears the queue's muted mark.
 Nothing is drawn while nothing is stopped. Adding a computer lives in
 Settings → Computers.
 
-**Workspace: the project cards.** The title is the workspace's name, New
-Thread (the compose glyph) in the bar. Each project is one card, the
-desktop's project card (`ProjectCardView` on sidebarRows.ts `cardLines`),
-built by the client package's `ProjectCards.card` (Shell/ProjectCard.swift)
-from `ThreadGroups`, every linked copy as one card: one container
-(`tcGroup`: `card` with a hairline on a page, `sidebar-group` with no edge
-on the sidebar's ground), one step further while pressed and while its
-project holds the thread beside it in the split (`muted` on a page,
-`sidebar-group-hover` and `-selected` on the sidebar), at once and never
-animated; the field corner, 12 × 8 in, 4 pt from the next card, no shadow
-(`CardMetrics` in Tokens.swift). The card is list rows, one a piece
-(`CardPiece`: the head, each line, the foot), each rounding and edging only
-the card's sides it has, so they meet with no seam and a card of forty
-lines is forty recycled cells. The name in 13/20 medium `foreground` at
-every state (an unread thread says so by its own line, never by the name),
-its last-active time in 12 tabular after it, then the ellipsis; the branch
-line 12/16 2 pt under it: the branch glyph and the branch (else "local
-checkout"), then "worktree" or "local". Then lines in 12/16 on 24 pt, in
-this order: needs you and failed roots (their mark, type glyph and title,
-the reason under the title, never the state again: the approval's or the
-question's text in muted, a failure's summary in `Tint.destructiveText`
-under the failure ring; at accessibility sizes the title and the reason
-wrap whole at word boundaries and the host glyph drops before it takes a
-word), master blocks (the
-master's line with the batch's done tally, its working subagents in the
-fleet's words, its marked batch threads one step in with working as a still
-dot, "N queued"; the master's line carries the block's one moving mark,
-`MasterCardBlock.lead`, while anything in it works), working and watching
-roots (the spinner or the watching ring, the type's tinted glyph, the title,
-the host glyph only on a line whose host differs from the one most of the
-card's lines run on (none when they all share one), the elapsed past 3 s; an
-implementation's "3/7  task" under it), paused roots ("Paused" and the
-frozen elapsed), unread roots (the title in medium, no mark; never the
-thread on screen, `EnvironmentClient.visibleThread`, nor a thread housed in
-a master). One page of 32 lines, then "N more". Last a quiet count line of
-what has no line: "N dormant", "N archived", or "No threads" for a project
-with none; needs you and failed are lines, so they are never counted, and a
-pin earns no line. A tap on a line opens that thread in the project's shell
-(a needs-you line on its card); a tap anywhere else opens the shell on its
-landing; a long press and the
-ellipsis open the project's menu (New Thread, settings, Project Plan, the
-fleet switches per host copy). The card's accessible name says what needs
-saying ("Alpha, 1 needs you, 2 working, 3 unread"). Then the workspace's
-chats (no project), all of them, under a "Chats" heading 16 pt under the
-cards, each the one `ThreadRow`; then one muted "n archived projects" row per
-host copy. Projects order by latest activity.
+**A workspace's page** (Shell/WorkspaceScreen.swift over `WorkspacePage`,
+the desktop's side column). The title is a menu of Home's rows. A job's places
+are four across at the top (`JobPlaces`, More for the rest; rows at
+accessibility sizes), then the sections "Needs you" and "Running", then each
+place's threads: the job's own under its name, each repo's under the repo's,
+with that repo's menu and a + at the heading. A page of one place has one
+list, whose heading, "Threads", is there only to part it from those above.
+The finished threads he has read are behind "N finished", the archived ones
+behind "N archived", one page for the whole row (`Route.archived`). A repo's
+own menu is in its page's bar. Chats is the same page with two places, "Chats"
+and "Chats across jobs". The desktop's rules decide what shows and in what
+order (`WorkspaceThreads.shows`, `ordered`); a master's row says how many of
+its threads are at work, and those that need him stand in Needs you by
+themselves. One part differs on purpose: a batch thread that failed and that
+he has read stays on its master's board alone.
 
-**The project's shell.** `Route.project(key:thread:seq:)` is a project's
-place in the detail column (Shell/ProjectShell.swift): the strip on top,
-then the thread its chip selects (`ThreadScreen`), or the project's draft
-when none is open (an empty body and the draft composer at its foot, with
-the project's name, plan chip and menu in the bar; "The project's draft"
-under the composer). `key` is the strip scope's key: a project's `ProjectPairs.key`,
-`loose:…` for a workspace's loose chats, or `chats` and `work-chats`, which
-get shells of their own.
-Every root of a project or of a workspace's loose chats opens in its shell;
-a subagent opens its root's shell and pushes over it; a chat outside every
-workspace opens in Chats' shell, or Work Chats' (`ShellPaths.place`). A thread opened bare because its
-host had not listed it yet (a notification's tap on a cold launch) moves
-into its shell the moment the list lands, unless something was pushed over
-it (`ShellPaths.relisted`, `ShellNavigator.placeListed`); once a complete
+**The thread's shell.** `Route.project(key:thread:seq:)` is a thread's place
+in the detail column (Shell/ProjectShell.swift): the strip on top, then the
+thread its chip selects (`ThreadScreen`), or a draft when none is open. With a
+thread, `key` is its row's; a draft keeps the scope its words are saved under
+(`StripScope.key`: a project's `ProjectPairs.key`, `loose:…`, `chats`,
+`work-chats`). Every root opens in its row's shell; a subagent opens its
+root's shell and pushes over it (`ShellPaths.place`). A thread opened bare
+because its host had not listed it yet (a notification's tap on a cold launch)
+moves into its shell the moment the list lands, unless something was pushed
+over it (`ShellPaths.relisted`, `ShellNavigator.placeListed`); once a complete
 list from its host (`EnvironmentClient.completeLists`: a change-log answer
 or a walk that reached its end; one cut short counts nothing) still leaves
 it bare, it is looked at again only on that host's next complete list,
@@ -260,13 +301,7 @@ thread or moves it (`ShellPaths.awaitsListing`, `BareSettle`). The shell
 reads those as the client's stamps and its untracked index of each
 thread's placing fields (`completeLists`, `catalogStamp`, `watchPlacing`
 behind `placingStamp`), never the host's sessions, so a push that moves
-none of them re-runs nothing and builds no lists. A card's tap lands the shell
-(`ShellPaths.land`, the desktop's project home): the project's most recent
-active thread (`ProjectLanding`, a batch thread's master in its place),
-else the thread last on screen there, else the draft, and a project left on
-its draft comes back on it. The last thread is kept per scope key
-(`ShellLandingStore`, `shell.landing.v1`), so linked copies share it. A tap
-while the shell is already open moves nothing. The shell is one screen
+none of them re-runs nothing and builds no lists. The shell is one screen
 whichever thread it shows (`ShellPaths.identity`), so a chip's tap swaps
 the thread under a strip that keeps its scroll.
 
@@ -288,13 +323,9 @@ its view rows, where its chats would start: `emptyNoteIsRow`),
 "No workspaces on <host> yet…" with Hosts (the spinner until it
 has listed), "Nothing paired yet" with Pair a host. Status and note rows
 are the only rows with an entrance (`Motion.appear`), and nothing animates
-in the first 300 ms after the cached paint. The archived lists share the
-project rows' type and the thread rows, every thread quiet
-(`ThreadRow(row:quiet: true)`, its title muted); a project's heading is the
-section's first row, so the first sits 24 pt under the bar.
+in the first 300 ms after the cached paint.
 
-
-**Unfolded: the split.** Home and Search are each one `NavigationSplitView`
+**Unfolded: the split.** Every tab is one `NavigationSplitView`
 in every pose (Shell/ShellSplit.swift), collapsed to the stacks above in
 compact width and expanded beside the detail in regular width, so a fold
 changes a size and nothing else. Each runs on a `ShellNavigator`
@@ -304,10 +335,8 @@ through `open(route)`, which places the route by its column
 (`ShellPaths.column(of:)` in the client package) and a thread in its shell
 (`ShellPaths.place`): a workspace and the archived lists push in the
 sidebar; a project's shell, a bare thread, Settings and Hosts replace the
-detail's root and clear its stack. A card's tap goes through
-`openProject(key)`. The paths: a card or a line on Home opens the shell in
-Home; a notification tap switches to Home and opens the shell there; a
-search hit opens the same shell in Search's own detail, so Search keeps
+detail's root and clear its stack. A row on Home pushes its page in the
+sidebar; a thread's row there opens the shell in the detail; asearch hit opens the same shell in Search's own detail, so Search keeps
 its place. A second hit in a thread already open keeps its screen (the
 shell keys it by thread) and lands on the new row
 (`TranscriptLanding.onRetarget`; the transcript's landing is keyed by the
@@ -343,15 +372,13 @@ and a two-segment thread there is the pager. While the hinge is half open
 (`UIHingeInteraction`, iOS 27.1) the sidebar's ideal width is the window's
 centre line, so the seam sits on the fold.
 
-The workspace list is a step back in the sidebar (Back, and the title menu
-below), never a third pane: the split has the sidebar and the detail only.
-The sidebar is Home's two levels; at the workspace level the
-title is a menu (`tcTitle(_:menu:)`) of every Home entry with the current
-one checked, left out when there is one, and a pick swaps the sidebar's path
-and leaves the detail alone. The whole leading title is the menu's label,
-with the small muted chevron after the words. A page
-of the Work tab (Work Chats, a job's threads) has no title menu, as no
-other Work place has one: Back returns to the Work list. In the
+Home is a step back in the sidebar (Back, and the title menu below), never a
+third pane: the split has the sidebar and the detail only. On a workspace's
+page the title is a menu (`tcTitle(_:menu:)`) of every Home row with the
+current one checked, left out when there is one, and a pick swaps the
+sidebar's path and leaves the detail alone. The whole leading title is the
+menu's label, with the small muted chevron after the words. A place's page
+has no title menu: Back returns to the page or the list it came from. In the
 split the row whose thread is the detail's root sits on the selected step
 (`.tcRow(.selected)`).
 The detail reads "No Thread Selected" (Home) or "No Result Selected"
@@ -359,14 +386,14 @@ The detail reads "No Thread Selected" (Home) or "No Result Selected"
 pose, the thread strip (Shell/ThreadStrip.swift over the client
 package's `ThreadStrip`) is one 40 pt row of chips over the desktop's
 strip rules (`ThreadStrip.model`, threadStripModel.ts and
-threadHeaderModel.ts): the scope is the open thread's project with every
-linked copy, else its workspace's loose chats on every copy, else
-Chats (Work Chats) on every computer; every unarchived root of the scope, a
+threadHeaderModel.ts; `TabStrip`): the scope is the open thread's whole row,
+as a desktop tab's is: a job with its linked repos, a repo with every linked
+copy, or Chats on every computer; every unarchived root of the scope, a
 batch thread left to its master's chip. Live is not idle or done, or live,
 paused or recoverable work in its tree, or unread, or a plan ready to build
 (`planCompletedAt` on a settled planner); pinned alone is not live. The live
 row keeps a stable order saved per scope key (`ThreadStripStore`,
-`strip.order.v1`: a project's `ProjectPairs.key`, so linked copies share it;
+`strip.order.v1`: the row's key, so linked copies share it;
 the first 64 ids, a scope not drawn for 30 days forgotten; new chips join
 oldest first; a state change moves nothing), the settled roots sit on the
 shelf freshest first, the thread on screen is selected on whichever row it
@@ -383,9 +410,7 @@ working mark in its glyph slot, no tap and no menu, never saved, selected
 once its thread is on screen, gone the moment the thread's meta lands and
 its own chip takes the place; while nothing is selected the row scrolls to
 it (`StripModel.scrollTarget`). The row scrolls only a picked chip that is not wholly in view, never one he
-tapped where he could see it, and brings a later chip to the leading margin whole. `ProjectLanding.active` is the first step of the desktop's `landingOf`: the
-scope's most recent active root by its last event, a batch thread standing
-in for its master, none when the thread on screen is already in the scope.
+tapped where he could see it, and brings a later chip to the leading margin whole.
 The strip (`StripMetrics` in Tokens.swift) is a 40 pt live row: the live
 chips 2 pt apart in a horizontal scroll that ends 8 pt before the fixed
 buttons and fades over 16 pt into the column's ground at each end, so no
@@ -418,7 +443,7 @@ before.
 
 Memory is `navigation.memory.v3` (`NavigationSnapshot` in the client
 package): per tab the sidebar's routes, the detail's root and its stack,
-plus the overlay toggle; the Inbox's path has its own key. One snapshot
+plus the overlay toggle. One snapshot
 opens the same place folded or unfolded. A v2 snapshot gives back its tab
 and toggle and opens every column at its root (`NavigationSnapshot.restore`):
 mapping a v2 thread to its project needs the session cache, which the
@@ -426,8 +451,8 @@ restore runs before. The outer display allows portrait
 and both landscapes; the inner display ignores the key.
 
 **Furniture** (ios/TempCode/Sources/Shell/): HomeView.swift (level 1),
-WorkspaceScreen.swift, ProjectCardView.swift (the project card),
-ProjectShell.swift (the project's shell), ShellRows.swift (the rail mark, the working line, the
+WorkspaceScreen.swift (a workspace's page), JobPlaces.swift (its places),
+ProjectShell.swift (a thread's shell), Switcher.swift, ShellRows.swift (the rail mark, the working line, the
 thread rows, the project menu, the
 cue loader, `NewThreadPresenter`: New thread from any level focuses the
 scope's draft in its shell, one call, `start(in:type:)`), HomeRows.swift (the clients as
@@ -436,8 +461,8 @@ ShellSplit.swift, ShellNavigator.swift, ShellPoseEnvironment.swift and
 ThreadStrip.swift (the split, its navigator, the pose seam, the strip).
 `Route` and `AppTab` live in the client package (Shell/Routes.swift) beside
 `ShellPose`, `ShellPaths` and `ThreadStrip`; `Route.workspace(key:)` carries
-the `ProjectPairs` fold key and `Route.project(key:thread:seq:)` the strip
-scope's key with the chip id (`<environmentId>:<sessionId>`) of its thread.
+the row's key (`code:…`, `job:…`, `chats`) and `Route.project(key:thread:seq:)`
+the same, or a draft's scope, with the chip id (`<environmentId>:<sessionId>`) of its thread.
 
 **Project settings.** The project's menu opens the sheet
 (`Shell/ProjectSettingsSheet.swift`, presented from the root through
@@ -1283,7 +1308,7 @@ rules in [one-docket.md](agents/one-docket.md)). At the left the place: its
 mark (a job's dot, a repo's icon, Chats' bubbles) and its name, a LifeOS
 project after its job. Its menu holds every place at one press or two: the
 draft's own job first (No project, the job's LifeOS projects by target date,
-then its repos as they were linked), then Chats and Work Chats, then the
+then its repos as they were linked), then Chats and Chats across jobs, then the
 other jobs, each a menu of its places, and the repos with no job. A repo is
 one place, whatever rows its computer keeps under it. A pick moves the draft
 whole, its words, photos, name and type with it, and the keyboard stays up;
@@ -1303,8 +1328,8 @@ threads on that computer, and the create leaves them to it
 
 **The project's draft.** A project keeps one remembered draft, the
 desktop's new-chat screen (lib/projectDrafts.ts), and a workspace's loose
-chats keep one of their own (`loose:<workspace>`), as Chats and Work Chats
-do (`chats`, `work-chats`): the client's
+chats keep one of their own (`loose:<workspace>`), as Chats and Chats
+across jobs do (`chats`, `work-chats`): the client's
 `ProjectDraftStore` (Client/ProjectDrafts.swift) keeps, per link key, so a
 linked project's copies share it, the text, the name, the type, the model and
 effort, the permission mode, the Master pick of a chat, where it files and
@@ -3817,14 +3842,11 @@ projectLinks.ts). The phone reads `linkId` off `workspace.list` and
 `project.list` and folds by it alone: the same repo or folder name without a
 shared link stays two rows, and a row without one is a pair of one. Within
 one host the first row with a link keeps it, so a pair has at most one
-member per host. A linked workspace is one row on Home (above); each linked
-project in it is one project card, led by the first host in registry order
-(its menu acts on that copy; the fleet switches in the menu come as one set
-per host, each acting on that host's copy), with every copy's lines on it,
-newest first in each kind, whichever host they run on, and every copy's
-archived threads in its count line. The project screen lists every copy's
-threads, pinned first, then newest first, and each copy's archived threads
-keep their own "N archived" row, with its host's glyph.
+member per host. A linked workspace is one row on Home and one place on a
+job's page, its threads from whichever computer they run on together, led by
+the first host in registry order (its menu acts on that copy; the fleet
+switches in the menu come as one set per host, each acting on that host's
+copy). The archived page lists every copy's together.
 
 **The host glyph.** With two or more hosts paired, every thread row on Home,
 every fleet row (`AgentRow`) and the agent detail's meta line carry one
@@ -3930,21 +3952,19 @@ failed offers "Try Again" on every Work screen, never "Retry"; a held item
 put away "will not be sent"; a field's limit is said only near it. What
 milestone 46 built, where it lives now:
 
-- **The Work list.** A plain list of bare rows, the title inline. The
-  **Outbox** row leads it: the Outbox's own mark (`.tcOutbox`) in muted in
-  the 20 pt mark column, "Outbox" at rest weight, and the waiting count as a
-  muted stamp (`WorkPlaceRow`). Held is not Needs you: the count is never amber
-  and no Outbox surface takes the warning wash or an orange dot. The Work
-  workspaces sit under a "Jobs" heading (its New Job + in muted),
-  each led by its **sector's dot** (8 pt, growing with the text to 14 pt at
-  accessibility sizes) in the mark slot, never a tile; **Work Chats** and the Digest
-  follow. Home has no row of Work's, and with Work off on every host there is
-  no Work tab.
+- **The Today tab's list** (WorkListView.swift). A plain list of bare rows
+  titled "All Jobs". The **Outbox** row has the Outbox's own mark
+  (`.tcOutbox`) in muted in the 20 pt mark column, "Outbox" at rest weight,
+  and the waiting count as a muted stamp (`WorkPlaceRow`). Held is not Needs
+  you: the count is never amber and no Outbox surface takes the warning wash
+  or an orange dot. The jobs themselves are Home's rows, each led by its
+  **sector's dot** (8 pt, growing with the text to 14 pt at accessibility
+  sizes) in the mark slot, never a tile.
 - **Sector hues** (`SectorTint.of(_:)`, the desktop's `sector-*` tokens):
   cosmic, hypixel, purdue, ref, unify, life, light and dark. Used only for
   a job's dot: a Work workspace's, an Outbox heading's, a clash side's,
   Today's lead and the held detail's place line.
-- **The Outbox** is a place of the Work tab, a pushed list (the sidebar in
+- **The Outbox** is a place of the Today tab, a pushed list (the sidebar in
   the split poses) in Outbox 2's order (prototype A,
   `.temp-code/prototypes/work-outbox-2/phone.html`): first, each host whose
   list or requests read failed, or whose link is down past its first try
@@ -3980,7 +4000,7 @@ milestone 46 built, where it lives now:
   both first reads ended: an empty list keeps its bones through the first
   requests read (`OutboxModel.stillReading`; a key that may not list
   requests, or a host from before them, ends that read at once). Every
-  Outbox count on the phone (the Work list's Outbox row, Today's line) is
+  Outbox count on the phone (the Outbox row, Today's line) is
   one function, `OutboxModel.waitingCount`: the shared `needsHim` (held,
   live, failed, and out of date until put away; never sending or
   scheduled, held to the desktop's fixture in OutboxWaitingTests), less
@@ -4233,7 +4253,7 @@ milestone 46 built, where it lives now:
   its five seconds with the grant riding it, and the grant is made only when
   they end, just before the send, so Undo takes back both. Only a key with
   admin sees the menu; Settings → Work lists the grant with Remove.
-- **New Job** (a Work workspace): the "Jobs" heading's + opens a plain list sheet titled "New Job" (Name,
+- **New Job** (a Work workspace): the + on Home's "Workspaces" heading opens a plain list sheet titled "New Job" (Name,
   Sector with its dot, Host when several have Work); the workspace opens
   when it lands. Under Sector, a muted `.meta` footer on the sheet ground
   says “Loading sectors…” while the read runs or LifeOS is connecting
@@ -4250,12 +4270,12 @@ milestone 46 built, where it lives now:
   without the old label. Create stays off. Once choices return, “Choose
   a sector or select None.” asks for an explicit choice, even for a key
   that still exists. The picker never switches a stale choice to None.
-  **Work Chats** starts a thread as every list does, on its own draft ("The
-  project's draft"), among the computers where Work is on. With no chat,
-  Work Chats is a spinner while a Work computer is still connecting or
+  **Chats across jobs** (on the Chats page) starts a thread as every list
+  does, on its own draft ("The project's draft"), among the computers where
+  Work is on. With no chat it is a spinner while a Work computer is still connecting or
   listing, then the note every empty list has ("No threads here yet." with
-  New thread) once every one that can answer has listed whole, or "No Work
-  Chats" naming any that cannot ("Mac is offline.";
+  New thread) once every one that can answer has listed whole, or "No Chats
+  Across Jobs" naming any that cannot ("Mac is offline.";
   `HomeSections.workChatsEmpty`). One that answers but could not list is
   the house failed-read row above any chats already on the phone
   ("Couldn’t list chats on the box." with Try Again;
@@ -4310,7 +4330,7 @@ What milestone 47 added (approved pages `phone-life.html` and
 - **Mail, Tasks and Agenda are LifeOS's own screens** (work-kit's
   LifeKitUI), narrowed to the workspace's sector, so no sector dot shows.
   A job's page shows that job's rows alone, never another sector's.
-- **Tasks and Agenda for every job** are places of the Work tab: the same
+- **Tasks and Agenda for every job** are places of the Today tab: the same
   LifeKitUI screen, in the detail, over every job's sector at once, each row
   with its sector's dot, and the job filter in the bar (All Jobs, then each
   job with its dot) narrowing it to one. The open Duo gives it the whole
@@ -4333,9 +4353,7 @@ What milestone 47 added (approved pages `phone-life.html` and
   state, meter, the description's lead (four lines), the tasks as a folding
   tree with their keys, "Done n", and Documents; a task opens LifeOS's
   task sheet, which now holds the task's sub-tasks and comments. No board,
-  no drag, no editing of a project on the phone. Below the rows the
-  project cards stay the places threads live; a Work project's card has no
-  branch line.
+  no drag, no editing of a project on the phone.
 - **A Work project's settings** hold Rules for its threads (the project's
   rules row, which pushes the rules editor) and nothing of code: no review
   before merge, no plan flow, no workspace default row. Its one button is
@@ -4484,7 +4502,7 @@ for a short one); a picture from its tiles, or whole at phone size; a meeting's 
 Capture (capture from anywhere, docs/agents/work-capture.md "The
 phone"):
 
-- **The way in** is the `plus` ("Capture") in the Work list's bar, before
+- **The way in** is the `plus` ("Capture") in the Today tab's list, before
   Work Settings, and in Today's bar, while some host's key may file a note,
   take a receipt or upload; and the "Capture" and "Voice Note" App Shortcuts
   and controls (the Action button, Control Center, the Lock Screen), which
@@ -4580,7 +4598,7 @@ The receipt (Money, docs/agents/work-money.md):
 
 Files (the files pillar's F9, docs/agents/work-files.md "The phone"):
 
-- **The way in** is Files on the Work list, a place for every job at once
+- **The way in** is Files in the Today tab's list, a place for every job at once
   (`FilesPlaceScreen`, the sidebar column). A job's page has a Files row
   too, after Projects and before Routines (`folder`): the same place
   narrowed to that job.
@@ -4736,8 +4754,7 @@ Files (the files pillar's F9, docs/agents/work-files.md "The phone"):
   none; it opens the Office app, else the address in Safari. The original opens in the system's Quick Look and its temp
   file goes when the preview closes.
 
-Not on the phone, and why: LifeOS's project cards on a Work workspace's
-screen (no wire lists them yet); the recording player of a meeting; a Word
+Not on the phone, and why: LifeOS's project cards on a job's page (no wire lists them yet); the recording player of a meeting; a Word
 or an Excel file in the hosted editor (the desktop's own editor saves those;
 the phone says "Edit it on your computer" and still shows its comments and
 changes); Files' Empty Trash, tabs, the columns view and making a saved
@@ -4746,8 +4763,8 @@ reached through the job's host (made on that computer).
 
 ### Today
 
-Today is the Work tab's first place (prototype `.temp-code/prototypes/work-ios/today.html`): the first row of
-the Work list, with the day on its second line: the next meeting with its time ("Budget sync at 2:00 PM"), else
+Today is the Today tab's first place (prototype `.temp-code/prototypes/work-ios/today.html`): the first row of
+the Today tab's list, with the day on its second line: the next meeting with its time ("Budget sync at 2:00 PM"), else
 what is due ("Book the ballroom due at 3:00 PM", "3 due, 1 late"), else none, and never the Outbox's count, which its
 own row says one row down (`TodayModel.workListLine`), and where the tab opens at the day's first entry. One list for every job, drawn on
 `WorkPlaceScreen` (Work/Today/TodayScreen.swift):
@@ -4756,7 +4773,7 @@ own row says one row down (`TodayModel.workListLine`), and where the tab opens a
   Meetings, Due, Waiting on others, Messages, Owed, then Also (the review's cue and the digest's rows). A section
   that has not answered draws bones from three sample rows; an empty one says so in one muted line;
   rows that are over sit muted and folded at the section's head ("2 earlier"); past the fold, "3 more". No count
-  beside a heading: the rows and the Work list's line say it.
+  beside a heading: the rows and Today's own row in the list say it.
 - **The row** is the house row, bare, under the kit's headings with no rules: the mark column holds the
   thing's kind in muted (a held act's kind, a chat bubble, the Outbox mark for a request), the failure mark for a
   held send whose reason is a fault, the ring for a task, else nothing; then the title and one line under it, the
@@ -4807,7 +4824,7 @@ own row says one row down (`TodayModel.workListLine`), and where the tab opens a
 
 ### Messages
 
-Messages is a place of the Work tab, after Outbox in the Work list: every job's chat (Slack, Discord, iMessage,
+Messages is a place of the Today tab, after Outbox: every job's chat (Slack, Discord, iMessage,
 Teams) as LifeOS holds it, the desktop's Messages view on the phone (docs/agents/work-messages.md "The phone").
 
 - **The list** (Work/Messages/MessagesScreen.swift) sits in the sidebar column on `WorkPlaceScreen`, with the
@@ -4860,7 +4877,7 @@ Teams) as LifeOS holds it, the desktop's Messages view on the phone (docs/agents
 
 ### People
 
-People is a place of the Work tab, after Agenda in the Work list (docs/agents/work-people.md "The phone").
+People is a place of the Today tab, after Agenda (docs/agents/work-people.md "The phone").
 
 - **The list** (Work/People/PeopleScreen.swift) sits in the sidebar on `WorkPlaceScreen` with the job filter and
   search. One row a person, each once across jobs, newest contact first, then by name, with no mark column: the
@@ -4932,7 +4949,7 @@ the open Duo. It opens from Today's Resolve and from a clash's tell or notice.
 
 ### Mail
 
-Mail is the Work list's third place: LifeKitUI's own Mail, for every job at once as Tasks and Agenda are (each row
+Mail is the Today tab's third place: LifeKitUI's own Mail, for every job at once as Tasks and Agenda are (each row
 led by its job's dot, the job filter in the bar, the whole width and its two pages on the open Duo).
 
 - **LifeOS down**: Mail, Tasks, Agenda, People, a person, Messages and a conversation say why in the one rule Today uses
@@ -4966,7 +4983,7 @@ led by its job's dot, the job filter in the bar, the whole width and its two pag
 
 ### Review
 
-Review is a place of the Work tab, in the Work list's foot before the Digest: the week across every job, the
+Review is a place of the Today tab, in its foot before the Digest: the week across every job, the
 desktop's weekly review on the phone (docs/agents/work-review.md "The phone"). One list on `WorkPlaceScreen`
 (Work/Review/ReviewScreen.swift); a row's thing opens in the detail.
 
@@ -5029,7 +5046,7 @@ empty its `EmptyState`, a failed read with Try Again; pull reads again. A page d
 (a launch, a tap on a notice) keeps its bones up to four seconds, then says why; it reads again by itself when the
 computer is back, and a computer that goes away takes nothing off it. Its presses are the system's
 swipes, context menu and accessibility actions; a press answers with a light impact and one toast line. None is a
-card. Connections and Computers sit in the Work list's foot: Connections while a row does not work, an end is
+card. Connections and Computers sit in the foot of the Today tab's list: Connections while a row does not work, an end is
 near, or a health or ending-soon check failed (its Try Again is inside; a computer away alone keeps no row,
 `Connections.needsHim`).
 
@@ -5321,7 +5338,7 @@ screen, and the phone carries the notes and the two presses.
   slide" and "Previous slide" to VoiceOver, and the screen holds at the
   accessibility text sizes in both appearances.
 
-- **The way in**: a "Showing on <computer>" row at the Work list's foot
+- **The way in**: a "Showing on <computer>" row at the foot of the Today tab's list
   while a show runs on one of his computers (the `av.remote` glyph, the deck's
   name and "4 of 12" under it in the meta step), and Clicker at the head of a
   showing deck's More. Either opens the clicker as a full-screen cover on the
@@ -5563,9 +5580,7 @@ Weight and ink make the hierarchy, never a size jump. A row's title at rest
 is regular in `foreground`; unread is medium with the 6 pt `foreground`
 dot; `muted` is for a quiet row: what is asleep, archived, signed out or
 out of reach, and a done child. A quiet row's title is muted, its reason
-beside it; never half strength. Inside a project card, where the desktop
-lists threads small, its own rule holds: muted at rest, medium `foreground`
-when unread.
+beside it; never half strength.
 
 ### Text hierarchy, not dotted joins
 
@@ -5657,8 +5672,8 @@ gray header bands. A list stays a `List` (the transcript too) with
 44 pt at least (`tcList(minRowHeight:)` where a list's rows are known to be
 taller, so the cell never lays out twice). A screen that is not a list takes `.tcGround()`. Each row
 root takes `.tcRow()`, which clears the cell's background and sets the text
-edge either side. Rows of navigation (Home, a workspace, the Work list,
-threads, Today, the Outbox, the Inbox, the fleet and master boards) have no
+edge either side. Rows of navigation (Home, a workspace, the Today tab's
+list, threads, Today, the Outbox, Needs You, the fleet and master boards) have no
 rules between them. Rows of settings and of tables take `.tcRow(.ruled)`:
 the system's separator in `border` between ruled rows, from the text edge
 where the row's content starts, none above a section's first row and none
@@ -5868,8 +5883,7 @@ differs from what the generator would write.
 
 - In a row, `Glyph(.folder)` sizes itself with the text (`@ScaledMetric`)
   and sits on the first line: 16 pt beside `subheadline`, `.small` 13 pt
-  beside `footnote`, `.card` 12 pt beside `caption` (the project card, the
-  strip), `.large` 20 pt (an empty state's mark, a bar glyph). `weight:` is
+  beside `footnote`, `.card` 12 pt beside `caption` (the strip), `.large` 20 pt (an empty state's mark, a bar glyph). `weight:` is
   taken and ignored.
 - In a tab, a bar, a menu or a swipe action, `Label(_:icon:)`,
   `Button(_:icon:)` or `Menu(_:icon:)` carries the asset with its title,
@@ -5928,7 +5942,7 @@ The same rules hold for every mark column, a thread's or not:
   column or on a glyph's corner. It never stands alone for a job in a list:
   `JobMark` draws it beside the job's name, trailing under the time, and
   only where jobs mix on the page. The one exception
-  is a job's own row (the Work list's Jobs, Home), where the dot is the
+  is a job's own row on Home, where the dot is the
   job's mark, as a repository's icon is a workspace's.
 
 
@@ -5986,7 +6000,7 @@ hairline, the destructive one quiet.
 ### What stays
 
 The look alone changed. These stand as they were: motion values and names;
-the transcript's ladder and lengths; the project card's and the strip's
+the transcript's ladder and lengths; the strip's
 metrics; the navigation engine (`ShellSplit`, `ShellNavigator`,
 `ShellPose`, `DuoLayout`, `SheetRules`), every route, selection binding and
 gesture; haptics; the words; every rule in "Performance"; the Duo's poses
@@ -6397,7 +6411,7 @@ How the code holds them (the types are in ios/TempCodeClient/README.md):
   second otherwise. The shell and its strip read a `KeptScope` worked out
   off their bodies; Home, its limits strip and a workspace's screen follow
   the hosts off their bodies too and keep only what a row would draw
-  differently (`HomeSections.rendersSame`: a busy row's first title and
+  differently (`HomeRowModels`: a busy row's first title and
   its count of others, never a working thread's age or activity). A
   workspace icon is a slot per workspace (`iconSlot`), decoded and
   downsampled off the main thread by ImageIO (`Thumbnail`); a host mark is
@@ -7106,8 +7120,8 @@ displays, so every presentation can show.
 
 ### Work in every pose
 
-The Work tab is one more split on the shell's engine, so everything above holds for
-it. What Work adds (the plan "All of Work on the iPhone", M0d):
+The Today tab is one more split on the shell's engine, and Home holds a job's places
+too, so everything above holds for both. What Work adds (the plan "All of Work on the iPhone", M0d):
 
 - **The pick.** On the open Duo, upright too, a place's list in the sidebar fills
   an empty detail with its first row that needs him, so the right side is never
@@ -7794,14 +7808,12 @@ plain keys are the lists', so ⇧↓ stays the system's.
 
 A row under the pointer takes the desktop's hover fill (`Surface.hover`,
 the foreground at 5 %, the desktop's `--chrome-hover`), at once. A row says
-its states with `deskRow` (`deskCardRow` for a project card, in its own
-shape; Desk/RowHover.swift), and the iPad's press style (`DeskPress`,
+its states with `deskRow` (Desk/RowHover.swift), and the iPad's press style (`DeskPress`,
 Design/Pressable.swift) draws its one fill, pressed over selected over
 marked over hovered (`RowFill`), in the kit's row inset and corner. Rows
 opt in:
-Home's workspaces, Work's places and jobs, the sidebar's threads and "more"
-rows, project cards, the Inbox's items, Search's results, the views of a
-Work workspace's head, the panel's Agents and Changes. A row that does
+Home's workspaces, the places, the sidebar's threads and "more" rows, Needs
+You's items, Search's results, the panel's Agents and Changes. A row that does
 draws its own hover, so the system's highlight stands aside there; the
 buttons inside it keep theirs. The
 transcript's rows never opt in; Settings' rows keep the system's. Bar buttons, glass buttons and fields keep

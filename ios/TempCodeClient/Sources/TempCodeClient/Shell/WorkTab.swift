@@ -1,16 +1,11 @@
 import Foundation
 
-/// The Work tab's own rules: when the bar has it, what a second press does, and where it opens.
+/// The Today tab's own rules (`AppTab.work`): when the bar has it and where it opens.
 public enum WorkTab {
-    /// The bar has the Work tab while any host has Work on. A launch on the tab keeps it until the
+    /// The bar has the Today tab while any host has Work on. A launch on the tab keeps it until the
     /// hosts are read, so the place he left is not lost to a first frame that knows no host.
     public static func shows(anyOn: Bool, ready: Bool, selected: AppTab) -> Bool {
         anyOn || (!ready && selected == .work)
-    }
-
-    /// A press on the tab he is already on goes back to the Work list, as the system's tabs do.
-    public static func popsToList(selected: AppTab, pressed: AppTab) -> Bool {
-        selected == .work && pressed == .work
     }
 
     /// The place the tab opens on: Today, and the Outbox until Today ships.
@@ -35,7 +30,7 @@ public enum WorkTab {
     }
 
     /// What his own entry into the tab opens (`opensFirstPlace`): the day's first place, a place's list pushed over the
-    /// Work list in the sidebar column (`ShellPaths.column`), whose pick fills the empty detail on the tiled open Duo
+    /// places in the sidebar column (`ShellPaths.column`), whose pick fills the empty detail on the tiled open Duo
     /// (`ShellSelection.decide`); nil where he goes back to where he was.
     public static func entryRoute(stamp: String?, today: String, saved: ColumnMemory?, draft: Bool) -> Route? {
         opensFirstPlace(stamp: stamp, today: today, saved: saved, draft: draft) ? .place(firstPlace) : nil
@@ -48,9 +43,9 @@ public enum WorkTab {
         ShellPaths.list(under: route) == nil && ShellPaths.column(of: route) == .sidebar
     }
 
-    /// A landing on a list he must see: the day's first place opened by his entry, or the Work list after a press on the
+    /// A landing on a list he must see: the day's first place opened by his entry, or the places' list after a press on the
     /// tab he is on. Both clear the detail, so with his sidebar hidden the split would show "Nothing Selected" alone
-    /// (council 16, Sol 3). `top` is the sidebar's top route the landing put there (nil: the Work list itself).
+    /// (council 16, Sol 3). `top` is the sidebar's top route the landing put there (nil: the places' list itself).
     public struct ListLanding: Hashable, Sendable, Codable {
         public var top: Route?
         public init(top: Route?) { self.top = top }
@@ -63,7 +58,7 @@ public enum WorkTab {
             pose.isSplit && !wide && (now == top || detailEmpty)
         }
 
-        /// He moved within the column the landing showed (a place tapped in the Work list, Back from Today): the landing
+        /// He moved within the column the landing showed (a place tapped in the places' list, Back from Today): the landing
         /// follows him, so the list he is using stays on screen (council 17, Opus 2.1). It ends only by his press on the
         /// sidebar button, or where the pose closes the column on its own (a pick in the overlay pose).
         public mutating func followed(to now: Route?) {
@@ -93,7 +88,7 @@ public enum ComposerDraftText {
 }
 
 /// Which open thread composers hold something he has not sent (text, a chip, a photo), by host and thread: each
-/// composer says so as it changes, and the Work tab's day start reads it (`WorkTab.holdsDraft`).
+/// composer says so as it changes, and the Today tab's day start reads it (`WorkTab.holdsDraft`).
 @MainActor
 public final class UnsentThreads {
     public static let shared = UnsentThreads()
@@ -111,31 +106,25 @@ public final class UnsentThreads {
     }
 }
 
-/// The Work list: the Work tab's root, and the left column on the open Duo.
+/// The Today tab's list: the places for every job at once.
 public enum WorkList {
     public struct Sections: Sendable, Hashable {
-        /// The places for every job at once, Today first.
+        /// Today first.
         public var places: [WorkPlace]
-        /// A row a Work workspace.
-        public var jobs: [HomeSections.Entry]
-        public var chats: HomeSections.Entry?
         /// Review and the Digest, Computers while something is driven, Connections while one is broken.
         public var foot: [WorkPlace]
 
-        public var isEmpty: Bool { places.isEmpty && jobs.isEmpty && chats == nil && foot.isEmpty }
+        public var isEmpty: Bool { places.isEmpty && foot.isEmpty }
     }
 
     static let places: [WorkPlace] = [.today, .outbox, .mail, .messages, .tasks, .agenda, .files, .people]
     static let foot: [WorkPlace] = [.review, .digest, .computers, .connections]
 
-    /// `work` is Home's Work band (`HomeSections.Home.work`): empty while every host has Work off,
-    /// and then the list is empty too.
-    public static func sections(work: [HomeSections.Entry], shipped: Set<WorkPlace> = WorkPlace.shipped, driving: Bool, broken: Bool) -> Sections {
-        guard !work.isEmpty else { return Sections(places: [], jobs: [], chats: nil, foot: []) }
+    /// Empty while every host has Work off.
+    public static func sections(workOn: Bool, shipped: Set<WorkPlace> = WorkPlace.shipped, driving: Bool, broken: Bool) -> Sections {
+        guard workOn else { return Sections(places: [], foot: []) }
         return Sections(
             places: places.filter(shipped.contains),
-            jobs: work.filter { $0.kind != .workChats },
-            chats: work.first { $0.kind == .workChats },
             foot: foot.filter { place in
                 guard shipped.contains(place) else { return false }
                 switch place {

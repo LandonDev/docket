@@ -192,7 +192,7 @@ struct DraftWhereRow: View {
 
     /// The job or the repo; a LifeOS project after its job.
     private var words: (lead: String, project: String?) {
-        guard let place = at.place else { return (at.outside == .workChats ? "Work Chats" : "Chats", nil) }
+        guard let place = at.place else { return (at.outside == .workChats ? WorkspacePage.acrossJobs : "Chats", nil) }
         if case .project = place.kind { return (place.group.label, place.name) }
         return (place.group.label, nil)
     }
@@ -255,7 +255,7 @@ struct DraftWhereRow: View {
         Button {
             file(.chats(work: work))
         } label: {
-            checked(work ? "Work Chats" : "Chats", on: at.outside == (work ? .workChats : .chats))
+            checked(work ? WorkspacePage.acrossJobs : "Chats", on: at.outside == (work ? .workChats : .chats))
         }
     }
 
