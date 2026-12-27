@@ -79,7 +79,7 @@ import {
 import { loadEnvironmentId } from './remote/environment'
 import { dropOwnBridge, takeOwnBridge, ownerLinkKey, workerBridge } from './remote/linkDefaults'
 import { handleRemote, type RemoteContext } from './remote/handlers'
-import { buildFacts, hostPlatform } from '../buildInfo'
+import { buildFacts, hostHeadless, hostPlatform } from '../buildInfo'
 import { HOST_NAME_KEY, hostLabel, loadSystemName, onHostLabel, setChosenHostName } from '../hostLabel'
 import { doctorDataMove } from '../dataMoveBoot'
 import { doctorStartFresh } from '../startFresh'
@@ -2055,7 +2055,8 @@ export async function startServer(
       }
     },
     hub: () => {
-      if (isHomeBox()) return null
+      // The home box carries moves itself (`hostHeadless`: a proof's Mac is none, though it has no window).
+      if (hostHeadless()) return null
       const box = peers.all().find((l) => l.connected && l.features?.includes(MOVE_FEATURE))
       return box ?? null
     },
