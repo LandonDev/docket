@@ -108,7 +108,7 @@ struct OutboxItemScreen: View {
         .outboxUndoInset(undoPlace == .item && undoHere)
         // Read whole again when the list's copy moves on, so the quote and the picture match what goes.
         // Read whole again when the host pushes a newer copy, or a new word from LifeOS on a sent one.
-        .task(id: "\(refKey)-\(listed?.updatedAt ?? 0)-\(listed?.lifeos?.rawValue ?? "")") { await load() }
+        .readsHost(client, rev: "\(refKey)-\(listed?.updatedAt ?? 0)-\(listed?.lifeos?.rawValue ?? "")", holds: whole != nil) { await load() }
         // A new revision's fields, title and picture are made off the main actor, then kept for every later draw.
         .task(id: item.map(derivedKey)) { await derive() }
         #if DEBUG

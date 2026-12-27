@@ -54,9 +54,7 @@ struct MoneyScreen: View {
             .sensoryFeedback(.impact(weight: .light), trigger: done)
             // Read again on its push (a receipt arrived or was filed elsewhere), on a new span, when its computer comes
             // back, and by pull. A computer that goes away takes nothing off the page.
-            .task(id: "\(work.moneyRev[workspace.id] ?? 0)|\(span.from)|\(span.kind.rawValue)|\(work.linked)") {
-                if work.linked || readSpan != span { await load() }
-            }
+            .readsHost(client, rev: "\(work.moneyRev[workspace.id] ?? 0)|\(span.from)|\(span.kind.rawValue)", holds: readSpan == span) { await load() }
             .refreshable { await load() }
             .accessibilityIdentifier("money")
     }

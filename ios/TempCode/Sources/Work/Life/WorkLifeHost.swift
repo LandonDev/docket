@@ -302,7 +302,16 @@ final class WorkLifeHost: LifeActions {
                 self?.scene?.mail = .init(thread: "th3")
             }
         }
-        switch TestHooks.sheet {
+        guard let kind = TestHooks.sheet, kind.hasPrefix("start-thread-") else { return }
+        // The jobs come a moment after the fixture day does.
+        Task { [weak self] in
+            for _ in 0..<20 where self?.seat(for: .purdue) == nil { try? await Task.sleep(for: .milliseconds(500)) }
+            self?.fixtureStart(kind)
+        }
+    }
+
+    private func fixtureStart(_ kind: String) {
+        switch kind {
         case "start-thread-mail": startThread(about: LifeItem(kind: .thread, id: "th3", title: "Spring LAN arena hold", sector: .purdue))
         case "start-thread-task": startThread(about: LifeItem(kind: .task, id: "t6", title: "Book the arena for the spring LAN", sector: .purdue))
         default: break

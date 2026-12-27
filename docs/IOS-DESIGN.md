@@ -5023,7 +5023,9 @@ from that row, Today's Owed rows and a waiting receipt's tell (Work/Money/MoneyS
 
 A job's page holds the small places below the views (M5b): Plays and Routines after Files, then Forms. Each is one
 plain list of bare house rows (the name at the title step, one meta line, one muted trailing stamp), its first read bones (`PageBones`),
-empty its `EmptyState`, a failed read with Try Again; pull reads again. Its presses are the system's
+empty its `EmptyState`, a failed read with Try Again; pull reads again. A page drawn before its computer's link is up
+(a launch, a tap on a notice) keeps its bones up to four seconds, then says why; it reads again by itself when the
+computer is back, and a computer that goes away takes nothing off it. Its presses are the system's
 swipes, context menu and accessibility actions; a press answers with a light impact and one toast line. None is a
 card. Connections and Computers sit in the Work list's foot: Connections while a row does not work, an end is
 near, or a health or ending-soon check failed (its Try Again is inside; a computer away alone keeps no row,

@@ -112,7 +112,7 @@ private struct PersonPageView: View {
             .lifeSheets(host)
             .task(id: ObjectIdentifier(host)) { await host.prepare() } // a fresh session from a parent redraw is asked for too
             .onAppear { ShownLifeHost.shared.host = host }
-            .task(id: client.work.guestsRev) { await readLinks() }
+            .readsHost(client, rev: client.work.guestsRev, holds: false) { await readLinks() }
             .task(id: page?.person.emails) { await readAnswered(page?.person.emails ?? []) }
             .accessibilityIdentifier("person")
     }

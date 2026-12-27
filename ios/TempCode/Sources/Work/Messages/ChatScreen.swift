@@ -94,7 +94,7 @@ private struct ChatConversation: View {
             .holdingChats(store, keys: [detailQuery?.key, pageQuery?.query.key].compactMap { $0 })
             .lifeSheets(host)
             .task(id: ObjectIdentifier(host)) { await host.prepare() } // a fresh session from a parent redraw is asked for too
-            .task(id: client.work.messagesRev[workspaceId] ?? 0) { await readCopies() }
+            .readsHost(client, rev: client.work.messagesRev[workspaceId] ?? 0, holds: false) { await readCopies() }
             .onChange(of: detail?.chat, initial: true) { _, chat in markRead(chat, store: store) }
             // A Retry whose answer was lost is read back by LifeOS's own row once the host is linked again.
             // Each lost Try Again of this conversation, once the host is linked: the rows are read again and that read,
