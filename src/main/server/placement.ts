@@ -85,7 +85,8 @@ export function isOpen(facts: HostFacts): boolean {
 
 /** Two computers this near in fullness are as good as each other: his order says which. */
 export const NEAR = 0.1
-/** What the computer he sits at is worth to him, as a share of it: work goes there when the others are fuller by this. */
+/** What the computer he sits at is worth to him, as a share of it, while he set no order: work goes there when the others
+ *  are fuller by this. In an order of his own he has said where it stands. */
 export const HIS_SHARE = 0.25
 /** A computer that says nothing of its load (an older Docket) is taken as half full. */
 const SILENT = 0.5
@@ -95,12 +96,12 @@ const fullOf = (h: HostEntry): { share: number; words: string } => {
   return numbers ? fullness(numbers, h.facts.threads?.running) : { share: SILENT, words: 'its load not said' }
 }
 /** How full a computer counts as when a start is placed or a thread is moved: its own fullness, and his share where he sits. */
-export const weightOf = (h: HostEntry): number => fullOf(h).share + (h.facts.here?.here === true ? HIS_SHARE : 0)
+export const weightOf = (h: HostEntry, ordered: boolean): number => fullOf(h).share + (!ordered && h.facts.here?.here === true ? HIS_SHARE : 0)
 
 /** The computer with the most free room, of a list in his order: the first within `NEAR` of the roomiest. */
-export function roomiest(inOrder: readonly HostEntry[]): HostEntry | undefined {
-  const best = Math.min(...inOrder.map(weightOf))
-  return inOrder.find((h) => weightOf(h) <= best + NEAR)
+export function roomiest(inOrder: readonly HostEntry[], ordered: boolean): HostEntry | undefined {
+  const best = Math.min(...inOrder.map((h) => weightOf(h, ordered)))
+  return inOrder.find((h) => weightOf(h, ordered) <= best + NEAR)
 }
 
 /** A thread runs here for each core: load and memory are read after a burst has landed, this count before it. A computer
@@ -142,7 +143,7 @@ function shortWords(h: HostEntry): string {
 }
 
 /** Why an open computer earlier in his order was passed: the measure that fills it most. */
-const lessRoom = (h: HostEntry): string => `${h.name} has less room (${fullOf(h).words}${h.facts.here?.here === true ? ', and he is at it' : ''})`
+const lessRoom = (h: HostEntry, ordered: boolean): string => `${h.name} has less room (${fullOf(h).words}${!ordered && h.facts.here?.here === true ? ', and he is at it' : ''})`
 
 /**
  * Words someone else chose (a thread's title, a computer's name) as they go into a line a model reads: one line,
@@ -197,13 +198,13 @@ export function pickHost(need: Need, hosts: readonly HostEntry[], order: readonl
   const able = !need.balance ? ranked.filter((h) => isOpen(h.facts)) : under.length ? under : ranked.filter((h) => openNow(h.facts) && !need.recent?.has(h.environmentId))
   // One that says it meets the needs comes before the silent ones, whatever their room.
   const said = able.filter((h) => silentOn(h).length === 0)
-  const open = mac ? able[0] : roomiest(said.length ? said : able)
+  const open = mac ? able[0] : roomiest(said.length ? said : able, order.length > 0)
   if (!open && need.balance) return { host: null, why: `no ${what} of his is open: ${ranked.map(shortWords).join('; ')}` }
   const chosen = open ?? [...ranked].sort((a, b) => (a.facts.threads?.waiting ?? 0) - (b.facts.threads?.waiting ?? 0))[0]
   const why: string[] = []
   if (open) {
     const before = ranked.slice(0, ranked.indexOf(chosen))
-    if (before.length) why.push([...before.filter((h) => !able.includes(h)).map(shortWords), ...before.filter((h) => able.includes(h)).map((h) => lessRoom(h))].join('; '))
+    if (before.length) why.push([...before.filter((h) => !able.includes(h)).map(shortWords), ...before.filter((h) => able.includes(h)).map((h) => lessRoom(h, order.length > 0))].join('; '))
     else why.push(place.has(chosen.environmentId) ? `first in ${order.length ? 'his' : 'the'} order of ${what}s` : `the first ${what} that fits`)
   } else {
     const ahead = chosen.facts.threads?.waiting ?? 0

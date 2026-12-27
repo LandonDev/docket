@@ -310,7 +310,7 @@ export class LoadMover {
     const taken = new Map<string, number>()
     for (const project of new Set(threads.map((t) => t.project))) {
       const hosts = table.hosts.map((h) => {
-        const host = this.hostOf(h, self, project, still, tightNow, now)
+        const host = this.hostOf(h, self, project, still, tightNow, now, table.order.length > 0)
         return { ...host, free: Math.max(0, host.free - (taken.get(host.id) ?? 0)) }
       })
       for (const move of movesFor(threads.filter((t) => t.project === project), hosts, order, now, (t, h) => this.deps.serves(h.id, t.id))) {
@@ -353,11 +353,11 @@ export class LoadMover {
     const row = table?.hosts.find((h) => h.environmentId === to)
     if (!row) return false
     const tightNow = new Set(isTight(row.facts) ? [to] : [])
-    const target = this.hostOf(row, this.deps.environmentId, project, new Set(), tightNow, this.now())
+    const target = this.hostOf(row, this.deps.environmentId, project, new Set(), tightNow, this.now(), table!.order.length > 0)
     return target.fits && target.room && !target.tightNow && this.deps.serves(to, thread.id)
   }
 
-  private hostOf(h: HostEntry, self: string, project: string, still: ReadonlySet<string>, tightNow: ReadonlySet<string>, now: number): MoverHost {
+  private hostOf(h: HostEntry, self: string, project: string, still: ReadonlySet<string>, tightNow: ReadonlySet<string>, now: number, ordered: boolean): MoverHost {
     const own = h.environmentId === self
     const numbers = numbersOf(h.facts)
     const holds = !!h.facts.checkouts?.rows.some((r) => r.project === project && !r.notGit)
@@ -368,7 +368,7 @@ export class LoadMover {
       tightNow: tightNow.has(h.environmentId),
       // A computer that says no numbers is not known to have room: nothing is moved onto a guess.
       room: !!numbers && !isTight(h.facts) && hasRoom(numbers),
-      weight: weightOf(h),
+      weight: weightOf(h, ordered),
       step: numbers && numbers.cores > 0 ? 1 / numbers.cores : 0,
       free: h.facts.threads?.free ?? 0,
       fits: h.link === 'up' && (own || (placeable(h.kind) && this.deps.reachable(h.environmentId) && holds)),

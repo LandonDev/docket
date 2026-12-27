@@ -265,11 +265,11 @@ describe('pickHost, a batch start placed by load', () => {
     ]
     for (const [what, numbers] of short) {
       const hosts = [...others, mini(numbers)]
-      expect(pickHost(need, hosts, ['env_mini'], 'env_box').host, what).toBe('env_box')
+      expect(pickHost(need, hosts, ['env_mini'], 'env_box').host, what).toBe('env_book')
       // Both others were given a start within the minute: no pick, and the start stays where it was asked.
       expect(pickHost({ ...need, recent: all }, hosts, ['env_mini'], 'env_box'), what).toMatchObject({ host: null })
     }
-    expect(pickHost(need, [...others, mini({ load1: 109 })], ['env_mini', 'env_book'], 'env_box').why).toBe('tempcode-box: Mac mini is at load 109 on 10 cores; MacBook Pro has less room (12 threads on 12 cores, and he is at it)')
+    expect(pickHost(need, [...others, mini({ load1: 109 })], ['env_mini', 'env_book'], 'env_box').why).toBe('MacBook Pro: Mac mini is at load 109 on 10 cores')
   })
 
   it('past a thread a core, a computer given a start within the minute is passed; under it, it still takes them', () => {
