@@ -65,9 +65,10 @@ import { ARCHIVE_THREADS_TOOL_NAME } from '@shared/gate'
 import { BRIEF_MAX, BRIEF_PREFIX } from './startAgain'
 import { PeerOfflineError, PeerRefusal, servePeerCall, type LinkRequest } from './remote/peerCalls'
 import { ANY_MAC, type MacChoice } from './remote/macChoice'
-import { isOpen, hasWork, listHosts, meets, needsAnyComputer, normalizedNeeds, pickHost, placeable, plainWords, PLATFORM_NEEDS, type ListedHost } from './placement'
+import { hasWork, listHosts, meets, needsAnyComputer, normalizedNeeds, pickHost, placeable, plainWords, PLATFORM_NEEDS, type ListedHost } from './placement'
 import type { HostEntry, HostsAnswer } from '@shared/hostFacts'
 import { numbersOf, pressureWords } from '@shared/hostPressure'
+import { isOpen } from '@shared/hostRoom'
 import { projectPressUp, repoTextUp, routineMayRun, routineRunUp, writerNeedsPress, WorkRefused } from './work/scope'
 
 /**

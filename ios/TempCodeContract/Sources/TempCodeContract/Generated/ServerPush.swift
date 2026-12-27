@@ -516,11 +516,13 @@ public struct HostsOrderPush: Codable, Hashable, Sendable {
     public let order: [String]
     public let marks: [String: Mark]?
     public let held: [String]?
+    public let balance: Bool?
 
-    public init(order: [String], marks: [String: Mark]? = nil, held: [String]? = nil) {
+    public init(order: [String], marks: [String: Mark]? = nil, held: [String]? = nil, balance: Bool? = nil) {
         self.order = order
         self.marks = marks
         self.held = held
+        self.balance = balance
     }
 }
 

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { LOAD_TIGHT, MEMORY_TIGHT } from './hostPressure'
 
 // What a computer's CPU and memory are doing, and Docket's part of it
 // (docs/agents/host-load.md): one read a client asks of any host it is
@@ -136,11 +137,8 @@ export const coresColumn = (cores: number): string => (cores < 0.05 ? '0.0' : co
 /** "1 core", "1.8 cores", "0 cores". */
 export const coresWords = (cores: number): string => (coresFigure(cores) === '1.0' ? '1 core' : `${coresFigure(cores)} cores`)
 
-export const MEMORY_TIGHT = 0.9
 export const PIDS_TIGHT = 0.8
 export const CPU_TIGHT = 0.95
-/** A load average this many times the cores is a queue, whatever the busy figure says. */
-export const LOAD_TIGHT = 1.5
 
 /** One thing that is tight on a host: the whole sentence, and the words alone for where its figures already stand beside it. */
 export interface TightFact {

@@ -4,7 +4,7 @@ import type { AdmissionState } from '@shared/contract-admission'
 import type { CheckoutsFact } from '@shared/checkouts'
 import type { SyncStatus } from '@shared/syncStatus'
 import { factsMoved, HERE_IDLE_MS, partMoved, QUICK_FACTS_MS, SLOW_FACTS_MS, type HasFact, type HostFacts } from '@shared/hostFacts'
-import { measuresOf, said, wireTight, type Pressure, type PressureFact } from '@shared/hostPressure'
+import { measuresOf, said, wireTight, type Pressure } from '@shared/hostPressure'
 import { drainPart, type DrainFact } from '@shared/updateDrain'
 
 /**
@@ -251,8 +251,7 @@ export class HostFactsCollector {
     this.tight = said(this.held)
     this.tightRead = read
     this.set('load', { at, cores, cpu: numbers.cpu, memUsed: numbers.memUsed, memTotal: numbers.memTotal, tight: wireTight(this.tight) })
-    const part: PressureFact = { at, what: this.tight, ...beside, ...seamed }
-    this.set('pressure', part as NonNullable<HostFacts['pressure']>)
+    this.set('pressure', { at, what: this.tight, ...beside, ...seamed })
     this.set('threads', { at, running: a.running, waiting: a.queued, cap: a.cap, free: Math.max(0, a.cap - a.running) })
     const idle = this.deps.idleS?.() ?? null
     if (idle !== null) this.set('here', { at, here: !this.deps.away?.() && idle * 1000 < HERE_IDLE_MS })

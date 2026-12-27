@@ -1,5 +1,7 @@
-import { z } from 'zod'
-import { LOAD_TIGHT, MEMORY_TIGHT } from './hostLoad'
+// No zod here: the window's start of a thread reads it in the first paint (shared/hostRoom.ts).
+export const MEMORY_TIGHT = 0.9
+/** A load average this many times the cores is a queue, whatever the busy figure says. */
+export const LOAD_TIGHT = 1.5
 
 /**
  * When a computer is tight, and when it has room to take another's work (docs/agents/host-load.md "Tight, measured").
@@ -52,22 +54,31 @@ export interface PressureFacts {
  * (docs/agents/host-load.md "Host facts"). A part of its own, kept by a Docket that does not know it, so the load
  * part and the phone's contract stand as they were. Read every 15 s with the load, said when it moved (`pressureMoved`).
  */
-export const PressureFactSchema = z.object({
-  at: z.number(),
+export interface PressureFact {
+  at: number
   /** What is short (`Pressure`), an open list: a newer Docket's word is kept and read as tight. */
-  what: z.array(z.string()),
+  what: string[]
   /** The one-minute load average; null on Windows. */
-  load1: z.number().nullable().optional(),
+  load1?: number | null
   /** Docket's own loop: the middle of its last 15 one-second worst delays, in ms (stalls.ts `sustainedLagMs`). */
-  lagMs: z.number().optional(),
+  lagMs?: number
   /** Swap in use and the whole, in bytes, where the machine says them (Linux). */
-  swapUsed: z.number().optional(),
-  swapTotal: z.number().optional(),
+  swapUsed?: number
+  swapTotal?: number
   /** The disk of Docket's data, in bytes: free and whole. */
-  diskFree: z.number().optional(),
-  diskTotal: z.number().optional()
-})
-export type PressureFact = z.infer<typeof PressureFactSchema>
+  diskFree?: number
+  diskTotal?: number
+}
+
+/** A pressure part off the wire, each number that is one; null where it is no such part. */
+function readPressure(raw: unknown): Omit<PressureFact, 'at'> | null {
+  const r = raw as Partial<Record<keyof PressureFact, unknown>> | null | undefined
+  if (!r || typeof r !== 'object' || !Array.isArray(r.what) || !r.what.every((w) => typeof w === 'string')) return null
+  const out: Omit<PressureFact, 'at'> = { what: r.what }
+  for (const key of ['lagMs', 'swapUsed', 'swapTotal', 'diskFree', 'diskTotal'] as const) if (typeof r[key] === 'number') out[key] = r[key]
+  if (typeof r.load1 === 'number' || r.load1 === null) out.load1 = r.load1
+  return out
+}
 
 const lagBand = (ms: number): number => (ms >= PRESSURE.lagMs.tight ? 2 : ms > PRESSURE.lagMs.room ? 1 : 0)
 
@@ -84,10 +95,10 @@ export function pressureMoved(a: PressureFact, b: PressureFact): boolean {
 /** A computer's numbers for the table and its words, out of its facts: the load part and the pressure part. Null with no load said. */
 export function numbersOf(facts: { load?: (PressureFacts & { tight: readonly string[] }) | undefined; pressure?: unknown }): (PressureFacts & { tight: readonly string[]; pressure?: readonly string[] }) | null {
   if (!facts.load) return null
-  const read = PressureFactSchema.safeParse(facts.pressure)
-  if (!read.success) return facts.load
-  const { what, load1, lagMs, swapUsed, swapTotal, diskFree, diskTotal } = read.data
-  return { ...facts.load, pressure: what, ...(load1 === undefined ? {} : { load1 }), ...(lagMs === undefined ? {} : { lagMs }), ...(swapUsed === undefined ? {} : { swapUsed }), ...(swapTotal === undefined ? {} : { swapTotal }), ...(diskFree === undefined ? {} : { diskFree }), ...(diskTotal === undefined ? {} : { diskTotal }) }
+  const read = readPressure(facts.pressure)
+  if (!read) return facts.load
+  const { what, ...numbers } = read
+  return { ...facts.load, ...numbers, pressure: what }
 }
 
 const share = (used: number, total: number): number => (total > 0 ? used / total : 0)
@@ -102,7 +113,7 @@ export function diskShare(f: Pick<PressureFacts, 'diskFree' | 'diskTotal'>): num
 /**
  * How full a computer is against its own size: the measure nearest its end, of memory, the CPU (cores busy or the queue
  * for them), threads for its cores, and the disk. 0 is empty; past 1 work queues.
- * Placement and the mover read this one number, so both send work to the same computer (placement.ts `roomiest`).
+ * Placement and the mover read this one number, so both send work to the same computer (hostRoom.ts `roomiest`).
  */
 export function fullness(f: PressureFacts, running?: number): { share: number; words: string } {
   const cpu = f.cores > 0 ? Math.max((f.cpu ?? 0) / f.cores, (f.load1 ?? 0) / f.cores) : 0

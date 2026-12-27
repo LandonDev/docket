@@ -7,6 +7,7 @@ import { DEFAULT_START_ON } from "@server/shared/threadDefaults";
 import { headlessOf, startOnHostOf } from "@server/shared/linkHomes";
 import { LOCAL_ENVIRONMENT_ID, registry } from "./connection/registry";
 import { platformOf } from "./hostPlatform";
+import { leastFull, servesTheBox } from "./startBalance";
 import { workspaceStore } from "./tcserver/workspaces";
 import type { ProjectMeta, WorkspaceMeta } from "./tcserver/types";
 
@@ -15,11 +16,12 @@ import type { ProjectMeta, WorkspaceMeta } from "./tcserver/types";
  * project across hosts": copies on several hosts share a `linkId`):
  *
  * 1. the host of the thread in the active pane, when that thread is in the
- *    project;
+ *    project (but for a thread on the box or a worker while starts are balanced: then 2);
  * 2. else the host "New threads start on" names (the project's own setting,
  *    else Thread defaults', else the box: `startOnOf`), when it has a copy
  *    and its link is open; for a Mac, this window's own Mac when it holds a
- *    copy, else the default Mac (shared/hostOrder.ts), never a PC;
+ *    copy, else the default Mac (shared/hostOrder.ts), never a PC. Where that names the box and Linux workers hold
+ *    copies too, the one of them with the most free room (startBalance.ts);
  * 3. else another connected host with a copy;
  * 4. else the named host's copy, offline as it is.
  *
@@ -67,11 +69,17 @@ export function chooseCopy<P extends Copy>(args: {
   own?: string | null;
   /** Whether a host is the home box, where its hello says; a worker is not. */
   homeOf?: (environmentId: string) => boolean | undefined;
+  /** Among the box and its workers, the copy with the most room; undefined leaves the rules as they are. */
+  balance?: (copies: readonly P[], connected: (environmentId: string) => boolean) => P | undefined;
+  /** Whether a computer is one `balance` picks among. */
+  balances?: (environmentId: string) => boolean;
 }): P | undefined {
-  const { copies, active, startOn, platformOf, connected, own, homeOf } = args;
+  const { copies, active, startOn, platformOf, connected, own, homeOf, balance, balances } = args;
   const activeCopy = active?.projectId
     ? copies.find((c) => c.id === active.projectId && c.environmentId === active.environmentId)
     : undefined;
+  const roomy = startOn === "box" && (!activeCopy || balances?.(activeCopy.environmentId)) ? balance?.(copies, connected) : undefined;
+  if (roomy) return roomy;
   if (activeCopy) return activeCopy;
   const named = startOnHostOf(copies, platformOf, startOn, { own, ...(homeOf ? { homeOf } : {}) });
   const namedCopy = named ? copies.find((c) => c.environmentId === named) : undefined;
@@ -85,7 +93,7 @@ export const homeOfHost = (id: string) => headlessOf(registry.statusOf(id).lastH
 /** The host a new thread of these copies starts on with nothing on screen to decide it. */
 export function preferredHost(copies: readonly ProjectMeta[]): string | null {
   if (copies.length === 0) return null;
-  const copy = chooseCopy({ copies, startOn: startOnOf(copies, globalStartOn()), platformOf, connected: linkOpen, own: LOCAL_ENVIRONMENT_ID, homeOf: homeOfHost });
+  const copy = chooseCopy({ copies, startOn: startOnOf(copies, globalStartOn()), platformOf, connected: linkOpen, own: LOCAL_ENVIRONMENT_ID, homeOf: homeOfHost, balance: leastFull, balances: servesTheBox });
   return copy?.environmentId ?? null;
 }
 
@@ -109,6 +117,8 @@ export function newThreadContext<C extends { projectId: string | null; workspace
     connected: linkOpen,
     own: LOCAL_ENVIRONMENT_ID,
     homeOf: homeOfHost,
+    balance: leastFull,
+    balances: servesTheBox,
   });
   return copy ? { ...ctx, projectId: copy.id, workspaceId: copy.workspaceId, cwd: copy.cwd } : ctx;
 }

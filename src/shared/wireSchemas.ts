@@ -1224,7 +1224,7 @@ export const HostNamePushSchema = push('host-name', { name: z.string() })
 /** A computer as `hosts.facts` answers it and the `hosts` push carries it (hostFacts.ts `HostEntry`). */
 export const HostEntrySchema = HostPresenceSchema.extend({ facts: HostFactsSchema, own: z.literal(true).optional() })
 /** `hosts.facts`: every computer the host knows, and his order of them. */
-export const HostsAnswerSchema = z.object({ hosts: z.array(HostEntrySchema), order: z.array(z.string()), marks: z.record(z.string(), HostMarkSchema).optional(), held: z.array(z.string()).optional() })
+export const HostsAnswerSchema = z.object({ hosts: z.array(HostEntrySchema), order: z.array(z.string()), marks: z.record(z.string(), HostMarkSchema).optional(), held: z.array(z.string()).optional(), balance: z.boolean().optional() })
 /** One computer's presence or facts moved: its `hosts.facts` entry (hostFacts.ts). */
 export const HostsPushSchema = push('hosts', { host: HostEntrySchema })
 /** `sync.status` and `sync.now` (syncStatus.ts): every computer the box knows, in his order, with its records. */
@@ -1271,7 +1271,7 @@ export const DoctorAppsPhoneSchema = z.object({
   cursor: DoctorAppPhoneSchema.optional()
 })
 /** His order of computers moved: the whole order (environment ids, first is first). */
-export const HostsOrderPushSchema = push('hosts-order', { order: z.array(z.string()), marks: z.record(z.string(), HostMarkSchema).optional(), held: z.array(z.string()).optional() })
+export const HostsOrderPushSchema = push('hosts-order', { order: z.array(z.string()), marks: z.record(z.string(), HostMarkSchema).optional(), held: z.array(z.string()).optional(), balance: z.boolean().optional() })
 /** Copies waiting on this computer for his press (copy.held, lane N6). */
 export const CopiesHeldPushSchema = push('copies-held', {
   held: z.array(z.object({ id: z.string(), name: z.string(), size: z.number(), from: z.string().nullable(), at: z.number() }))

@@ -22,11 +22,11 @@ export interface HostsTableDeps {
   /** His mark for each computer: the setting `hosts.marks` (shared/hostOrder.ts), a JSON record by environment id. */
   marks: () => string | null
   /** "Balance across my computers" as stored (`hosts.balance`): when it moves the set is said again, so a window that
-   *  drew from it reads it again. The push keeps its shape (order and marks). */
+   *  drew from it reads it again. */
   balance?: () => string | null
   /** The computers that take no new starts as stored (`hosts.held`). */
   held?: () => string | null
-  push: (push: { push: 'hosts'; host: HostEntry } | { push: 'hosts-order'; order: string[]; marks: Record<string, HostMark>; held: string[] }) => void
+  push: (push: { push: 'hosts'; host: HostEntry } | { push: 'hosts-order'; order: string[]; marks: Record<string, HostMark>; held: string[]; balance: boolean }) => void
 }
 
 /** Parts true only while the link is up. */
@@ -96,7 +96,7 @@ export class HostsTable {
     const key = this.keyOf(order, marks, held)
     if (key === this.saidOrder) return
     this.saidOrder = key
-    this.deps.push({ push: 'hosts-order', order, marks, held })
+    this.deps.push({ push: 'hosts-order', order, marks, held, balance: this.balanceOn() })
   }
 
   answer(): HostsAnswer {
@@ -107,7 +107,11 @@ export class HostsTable {
     const marks = parseMarks(this.deps.marks())
     const held = this.held()
     this.saidOrder = this.keyOf(order, marks, held)
-    return { hosts: [this.selfEntry(), ...rows.map((row) => this.entry(row))], order, marks, held }
+    return { hosts: [this.selfEntry(), ...rows.map((row) => this.entry(row))], order, marks, held, balance: this.balanceOn() }
+  }
+
+  private balanceOn(): boolean {
+    return this.deps.balance?.() !== 'off'
   }
 
   private held(): string[] {

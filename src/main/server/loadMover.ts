@@ -1,7 +1,8 @@
 import type { SessionMeta } from '@shared/events'
 import type { HostEntry, HostsAnswer } from '@shared/hostFacts'
 import { hasRoom, isTight, numbersOf, pressureWords } from '@shared/hostPressure'
-import { defaultOrder, NEAR, placeable, plainWords, weightOf } from './placement'
+import { NEAR, weightOf } from '@shared/hostRoom'
+import { defaultOrder, placeable, plainWords } from './placement'
 
 /**
  * The mover (docs/agents/several-computers.md "Moving for load"): a batch thread at rest on a tight computer is moved

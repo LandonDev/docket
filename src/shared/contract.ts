@@ -2061,7 +2061,7 @@ export type ServerPush =
   /** One computer's presence or facts moved (hostFacts.ts): its whole entry as `hosts.facts` answers it. */
   | { push: 'hosts'; host: import('./hostFacts').HostEntry }
   /** His order of computers or their marks moved (`hosts.set`): both whole, as `hosts.facts` answers them. */
-  | { push: 'hosts-order'; order: string[]; marks?: Record<string, import('./hostOrder').HostMark>; held?: string[] }
+  | { push: 'hosts-order'; order: string[]; marks?: Record<string, import('./hostOrder').HostMark>; held?: string[]; balance?: boolean }
   /** Copies waiting on this computer for his press moved (copy.held): the whole list, to its own windows alone. */
   | { push: 'copies-held'; held: import('./copyThere').HeldCopy[] }
   | { push: 'workspaces'; workspaces: import('./domain').WorkspaceMeta[] }

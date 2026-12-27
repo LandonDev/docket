@@ -7,6 +7,7 @@ import { useLayoutEffect, useRef } from "react";
 import { LOCAL_ENVIRONMENT_ID, registry } from "../../../lib/connection";
 import { platformOf } from "../../../lib/hostPlatform";
 import { chooseCopy, globalStartOn, startOnOf, homeOfHost } from "../../../lib/projectHostChoice";
+import { leastFull, servesTheBox } from "../../../lib/startBalance";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { workspaceStore } from "../../../lib/tcserver/workspaces";
 import { registerWorkspacePolicy, type DraftSeat, type WorkspacePolicy } from "../../../lib/workspacePolicy";
@@ -192,7 +193,7 @@ export function projectPolicy({ identity, workspaceLinks, activity }: Context, a
         // thread always takes. With no copy in reach the draft stays filed, and the send names the computer that is away.
         const copy = chooseCopy({
           copies: homes, active: stood, startOn: startOnOf(homes, globalStartOn()), platformOf,
-          connected: id => registry.statusOf(id).transport === "open", own: LOCAL_ENVIRONMENT_ID, homeOf: homeOfHost,
+          connected: id => registry.statusOf(id).transport === "open", own: LOCAL_ENVIRONMENT_ID, homeOf: homeOfHost, balance: leastFull, balances: servesTheBox,
         }) ?? homes[0];
         return copy ? { ...ctx, projectId: copy.id, workspaceId: copy.workspaceId, cwd: copy.cwd } : owner ? ctx : under && ctx;
       }
