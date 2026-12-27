@@ -15,9 +15,9 @@ import UIKit
 /// change in height. UIKit moves the cells drawn before and after; a row the
 /// change brings on screen starts that far back and glides in, and a row it
 /// takes off screen is drawn by a still image of its cell, as it was last
-/// on screen, that glides out and leaves at the end. The rows clip to their cells while it runs, so an
-/// opening table never draws over the rows sliding down, and a folding one
-/// is cut by its shrinking cell.
+/// on screen, that glides out and leaves at the end. The rows clip to their cells (`ListScroll.clipRows`),
+/// so an opening table never draws over the rows sliding down, and a folding
+/// one is cut by its shrinking cell.
 enum ListGlide {
     /// A leaving row's still image (its `tag` the row's item): the glide proof samples it.
     static let stillID = "list-glide-still"
@@ -34,10 +34,8 @@ enum ListGlide {
         let animator = UIViewPropertyAnimator(duration: MotionValues.layout, timingParameters: timing)
         let before = cells(list)
         let frames = before.mapValues(\.frame)
-        var clipped = Set(before.values.filter { !$0.clipsToBounds }.map(ObjectIdentifier.init))
         before.values.forEach { $0.clipsToBounds = true }
         var leaving: [UIView] = []
-        var entered: [UICollectionViewCell] = []
         // One owner per motion: UIKit moves the geometry; SwiftUI animates no layout
         // inside the cell (its own spring there slid the row's line against the
         // cell's) and keeps only what carries its own animation (the content's
@@ -54,8 +52,7 @@ enum ListGlide {
             let after = cells(list)
             guard let (row, shift) = resized(before: frames, after: after) else { return }
             for (path, cell) in after where before[path] == nil {
-                if !cell.clipsToBounds { clipped.insert(ObjectIdentifier(cell)); cell.clipsToBounds = true }
-                entered.append(cell)
+                cell.clipsToBounds = true
                 guard path > row else { continue }
                 UIView.performWithoutAnimation { cell.frame.origin.y -= shift }
                 cell.frame.origin.y += shift
@@ -80,10 +77,7 @@ enum ListGlide {
                 if path > row { still.frame.origin.y += shift }
             }
         }
-        animator.addCompletion { _ in
-            leaving.forEach { $0.removeFromSuperview() }
-            for cell in before.values + entered where clipped.contains(ObjectIdentifier(cell)) { cell.clipsToBounds = false }
-        }
+        animator.addCompletion { _ in leaving.forEach { $0.removeFromSuperview() } }
         animator.startAnimation()
         return animator
     }
@@ -94,12 +88,26 @@ enum ListGlide {
     /// layout the list itself holds, so every cell sits where the list
     /// thinks it does when the drag moves it (a stop at the frames in
     /// flight would leave cells where no layout pass puts them right).
-    /// The completion takes the stills away and gives the cells back
-    /// their clipping.
+    /// The completion takes the stills away.
     static func stop(_ animator: UIViewPropertyAnimator) {
         guard animator.state == .active else { return }
         animator.stopAnimation(false)
         animator.finishAnimation(at: .end)
+    }
+
+    /// Rows joined under a glide: the frames it is on its way to are no longer the list's, so it is not finished
+    /// (`stop` would write them) but let go of. Every cell and the offset stand where the list has them.
+    static func cut(_ scroll: UIScrollView) {
+        still(scroll)
+        for key in scroll.layer.animationKeys() ?? [] where key.hasPrefix("bounds.origin") { scroll.layer.removeAnimation(forKey: key) }
+        for view in scroll.subviews where view.accessibilityIdentifier == stillID { view.removeFromSuperview() }
+    }
+
+    /// No cell slides: each is drawn at the place and the height the list gave it. The list lays its rows out inside
+    /// whatever animation is open (the system's own as the screen turns or folds), and there a row that had grown was
+    /// drawn at its new height while the rows under it were still on their way down.
+    static func still(_ scroll: UIScrollView) {
+        for case let cell as UICollectionViewCell in scroll.subviews { cell.layer.removeAllAnimations() }
     }
 
     private static func cells(_ list: UICollectionView) -> [IndexPath: UICollectionViewCell] {

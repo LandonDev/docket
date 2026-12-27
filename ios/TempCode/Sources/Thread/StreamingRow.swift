@@ -72,7 +72,14 @@ struct StreamingAssistantRow: View {
             }
             .onChange(of: block.text) { take(into: reveal) }
             .onChange(of: block.streaming) { take(into: reveal) }
-            .onChange(of: scenePhase) { if scenePhase != .active { reveal.snap() } }
+            // The app is leaving: all of the text, with no fade. iOS keeps the last frame as the app's picture and shows
+            // it on the way back, and a fade frozen there was a reply with a hole in it.
+            .onChange(of: scenePhase) {
+                guard scenePhase != .active else { return }
+                fade.disarm()
+                reveal.snap()
+                fadeEnded += 1
+            }
             // What the row held when it mounted is shown, not faded; from then on every step fades.
             .onAppear { fade.arm() }
             .onDisappear {
