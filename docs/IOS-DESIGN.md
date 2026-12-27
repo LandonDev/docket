@@ -3539,8 +3539,9 @@ each under its heading.
   and a bar each. A press opens each account's own: its plan where the
   computer sends one, its use and its refill. An account two computers both
   hold counts once. The bar turns warning at the desktop's mark; it never moves.
-  Limits that stopped threads stand first with their Resume, the rows Needs
-  You draws. The row in Settings has the sums as its value.
+  It is read again as each link opens; "No Usage Yet" is said only once a
+  computer in reach has answered. Limits that stopped threads stand first with
+  their Resume, the rows Needs You draws. The row in Settings has the sums as its value.
 - **New Threads** (`NewThreadsSettingsScreen`) is the desktop's set for every
   workspace: Model and Effort, each a menu at its row's end, and Access as
   choice rows with the tick, written to a computer that takes settings from this phone (`SharedSettings`; the
@@ -3670,7 +3671,7 @@ Status (the dot, the host's one state as a sentence, the presence line
 under it, a spinner while connecting; a note names the carrier and that
 it relays the host's threads while the host is awake and its link is up; no
 Retry Now, `HostFix.fix(for:environment:)` answers nil for a relayed host),
-Updates, Sync and Load as on a paired computer's page, and Computer (Name read-only, since it is the Mac's own hostname; Through;
+Load, Running, Updates and Sync as on a paired computer's page, and Computer (Name read-only, since it is the Mac's own hostname; Through;
 ID in mono; Version from the presence row's build, else the
 lane's hello; Contract). No Key section (a note says whose key it uses),
 no Sign In Again, no Forget: a note says forgetting the carrier forgets

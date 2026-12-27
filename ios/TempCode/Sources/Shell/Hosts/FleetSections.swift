@@ -516,6 +516,18 @@ private struct RunningRow: View {
     }
 }
 
+/// What a computer does now: its load, then what runs there. On every computer's page, reached straight or through
+/// another, above its updates.
+struct ComputerNowSections: View {
+    let client: EnvironmentClient
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ComputerLoadSection(entry: fleetSource(model.registry)?.extras.fleet.hosts?[client.environment.id])
+        ComputerRunningSection(client: client)
+    }
+}
+
 /// The page's fleet sections, in order, for a paired computer's page and a relayed one's alike.
 struct ComputerFleetSections: View {
     let client: EnvironmentClient
