@@ -820,7 +820,7 @@ describe('a step no press could ever run is refused, and no card is made of it',
   const pick = { action: 'left_click', menu: 'File > Remove' }
   const button = { action: 'left_click', element: 37 }
   for (const [name, beside, step, words] of [
-    ['none in view selected, and rows out of view', list(['Dana', 'Sam'], '90 more below'), pick, 'none in view is, and rows are out of view. Select the rows in a call of their own'],
+    ['none in view selected, and rows out of view', list(['Dana', 'Sam'], '90 more below'), pick, 'none in view is picked, and rows are out of view. Bring the picked rows into view, or pick them in a call of their own'],
     ['Select all in a long list', list(['*Dana', '*Sam', '*Lee'], '90 more below'), pick, 'the selection reaches the edge of the view'],
     ['a selected row that another row reads like', list(['*Dana', 'Dana']), pick, 'two rows or controls say the same'],
     ['two rows alike, each with the button', people(['Dana', 'Dana']), button, 'two rows or controls say the same'],

@@ -104,7 +104,7 @@ describe('a held step that acts on what is selected', () => {
     expect(same(['Dana', 'Lee', 'Sam'])).toBe(true)
   })
 
-  it('where the reader cannot say which side rows lie on, either edge counts: a cut read, and Windows', () => {
+  it('where the reader cannot say which side rows lie on, either edge counts for a remove: a cut read, and Windows', () => {
     const pick = STEPS[0]![1]
     const same = (names: string[], app: Screen['app'], end = ''): boolean => press(pick, read(rows('table', names) + end, null, app), read(rows('table', names) + end, null, app))
     for (const [app, end] of [[WINDOWS, ''], [MAC, '\n(truncated: 90 elements left out; observe with element: 10 to see one part whole)']] as const) {
@@ -126,6 +126,126 @@ describe('a held step that acts on what is selected', () => {
     const at = (names: string[]): Screen => read(rows('table', names), 21)
     expect(press(key, at(['Ann', '*Dana', 'Sam']), at(['Ann', '*Dana', 'Sam']))).toBe(true)
     expect(press(key, at(['Ann', '*Dana', 'Sam']), at(['Ann', '*Dana', '*Sam']))).toBe(false)
+  })
+})
+
+/**
+ * Rows out of view where a step may well act on no row (`Ease`): a button of a page beside a long list, and a window
+ * whose reader cannot say what is out of view (Windows), with its sidebar's first item selected.
+ */
+describe('rows out of view give way for a button that may act on none of them, and not for a delete, a share or access where rows can be picked', () => {
+  const EASY = ['Invite', 'Order', 'Accept', 'Approve', 'Decline', 'Reject', 'Unsubscribe']
+  const FENCED = ['Delete', 'Remove', 'Share', 'Change who has access', 'Move or rename files']
+  const ALL = [...EASY, ...FENCED]
+  /** What stands in a row of the page's list, `*` for a selected one and `+` for one ticked. */
+  const LISTS: Record<string, (name: string, at: number) => string> = {
+    'a table': (n, at) => `      [${at}] row${n.startsWith('*') ? ' selected' : ''}\n        [${at + 1}] cell "${n.replace('*', '')}"`,
+    'a table with tick boxes': (n, at) => `      [${at}] row\n        [${at + 1}] checkbox "Pick" ${n.startsWith('+') ? 'checked' : 'unchecked'}\n        [${at + 2}] cell "${n.replace('+', '')}"`,
+    'a list of plain text': (n, at) => `      [${at}] text = "${n}"`,
+    'a list of links': (n, at) => `      [${at}] link "${n}"`,
+    'a list of groups with tick boxes': (n, at) => `      [${at}] group\n        [${at + 1}] checkbox "${n.replace('+', '')}" ${n.startsWith('+') ? 'checked' : 'unchecked'}`
+  }
+  const page = (verb: string, list: string, names: string[], more = '90 more below', app = MAC): Screen =>
+    read(`  [2] web area "Members"\n    [5] group\n      [6] heading "Members"\n      [7] button "${verb}"\n    [9] ${list.includes('list') ? 'list' : 'table'} "People"\n${names.map((n, i) => LISTS[list]!(n, 20 + i * 3)).join('\n')}${more ? `\n      … ${more}` : ''}`, null, app)
+  /** the press on a control of that name, or on a plain one the thread flagged so */
+  const go = (label: string, at: (verb: string) => Screen, now = at, steps = step({ action: 'left_click', element: 7 })): { kept: boolean; says: boolean } => {
+    const verb = label.includes(' ') ? 'Apply' : label
+    const shown = at(verb)
+    const targets = heldTargets(steps, shown, null, label)!
+    const mark = heldMark(steps, targets, label, shown)
+    // it is kept only where his press on the window as it was shown would go
+    expect(unkept(steps, targets, label, shown) === null).toBe(restage(steps, targets, mark, shown) !== null)
+    return { kept: restage(steps, targets, mark, now(verb)) !== null, says: rowsUnread(mark) }
+  }
+  const NAMES = ['Dana', 'Sam', 'Lee']
+
+  it('a button in a page beside a long list with none selected', () => {
+    const kept = (list: string): string[] => ALL.filter((label) => go(label, (v) => page(v, list, NAMES)).kept)
+    expect(kept('a list of links')).toEqual(ALL)
+    // these may be rows to pick, and nothing says so: a delete and a remove are refused
+    for (const list of ['a table', 'a list of plain text']) expect([list, kept(list)]).toEqual([list, ALL.filter((l) => l !== 'Delete' && l !== 'Remove')])
+    // these are
+    for (const list of ['a table with tick boxes', 'a list of groups with tick boxes']) expect([list, kept(list)]).toEqual([list, EASY])
+  })
+
+  it('such an item says rows were not read, and is out of date once one is selected', () => {
+    for (const label of EASY) {
+      const at = (names: string[]) => (v: string) => page(v, 'a table', names)
+      expect([label, go(label, at(NAMES))]).toEqual([label, { kept: true, says: true }])
+      expect([label, go(label, at(NAMES), at(['Dana', '*Sam', 'Lee'])).kept]).toEqual([label, false])
+      expect([label, go(label, at(['Dana', '*Sam', 'Lee']), at(['Dana', '*Sam', 'Lee'])).kept]).toEqual([label, true])
+      expect([label, go(label, at(['Dana', '*Sam', 'Lee']), at(NAMES)).kept]).toEqual([label, false])
+      // a selected row in view is bound as everywhere, and so is the edge
+      expect([label, go(label, at(['Dana', 'Sam', '*Lee'])).kept]).toEqual([label, false])
+    }
+  })
+
+  it('rows a page picks by their tick boxes count as picked: in view and away from the edge, and the same at the press', () => {
+    for (const list of ['a table with tick boxes', 'a list of groups with tick boxes'])
+      for (const label of FENCED) {
+        const at = (names: string[]) => (v: string) => page(v, list, names)
+        const said = [list, label]
+        expect([...said, go(label, at(['Dana', '+Sam', 'Lee']))]).toEqual([...said, { kept: true, says: true }])
+        for (const now of [NAMES, ['+Dana', 'Sam', 'Lee'], ['+Dana', '+Sam', 'Lee']]) expect([...said, now, go(label, at(['Dana', '+Sam', 'Lee']), at(now)).kept]).toEqual([...said, now, false])
+        expect([...said, go(label, at(['Dana', '+Sam', '+Lee'])).kept]).toEqual([...said, false])
+      }
+  })
+
+  it('a ticked row is bound by its words, whatever the act and however long the list: not only by where its box stands', () => {
+    for (const more of ['', '90 more below'])
+      for (const label of ALL) {
+        const at = (names: string[]) => (v: string) => page(v, 'a table with tick boxes', names, more)
+        const said = [more, label]
+        expect([...said, go(label, at(['Dana', '+Sam', 'Lee']), at(['Dana', '+Kim', 'Lee'])).kept]).toEqual([...said, false])
+        expect([...said, go(label, at(['Dana', '+Sam', 'Lee']), at(['Kim', '+Sam', 'Ann'])).kept]).toEqual([...said, true])
+      }
+    // two alike, one ticked: in a long list it cannot be told which is meant
+    expect(go('Remove', (v) => page(v, 'a table with tick boxes', ['Sam', '+Sam', 'Lee'])).kept).toBe(false)
+  })
+
+  it('a menu pick, a key and a page\'s own menu stay strict', () => {
+    const at = (v: string): Screen => ({ ...page(v, 'a table', NAMES), focused: 7 })
+    for (const label of ALL)
+      for (const steps of [step({ action: 'left_click', menu: 'File > Apply' }), step({ action: 'key', text: 'super+BackSpace' }), step({ action: 'key', text: 'Return', element: 7 })]) expect([label, steps, go(label, at, at, steps).kept]).toEqual([label, steps, false])
+    const menu = (v: string): Screen => read(`  [2] web area "Members"\n    [5] menu "More"\n      [7] menu item "${v}"\n    [9] table "People"\n      [20] row "Dana"\n      … 90 more below`)
+    expect(ALL.filter((label) => go(label, menu).kept)).toEqual([])
+  })
+
+  it('a list outside the page stays strict, and so does a button outside it', () => {
+    const outside = (v: string): Screen => read(`  [2] web area "Members"\n    [5] group\n      [6] heading "Members"\n      [7] button "${v}"\n${rows('outline', NAMES, '90 more below')}`)
+    const bar = (v: string): Screen => read(`  [5] toolbar\n    [6] text "Members"\n    [7] button "${v}"\n  [9] web area "Members"\n    [10] table\n      [20] row "Dana"\n      … 90 more below`)
+    for (const at of [outside, bar]) expect(ALL.filter((label) => go(label, at).kept)).toEqual([])
+  })
+
+  it('a batch goes by its strictest step', () => {
+    const at = (): Screen => read(`  [2] web area "Members"\n    [5] group\n      [6] heading "Members"\n      [7] button "Approve"\n      [8] button "Delete"\n    [9] table\n      [20] row "Dana"\n      … 90 more below`)
+    expect(go('Approve', at).kept).toBe(true)
+    expect(go('Approve', at, at, [...step({ action: 'left_click', element: 7 }), ...step({ action: 'left_click', element: 8 })]).kept).toBe(false)
+  })
+
+  describe('on Windows, whose reader does not say what is out of view', () => {
+    const bar = (verb: string): string => `  [5] toolbar\n    [6] text "Members"\n    [7] button "${verb}"\n`
+    const nav = (names: string[], app = WINDOWS) => (v: string): Screen => read(bar(v) + rows('outline', names), null, app)
+    it('one row alone at an edge, as a sidebar\'s first item is, is bound; a run that reaches one is refused', () => {
+      for (const names of [['*Home', 'Files', 'Team'], ['Home', 'Files', '*Team']]) {
+        expect([names, ALL.filter((label) => go(label, nav(names)).kept)]).toEqual([names, EASY])
+        for (const label of EASY) {
+          expect([label, go(label, nav(names)).says]).toEqual([label, true])
+          expect([label, go(label, nav(names), nav(['Home', '*Files', 'Team'])).kept]).toEqual([label, false])
+        }
+      }
+      for (const names of [['*Home', '*Files', 'Team'], ['Home', '*Files', '*Team'], ['*Home', '*Files', '*Team']]) expect([names, ALL.filter((label) => go(label, nav(names)).kept)]).toEqual([names, []])
+    })
+    it('the same in a page there, and by a menu pick', () => {
+      const at = (v: string): Screen => page(v, 'a table', ['*Dana', 'Sam', 'Lee'], '', WINDOWS)
+      expect(ALL.filter((label) => go(label, at).kept)).toEqual(EASY)
+      expect(ALL.filter((label) => go(label, nav(['*Home', 'Files', 'Team']), undefined, step({ action: 'left_click', menu: 'File > Apply' })).kept)).toEqual(EASY)
+    })
+    it('and in a read cut to its budget, but not at an edge the Mac says goes on', () => {
+      const cut = (names: string[], more?: string) => (v: string): Screen => read(`${bar(v)}${rows('outline', names, more)}\n(truncated: 90 elements left out; observe with element: 10 to see one part whole)`)
+      expect(ALL.filter((label) => go(label, cut(['*Home', 'Files', 'Team'])).kept)).toEqual(EASY)
+      expect(ALL.filter((label) => go(label, cut(['Home', 'Files', '*Team'], '9 more below')).kept)).toEqual([])
+    })
   })
 })
 
