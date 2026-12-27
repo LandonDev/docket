@@ -48,6 +48,8 @@ struct MenuValue: View {
         }
         .frame(minHeight: Layout.rowHeight)
         .contentShape(Rectangle())
+        // A full row to press, in a row no taller than its neighbours: the row's own pad is inside it.
+        .padding(.vertical, under ? 0 : -Layout.pageRowVertical)
     }
 }
 

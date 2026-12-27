@@ -95,6 +95,13 @@ import Testing
         #expect(!row.out, "one not read may have room")
     }
 
+    @Test func `no usage is said only once a computer in reach has answered`() {
+        #expect(Usage.blank([(.connecting, false), (.offline, false)]) == .reading)
+        #expect(Usage.blank([(.open, false)]) == .reading)
+        #expect(Usage.blank([(.offline, true)]) == .outOfReach)
+        #expect(Usage.blank([(.open, true), (.offline, false)]) == Usage.Blank.none)
+    }
+
     @Test func `a provider with nothing read says so once`() throws {
         let row = try one("codex", computer("codex", [Row(name: "a", unread: true)]))
         #expect(Usage.notes(row, now: now) == ["No usage reported yet"])

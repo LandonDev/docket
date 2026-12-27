@@ -62,7 +62,7 @@ struct NeedsYouView: View {
         .accessibilityIdentifier("needs-you")
         #if DEBUG
         // The proof's question sheet (`TC_TEST_OPEN=needs-answer`).
-        .task(id: feed.asks.count) {
+        .task(id: [feed.rows.count, feed.asks.count]) {
             guard TestHooks.open == "needs-answer", answering == nil else { return }
             for row in feed.rows {
                 if case .question(let event, let seq, let ts)? = feed.asks[row.id], let client = model.registry.client(row.environmentId) {

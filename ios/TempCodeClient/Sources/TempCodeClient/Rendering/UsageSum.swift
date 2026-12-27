@@ -108,6 +108,15 @@ public enum Usage {
         providers.compactMap { sum($0.id, name: $0.name, join($0.id, snapshots), now: now) }
     }
 
+    /// Why no provider stands on the page.
+    public enum Blank: Sendable, Hashable { case reading, outOfReach, none }
+
+    /// Bones while an answer is still to come, and "none" only once a computer has said so: a link that is down has not.
+    public static func blank(_ computers: [(transport: TransportState, asked: Bool)]) -> Blank {
+        if computers.contains(where: { $0.transport == .connecting || $0.transport == .open && !$0.asked }) { return .reading }
+        return computers.contains { $0.transport == .open } ? .none : .outOfReach
+    }
+
     // MARK: - the accounts
 
     private static func readable(_ report: UsageReport?) -> Bool {

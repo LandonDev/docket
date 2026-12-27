@@ -7,26 +7,33 @@ import TempCodeContract
 /// limits that stopped threads stand first, with Resume.
 struct UsageScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var read = false
+    /// The computers whose accounts were asked for over an open link.
+    @State private var asked: Set<String> = []
 
     var body: some View {
         let clients = model.registry.ordered
         let now = Int(Date.now.timeIntervalSince1970 * 1000)
         let rows = Usage.rows(clients.compactMap(\.accounts.snapshot), now: now)
         let stops = LimitStops.read(clients)
+        let open = clients.filter { $0.status.transport == .open }.map(\.environment.id)
         List {
             if !stops.lines.isEmpty {
                 Section { HomeLimitStrip(stops: stops) } header: { SectionHeader("Stopped by a limit") }
             }
-            if rows.isEmpty, !read {
-                Bones {
-                    ForEach(0..<2, id: \.self) { _ in
-                        UsageBlock(row: .sample, now: now)
+            if rows.isEmpty {
+                switch Usage.blank(clients.map { (transport: $0.status.transport, asked: asked.contains($0.environment.id)) }) {
+                case .reading:
+                    Bones {
+                        ForEach(0..<2, id: \.self) { _ in
+                            UsageBlock(row: .sample, now: now)
+                        }
                     }
+                    .tcRow(.ruled)
+                case .outOfReach: SectionNote("No computer is in reach.")
+                case .none:
+                    EmptyState("No Usage Yet", icon: .chartBarDocHorizontal, detail: "The accounts your computers sign in with show here.")
+                        .tcRow()
                 }
-                .tcRow(.ruled)
-            } else if rows.isEmpty {
-                EmptyState("No Usage Yet", icon: .chartBarDocHorizontal, detail: "The accounts your computers sign in with show here.")
             }
             ForEach(rows) { row in
                 Group {
@@ -50,9 +57,10 @@ struct UsageScreen: View {
         .tcTitle("Usage")
         .accessibilityIdentifier("usage")
         .refreshable { await load(force: true) }
-        .task {
+        // Again as each link opens: a read made before it fails at once.
+        .task(id: open) {
             await load()
-            read = true
+            if !Task.isCancelled { asked.formUnion(open) }
         }
     }
 
