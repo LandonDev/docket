@@ -242,6 +242,27 @@ public enum DraftSend {
         if photos == 0 { return [.create(firstMessage: message.isEmpty ? nil : message)] }
         return [.create(firstMessage: nil), .upload(count: photos), .send, .archiveOnFailure]
     }
+
+    /// The line over the box once a send failed, his words back in it: why, and what to press. A press that would be
+    /// refused again (his key, a version apart) is not named.
+    public static func failed(_ error: any Error) -> String {
+        let again = "Press Send to try again."
+        switch ActionError.wrap(error) {
+        case .blocked(.connecting), .blocked(.reconnecting), .blocked(.suspended): return "Not sent: the link dropped. \(again)"
+        case .blocked(let block): return "Not sent. \(sentence(block.text(now: Date().timeIntervalSince1970 * 1000)))"
+        case .refused(let message, let forbidden):
+            // The host's own fault or no words at all: nothing in it is for him.
+            if message.isEmpty || message == ActionError.plainFallback || message.hasPrefix("internal") { return "Not sent: the computer could not start it. \(again)" }
+            return forbidden ? "Not sent. \(sentence(message))" : "Not sent. \(sentence(message)) \(again)"
+        }
+    }
+
+    /// "refused: no such model" reads "No such model."
+    private static func sentence(_ words: String) -> String {
+        let bare = words.hasPrefix("refused: ") ? String(words.dropFirst(9)) : words
+        let whole = bare.prefix(1).uppercased() + bare.dropFirst()
+        return whole.last.map { ".!?…".contains($0) } == true ? whole : whole + "."
+    }
 }
 
 /// A photo picked into a draft, held for the run only.

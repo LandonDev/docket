@@ -386,7 +386,7 @@ struct DraftComposer: View {
                 store.endSending(key)
                 store.restore(key, draft: sent, photos: sentPhotos)
                 show(store.draft(key) ?? sent)
-                failure = ActionError.wrap(error).message
+                failure = DraftSend.failed(error)
             }
         }
     }
