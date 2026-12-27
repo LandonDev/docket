@@ -282,8 +282,8 @@ struct MastersEntryRow: View {
     }
 }
 
-/// The one list as Home and the switcher draw it.
-struct HomeFeed: Equatable, Sendable {
+/// The one list as Home and the switcher draw it. Off the main actor whole: `Shapes.follow` compares two there.
+nonisolated struct HomeFeed: Equatable, Sendable {
     let chats: WorkspaceRow
     let rows: [WorkspaceRow]
     /// What tells two rows of one name apart (`HomeSections.nameHints`): a computer's name or a folder.
@@ -293,7 +293,7 @@ struct HomeFeed: Equatable, Sendable {
     let settled: Bool
     let identity: WorkspaceIdentity
 
-    nonisolated init(_ input: Shapes.Input, _ shape: WorkspaceShape, order: [String]) {
+    init(_ input: Shapes.Input, _ shape: WorkspaceShape, order: [String]) {
         chats = shape.chats
         (rows, self.order) = shape.rows(saved: order)
         let names = Dictionary(input.hosts.map { ($0.environmentId, $0.name) }, uniquingKeysWith: { a, _ in a })

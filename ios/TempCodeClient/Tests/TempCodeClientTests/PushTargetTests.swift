@@ -143,7 +143,7 @@ struct PushTargetTests {
         #expect(PushTarget(userInfo: work(["key": "now", "tell": "t1", "open": ["thread": "s9"]], environmentId: nil))?.route == .place(.digest))
     }
 
-    @Test func `a tell that names a place of the Work tab or Settings opens it, with or without a host`() {
+    @Test func `a tell that names a place of the Today tab or Settings opens it, with or without a host`() {
         for environmentId in ["env_box", nil] as [String?] {
             #expect(PushTarget(userInfo: work(["key": "now", "tell": "t1", "open": ["place": "digest"]], environmentId: environmentId))?.route == .place(.digest))
             #expect(PushTarget(userInfo: work(["key": "now", "tell": "t1", "open": ["place": "outbox", "at": "h2"]], environmentId: environmentId))?.route == .place(.outbox))
@@ -153,10 +153,10 @@ struct PushTargetTests {
         #expect(PushTarget(userInfo: work(["key": "now", "tell": "t1", "open": ["view": "outbox", "workspaceId": "w1"]]))?.route == .place(.outbox))
     }
 
-    @Test func `a tell that names Tasks or Agenda for every job opens that place in the Work tab`() {
+    @Test func `a tell that names Tasks or Agenda for every job opens that place in the Today tab`() {
         #expect(PushTarget(userInfo: work(["key": "now", "tell": "t1", "open": ["place": "tasks"]]))?.route == .place(.tasks))
         #expect(PushTarget(userInfo: work(["key": "now", "tell": "t1", "open": ["place": "agenda", "at": "ev1"]], environmentId: nil))?.route == .place(.agenda))
-        #expect(ShellPaths.tab(of: .place(.agenda)) { _ in false } == .work)
+        #expect(ShellPaths.tab(of: .place(.agenda)) == .work)
         // A clash opens the clash itself, by its tell's key (clashes/watch.ts), with or without its open; a waiting
         // receipt opens the job's Money.
         #expect(PushTarget(userInfo: work(["key": "now", "tell": "clash:a-b", "open": ["view": "agenda", "workspaceId": "w1", "at": "ev2"]]))?.route == .clash(environmentId: "env_box", clashId: "a-b"))

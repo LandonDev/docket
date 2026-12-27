@@ -166,7 +166,7 @@ struct WorkspaceScreen: View {
     // MARK: What it reads
 
     /// What the page draws from the hosts' lists.
-    private struct Feed: Equatable, Sendable {
+    private nonisolated struct Feed: Equatable, Sendable {
         let key: String
         let page: WorkspacePage?
         /// Each repo's project, for its menu, by the place's id.
@@ -176,7 +176,7 @@ struct WorkspaceScreen: View {
         /// Every computer that answers has listed: a row that is missing is not there.
         let listed: Bool
 
-        nonisolated init(key: String, input: Shapes.Input, shape: WorkspaceShape, order: [String]) {
+        init(key: String, input: Shapes.Input, shape: WorkspaceShape, order: [String]) {
             self.key = key
             let page = shape.identity.resolve(key, hosts: input.hosts).flatMap(shape.page)
             self.page = page
@@ -262,7 +262,7 @@ struct HeadingPlus: View {
 /// puts that row's page here and leaves the detail alone: the open thread
 /// stays, and its strip follows the thread, not the list.
 struct WorkspaceTitle: ViewModifier {
-    struct Entry: Hashable, Sendable, Identifiable {
+    nonisolated struct Entry: Hashable, Sendable, Identifiable {
         let id: String
         let name: String
     }

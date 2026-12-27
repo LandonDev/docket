@@ -40,7 +40,7 @@ enum HomeRows {
 /// reader's body only compares.
 @MainActor
 enum Shapes {
-    struct Input: Equatable, Sendable {
+    nonisolated struct Input: Equatable, Sendable {
         var hosts: [HomeHostInput]
         /// The masters (`<host>:<id>`) that raised something only he can do.
         var asking: Set<String>

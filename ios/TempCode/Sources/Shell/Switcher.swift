@@ -74,7 +74,7 @@ private struct SwitcherSheet: View {
     }
 
     /// How many of the last threads it lists, and how many that need him before he asks for the rest.
-    private static let last = 4, first = 5
+    private nonisolated static let last = 4, first = 5
 
     var body: some View {
         let list = feed ?? read()
@@ -123,12 +123,12 @@ private struct SwitcherSheet: View {
         return Feed(input, Shapes.shape(input), order: WorkspaceOrderStore.shared.order, recent: recent, needs: needs)
     }
 
-    private struct Feed: Equatable, Sendable {
+    private nonisolated struct Feed: Equatable, Sendable {
         let recent: [WorkspacePage.Row]
         let needs: [WorkspacePage.Row]
         let home: HomeFeed
 
-        nonisolated init(_ input: Shapes.Input, _ shape: WorkspaceShape, order: [String], recent: [String], needs: [String]) {
+        init(_ input: Shapes.Input, _ shape: WorkspaceShape, order: [String], recent: [String], needs: [String]) {
             self.recent = Array(shape.rows(of: recent).prefix(SwitcherSheet.last))
             self.needs = shape.rows(of: needs)
             home = HomeFeed(input, shape, order: order)
