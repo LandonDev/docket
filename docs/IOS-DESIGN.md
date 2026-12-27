@@ -584,7 +584,8 @@ computer, jobs and repos alike, newest first, the desktop's rule
 (docs/agents/one-docket.md "Needs you") in the client package's `NeedsList`.
 It holds approvals and questions, failed and stopped threads, a master's
 items and failed steps, acts held for his Send, requests in the Outbox, and
-the usage limits that stopped threads. A question a thread passed up to its
+the usage limits that stopped threads while one has something to press (one
+that only waits is Usage's to say). A question a thread passed up to its
 master shows as the master's alone. A row: its mark (`StatusDot`, or the held
 act's glyph), the thread's name with `AgoText`, what it needs in the meta
 step (a failure in `Tint.destructiveText`), a command in mono when the words

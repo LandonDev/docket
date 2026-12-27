@@ -175,8 +175,9 @@ public enum NeedsList {
             out.append(Row(id: "request:\(entry.id)", environmentId: entry.environmentId, sessionId: entry.request.sessionId, title: RequestSheetModel.askedHead(entry.request), kind: .request(entry), at: entry.request.createdAt))
         }
         out.sort { ($0.at, $0.id) > ($1.at, $1.id) }
-        // A limit holds several threads and lifts by a press: first, and there are never many.
-        return limits.filter(\.needsHim).map { Row(id: "limit:\($0.key)", environmentId: "", sessionId: nil, title: $0.title, kind: .limit($0), at: now) } + out
+        // A limit holds several threads and lifts by a press: first, and there are never many. With nothing to press it
+        // asks nothing of him, and Settings → Usage has it.
+        return limits.filter { $0.needsHim && !($0.resume.isEmpty && $0.fallback.isEmpty) }.map { Row(id: "limit:\($0.key)", environmentId: "", sessionId: nil, title: $0.title, kind: .limit($0), at: now) } + out
     }
 
     static func name(_ title: String) -> String { title.isEmpty ? "Untitled" : title }
