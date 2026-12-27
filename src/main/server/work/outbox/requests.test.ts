@@ -456,7 +456,7 @@ describe('a grant he earns on the card', () => {
       kind: 'computer.act',
       sessionId: 't-work',
       state: 'live',
-      payload: { tool: 'computer_act', args: { app: 'Discord', action: 'left_click', element }, app: { name: 'Discord', bundleId: 'discord.exe' }, window: 'Roles | Purdue Esports - Discord', why: 'screen', label: 'Remove', title: 'Remove in Discord', read: { step: 0, why: 'control', label: 'Remove', on: 'button "Remove"' }, picture: null, mark: 'm', targets: [], via: 'vm', thread: 't-work' }
+      payload: { tool: 'computer_act', args: { app: 'Discord', action: 'left_click', element }, app: { name: 'Discord', bundleId: 'discord.exe' }, window: 'Roles | Purdue Esports - Discord', why: 'screen', label: 'Remove', title: 'Remove in Discord', read: { step: 0, why: 'control', label: 'Remove', on: 'button "Remove"' }, picture: null, mark: 'm', targets: [{ step: 0, param: 'element', sig: '[["button","Remove"]]', ordinal: 0, count: 1, near: { in: 'row', mark: '["unimoro"]', words: ['unimoro'], count: 1 } }], via: 'vm', thread: 't-work' }
     }).row
   const askFor = async (rows: { n: number }[]) => asked(await call('outbox_request', { items: rows.map((r) => ({ ref: `#${r.n}`, do: 'send' })) }))
   beforeEach(async () => {

@@ -122,6 +122,7 @@ d("a job's thread at a page of the pane", () => {
     site = await serveTestSite({
       ...SITE_PAGES,
       '/ask': '<title>Files</title><button onclick="if (confirm(\'Delete it?\')) fetch(\'/deleted\', { method: \'POST\' })">Delete draft</button><button onclick="document.body.insertAdjacentHTML(\'beforeend\', \'<div role=dialog aria-label=&quot;Remove Dana?&quot;><button onclick=&quot;fetch(`/removed`, { method: `POST` })&quot;>Remove</button><button>Cancel</button></div>\')">Remove Dana</button>',
+      '/twins': '<title>Team</title><button>Refresh</button><table role="table"><tr role="row"><td>Dana</td><td><button onclick="fetch(`/removed`, { method: `POST` })">Remove</button></td></tr><tr role="row"><td>Dana</td><td><button>Remove</button></td></tr></table>',
       '/upload': '<title>Upload</title><input type="file" aria-label="Choose file" onchange="fetch(\'/uploaded\', { method: \'POST\' })"><button>Upload and post</button>'
     })
     h.port = Number(new URL(site.url).port)
@@ -243,6 +244,15 @@ d("a job's thread at a page of the pane", () => {
     expect(out).toMatchObject({ isError: false, left: 'The question it opened is too long to be read whole. Press it yourself in the window.' })
     expect(out.body).toContain('The question it opened was left open, its button "Remove" unpressed: it is too long to be read whole. The owner is told to press it in the window.')
     expect(held).toHaveLength(1)
+    expect(await posted()).toEqual([])
+  }, 60_000)
+
+  it('keeps nothing no press could ever run: the row that reads like another is refused, and the steps after it wait', async () => {
+    const page = await open('/twins')
+    const said = await act({ do: 'click', ref: ref(page, /button "Refresh"/) }, { do: 'click', ref: ref(page, /button "Remove"/) }, { do: 'click', ref: ref(page, /button "Refresh"/) })
+    expect(said).toContain("refused: this step was not carried out, nor any after it, and it was not kept for the owner's press: two rows or controls say the same")
+    expect(said).toContain(BROWSER_WORDS.stoppedAt(2, 3))
+    expect(held).toEqual([])
     expect(await posted()).toEqual([])
   }, 60_000)
 

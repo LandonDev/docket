@@ -1326,7 +1326,7 @@ export class DesktopBrowser extends EventEmitter {
   /** One step kept for his press, with the page as it is now; answers the line its thread reads. */
   private async keepStep(entry: PageEntry, live: Live, job: JobGuard, o: { screen: Screen; read: OutwardRead; action: ComputerAction; step: Step; dialog: HeldPageStep['dialog']; files: string[] }): Promise<string> {
     const kept = heldStep({ by: job, page: entry.id, screen: o.screen, read: o.read, action: o.action, step: o.step })
-    if (!kept) return PAGE_HOLD.unplaced
+    if (typeof kept === 'string') return kept
     const held: HeldPageStep = { step: o.step, dialog: o.dialog, action: o.action, targets: kept.targets, mark: kept.mark, label: o.read.label, files: o.files, job }
     const at = Date.now()
     let line: string | null = null
@@ -1517,7 +1517,7 @@ export class DesktopBrowser extends EventEmitter {
           const e = after.elements.get(yes)!
           const said = `${e.role} ${JSON.stringify(e.name ?? '')}`
           const action = { action: 'left_click', element: yes } as const
-          const why = unbound(after, yes, heldTargets([action], after, null, press.held.label))
+          const why = unbound(after, yes, heldTargets([action], after, null, press.held.label), press.held.label)
           const open = why === null ? null : leftOpen(said, why)
           press.left = open?.left
           const on = `${said} in the question ${JSON.stringify(other.slice(0, 200))}`

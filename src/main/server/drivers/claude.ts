@@ -1133,17 +1133,39 @@ export function sharedInterval(everyMs: number): {
 const claudeWatchdogTicker = sharedInterval(5_000)
 const claudeForgottenTicker = sharedInterval(FORGOTTEN_CHECK_MS)
 
+/** The watching threads whose forgotten tasks are to be asked about, longest in line first. Each ask is a whole
+ *  model turn, and a restart makes every thread's tasks old at the same look, so they are asked one at a time. */
+const forgottenLine = new Map<StreamState, DriverCtx>()
+/** How long after one thread's ask the next one's comes. */
+export const FORGOTTEN_GAP_MS = 5_000
+let stopAsking: (() => void) | null = null
+const claudeAskTicker = sharedInterval(FORGOTTEN_GAP_MS)
+
+/** Asks the first in line that still has something to be asked. The rest (a turn under way, the task gone) lose
+ *  their place and cost no wait: the next look finds them again if need be. */
+function askNextInLine(): void {
+  for (const [state, ctx] of forgottenLine) {
+    forgottenLine.delete(state)
+    if (state.watching && !state.working && checkForgottenTasks(ctx, state, UNASKED_AFTER_MS, UNASKED_AFTER_MS)) return
+  }
+  stopAsking?.()
+  stopAsking = null
+}
+
 /** The forgotten-task check on a timer while the thread watches: a CLI
  *  that lists dead processes for hours is asked about them without a turn
  *  of its own. Returns the stop. */
-export function startForgottenTimer(ctx: DriverCtx, state: StreamState, everyMs = FORGOTTEN_CHECK_MS): () => void {
-  const tick = (): void => {
-    if (state.watching && !state.working) checkForgottenTasks(ctx, state)
+export function startForgottenTimer(ctx: DriverCtx, state: StreamState): () => void {
+  const stop = claudeForgottenTicker.add(() => {
+    if (!state.watching || state.working || staleTasks(state, state.touched, UNASKED_AFTER_MS, UNASKED_AFTER_MS).length === 0) return
+    // One already in line keeps its place.
+    forgottenLine.set(state, ctx)
+    stopAsking ??= claudeAskTicker.add(askNextInLine)
+  })
+  return () => {
+    stop()
+    forgottenLine.delete(state)
   }
-  if (everyMs === FORGOTTEN_CHECK_MS) return claudeForgottenTicker.add(tick)
-  const timer = setInterval(tick, everyMs)
-  timer.unref?.()
-  return () => clearInterval(timer)
 }
 
 /** What the driver knows of one background task. */
@@ -1375,17 +1397,17 @@ function replaceTasks(state: StreamState, tasks: TaskReport[]): void {
 const CHECK_AFTER_MS = 10 * 60 * 1000
 /** A task the model kept is asked about again no sooner than this. */
 const RECHECK_MS = 30 * 60 * 1000
+/** Both, for the timer's asks: there no turn has just ended, so the ask is a turn of its own that nobody waits for,
+ *  and nearly every answer is that the task is still needed. Under an hour, so it still finds the prompt cached. */
+export const UNASKED_AFTER_MS = 45 * 60 * 1000
 
 function ago(ms: number): string {
   const min = Math.round(ms / 60_000)
   return min < 60 ? `${min} min ago` : `${Math.round(min / 60)} h ago`
 }
 
-/** Called once the turn settled: question the old, untouched tasks. */
-export function checkForgottenTasks(ctx: DriverCtx, state: StreamState): void {
-  const touched = new Set(state.touched)
-  state.touched.clear()
-  if (!state.watching || !state.sendCheck) return
+/** The tasks old enough to be asked about, not used by the turn, and not asked about lately. */
+function staleTasks(state: StreamState, touched: ReadonlySet<string>, first: number, again: number): (readonly [string, string])[] {
   const now = Date.now()
   // Session crons are tasks here too: one that fires for hours after its
   // job is done is as forgotten as a dead process.
@@ -1394,15 +1416,26 @@ export function checkForgottenTasks(ctx: DriverCtx, state: StreamState): void {
     // The Stop hook stores a cron as `cron:<id>` already (its clock is keyed the same way).
     ...state.crons.map((c) => [c.id, c.label] as const)
   ]
-  const stale = live.filter(([id]) => {
+  return live.filter(([id]) => {
     const last = state.checked.get(id)
     return (
-      now - (state.since.get(id) ?? now) >= CHECK_AFTER_MS &&
+      now - (state.since.get(id) ?? now) >= first &&
       !touched.has(id) &&
-      (last === undefined || now - last >= RECHECK_MS)
+      (last === undefined || now - last >= again)
     )
   })
-  if (stale.length === 0) return
+}
+
+/** Called once the turn settled, and by the timer: question the old, untouched tasks. True when it asked. */
+export function checkForgottenTasks(ctx: DriverCtx, state: StreamState, first = CHECK_AFTER_MS, again = RECHECK_MS): boolean {
+  const touched = new Set(state.touched)
+  state.touched.clear()
+  // A turn ended since the timer found it: its place in the line is void.
+  forgottenLine.delete(state)
+  if (!state.watching || !state.sendCheck) return false
+  const now = Date.now()
+  const stale = staleTasks(state, touched, first, again)
+  if (stale.length === 0) return false
   for (const [id] of stale) state.checked.set(id, now)
   clearSettle(state)
   state.working = true
@@ -1414,6 +1447,7 @@ export function checkForgottenTasks(ctx: DriverCtx, state: StreamState): void {
   state.sendCheck(
     `<background-check>\nThese background tasks are still registered for this session, but this turn did not use them:\n${lines.join('\n')}\nFor each one: if you no longer need it, or it has already done its job, stop it now with TaskStop. If you still need it running, or are still waiting for it to report back, say so in one short line. Do nothing else and start no new work.\n</background-check>`
   )
+  return true
 }
 
 /** The Stop hook lands before the result message and carries the CLI's

@@ -1310,10 +1310,68 @@ the read holds. On his press a row is found again by its words, wherever it
 stands now; a group must stand where it stood and say the same. The words
 must fit one place at the hold and one at the press: two rows alike, a
 window that says nothing, or words that cannot be read whole read `stale`.
-So does a row with no such words (held before they were kept, or by an older
-Docket on another computer): `lacksNear`, asked before the computer is. A
-Send, a Pay and the like bind the window as above; a Reply or a Forward
-binds no words beside it.
+The flags "Change who has access" and "Move or rename files" are bound the
+same way; a drag by the row it takes, and by every row selected with it in
+the window it starts in. `stale` too is a row with no such words (held
+before they were kept, or by an older Docket on another computer):
+`lacksNear`, asked before the computer is. A Send, a Pay and the like bind
+the window as above; a Reply or a Forward binds no words beside it.
+
+**What is selected.** A step of that kind with no row of its own (a menu
+pick, a key, a button in a toolbar or a group) acts on what is selected, so
+its mark keeps that too (`heldMark`, outward.ts): the words of every
+selected row of a table, an outline or a list, and that none was, if so. On
+his press the same rows must be selected, wherever they stand now; rows that
+are not may come and go. `stale`: other rows, one more or one less, a row
+that says nothing, was read cut or says what a row not selected says too,
+and rows out of view that may be selected (`mayReachOn`): none is seen
+selected in a list that has some, or the selection reaches the edge they lie
+beyond. The Mac's reader says on which side they lie; Windows' does not, nor
+does a read cut to its budget, so there either edge counts. Single rows
+picked out of view, away from the edge, cannot be seen, so the item says
+after what the step acts on (the On row, `unread`) "Rows out of view were
+not read." A row held with nothing kept of the selection never runs
+(`lacksSelected`).
+
+**Where that rule gives way (`Ease`).** A button may act on no row at all, so
+two cases are bound as seen, with the same line on the item. A press in a page
+(never a menu's pick, a key or a drag) beside a list of that page with none in
+view selected: bound as none. A reader that cannot say what is out of view
+(Windows, a cut read) with one row alone selected at an edge, as a sidebar's
+first item is: bound as it is; two or more that reach an edge are not. Both
+hold for Invite, Order, Accept, Approve, Decline, Reject and Unsubscribe. A
+share, "Move or rename files" and "Change who has access" stay strict where a
+list shows that its rows can be picked: a tick box in it, or a selected row. A
+delete and a remove stay strict but for a page's list of links or plain
+groups, because no reader says of any other list that its rows cannot be
+picked: on a page, in a Mac app and on Windows a read prints `selected` only
+where it is true, and a tick box with its state. Rows ticked in a page are
+bound by their words too (`tickedRows`), since the window's mark holds a box
+only by where it stands; in a long list they count as selected ones for a
+strict act, which goes once they are in view and away from the edge. The item
+keeps the ease with its mark; a batch goes by its strictest control. Where the
+reader cannot say, a tree (`outline`) keeps its own place: its one selected
+row at an edge, File Explorer's "Home", does not hold up a strict act when
+another list of the window has rows picked and those pass the strict rule; the
+words of both are bound. With nothing else picked, or both at an edge, it is
+refused. Left open: a run of rows whose only one in view is the one at the
+edge, for a strict act only in such a tree, and rows picked out of view on a
+page.
+
+**What no press could ever run is not kept.** Where the press would be `stale`
+on the very window he was shown (`unkept`), no row is written and nothing of
+the call runs: the thread is told why and what to do (`unkeptWords`,
+computer/result.ts). Rows out of view and none in view picked: bring the
+picked ones into view, or pick them in a call of their own, and read again;
+for an act on no row, he does it in the window. A selection that reaches the
+edge: pick the rows it acts on and bring them and the ones around them into
+view, or, for all of a long list, he does it in the window. Two rows or
+controls alike, or nothing that says whose: he does it in the window. A drag
+by position: name both ends by their numbers. The same holds for a page's step
+(`heldStep`), where the steps before it ran and none after it did, and for an
+act a linked Mac kept, one with an older Docket too (bridge.ts). A question a
+press opened is left open for him, with the words on its item (`leftOpen`). A
+row written before this still reads `stale` on his press.
 
 **A click and the confirm it opens are one act.** When his press runs a held
 step that the screen read as outward ("Remove"), and the steps open a dialog

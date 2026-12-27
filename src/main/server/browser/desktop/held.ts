@@ -1,7 +1,8 @@
 import type { ComputerAction, ElementBrief } from '@shared/computer/protocol'
 import { formatLine } from '@shared/computer/observation'
-import { heldTargets, readOutward, restage, screenMark, uploadSends, type HeldTarget, type OutwardRead, type Screen } from '@shared/computer/outward'
+import { heldMark, heldTargets, readOutward, restage, unkept, uploadSends, type HeldTarget, type OutwardRead, type Screen } from '@shared/computer/outward'
 import { computerHeldTitle } from '@shared/computer/words'
+import { unkeptWords } from '../../computer/result'
 import type { HeldComputerCall } from '../../computer/run'
 import { withChrome, type IndexBook, type ReadTree } from '../box/ax'
 import type { Step } from '../reader/act'
@@ -93,11 +94,13 @@ export function readStep(step: Step, action: ComputerAction, screen: Screen, acc
   return { ...(read ?? { step: 0, why: 'control' as const, label: 'Confirm' }), on, grantable: false }
 }
 
-/** What a held step keeps, or null when its target cannot be placed on the page. */
-export function heldStep(o: { by: JobCaller; page: string; screen: Screen; read: OutwardRead; action: ComputerAction; step: Step }): Omit<HeldComputerCall, 'carryOut' | 'picture'> | null {
+/** What a held step keeps, or the words for its thread when its target cannot be placed on the page or no press could ever run it. */
+export function heldStep(o: { by: JobCaller; page: string; screen: Screen; read: OutwardRead; action: ComputerAction; step: Step }): Omit<HeldComputerCall, 'carryOut' | 'picture'> | string {
   const { screen, read, action } = o
   const targets = heldTargets([action], screen, null, read.label)
-  if (!targets) return null
+  if (!targets) return PAGE_HOLD.unplaced
+  const never = unkept([action], targets, read.label, screen)
+  if (never) return unkeptWords(never, true)
   const window = screen.title?.trim() || null
   const element = (index: number): ElementBrief | null => {
     const e = screen.elements.get(index)
@@ -114,7 +117,7 @@ export function heldStep(o: { by: JobCaller; page: string; screen: Screen; read:
     label: read.label,
     title: o.step.do === 'upload' ? `${read.label}: ${read.on} in ${PAGE_APP.name}`.slice(0, 200) : computerHeldTitle('computer_act', args, { appName: PAGE_APP.name, window, element }, read.label),
     read,
-    mark: screenMark(screen),
+    mark: heldMark([action], targets, read.label, screen),
     targets,
     via: 'page'
   }

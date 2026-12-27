@@ -391,8 +391,14 @@
   counting fact of a changed meta moved (lib/dockBadge.ts `countingFacts`,
   `badgePasses`); the launch mirror writer visits the flush's changed ids
   and writes nothing for a push of transient fields (`sameSummary`); the
-  draft writer and the pending-approval index read only sessions that are
-  new objects (`approvalVisits`). Tests count it:
+  draft writer, the pending-approval index and the open sessions' shells
+  (`refreshProjections`) read only sessions that are new objects
+  (`approvalVisits`). What each tab or each reader asks of a whole list is
+  made once for that list, in a WeakMap on it: a session by its id
+  (`sessionById`, lib/workspaceTabGroups.ts) and the masters (`masterIdsNow`,
+  lib/masterThread.ts). So a list, a session or a meta is never changed in
+  place: a new one is made. lib/largeWindow.test.ts holds these answers to
+  the plain way's over runs of changes. Tests count it:
   lib/tcserver/metaPush.dom.test.tsx (no listener, no render for a push
   elsewhere), metaSelect.test.ts, dockBadge.install.test.ts,
   store.approvals.test.ts, launchMirror.test.ts and subscriptions.test.ts.

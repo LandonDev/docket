@@ -16,7 +16,7 @@ import {
 import { READER_ACK_MS } from '@shared/computer/heldCalls'
 import type { SessionMeta, SessionStatus } from '@shared/events'
 import { MAC_AWAY_REFUSAL, MAC_AWAY_REFUSAL_LEGACY } from '../awayPrompts'
-import { AWAY_PASSWORD, configureComputerHold, configureOwnerDrives } from './run'
+import { AWAY_PASSWORD, configureComputerHold, configureOwnerDrives, type HeldComputerCall } from './run'
 import { CANCELLED_PAUSED, MacPause } from '../macPause'
 import { PeerCalls, handlePeerRequest } from '../remote/peerCalls'
 import { COMPUTER_SPAN_MS, ComputerBridge, MAC_SILENT_CANCEL, STOP_REPLY_MS, type ComputerBridgeDeps } from './bridge'
@@ -284,6 +284,38 @@ describe('ComputerBridge: one call', () => {
       expect((b.ofMethod('mac.computer')[1]!.params.args as { hold?: unknown }).hold).toEqual({ work: true })
       b.reply(b.ofMethod('mac.computer')[1]!.callId, answer())
       await not
+    } finally {
+      configureComputerHold(null)
+    }
+  })
+
+  it("makes no item of an act an older Mac kept that no press could ever run: what stands beside it, or what is selected, was not told apart", async () => {
+    const b = box()
+    b.register(['mac-bridge', 'computer', 'computer-hold', 'computer-keeps'])
+    b.sessions.set('t1', meta('t1', { scope: 'work', permission: 'auto' } as Partial<SessionMeta>))
+    const kept: HeldComputerCall[] = []
+    configureComputerHold({ hold: (call) => (kept.push(call), 'Held as item 1'), asked: () => false })
+    const act = { app: { name: 'TextEdit', bundleId: 'com.apple.TextEdit' }, window: 'Team', boot: 'b1', why: 'screen' as const, label: 'Remove', title: 'Remove in TextEdit', read: { step: 0, why: 'control', label: 'Remove', on: 'button "Remove"' }, mark: '[]', picture: null }
+    const target = (count: number) => ({ step: 0, param: 'element' as const, sig: '[["button","Remove"],["row",""]]', ordinal: 0, count: 1, near: { in: 'row' as const, mark: '=x', words: ['Dana'], count } })
+    try {
+      let n = 0
+      const said = async (args: Record<string, unknown>, held: object, extra: object = {}) => {
+        const run = b.run('computer_act', { app: 'TextEdit', ...args })
+        await b.until(() => b.ofMethod('mac.computer').length === n + 1, 'the act')
+        b.reply(b.ofMethod('mac.computer')[n++]!.callId, answer({ body: '', held: { ...act, ...held } as never, ...extra }))
+        return await run
+      }
+      expect(await said(click, { targets: [target(2)] })).toMatchObject({ isError: true, body: expect.stringContaining('two rows or controls say the same') })
+      expect(await said(click, { targets: [target(0)] })).toMatchObject({ isError: true, body: expect.stringContaining('says whose it is') })
+      const pick = { action: 'left_click', menu: 'File > Remove' }
+      expect(await said(pick, { targets: [] })).toMatchObject({ isError: true, body: expect.stringContaining('that computer runs an older Docket') })
+      // the question his press opened there is his to press in the window
+      const asked = await said(click, { targets: [target(2)], args: { app: 'TextEdit', action: 'left_click', element: 40 } }, { steps: ['clicked'] })
+      expect(asked).toMatchObject({ isError: false, steps: ['clicked'], left: 'The question it opened could not be told from what stands beside it. Press it yourself in the window.' })
+      expect(kept).toEqual([])
+      expect((await said(click, { targets: [target(1)] })).body).toBe('Held as item 1')
+      expect((await said(pick, { targets: [], mark: '{"window":"[]","selected":"=[]"}' })).body).toBe('Held as item 1')
+      expect(kept).toHaveLength(2)
     } finally {
       configureComputerHold(null)
     }

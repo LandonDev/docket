@@ -13,6 +13,7 @@
 import { drift } from './drift'
 import baseline from './baseline.json'
 import { readJobs, savedResult } from './jobReplay'
+import { owed } from './observations'
 import { accuracy, jobAccuracy, type RunRow, type Finish, type Reading, type Observation } from './accuracy'
 import type { EtaReport, EtaReportOwn, EtaReportRestate } from '@shared/contract-eta'
 
@@ -159,6 +160,7 @@ export function etaReport(db: ReportDb, now: number, days = 7): EtaReport {
   // The percent: each look at which a run was said one, beside where the run truly was.
   const readings = rows<Reading>(db, `SELECT session_id, started_at, ended_at, said, truth, ${subColumn(db) ? 'sub' : '0 AS sub'} FROM eta_percent WHERE ended_at BETWEEN ? AND ? ORDER BY id`, since, now)
   const observations = rows<Observation>(db, `SELECT session_id, started_at, ended_at, at, eta, batch, shown, worked, total FROM eta_observations WHERE ended_at BETWEEN ? AND ? ORDER BY id`, since, now)
+  observations.push(...owed(db).filter((o) => o.ended_at >= since && o.ended_at <= now))
   const scores = accuracy(ended, runs, readings, observations)
   const persistent = new Set(runs.filter(r => r.tier?.startsWith('persistent/')).map(r => `${r.session_id}:${r.started_at}`))
   const looks = readings.filter(r => !r.sub && !persistent.has(`${r.session_id}:${r.started_at}`))

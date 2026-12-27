@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { sessionStore } from "./tcserver/store";
 import type { SessionMeta } from "./tcserver/types";
 
@@ -16,15 +16,26 @@ export function masterIdsOf(metas: readonly Pick<SessionMeta, "id" | "isMaster">
     .sort();
 }
 
+/** One answer for each list of metas, shared by every reader and every draw: each once went through all the rows itself. */
+const answers = new WeakMap<readonly SessionMeta[], ReadonlySet<string>>();
+let last: { key: string; set: ReadonlySet<string> } = { key: "", set: new Set() };
+const subscribe = (notify: () => void) => sessionStore.onMetaChange(notify);
+
+/** The masters now, the same set while none was pinned or unpinned. */
+export function masterIdsNow(): ReadonlySet<string> {
+  const metas = sessionStore.metas();
+  const known = answers.get(metas);
+  if (known) return known;
+  const ids = masterIdsOf(metas);
+  const key = ids.join("\n");
+  if (key !== last.key) last = { key, set: new Set(ids) };
+  answers.set(metas, last.set);
+  return last.set;
+}
+
 /** The masters as a set, the same object while none was pinned or unpinned. */
 export function useMasterIds(): ReadonlySet<string> {
-  const cache = useRef<{ key: string; set: ReadonlySet<string> }>({ key: "", set: new Set() });
-  return useSyncExternalStore(sessionStore.onMetaChange.bind(sessionStore), () => {
-    const ids = masterIdsOf(sessionStore.metas());
-    const key = ids.join("\n");
-    if (key !== cache.current.key) cache.current = { key, set: new Set(ids) };
-    return cache.current.set;
-  });
+  return useSyncExternalStore(subscribe, masterIdsNow);
 }
 
 /** The menu's verb for the pin: a master may stop being one. */

@@ -38,6 +38,19 @@ only the driver's own word, once the list is empty, settles it
 the work itself, not by the status: docs/box.md "Work under an idle harness"
 says what holds it and what ends each hold.
 
+A task the model forgot would hold its thread for as long as the CLI lists it,
+so the Claude driver asks about it in one short hidden turn ("Checking
+background tasks": `checkForgottenTasks`, drivers/claude.ts). At a turn's end it
+asks about a task 10 minutes old, and again after 30. While the thread watches, a
+look every 10 minutes (`startForgottenTimer`) asks once a task is 45 minutes old
+(`UNASKED_AFTER_MS`) and 45 after the last ask: such an ask is a turn nobody
+waits for, and nearly all of them end nothing. So a forgotten task can hold its
+thread for up to 55 minutes. Each ask is a whole model turn, so the threads one look
+finds go into one line (`forgottenLine`) and are asked one at a time, 5 s apart
+(`FORGOTTEN_GAP_MS`): a host restart makes every thread's tasks old at the same
+look. A thread keeps its place through later looks, and loses it when a turn
+begins, its task ends or its harness goes.
+
 - **The words** (src/shared/runWords.ts, src/shared/watch.ts `busyLine`).
   Every reading here runs on the host's main thread at each look at a thread, so each is linear in what it
   reads and reads at most the first 16 KB of a command (`COMMAND_READ_MAX`) and 1 KB of a label

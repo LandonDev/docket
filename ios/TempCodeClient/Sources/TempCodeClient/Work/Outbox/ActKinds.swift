@@ -57,7 +57,10 @@ public extension OutboxModel {
             if let app { rows.append(("App", app)) }
             if let window = word(o["window"]) { rows.append(("Window", window)) }
             if case .object(let args)? = o["args"], let url = word(args["url"]) { rows.append(("URL", url)) }
-            if case .object(let read)? = o["read"], let on = word(read["on"]) { rows.append(("On", on)) }
+            // (and what the read left out of it, in the host's words)
+            let on: String? = if case .object(let read)? = o["read"] { word(read["on"]) } else { nil }
+            let said = [on, word(o["unread"])].compactMap { $0 }
+            if !said.isEmpty { rows.append(("On", said.joined(separator: ". "))) }
             // Every step in order, what it types in full: a batch's tail never hides behind its cut title.
             if case .object(let args)? = o["args"] { rows += stepRows(args: args, targets: o["targets"]) }
         case .officeEdit:

@@ -31,6 +31,7 @@ import {
 import type { ComputerPlatform } from '@shared/computer/descriptions'
 import { hostErrorLine } from '@shared/computer/hostErrors'
 import { READER_ACK_MS } from '@shared/computer/heldCalls'
+import { keptShort, nearFails } from '@shared/computer/outward'
 import type { ComputerToolCall, ComputerToolName } from '@shared/computer/tools'
 import { CODE_LINES } from '@shared/computer/codeCard'
 import { computerActivity, computerApprovalInput, computerApprovalTitle } from '@shared/computer/words'
@@ -41,7 +42,7 @@ import { PeerOfflineError, type PeerCalls } from '../remote/peerCalls'
 import type { MacThreadTokens } from '../macTools'
 import { OfflineError } from '../threadResources'
 import { isSoftCancel, type CallReader } from './pending'
-import { refusal, type ComputerToolOutcome, type LandedShot } from './result'
+import { leftOpen, refusal, unkeptWords, type ComputerToolOutcome, type LandedShot } from './result'
 import { abortedLine, AWAY_PASSWORD, canHold, checkComputerCall, HELD_UNAVAILABLE, holdForPress, ownerDrivesLine, threadAsked, type ComputerToolContext, type HeldComputerCall, type HeldMac } from './run'
 import { landShotBytes, nextShotNumber } from './shots'
 import { DRAG_TO_UNSERVED, dragsAway } from '@shared/computer/stepLines'
@@ -572,6 +573,10 @@ export class ComputerBridge {
     this.timed(t.id, call.tool, { ...stamps, answeredAt: this.clock.now(), timing: a.timing })
     // (his press can bring one too: what it ran, then the question it opened that asks for something else)
     if (a.held) {
+      // A Mac with an older Docket keeps what no press could ever run: no item is made of it here.
+      const never = nearFails(a.held.targets) ?? (keptShort({ ...a.held, tool: call.tool, args: a.held.args ?? call.args }) ? 'old' : null)
+      if (never && a.held.args) return { ...leftOpen('button', 'could not be told from what stands beside it'), steps: a.steps, shots, isError: a.isError }
+      if (never) return refusal(unkeptWords(never))
       const kept = await this.held(t, meta, a.held.args ? ({ ...call, tool: 'computer_act', args: a.held.args } as ComputerToolCall) : call, a.held, inflight.macPeer)
       return a.steps.length ? { ...kept, steps: a.steps, shots, isError: a.isError } : kept
     }

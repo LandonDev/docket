@@ -3,6 +3,7 @@ import { errorLine, type ErrorContext } from '@shared/computer/errorWords'
 import { EFFECT_WORDS, MAX_IMAGE_PARTS, OBSERVATION_FAILED_PREFIX, STEP_SEPARATOR, formatShotLine, formatStepLine, type ComputerToolResult } from '@shared/computer/tools'
 import type { AppInfo, ComputerAction, ComputerError, FrontReport, LaunchedWindow, Observation, StepResult, WindowInfo } from '@shared/computer/protocol'
 import { hostErrorLine, type HostErrorKind, type RefusedApp } from '@shared/computer/hostErrors'
+import type { Unkept } from '@shared/computer/outward'
 import { openItemsWords } from '@shared/computer/words'
 
 /**
@@ -51,6 +52,21 @@ export const leftOpen = (said: string, why: string): ComputerToolOutcome => ({
   isError: false,
   left: `The question it opened ${why}. Press it yourself in the window.`
 })
+
+const UNKEPT_WORDS: Readonly<Record<Unkept | 'old', string>> = {
+  unseen: 'it may act on rows picked in a list, none in view is picked, and rows are out of view. Bring the picked rows into view, or pick them in a call of their own, read again, then repeat it. If it acts on no row, tell the owner to do it in the window.',
+  edge: 'the selection reaches the edge of the view and may go on past it. Pick the rows it acts on, bring them and the ones around them into view, read again, then repeat it. If that cannot be, or for all of a long list, tell the owner to do it in the window.',
+  alike: 'two rows or controls say the same, so the press could not tell which is meant. Tell the owner to do it in the window.',
+  silent: 'nothing beside the control or in the selected row says whose it is, or it is too long to be read whole. Tell the owner to do it in the window.',
+  place: 'it drags by position. Name what it drags and where that lands by their numbers (start_element, element).',
+  old: 'that computer runs an older Docket, which does not say what the step acts on. Tell the owner to update it, or to do it in the window there.'
+}
+/**
+ * Why a step that no press could ever run was not kept, and what the thread does now (outward.ts `unkept`). Of a call to
+ * an app nothing ran; on a `page` the steps before it did.
+ */
+export const unkeptWords = (why: Unkept | 'old', page = false): string =>
+  `refused: ${page ? 'this step was not carried out, nor any after it,' : 'nothing of this call was carried out,'} and it was not kept for the owner's press: ${UNKEPT_WORDS[why]}`
 
 export interface StepsResult {
   steps: StepResult[]

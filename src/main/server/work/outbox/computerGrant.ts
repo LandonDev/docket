@@ -22,6 +22,8 @@ export const ComputerActPayloadSchema = z.object({
   /** the window as it was read; the file stays on this host and a screen gets its bytes from `work.outbox.get` */
   picture: z.object({ path: z.string().optional(), mimeType: z.string(), width: z.number(), height: z.number(), data: z.string().optional() }).nullable(),
   mark: z.string(),
+  /** what the read left out of what the step acts on, in words his item shows after `read.on` (outward.ts `rowsUnread`) */
+  unread: z.string().optional(),
   targets: z.array(z.object({ step: z.number(), param: z.enum(['element', 'start_element', 'focus', 'point']), sig: z.string(), ordinal: z.number(), count: z.number(), near: HeldNearSchema.optional() })),
   /** the computer that held it (run.ts `HeldVia`): the Windows VM, or the box browser; absent, this host's own screen */
   via: z.enum(['vm', 'box', 'mac', 'page']).optional(),

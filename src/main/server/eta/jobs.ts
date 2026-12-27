@@ -3,6 +3,7 @@ import { landsBranch, type LandFacts } from '@shared/openedRepos'
 import { workedAt, type Track } from './track'
 import { whoOf } from './kinds'
 import { jobTraces, replayJob } from './jobReplay'
+import { owed } from './observations'
 
 const DAY = 86_400_000
 export type JobScope = 'lands' | 'batch' | 'solo' | 'agent' | 'master'
@@ -221,6 +222,9 @@ export function pastJobs(db: ReadDb, since: number, now: number, ids?: string[])
       )
       .all(since, now, ...(ids ? masters : [])) as { session_id: string; at: number }[]
     for (const b of batches) closes.push({ ...b, why: 'batch' })
+    for (const o of owed(db)) {
+      if (o.batch && o.ended_at >= since && o.ended_at <= now) closes.push({ session_id: o.session_id, at: o.ended_at, why: 'batch' })
+    }
   }
   const seen = new Set<string>()
   const missing = new Set<string>()
@@ -494,9 +498,9 @@ export class Jobs {
     else if (meta && hasTable(this.db, 'eta_observations')) {
       const r = this.db
         .prepare(
-          'SELECT started_at, worked FROM eta_observations WHERE session_id=? AND batch=0 AND ended_at IS NULL AND at<=? ORDER BY started_at DESC, id DESC LIMIT 1'
+          'SELECT started_at, worked FROM eta_observations WHERE session_id=? AND batch=0 AND ended_at IS NULL AND at<=? AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY started_at DESC, id DESC LIMIT 1'
         )
-        .get(id, at)
+        .get(id, at, JSON.stringify(owed(this.db, id).map((o) => o.id)))
       if (r) this.runEnded(meta, { startedAt: Number(r.started_at), at, took: Number(r.worked), turned: false })
     }
     const j = this.latest(id)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asksOther, confirmOf, heldTargets, lacksNear, OUTWARD_VERBS, readOutward, RETURN_VERBS, restage, screenMark, screenOfObservation, type Screen } from './outward'
+import { asksOther, confirmOf, heldMark, heldTargets, lacksNear, OUTWARD_VERBS, readOutward, RETURN_VERBS, restage, screenMark, screenOfObservation, unkept, type Screen } from './outward'
 import { cutName, cutValue } from './observation'
 import type { ComputerAction } from './protocol'
 
@@ -17,6 +17,9 @@ const click = (element: number): ComputerAction[] => [{ action: 'left_click', el
 const press = (shown: Screen, element: number, now: Screen): number | null => {
   const s = click(element)
   const label = readOutward(s, shown)?.label
+  // it is kept only where his press on the window as it was shown would go
+  const targets = heldTargets(s, shown, null, label)!
+  if (label) expect(unkept(s, targets, label, shown) === null).toBe(restage(s, targets, heldMark(s, targets, label, shown), shown) !== null)
   return (restage(s, heldTargets(s, shown, null, label)!, screenMark(shown), now)?.[0]?.element as number | undefined) ?? null
 }
 const row = (at: number, name: string, verb = 'Remove'): string => `  [${at}] row\n    [${at + 1}] text "${name}"\n    [${at + 2}] button "${verb}"`

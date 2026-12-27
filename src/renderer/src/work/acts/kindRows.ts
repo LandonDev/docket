@@ -410,7 +410,7 @@ export function kindRows(kind: string, payload: unknown): KindRows | null {
       const args = (p.args && typeof p.args === "object" ? p.args : {}) as Rec;
       const read = (p.read && typeof p.read === "object" ? p.read : {}) as Rec;
       return {
-        fields: [...row("App", app), ...row("Window", str(p.window)), ...row("URL", str(args.url)), ...row("On", str(read.on)), ...stepRows(args, p.targets)],
+        fields: [...row("App", app), ...row("Window", str(p.window)), ...row("URL", str(args.url)), ...row("On", [str(read.on), str(p.unread)].filter(Boolean).join(". ") || null), ...stepRows(args, p.targets)],
         body: null,
       };
     }

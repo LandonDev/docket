@@ -97,7 +97,7 @@ export async function holdUpload(
   if (typeof vetted === 'string') return `refused: ${vetted}`
   const files = await Promise.all(vetted.files.map(digestOf))
   const kept = heldStep({ by: { thread }, page: p.target, screen, read, action, step })
-  if (!kept) return PAGE_HOLD.unplaced
+  if (typeof kept === 'string') return kept
   const stale = (body: string): ComputerToolOutcome => ({ steps: [], shots: [], body, isError: true, stale: true })
   const carryOut = (): Promise<ComputerToolOutcome> =>
     press(async () => {
