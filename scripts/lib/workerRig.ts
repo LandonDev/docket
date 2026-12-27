@@ -164,8 +164,11 @@ export class Rig {
     for (const key of Object.keys(env)) if (/^(TEMP_CODE_(HUB|APNS)_|ANTHROPIC_|CLAUDE_CODE_|CLAUDE_PID)/.test(key)) delete env[key]
     rmSync(join(i.data, 'server.json'), { force: true })
     appendFileSync(i.log, `\n===== launch ${new Date().toISOString()}\n`)
-    const electron = join(REPO, 'node_modules', '.bin', 'electron')
-    i.proc = spawn('xvfb-run', ['-a', '-s', '-screen 0 1280x800x24 -nolisten tcp', 'dbus-run-session', '--', electron, '.'], { cwd: REPO, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+    // `TC_OTHERS_APP`: another built checkout the home box and the giver run, so a worker on this one is proved beside
+    // the Docket they have today.
+    const app = i.name.includes('worker') ? REPO : (process.env.TC_OTHERS_APP ?? REPO)
+    const electron = join(app, 'node_modules', '.bin', 'electron')
+    i.proc = spawn('xvfb-run', ['-a', '-s', '-screen 0 1280x800x24 -nolisten tcp', 'dbus-run-session', '--', electron, '.'], { cwd: app, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
     i.proc.stdout?.on('data', (c: Buffer) => appendFileSync(i.log, c))
     i.proc.stderr?.on('data', (c: Buffer) => appendFileSync(i.log, c))
   }
