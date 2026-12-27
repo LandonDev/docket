@@ -219,9 +219,23 @@ import Testing
     // MARK: - Back in the collapsed split
 
     @Test func `the list's word closes the detail at once only for Back from its root`() {
-        #expect(ShellPose.isRootBack(over: 0, sincePop: 5))
+        #expect(ShellPose.isRootBack(over: 0, sincePop: 5, shown: true))
         // iOS 27 writes the same word as the last page over the root pops, before or after the stack is written
-        #expect(!ShellPose.isRootBack(over: 1, sincePop: 5))
-        #expect(!ShellPose.isRootBack(over: 0, sincePop: 0.01))
+        #expect(!ShellPose.isRootBack(over: 1, sincePop: 5, shown: true))
+        #expect(!ShellPose.isRootBack(over: 0, sincePop: 0.01, shown: true))
+    }
+
+    @Test func `the list's word never closes a detail that has not been on screen since it was opened`() {
+        // a thread just opened on a slow phone: no page over it, no pop near, its page not on screen yet
+        #expect(!ShellPose.isRootBack(over: 0, sincePop: 5, shown: false))
+        #expect(ShellPose.isOnItsWay(shown: false, pages: 0, asked: false))
+        // a subagent opened over its root, neither on screen yet
+        #expect(!ShellPose.isRootBack(over: 1, sincePop: 5, shown: false))
+    }
+
+    @Test func `a detail that came, or was asked for twice, is not on its way`() {
+        #expect(!ShellPose.isOnItsWay(shown: true, pages: 0, asked: false))
+        #expect(!ShellPose.isOnItsWay(shown: false, pages: 1, asked: false))
+        #expect(!ShellPose.isOnItsWay(shown: false, pages: 0, asked: true))
     }
 }

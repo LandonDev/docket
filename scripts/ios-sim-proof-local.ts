@@ -66,7 +66,8 @@ if (hosted) console.log(`ios-sim-proof-local: ${hosted.line}`)
 const server = spawn('node', [out], { cwd: repo, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, TC_TEST_EXEC_BROKER: broker, ...(perf ? { TC_TEST_PERF_SEEDS: '1', TC_TEST_NO_HARNESS: '1' } : {}), ...(many ? { TC_TEST_MANY_THREADS: many } : {}), ...(process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || digest || workPerf || sendSet || navSet ? workEnv() : {}), ...(pad ? { ...workEnv(), TC_TEST_PAD_SEEDS: '1', ...hosted?.env } : {}), ...(process.env.TC_PROOF_SET === 'masters' ? { TC_TEST_MASTERS_SEEDS: '1', TC_TEST_NO_RELAY: '1' } : {}), ...(process.env.TC_PROOF_SET === 'files-anywhere' ? { TC_TEST_FILES_SEEDS: '1', TC_TEST_NO_HARNESS: '1' } : {}), ...(process.env.TC_PROOF_SET === 'board' ? { TC_TEST_NO_RELAY: '1', TC_TEST_PLAN_SEEDS: '1' } : {}) } })
 const ready = await new Promise<{ baseUrl: string; controlUrl: string; environmentId: string; adminKey?: string; pairingLink: string; pairingLinkOperate: string; adminPairing?: string; second?: { pairingLink: string } }>((ok, bad) => {
   let buffer = ''
-  const timer = setTimeout(() => bad(new Error('the test server did not come up in 120 s')), 120_000)
+  // Ten minutes: on a Mac under full load the server's start alone has taken more than two.
+  const timer = setTimeout(() => bad(new Error('the test server did not come up in 600 s')), 600_000)
   server.stdout.on('data', (chunk: Buffer) => {
     buffer += chunk.toString('utf8')
     const line = buffer.split('\n').find((l) => l.startsWith('{') && l.includes('"ready":true'))

@@ -569,7 +569,8 @@ shot() {
       sample "$proof_pid" 56 1 -mayDie -file "$OUT/scroll-sample.txt" >/dev/null 2>&1 &
     fi
   fi
-  sleep "$settle"
+  # TC_PROOF_SLOW=<s>: that much longer before each picture, on a Mac under load.
+  sleep "$((settle + ${TC_PROOF_SLOW:-0}))"
   snap "$name" || shot_rc=$?
   if [ "$launched" -ne 0 ]; then
     echo "ios-sim-proof: $name: the launch failed ($launched)" >&2

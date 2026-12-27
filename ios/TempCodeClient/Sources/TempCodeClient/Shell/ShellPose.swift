@@ -72,9 +72,17 @@ public enum ShellPose: Sendable, Hashable {
 
     /// Whether the collapsed split's word that its list shows is Back from the detail's root, by itself: no page lies
     /// over the root, and none has just gone. Else it may be the last page's own pop, for which iOS 27 writes the same
-    /// word, and the pages on screen say which it was.
-    public static func isRootBack(over: Int, sincePop: TimeInterval) -> Bool {
-        over == 0 && sincePop >= popSettle
+    /// word, and the pages on screen say which it was. A detail that has not been on screen since it was opened (`shown`)
+    /// has no Back: the word is an older move's, come late.
+    public static func isRootBack(over: Int, sincePop: TimeInterval, shown: Bool) -> Bool {
+        shown && over == 0 && sincePop >= popSettle
+    }
+
+    /// Whether the detail the list's word finds open is still on its way: its root has not been on screen since it was
+    /// opened, and no page of the detail is. The word never closes it. The split is asked for it once more if it still
+    /// has not come; after that (`asked`) the word counts, or the list would stand with a thread open that nobody sees.
+    public static func isOnItsWay(shown: Bool, pages: Int, asked: Bool) -> Bool {
+        !shown && pages == 0 && !asked
     }
 
     /// Whether opening a route in the detail closes the sidebar by writing his toggle: in the overlay pose, as Mail's

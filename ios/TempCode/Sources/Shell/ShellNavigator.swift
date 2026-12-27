@@ -27,6 +27,7 @@ final class ShellNavigator {
             let route = ShellPaths.identity(of: detailRoot)
             if let held = sidebarOverride, held.route != route { sidebarOverride = nil }
             if let held = heldWrite, held.route != route { heldWrite = nil }
+            if ShellPaths.identity(of: oldValue) != route { (detailShown, detailAsked) = (false, false) }
             // The threads he had open last, for the switcher.
             ThreadTrailStore.shared.opened(detailRoot)
         }
@@ -41,6 +42,12 @@ final class ShellNavigator {
     /// The detail's pages on screen now, the root's among them (`SidebarButtonItem` counts them): two while one slides
     /// over another. Never a reason to draw.
     @ObservationIgnored var detailPages = 0
+    /// The detail's root has been on screen since it was opened (`ShellSplit` says so as it appears).
+    @ObservationIgnored var detailShown = false
+    /// The split was asked a second time for a root that never came.
+    @ObservationIgnored private var detailAsked = false
+    /// The compact column answers the list for one turn, so the detail after it reads as a change (as `SplitAnswer`).
+    private(set) var listEcho = false
     /// This tab's sidebar toggle, remembered across folds and launches. A wide route hides the
     /// sidebar without writing it: what the split shows is `sidebarVisible`.
     var sidebarShown: Bool
@@ -409,17 +416,24 @@ final class ShellNavigator {
 
     /// The collapsed split says its list shows. Back from the detail's root closes what was open at once; the same word
     /// at the last page's pop is answered by what stands on screen once that pop has run, or Back from a page would
-    /// leave its root empty.
+    /// leave its root empty. A word that finds a detail still on its way closes nothing (`ShellPose.isOnItsWay`).
     func listShows() {
         guard let root = detailRoot else { return }
-        guard !ShellPose.isRootBack(over: detailStack.count, sincePop: Date().timeIntervalSince(poppedAt)) else { return closeDetail() }
+        guard !ShellPose.isRootBack(over: detailStack.count, sincePop: Date().timeIntervalSince(poppedAt), shown: detailShown) else { return closeDetail() }
+        let onItsWay = ShellPose.isOnItsWay(shown: detailShown, pages: detailPages, asked: detailAsked)
         Task { [weak self] in
             // a page that leaves is counted until its slide has ended
             for _ in 0..<3 {
                 try? await Task.sleep(for: .seconds(ShellPose.popSettle))
                 guard let self, self.detailRoot == root else { return }
-                if self.detailPages == 0 { return self.closeDetail() }
+                if !onItsWay, self.detailPages == 0 { return self.closeDetail() }
             }
+            guard let self, self.splitOnScreen, !self.pose.isSplit,
+                  ShellPose.isOnItsWay(shown: self.detailShown, pages: self.detailPages, asked: self.detailAsked) else { return }
+            self.detailAsked = true
+            self.listEcho = true
+            try? await Task.sleep(for: .seconds(ShellPose.echoTurn))
+            self.listEcho = false
         }
     }
 

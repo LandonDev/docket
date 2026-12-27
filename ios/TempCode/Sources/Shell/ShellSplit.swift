@@ -58,6 +58,7 @@ struct ShellSplit<Sidebar: View>: View {
         // turn, then the shell's (`SplitAnswer`).
         let _ = navigator.visibilityAsk
         let _ = navigator.splitAnswer
+        let _ = navigator.listEcho
         NavigationSplitView(columnVisibility: visibility, preferredCompactColumn: compactColumn) {
             NavigationStack(path: $navigator.sidebarPath) {
                 // The shell's own sidebar button on every page of the column, the root and each page pushed over it,
@@ -88,7 +89,9 @@ struct ShellSplit<Sidebar: View>: View {
             NavigationStack(path: $navigator.detailStack) {
                 Group {
                     if let root = shownRoot {
+                        // Inside the root's identity, so each new root says it came on screen (`ShellNavigator.listShows`).
                         RouteDestination(route: root, slots: slots)
+                            .onAppear { navigator.detailShown = true }
                     } else if pose.isSplit {
                         // Collapsed, the detail shows only while a route is open (`compactColumn`): never the placeholder.
                         placeholder
@@ -234,8 +237,14 @@ struct ShellSplit<Sidebar: View>: View {
     /// (`ShellNavigator.listShows`).
     private var compactColumn: Binding<NavigationSplitViewColumn> {
         Binding(
-            get: { navigator.detailRoot == nil ? .sidebar : .detail },
-            set: { if $0 == .sidebar { navigator.listShows() } }
+            get: { navigator.detailRoot == nil || navigator.listEcho ? .sidebar : .detail },
+            set: {
+                guard $0 == .sidebar else { return }
+                #if DEBUG
+                if probed { LayoutProbe.note("list.shows", "root \(navigator.detailRoot == nil ? "none" : navigator.detailShown ? "shown" : "unseen") pages \(navigator.detailPages)") }
+                #endif
+                navigator.listShows()
+            }
         )
     }
 }

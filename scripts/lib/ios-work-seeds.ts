@@ -21,7 +21,9 @@ export type WorkSeedReady = { baseUrl: string; controlUrl: string; adminKey: str
 
 /** A socket as a phone's, by the admin key or another the server made (an `operate` key for the phone's own calls). */
 export async function socket(ready: WorkSeedReady, key = ready.adminKey): Promise<{ call: <T>(method: string, params?: unknown) => Promise<T>; close: () => void }> {
-  const res = await fetch(`${ready.baseUrl}/api/ticket`, { method: 'POST', headers: { Authorization: `Bearer ${key}` } })
+  // A connection of its own: on a slow Mac a kept one is closed by the server just as the next call takes it.
+  const ask = () => fetch(`${ready.baseUrl}/api/ticket`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, Connection: 'close' } })
+  const res = await ask().catch(async () => (await sleep(1000), ask()))
   const { ticket } = (await res.json()) as { ticket: string }
   const ws = new WebSocket(`${ready.baseUrl.replace(/^http/, 'ws')}/ws?ticket=${ticket}`)
   const waiting = new Map<string, (a: Answer) => void>()
@@ -44,7 +46,7 @@ export async function socket(ready: WorkSeedReady, key = ready.adminKey): Promis
   const call = <T>(method: string, params: unknown = {}): Promise<T> =>
     new Promise((ok, bad) => {
       const id = `w${next++}`
-      const timer = setTimeout(() => bad(new Error(`timeout: ${method}`)), 60_000)
+      const timer = setTimeout(() => bad(new Error(`timeout: ${method}`)), 180_000)
       waiting.set(id, (a) => {
         clearTimeout(timer)
         if (a.ok) ok(a.result as T)

@@ -2930,8 +2930,11 @@ reader still parses on main when it paints from memory.
   equal and runs at most every `KeptScope.settle`. Each chip row scrolls on its own width.
 - **Back from a page lands on the page under it.** iOS 27.0 writes the collapsed split's `.sidebar` as any page of the
   detail pops, before the stack is written (seen in a log, 2026-12-25), the same word it writes for Back from the root. `ShellNavigator.listShows` closes the detail at
-  once only when no page lay over the root (`ShellPose.isRootBack`); else it waits out the pop and asks which pages are on
-  screen (`detailPages`, counted by `SidebarButtonItem`, so every page of the detail must wear it).
+  once only when no page lay over the root and the root has been on screen since it was opened (`ShellPose.isRootBack`,
+  `detailShown`); else it waits out the pop and asks which pages are on
+  screen (`detailPages`, counted by `SidebarButtonItem`, so every page of the detail must wear it). A word that finds a
+  detail still on its way (`ShellPose.isOnItsWay`) closes nothing: if the page has not come after the wait, the column's
+  binding answers the list for one turn and then the detail, once. The proof's note `list.shows` names each word.
 - **Lists tell the router after the slide.** `ListOnScreen` waits `ShellNavigator.listSettle` before it marks
   a list on screen, without motion, so a swipe back starts with no catch-up publish under his finger.
 - **Launch.** `RenderWarmup` loads three system font weights and one template glyph on a background queue

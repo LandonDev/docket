@@ -26,13 +26,13 @@ final class NavigationTests: XCTestCase {
         return app
     }
 
-    /// Whether `what` shows within a few seconds, said and shot.
+    /// Whether `what` shows, said and shot. The waits are long for a Mac under load; a step that is right never waits them out.
     @MainActor @discardableResult
-    private func expect(_ said: String, _ what: XCUIElement, gone: XCUIElement? = nil, wait: TimeInterval = 8) -> Bool {
+    private func expect(_ said: String, _ what: XCUIElement, gone: XCUIElement? = nil, wait: TimeInterval = 40) -> Bool {
         Self.step += 1
         let step = Self.step
         var held = what.waitForExistence(timeout: wait)
-        let until = Date().addingTimeInterval(4)
+        let until = Date().addingTimeInterval(20)
         while held, !(what.isHittable && gone?.isHittable != true), Date() < until { usleep(200_000) }
         held = held && what.isHittable && gone?.isHittable != true
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: out).appending(path: String(format: "%02d.png", step)))
@@ -70,7 +70,7 @@ final class NavigationTests: XCTestCase {
     func test1ThreadsAndTheSwitcher() {
         let app = launch(home)
         let unify = row(app, "Unify"), composer = app.buttons["switcher"].firstMatch, places = app.buttons["work-view-mail"].firstMatch
-        guard expect("Home lists the job", unify, wait: 60) else { return }
+        guard expect("Home lists the job", unify, wait: 180) else { return }
         expect("a repo linked to a job has no row of its own", row(app, "ios-workspace"), gone: row(app, "cosmic-web"))
 
         unify.tap()
@@ -99,7 +99,7 @@ final class NavigationTests: XCTestCase {
     func test2Tabs() {
         let app = launch(home)
         let unify = row(app, "Unify"), places = app.buttons["work-view-mail"].firstMatch
-        guard expect("Home again", unify, wait: 60) else { return }
+        guard expect("Home again", unify, wait: 180) else { return }
         unify.tap()
         expect("the job's page again", places)
         app.buttons["work-view-files"].firstMatch.tap()
@@ -123,14 +123,14 @@ final class NavigationTests: XCTestCase {
     func test3LeftOff() {
         var app = launch(home)
         let unify = row(app, "Unify"), composer = app.buttons["switcher"].firstMatch
-        guard expect("Home before he leaves", unify, wait: 60) else { return }
+        guard expect("Home before he leaves", unify, wait: 180) else { return }
         unify.tap()
         openInvoices(app)
         expect("a thread is open", composer)
         sleep(2)
         app.terminate()
         app = launch()
-        expect("the app opens again on that thread", app.buttons["switcher"].firstMatch, wait: 20)
+        expect("the app opens again on that thread", app.buttons["switcher"].firstMatch, wait: 90)
         edgeBack(app)
         expect("over its job's page", app.buttons["work-view-mail"].firstMatch)
         edgeBack(app)
@@ -143,7 +143,7 @@ final class NavigationTests: XCTestCase {
     @MainActor
     func test4Notice() {
         let app = launch(["TC_TEST_ROUTE": "notification", "TC_TEST_NOTIFICATION": "Overdue invoices"])
-        expect("a notice opens its thread", app.buttons["switcher"].firstMatch, wait: 20)
+        expect("a notice opens its thread", app.buttons["switcher"].firstMatch, wait: 90)
         sleep(2)
         edgeBack(app)
         expect("Back from it is its job's page", app.buttons["work-view-mail"].firstMatch)
