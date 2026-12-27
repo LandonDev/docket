@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
 import { phaseLine, PROVIDER_WAIT_MS, SessionRegistry } from './sessions'
 import { FIRST_OUTPUT_GAVE_UP, FIRST_OUTPUT_SILENCE } from './drivers/silence'
@@ -470,4 +470,71 @@ it('a settle clears a tool hold, and a hold on a row at rest says nothing', asyn
   registry.setToolHold(id, null)
   registry.setToolHold('nobody', 'Waiting for the clipboard')
   expect(registry.get('nobody')).toBeNull()
+})
+
+describe('a send the provider left without an answer', () => {
+  const CUT = 300_000
+  const SAID = 'No answer in 5 minutes, sending again'
+  const lines = (id: string): string[] => registry.eventsAfter(id, 0).flatMap((r) => (r.event.type === 'notice' ? [r.event.message] : []))
+
+  it('is said on the row at once, through the next send, until an answer comes', async () => {
+    const id = await live()
+    registry.providerRequest(id, 1, Date.now() - CUT)
+    registry.noAnswer(id, CUT)
+    registry.providerRequest(id, 1, null)
+    expect(registry.get(id)).toMatchObject({ activity: SAID, statusDetail: SAID })
+    registry.providerRequest(id, 2, Date.now() - 60_000)
+    expect(registry.get(id)?.activity).toBe(SAID)
+    expect(lines(id)).toEqual([])
+    const pushed: (string | null | undefined)[] = []
+    registry.onMeta((m) => void (m.id === id && pushed.push(m.activity)))
+    registry.providerAnswered(id)
+    registry.providerRequest(id, 2, null)
+    expect(pushed.at(-1)).toBe('Thinking')
+  })
+
+  it('never hides what matters more, and goes with the turn', async () => {
+    const id = await live()
+    registry.noAnswer(id, CUT)
+    emit(id, { type: 'phase', phase: 'retrying', retry: { attempt: 1, delayMs: 1_000, reason: 'HTTP 429' } })
+    expect(registry.get(id)?.activity).toBe('Rate limited, retry 1 in 1s')
+    emit(id, { type: 'phase', phase: null })
+    emit(id, { type: 'tool-call', callId: 'c1', name: 'Read', input: { file_path: '/a/b.ts' } })
+    expect(registry.get(id)?.activity).toBe('Reading b.ts')
+    emit(id, { type: 'status', status: 'waiting' })
+    expect(registry.get(id)?.activity).not.toBe(SAID)
+    emit(id, { type: 'status', status: 'idle' })
+    // A cut that arrives after the turn is nobody's.
+    registry.noAnswer(id, CUT)
+    emit(id, { type: 'status', status: 'running' })
+    expect(registry.get(id)?.activity).toBe('Thinking')
+  })
+
+  it('twice in a row: one line a turn in the thread, and one to its master that starts no turn and goes with the answer', async () => {
+    const master = await live()
+    emit(master, { type: 'status', status: 'idle' })
+    const s = await registry.create({ cwd: root, provider: 'claude', title: 'Pictures', masterId: master })
+    await registry.send(s.id, 'go')
+    await settle()
+    const told = (): boolean => registry.holdsNotice(master, (t) => t.includes(s.id) && t.includes('"Pictures"'))
+    const before = sends.get(master)?.length
+    registry.noAnswer(s.id, CUT)
+    registry.providerAnswered(s.id)
+    registry.noAnswer(s.id, CUT)
+    expect(lines(s.id)).toEqual([])
+    expect(told()).toBe(false)
+    registry.noAnswer(s.id, CUT)
+    expect(lines(s.id)).toEqual([expect.stringMatching(/^Two sends had no answer in 5 minutes each\. It keeps trying; /)])
+    expect(told()).toBe(true)
+    expect(registry.get(master)?.status).toBe('idle')
+    expect(sends.get(master)?.length).toBe(before)
+    registry.providerAnswered(s.id)
+    expect(told()).toBe(false)
+    for (let i = 0; i < 4; i++) registry.noAnswer(s.id, CUT)
+    expect(lines(s.id)).toHaveLength(1)
+    emit(s.id, { type: 'status', status: 'idle' })
+    emit(s.id, { type: 'status', status: 'running' })
+    for (let i = 0; i < 2; i++) registry.noAnswer(s.id, CUT)
+    expect(lines(s.id)).toHaveLength(2)
+  })
 })

@@ -32,6 +32,8 @@ class FakeLink implements Link {
   connected = true;
   archivedMetas: Omit<SessionMeta, "environmentId">[] = [];
   events = new Map<string, EventRow[]>();
+  /** Whose messages were asked for. */
+  asked: string[] = [];
   request<T>(method: string, params?: unknown): Promise<T> {
     if (method === "session.list") {
       const archived = (params as { archived?: boolean } | undefined)?.archived;
@@ -39,6 +41,7 @@ class FakeLink implements Link {
     }
     if (method === "session.events") {
       const { sessionId, afterSeq = 0 } = params as { sessionId: string; afterSeq?: number };
+      this.asked.push(sessionId);
       return Promise.resolve((this.events.get(sessionId) ?? []).filter((r) => r.seq > afterSeq) as T);
     }
     return Promise.resolve(null as T);
@@ -84,7 +87,7 @@ beforeEach(() => {
 });
 afterEach(() => sessionStore.reset());
 
-it("a saved tab for an archived box thread restores as that thread and loads its rows once the box answers; an unknown one reads gone; an unsent draft restores as before", async () => {
+it("a saved tab for an archived box thread restores as that thread once the box answers, and loads its rows when a pane shows it; an unknown one reads gone; an unsent draft restores as before", async () => {
   box.archivedMetas = [wireMeta({ id: "plan", title: "Plan: ship it", archived: true })];
   box.events.set("plan", [{ sessionId: "plan", seq: 1, ts: 1, event: { type: "user-text", text: "plan the ship" } }]);
   const tabs = ["plan", "legacy", "ghost", "draft"].map(newTab);
@@ -122,7 +125,12 @@ it("a saved tab for an archived box thread restores as that thread and loads its
 
   box.connected = true;
   box.reopen();
-  await vi.waitFor(() => expect(sessionStore.get("plan")?.load?.phase).toBe("loaded"));
+  await vi.waitFor(() => expect(sessionStore.isProvisional("plan")).toBe(false));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(box.asked).toEqual([]);
+  expect(sessionStore.get("plan")).toMatchObject({ title: "Plan: ship it", loaded: false });
+  await sessionStore.ensureLoaded("plan", "pane");
+  expect(box.asked).toEqual(["plan"]);
   expect(sessionStore.isDraft("plan")).toBe(false);
   expect(sessionStore.get("plan")?.blocks.map((b) => b.text)).toEqual(["plan the ship"]);
   expect(sessionStore.get("plan")?.load?.empty).toBe(false);

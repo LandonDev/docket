@@ -1,5 +1,6 @@
 import { withAudioKind } from '@shared/contract-attachments'
 import { isReviewSeat } from './reviews/seats'
+import { plainWords } from './placement'
 import { beforeHereFor, currentLedger, factsOfWorkspace } from './playbook/ledger'
 import { ONE_KIND_ASK_MS, ONE_KIND_WITHHELD, repoInstructionsAt, setOneKindSource } from './work/oneKind'
 import { maskGuestAddresses } from '@shared/work/guestChip'
@@ -48,7 +49,7 @@ import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join, resolve as resolvePath } from 'node:path'
 import { CreateSessionParams, SuccessorPickSchema, type CreateSessionInput } from '@shared/contract'
-import { COMPACTING_WORDS, providerWaitWords, retryWords, thenYourMessage } from '@shared/statusWords'
+import { COMPACTING_WORDS, noAnswerWords, providerWaitWords, retryWords, thenYourMessage, twoSendsWords } from '@shared/statusWords'
 import { computerActivity } from '@shared/computer/words'
 import type { SessionBatchResult } from '@shared/contract'
 import { batchChildIds, QUEUE_LEFT_BEHIND, runSessionBatch, type SessionBatchAction } from './sessionBatch'
@@ -1386,6 +1387,9 @@ export class SessionRegistry {
   /** The gateway's open requests per thread, id → when it went out (providerRequest). */
   private readonly providerOpen = new Map<string, Map<number, number>>()
   private providerTicker: NodeJS.Timeout | null = null
+  /** Each open turn whose sends were cut without an answer (noAnswer): how many in a row, after how long, whether the
+   *  thread has its line, and what its master was told. */
+  private readonly unanswered = new Map<string, { cuts: number; ms: number; told: boolean; master?: { id: string; line: string } }>()
   /** The agent ids a live wait_for_agent of each thread covers, with how many waits name each (setAwaiting). */
   private readonly awaiting = new Map<string, Map<string, number>>()
   /** Each thread's waits on its helpers in flight (holdWait), each with whether the turn that made it has ended
@@ -11225,6 +11229,8 @@ export class SessionRegistry {
       if (!PHASE_STATUSES.has(event.status)) {
         this.phases.delete(sessionId)
         this.toolHolds.delete(sessionId)
+        this.providerAnswered(sessionId)
+        this.unanswered.delete(sessionId)
         // A turn that ended asleep: what was held for the sleep waits for the next message.
         this.wake(sessionId, true)
       }
@@ -12622,6 +12628,37 @@ export class SessionRegistry {
     }
   }
 
+  /** The gateway cut a Codex turn's send that had no answer in `ms`; Codex sends it again by itself, up to 30 times. The
+   *  row says so until an answer comes or the turn ends. At the second in a row the transcript has one line a turn, and
+   *  the thread's master hears of it (a host line, which starts no turn). */
+  noAnswer(sessionId: string, ms: number): void {
+    const row = this.row(sessionId)
+    if (this.closed || !row || !isWorking(row.status)) return
+    const s = this.unanswered.get(sessionId) ?? { cuts: 0, ms, told: false }
+    s.cuts++
+    s.ms = ms
+    this.unanswered.set(sessionId, s)
+    if (s.cuts === 2 && !s.told) {
+      s.told = true
+      this.append(sessionId, { type: 'notice', kind: 'harness', message: twoSendsWords(ms) })
+      if (row.masterId && row.masterId !== sessionId && this.store.getSession(row.masterId)) {
+        s.master = { id: row.masterId, line: `"${plainWords(row.title)}" (${sessionId}) had no answer from the provider to two sends in a row. It keeps trying by itself.` }
+        this.whisper(s.master.id, s.master.line, () => !!this.unanswered.get(sessionId)?.cuts)
+      }
+    }
+    if (this.showsProviderWait(sessionId)) this.notifyMeta(row)
+  }
+
+  /** The provider answered a call of this thread: the row is back to its own words, and a line its master has not read goes. */
+  providerAnswered(sessionId: string): void {
+    const s = this.unanswered.get(sessionId)
+    if (!s?.cuts) return
+    s.cuts = 0
+    if (s.master) this.dropNotices(s.master.id, (t) => t === s.master?.line)
+    const row = this.row(sessionId)
+    if (row && isWorking(row.status) && this.showsProviderWait(sessionId)) this.notifyMeta(row)
+  }
+
   /** A watching master's real reason, from its batch: a blocked child
    *  (line "Blocked: <title> errored", detail "Blocked, <title> errored"), a
    *  step running ("Gate running", `since` its start: the reader words the time in its own zone, never the host), else
@@ -12654,8 +12691,10 @@ export class SessionRegistry {
   }
   private readonly decoratingBatch = new Set<string>()
 
-  /** The provider-wait line for a running row: the oldest open request past the threshold, else null. */
+  /** The provider-wait line for a running row: a send cut without an answer, else the oldest open request past the threshold, else null. */
   private providerWaitLine(sessionId: string, now = Date.now()): string | null {
+    const silent = this.unanswered.get(sessionId)
+    if (silent?.cuts) return noAnswerWords(silent.ms)
     const open = this.providerOpen.get(sessionId)
     if (!open?.size) return null
     const oldest = Math.min(...open.values())

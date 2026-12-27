@@ -18,6 +18,7 @@ import {
   type Wire,
   type WireMessage
 } from './gatewayWire'
+import type { ChromiumRequest } from './longUpload'
 import { preconnectAccount } from './preconnect'
 import { fakeProviderRewrite, Upstream, type Fetch } from './upstream'
 
@@ -205,6 +206,8 @@ function keepUntil(credential: Credential, now: number): number {
 export interface ChildDeps {
   /** Electron's `net.fetch` in this process: Chromium's TLS, which Cloudflare lets through on chatgpt.com. */
   chromiumFetch: Fetch
+  /** Electron's `net.request`, for a Codex turn's large sends (upstream.ts). */
+  chromiumRequest?: ChromiumRequest
   /** How the process ends when main is gone. */
   exit?: () => void
   /** Checks main's pid (the start message names it) this often; 0 turns the watch off (tests). */
@@ -246,6 +249,7 @@ export function runGatewayChild(wire: Wire, deps: ChildDeps): { stop: () => Prom
     label = `[gateway:${process.pid}]`
     upstream = new Upstream({
       chromiumFetch: deps.chromiumFetch,
+      chromiumRequest: deps.chromiumRequest,
       // Chromium's pool in this process: a HEAD opens the socket the next codex turn rides.
       chromiumPreconnect: (origin) =>
         void deps

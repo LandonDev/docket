@@ -792,6 +792,16 @@ routed to (aliax-core's `forward`). Two listeners:
     (`isCodexStream`, `CODEX_STREAM_HEADERS_MS`, `CODEX_STREAM_IDLE_MS`):
     Codex has its own stream idle timeout and reconnect, and a gateway
     deadline shorter than it cut healthy streams at 600 s.
+  - **A long upload.** A Codex history full of pictures is 4 to 50 MB as
+    sent, and the 300 s once covered the upload too: on a slow line Codex
+    was cut while its bytes still left, and it sends a cut call again up to
+    30 times. A turn's send of 4 MB and more (`LONG_UPLOAD_BYTES`) goes by
+    Electron's `net.request` (longUpload.ts, the steps of its own
+    `net.fetch`), which counts the bytes the socket has taken: read once a
+    second, each growth starts the 300 s again, and an upload that stands
+    still is cut as before. In the log `left=` is then the last growth
+    read. Smaller sends stay on `net.fetch`, and
+    `TEMP_CODE_LONG_UPLOADS=0` puts all of them there.
   - **Not verified live** (the one Codex account is out until Mon Dec 14
     10:04 PM Central, and there is no second account): whether GPT-6.3
     Astra has a bucket of its own and what its id and name are; the
@@ -1650,7 +1660,8 @@ routed to (aliax-core's `forward`). Two listeners:
   share sockets, HTTP/2 when the API negotiates it (it does), 32 sockets per
   account, free sockets kept 90 s (the server's keep-alive hint lowers it),
   idle pools closed after 3 min. chatgpt.com stays on Electron's `net.fetch`
-  (Cloudflare refuses Node's TLS there) with Chromium's own pool. Every
+  (Cloudflare refuses Node's TLS there) with Chromium's own pool; a Codex
+  turn's large send rides the same pool by `net.request` ("A long upload"). Every
   TEMP_CODE_GATEWAY_TRACE line ends `reused=true|false h2|http/1.1`
   (`reused=n/a` on the Chromium path): undici publishes the request object
   and the socket it went on, and `upstreamTrace` ties them to the gateway's
@@ -1699,7 +1710,8 @@ routed to (aliax-core's `forward`). Two listeners:
   the other two (`deadlinesFor`). The wait for headers starts again with
   each 192 kB of the body the socket has taken (`inPieces`), so a slow
   upload is not cut while it moves and one that stands still ends 60 s
-  after its last piece; the total stays. A
+  after its last piece; the total stays. A Codex turn's large send has the
+  same by `longUpload`. A
   codex app-server RPC past its timer (30 s, `turn/start` 60 s) fails the
   turn instead of hanging it, and one stalled at boot is released or
   retried. The gateway tells main when a forwarded request goes out and
@@ -1733,7 +1745,17 @@ routed to (aliax-core's `forward`). Two listeners:
   meta like `context` (`phaseLine`). A provider request open past 15 s with
   nothing finer known (Thinking or the driver's own provider word) reads
   "Waiting for the provider, 25s", re-pushed every 5 s (`providerRequest`,
-  `PROVIDER_WAIT_MS`); only the turn's own requests count (a turn starting
+  `PROVIDER_WAIT_MS`). A Codex turn's send that the gateway cut after 300 s
+  without an answer (`unansweredFor`) reads "No answer in 5 minutes,
+  sending again" in the same place and under the same rule, so a finer
+  state is never hidden, until any call of the thread is answered or the
+  turn ends (`noAnswer`, `providerAnswered`): Codex says nothing itself for
+  its first five sends, 25 minutes. The second in a row leaves one notice a
+  turn in the transcript and a host line to a master on the same host
+  (`whisper`: no turn starts, and an unread one goes when an answer comes).
+  A call with no thread in its path (a terminal or the Codex app through
+  the shared port) has no row: it stays in the limits log alone. Of the
+  provider wait only the turn's own requests count (a turn starting
   forgets those still open), and the gateway ends a request the moment its
   client hangs up, cutting the upstream (`RelayResponse` in gatewayCore.ts:
   codex closes its stream at `response.completed`, and core's relay once

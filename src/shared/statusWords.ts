@@ -103,6 +103,22 @@ export function providerWaitWords(seconds: number): string {
   return `Waiting for the provider, ${seconds}s`
 }
 
+const minutes = (ms: number): string => {
+  const n = Math.max(1, Math.round(ms / 60_000))
+  return n === 1 ? '1 minute' : `${n} minutes`
+}
+
+/** A send cut with no answer in `ms`, which the harness sends again by itself. True of a slow line and of a silent
+ *  provider: nothing here can tell them apart. */
+export function noAnswerWords(ms: number): string {
+  return `No answer in ${minutes(ms)}, sending again`
+}
+
+/** The transcript's one line a turn at the second such send in a row. */
+export function twoSendsWords(ms: number): string {
+  return `Two sends had no answer in ${minutes(ms)} each. It keeps trying; you can check the connection of the computer it runs on, or stop it and send again later.`
+}
+
 /** A message sent into an open turn that the model has not read yet: it is
  *  behind whatever the turn does, which the CLI finishes first ("Running the
  *  gate, then your message", "Compacting context, then your message"). */

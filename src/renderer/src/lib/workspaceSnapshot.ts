@@ -2,14 +2,13 @@ import { LOCAL_ENVIRONMENT_ID } from "./connection";
 import { isPlaceholderTitle } from "@server/shared/placeholderTitles";
 import { collapseBlankTabs, isBlankSession } from "./blankTabs";
 import { draftPicks, isDockDraftKey, projectDrafts, sessionFromDraft, type DraftRecord } from "./projectDrafts";
-import { markTurnInterrupted, type ResumedWorkspace, type WorkspaceOwner } from "./inFlight";
+import type { ResumedWorkspace, WorkspaceOwner } from "./inFlight";
 import {
   closeLeaf,
   focusedFileTab,
   isTerminalTab,
   leafIds,
   replaceLeafId,
-  newTab,
   type EditorPane,
   type FilePaneTab,
   type LayoutNode,
@@ -158,7 +157,6 @@ export type DraftRestore = {
 export function hydrateWorkspaceSnapshot(
   snapshot: WorkspaceSnapshot,
   loaded: Map<string, Session>,
-  interruptedIds: ReadonlySet<string> = new Set(),
   drafts?: DraftRestore,
 ): ResumedWorkspace | null {
   const parsed = parseWorkspaceSnapshot(snapshot);
@@ -183,7 +181,7 @@ export function hydrateWorkspaceSnapshot(
     const base = record ?? (stub ? sessionFromStub(stub) : null);
     if (!base) return null;
     if (record) serverKnown.add(id);
-    const next = interruptedIds.has(id) ? markTurnInterrupted(base) : { ...base, busy: false };
+    const next = { ...base, busy: false };
     sessions.set(id, next);
     return next;
   };
@@ -231,12 +229,6 @@ export function hydrateWorkspaceSnapshot(
   const kept = [...collapseBlankTabs(tabs, blankIds, projectOf, parsed.activeTabId)];
   tabs.length = 0;
   tabs.push(...kept);
-
-  for (const id of interruptedIds) {
-    if (!take(id)) continue;
-    if (tabs.some((tab) => leafIds(tab.layout).includes(id))) continue;
-    tabs.push(newTab(id));
-  }
 
   if (!tabs.length && !parsed.selectedWorkspace) return null;
   const activeTabId = parsed.activeTabId === "" || tabs.some((tab) => tab.id === parsed.activeTabId)

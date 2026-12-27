@@ -1328,7 +1328,7 @@ describe("a thread the live lists lack", () => {
     expect(sessionStore.everyHostListed("deleted")).toBe(false);
   });
 
-  it("a provisional entry its host lists without is asked after, never settled as a draft: the archived meta fills it and it loads", async () => {
+  it("a provisional entry its host lists without is asked after, never settled as a draft: the archived meta fills it, and it loads once a pane shows it", async () => {
     const emptyLoads: number[] = [];
     // A tab restored before the host listed: an archived plan kept open.
     sessionStore.provisional("old", "local", { cwd: "/repo", projectId: "p1", workspaceId: null });
@@ -1340,13 +1340,56 @@ describe("a thread the live lists lack", () => {
     link.events.set("old", [row("old", 1, { type: "user-text", text: "plan it" })]);
     sessionStore.attach(link);
     await sessionStore.ready();
+    await vi.waitFor(() => expect(sessionStore.get("old")?.title).toBe("Plan: ship"));
+    await flush();
+    expect(asksOf("old")).toEqual([]);
+    void sessionStore.ensureLoaded("old", "pane");
     await vi.waitFor(() => expect(sessionStore.get("old")?.load?.phase).toBe("loaded"));
-    expect(sessionStore.get("old")?.title).toBe("Plan: ship");
     expect(sessionStore.get("old")?.blocks.map((b) => b.text)).toEqual(["plan it"]);
     expect(sessionStore.get("old")?.load?.empty).toBe(false);
     // It was never a loaded thread with no rows on the way: no new-chat screen.
     expect(emptyLoads).toEqual([]);
     expect(sessionStore.isDraft("old")).toBe(false);
+  });
+
+  /** What a thread's own messages and queue cost: the calls that name it. */
+  const asksOf = (id: string): string[] => link.calls.filter((c) => (c.params as { sessionId?: string } | undefined)?.sessionId === id).map((c) => c.method);
+
+  it("a saved tab the lists lacked is as any thread not loaded: the same marks at a turn, an ask and a finish, and the same calls at its open, its queue among them", async () => {
+    link.metas = [wireMeta({ id: "known", title: "one", readAt: 1 })];
+    link.archivedMetas = [wireMeta({ id: "saved", title: "one", readAt: 1, archived: true })];
+    for (const id of ["known", "saved"]) link.events.set(id, [row(id, 1, { type: "user-text", text: "go" })]);
+    sessionStore.provisional("saved", "local", { cwd: "/elsewhere", projectId: null, workspaceId: null, title: "one" });
+    sessionStore.attach(link);
+    await sessionStore.ready();
+    await vi.waitFor(() => expect(sessionStore.isProvisional("saved")).toBe(false));
+    const seen = (id: string) => {
+      const { id: _id, archived: _archived, ...meta } = sessionStore.metaOf(id)!;
+      const s = sessionStore.get(id)!;
+      return { meta, title: s.title, cwd: s.cwd, busy: s.busy, loaded: !!s.loaded, phase: s.load?.phase, blocks: s.blocks.length };
+    };
+    expect(seen("saved")).toEqual(seen("known"));
+    for (const over of [{ status: "running" }, { status: "waiting" }, { status: "idle" }] as const) {
+      for (const id of ["known", "saved"]) link.push({ push: "session", session: wireMeta({ id, title: "one", readAt: 1, updatedAt: 5, ...over }) });
+      await flush();
+      expect(seen("saved")).toEqual(seen("known"));
+      expect(seen("saved")).toMatchObject({ meta: { status: over.status, updatedAt: 5, readAt: 1 }, loaded: false });
+    }
+    expect([asksOf("known"), asksOf("saved")]).toEqual([[], []]);
+    for (const id of ["known", "saved"]) await sessionStore.ensureLoaded(id, "pane");
+    await flush();
+    expect(asksOf("saved")).toEqual(asksOf("known"));
+    expect(asksOf("saved")).toEqual(expect.arrayContaining(["session.events", "queue.list"]));
+    expect(sessionStore.get("saved")?.blocks.map((b) => b.text)).toEqual(["go"]);
+  });
+
+  it("three deleted tabs read gone before anything of them is asked, whether a pane shows one or not", async () => {
+    for (const id of ["a", "b", "c"]) sessionStore.provisional(id, "local");
+    void sessionStore.ensureLoaded("b", "pane");
+    sessionStore.attach(link);
+    await sessionStore.ready();
+    await vi.waitFor(() => expect(["a", "b", "c"].map((id) => sessionStore.get(id)?.load?.phase)).toEqual(["gone", "gone", "gone"]));
+    expect(["a", "b", "c"].flatMap(asksOf)).toEqual([]);
   });
 
   it("a provisional entry a pane asked for before its host listed loads when the list fills its meta, never slow with nothing on its way", async () => {
@@ -1400,8 +1443,12 @@ describe("a thread the live lists lack", () => {
       sessionStore.provisional("far", "box");
       sessionStore.attach(link);
       sessionStore.attach(box);
-      await vi.advanceTimersByTimeAsync(10);
+      // Nobody waits for it: nothing is slow, however long the host is away.
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(sessionStore.get("far")?.load?.phase).toBe("loading");
+      void sessionStore.ensureLoaded("far", "pane");
+      const since = sessionStore.get("far")?.load?.since;
+      expect(since).toBe(Date.now());
       await vi.advanceTimersByTimeAsync(8_000);
       expect(sessionStore.get("far")?.load?.phase).toBe("slow");
       expect(sessionStore.isProvisional("far")).toBe(true);

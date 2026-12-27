@@ -9,6 +9,7 @@ import { AGY_FRESH_SESSION, AGY_MODEL_REFUSED, AGY_NO_CAPACITY, AGY_PROTOCOL_UNK
 import type { NetworkInfo } from './gatewayCore'
 import { CODEX_DIRECT_401, CODEX_NO_ACCOUNT, CODEX_SIGN_IN_REFUSED } from './drivers/codexSignIn'
 import { resetNamed, windowByReset } from './limitReset'
+import { CODEX_STREAM_HEADERS_MS } from './upstream'
 import { JOB_SIGN_IN } from './work/home/jobWait'
 
 /**
@@ -79,6 +80,11 @@ export function networkRefusalOf(info: NetworkInfo): { thread: string; refusal: 
     refusal: { status: credential ? 503 : 502, code: credential ? 'credential_timeout' : null, account: info.account, ...(timeout ? { timeout } : {}) }
   }
 }
+
+/** How long a Codex turn's send went without an answer before the gateway cut it, or null: only that call waits this
+ *  long, and only Codex then sends it again without a word (upstream.ts `CODEX_STREAM_HEADERS_MS`). */
+export const unansweredFor = ({ timeout }: GatewayRefusal): number | null =>
+  timeout?.stage === 'headers' && timeout.timeoutMs >= CODEX_STREAM_HEADERS_MS ? timeout.timeoutMs : null
 
 export interface FailureContext {
   message: string

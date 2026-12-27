@@ -262,7 +262,7 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
     if (shown) loaded.set(stub.id, shown);
   }
 
-  let workspace = hydrateWorkspaceSnapshot(snapshot, loaded, undefined, {
+  let workspace = hydrateWorkspaceSnapshot(snapshot, loaded, {
     keyOf: (session) => draftKeyOf(session, workspaceStore.getSnapshot()),
     known: (id) => loaded.has(id) || !!sessionStore.metaOf(id),
   });
