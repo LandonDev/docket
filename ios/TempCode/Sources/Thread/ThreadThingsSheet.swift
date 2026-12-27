@@ -476,8 +476,8 @@ private struct ThreadReviewPage: View {
         .scrollBounceBehavior(.basedOnSize)
         .overlay {
             if review == nil {
-                if let failure {
-                    EmptyState("Couldn't load the review", icon: .exclamationmarkTriangle, detail: failure) {
+                if let why = failure {
+                    EmptyState("Couldn't load the review", icon: .exclamationmarkTriangle, detail: why) {
                         Button("Retry") {
                             failure = nil
                             attempt += 1
