@@ -54,6 +54,8 @@ export interface MoverHost {
   tight: boolean
   /** Tight by its own word at this read, however briefly: never a target. */
   tightNow?: boolean
+  /** Held back by him: nothing comes back to it, so a thread moved there a moment ago leaves at once too. */
+  held?: boolean
   /** Threads the app moved off it, and onto it, in the last `MOVE_WINDOW_MS`. */
   left?: number
   arrived?: number
@@ -79,8 +81,8 @@ export interface Move {
 /**
  * The moves of one pass, pure, over every open batch's threads at once (two masters share one computer's slots).
  * For each computer that is still tight: its threads at rest that the app may place, has not moved in the last
- * `MOVE_EVERY_MS` and was not refused a moment ago, until two have left it within the minute; each to the computer with
- * the most free room, by the measure placement reads (his order between near equals), that fits, has room, is not tight
+ * `MOVE_EVERY_MS` (no bar on one he holds back) and was not refused a moment ago, until two have left it within the
+ * minute; each to the computer with the most free room, by the measure placement reads (his order between near equals), that fits, has room, is not tight
  * at this read, has a slot left after the moves already chosen and has taken fewer than two within the minute. A thread is never moved to a computer that is tight or
  * between the lines, so it goes back where it came from only when that computer has room again and its new one is
  * tight, and then no sooner than `MOVE_EVERY_MS` after.
@@ -104,7 +106,7 @@ export function movesFor(
     for (const thread of threads) {
       if (gone >= MOVES_PER_PASS) break
       if (thread.host !== from.id || !thread.atRest || !thread.movable) continue
-      if (thread.movedAt !== null && now - thread.movedAt < MOVE_EVERY_MS) continue
+      if (!from.held && thread.movedAt !== null && now - thread.movedAt < MOVE_EVERY_MS) continue
       if (thread.notBefore != null && now < thread.notBefore) continue
       const able = ranked.filter((h) => h.id !== from.id && h.fits && h.room && !h.tight && !h.tightNow && (slots.get(h.id) ?? 0) > 0 && (arrived.get(h.id) ?? 0) < MOVES_PER_PASS && serves(thread, h))
       const least = Math.min(...able.map((h) => weight.get(h.id)!))
@@ -340,6 +342,7 @@ export class LoadMover {
       name: h.name,
       tight: leaving.has(h.environmentId),
       tightNow: tightNow.has(h.environmentId),
+      held: held.has(h.environmentId),
       // A computer that says no numbers is not known to have room: nothing is moved onto a guess.
       room: !!numbers && !isTight(h.facts) && hasRoom(numbers),
       weight: weightOf(h, ordered),

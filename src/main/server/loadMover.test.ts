@@ -34,6 +34,8 @@ describe('movesFor', () => {
     expect(movesFor([thread('a', { host: MINI, movedAt: now - 60_000 })], swapped, ORDER, now)).toEqual([])
     // A quarter hour on, with its new computer tight and the old one open, it may go back.
     expect(movesFor([thread('a', { host: MINI, movedAt: now - MOVE_EVERY_MS })], swapped, ORDER, now).map((m) => m.to.id)).toEqual([BOX])
+    // One he holds back takes nothing back, so there is no flap to bar.
+    expect(movesFor([thread('a', { host: MINI, movedAt: now - 60_000 })], swapped.map((h) => ({ ...h, held: h.id === MINI })), ORDER, now).map((m) => m.to.id)).toEqual([BOX])
     // The old one still short of room: it stays where it is, however long ago it moved.
     expect(movesFor([thread('a', { host: MINI, movedAt: 1 })], [host(BOX, { room: false }), swapped[1]], ORDER, now)).toEqual([])
   })

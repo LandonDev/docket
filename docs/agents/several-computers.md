@@ -1265,7 +1265,7 @@ is moved to one of his computers with room, by the app, and its master's model i
 - **The rule** (`movesFor`, pure, over every open batch's threads at once: two masters share one computer's
   slots). For each computer that is still tight (tight by its own word for 30 s without a break, `STILL_TIGHT_MS`:
   two of its own reads, never one reading seen twice): its threads at rest that the app may place, has not moved
-  in the last 15 minutes (`MOVE_EVERY_MS`) and was not refused a moment ago, until two have left it within the
+  in the last 15 minutes (`MOVE_EVERY_MS`; no bar on a computer he holds back) and was not refused a moment ago, until two have left it within the
   minute (`MOVES_PER_PASS`, `MOVE_WINDOW_MS`: the time a load average takes to move); each to the computer with the
   most free room, by placement's own measure and tie rule, that is his own, reachable, holds the thread's own project (not always its master's), is not tight
   at this read, has room by the table's second column (`hasRoom`: memory under 75%, a load under 1 a core, cores

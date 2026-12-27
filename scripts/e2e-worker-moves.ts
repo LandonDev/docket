@@ -173,9 +173,9 @@ try {
       check('no start is placed there', typeof next !== 'string' && next.host !== other.env, JSON.stringify(next))
       const named = await start('By name', 'RUN[true]', { environmentId: other.env })
       check('a start that names it is refused in words', typeof named === 'string' && /new (starts|work)|held/i.test(named), JSON.stringify(named))
-      await rig.rpc(X, 'hosts.set', { settings: { ...settings, held: [] } })
     })
   })
+  await rig.rpc(X, 'hosts.set', { settings: { ...(await rig.rpc<{ settings: object }>(X, 'hosts.get')).settings, held: [] } })
 
   await rig.stage('5. a disk nearly full', async () => {
     say(W1, { ...EASY, diskFree: 5e9, diskTotal: 2e12 })
@@ -205,8 +205,12 @@ try {
     const early = await again()
     check('it is not started again while its computer may only be restarting', /^refused/.test(early), early)
     let words = early
-    await rig.until('it may start again', 12 * 60_000, async () => (words = await again()).startsWith('Started'), 20_000)
-    rig.note(words)
+    await rig.until('it may start again', 13 * 60_000, async () => {
+      const now = await again()
+      if (now.replace(/\d+ min/g, '') !== words.replace(/\d+ min/g, '')) rig.note(now)
+      words = now
+      return words.startsWith('Started')
+    }, 20_000)
     const next = /as (\S+?)(?: \(|,|\.)/.exec(words)?.[1] ?? ''
     const on = (await hostOf(next))!
     await rig.until('it is up', 120_000, async () => (await rig.thread(on, next))?.status === 'idle')
