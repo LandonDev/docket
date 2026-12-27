@@ -187,6 +187,8 @@ private let serverRoutes: [Route] = [
         #expect(ShellPaths.place(open("e", "stray"), hosts: hosts).root == .project(key: HomeSections.chatsKey, thread: "e:stray"))
         #expect(ThreadStrip.scope(key: HomeSections.chatsKey, hosts: hosts)?.roots.map(\.item.meta.id) == ["stray"])
         #expect(ShellPaths.place(open("e", "unknown"), hosts: hosts).root == open("e", "unknown"))
+        // An archived thread stands on its repo's page too, so Back from it is that page.
+        #expect(ShellPaths.place(open("e", "gone"), hosts: hosts).root == .project(key: "code:e:wa", thread: "e:gone"))
         #expect(ShellPaths.place(.settings, hosts: hosts).root == .settings)
     }
 
@@ -205,12 +207,12 @@ private let serverRoutes: [Route] = [
         #expect(awaits(open("e", "a"), lists: 1, hosts: listed))
         #expect(built == 3)
         // A thread its host does not list: one look after the list, then none on unrelated pushes.
-        #expect(!awaits(open("e", "gone"), lists: 1, hosts: listed))
-        #expect(settled?.root == open("e", "gone"))
-        for _ in 0..<5 { #expect(!awaits(open("e", "gone"), lists: 1, hosts: listed)) }
+        #expect(!awaits(open("e", "unknown"), lists: 1, hosts: listed))
+        #expect(settled?.root == open("e", "unknown"))
+        for _ in 0..<5 { #expect(!awaits(open("e", "unknown"), lists: 1, hosts: listed)) }
         #expect(built == 4)
         // The host's next complete list looks once more.
-        #expect(!awaits(open("e", "gone"), lists: 2, hosts: listed))
+        #expect(!awaits(open("e", "unknown"), lists: 2, hosts: listed))
         #expect(built == 5)
         // Another root is looked at again; something pushed over the root waits on nothing.
         #expect(awaits(open("e", "a"), lists: 2, hosts: listed))

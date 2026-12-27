@@ -88,7 +88,7 @@ const named: World[] = [
   { name: 'a need he cleared waits, a limit is not his to answer, an old failure is out of sight', box: 'box', order: [], hosts: [
     { id: 'box', workspaces: [farSite], threads: [
       { id: 'cleared', workspaceId: 'site2', status: 'waiting', clearedNeed: { at: 1, own: 'waiting' } },
-      { id: 'limit', workspaceId: 'site2', status: 'stopped', updatedAt: 60, failure: { kind: 'rate_limited', summary: 'Out' } as never },
+      { id: 'limit', workspaceId: 'site2', status: 'stopped', updatedAt: 60, failure: { kind: 'rate_limited', summary: 'Out', cause: 'limit' } as never },
       { id: 'old', workspaceId: 'site2', status: 'error', updatedAt: 60 }, { id: 'new', workspaceId: 'site2', status: 'error', updatedAt: 160 },
       { id: 'parent', workspaceId: 'site2', status: 'idle', updatedAt: 60, treeHasLiveWork: true }, { id: 'asker', parentId: 'parent', status: 'waiting' }] }] },
   { name: 'a new job stands after the last job, a new repo at the end', box: 'box', order: ['mac'], saved: ['code:box:site2', 'job:garden', 'code:gone', 'code:wl_site'], hosts: [
