@@ -185,6 +185,13 @@ public enum MastersPage {
         return needs
     }
 
+    /// What a master's row says of the first of them, in one line; nil when it needs nothing.
+    public static func why(_ held: HeldMaster, now: Int) -> String? {
+        guard let first = needsOf(held, now: now).first else { return nil }
+        let need = pageNeed("", held.id, first)
+        return need.kind == .thread ? "\(need.title): \(needsAnswer)" : need.title
+    }
+
     /// Does any master need him: Home's Masters mark, which carries no count. A sub-master's need is its master's row's too, so any is enough.
     public static func anyNeeds(_ hosts: [HostMasters], now: Int) -> Bool {
         hosts.contains { $0.masters.contains { !needsOf($0, now: now).isEmpty } }

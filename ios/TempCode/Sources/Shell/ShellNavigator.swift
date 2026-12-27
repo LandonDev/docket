@@ -108,12 +108,12 @@ final class ShellNavigator {
 
     init(tab: AppTab, memory: ColumnMemory = ColumnMemory(), sidebarShown: Bool = true) {
         self.tab = tab
-        sidebarPath = memory.sidebar
+        sidebarPath = WorkTab.column(memory.sidebar, of: tab)
         detailRoot = memory.detailRoot
         detailStack = NavigationMemory.path(memory.detailStack)
         self.sidebarShown = sidebarShown
         // A landing still in force when the last run ended (a same-day relaunch on Today's list).
-        landing = memory.landing
+        landing = WorkTab.landing(memory.landing, of: tab)
     }
 
     /// The detail's root takes the whole open Duo, its two halves either side of the fold (`ShellPaths.wide`).
@@ -267,6 +267,11 @@ final class ShellNavigator {
     func open(_ route: Route) {
         switch ShellPaths.column(of: route) {
         case .sidebar:
+            // Today is its tab's own page: opening it there is going back to that page.
+            guard !WorkTab.isRoot(route, of: tab) else {
+                if !sidebarPath.isEmpty { sidebarPath = [] }
+                return
+            }
             sidebarPath.append(route)
         case .detail:
             let placed = ShellPaths.place(route, hosts: hosts())
@@ -339,8 +344,9 @@ final class ShellNavigator {
     /// already there stays (no pop and push of the same page), and only a list newly put there waits `listSettle`
     /// before the route opens (audit C9).
     func openNotice(_ route: Route, over list: Route) async {
-        guard sidebarPath != [list] else { return open(route) }
-        sidebarPath = [list]
+        let column = WorkTab.column([list], of: tab)
+        guard sidebarPath != column else { return open(route) }
+        sidebarPath = column
         try? await Task.sleep(for: Self.listSettle)
         open(route)
     }
@@ -455,9 +461,9 @@ final class ShellNavigator {
 
     /// The tab as a memory has it: an older save's places moved to where they are now (`NavigationSnapshot.joining`).
     func restore(_ memory: ColumnMemory) {
-        sidebarPath = memory.sidebar
+        sidebarPath = WorkTab.column(memory.sidebar, of: tab)
         detailRoot = memory.detailRoot
         detailStack = NavigationMemory.path(memory.detailStack)
-        landing = memory.landing
+        landing = WorkTab.landing(memory.landing, of: tab)
     }
 }

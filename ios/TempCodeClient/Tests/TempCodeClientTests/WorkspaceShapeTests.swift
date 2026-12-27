@@ -28,6 +28,17 @@ import TempCodeContract
         #expect(shape.chats.counts.unread == 2)
     }
 
+    @Test func `a row under Needs you says what it needs where its own rows do not`() throws {
+        let hosts = [box([
+            meta("boss", "tools", status: .running, isMaster: true), meta("halt", "tools", status: .stopped, updatedAt: 200),
+            meta("q", "tools", status: .waiting), meta("calm", "tools", updatedAt: 200)
+        ])]
+        let page = try #require(WorkspaceShape(hosts: hosts, asking: ["box:boss": "Tests failed"]).page("code:box:tools"))
+        #expect(Dictionary(uniqueKeysWithValues: page.needs.map { ($0.meta.id, $0.why) }) == ["boss": "Tests failed", "halt": "Stopped", "q": nil])
+        #expect(page.needs.allSatisfy(\.needs))
+        #expect(page.places.flatMap(\.rows).allSatisfy { !$0.needs })
+    }
+
     @Test func `with Work off the job goes and its repo is a row of its own`() {
         let shape = WorkspaceShape(hosts: [box([], workOn: false)])
         #expect(shape.rows(saved: []).rows.map(\.id).sorted() == ["code:L", "code:box:tools"])

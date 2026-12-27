@@ -37,6 +37,10 @@ struct WorkPlaceScreen<Rows: View>: View {
     var refresh: (() async -> Void)?
     /// What the open Duo picks for the detail when nothing is picked; nil for a list that picks nothing.
     var pick: PlacePick?
+    /// The list is its tab's own, at the foot of the column: no route names it (`ShellPaths.identity(of: nil)`).
+    var isRoot = false
+    /// What stands over the rows whatever they are: loading, empty or failed.
+    var head: AnyView?
     /// Kept for its callers: every title is inline now (`tcTitle`), in every pose.
     var inlineTitle = false
     @ViewBuilder let rows: () -> Rows
@@ -45,7 +49,9 @@ struct WorkPlaceScreen<Rows: View>: View {
         let _ = PerfCounters.bump(.workPlaceBody)
         let route = Route.place(place, job: job)
         let firstLoad = loading && ids.isEmpty && failure == nil
+        let list = isRoot ? nil : route
         List {
+            head
             if let failure {
                 Section { FailedRead(words: failure, retry: retry, press: press, waits: waits) }
             }
@@ -53,13 +59,13 @@ struct WorkPlaceScreen<Rows: View>: View {
                 PlaceholderRows()
             } else {
                 rows()
+                // Under what stands over the rows, never on it.
+                if head != nil, isEmpty { emptyState.tcRow() }
             }
         }
         .tcList()
         .overlay {
-            if !loading, ids.isEmpty, failure == nil {
-                EmptyState(empty.title, icon: place.icon, detail: empty.line)
-            }
+            if head == nil, isEmpty { emptyState }
         }
         .refreshing(refresh)
         .searching(search)
@@ -70,14 +76,18 @@ struct WorkPlaceScreen<Rows: View>: View {
         }
         .navigationTitle(place.title)
         .tcTitle(place.title)
-        .placeTop(route, ids: tops ?? ids)
-        .placePick(route, ids: ids, pick: pick)
+        .placeTop(list, ids: tops ?? ids)
+        .placePick(list, ids: ids, pick: pick)
         .listOnScreen("place.\(place.rawValue)")
         // The proof's ready file once the list has its first answer (TestHooks; nothing in a Release build).
         .onChange(of: loading ? "" : "\(ids.count)|\(failure != nil)", initial: true) { _, settled in
             if !settled.isEmpty { TestHooks.recordPlaceLoaded(place.rawValue, rows: ids.count, failed: failure != nil) }
         }
     }
+
+    private var isEmpty: Bool { !loading && ids.isEmpty && failure == nil }
+
+    private var emptyState: some View { EmptyState(empty.title, icon: place.icon, detail: empty.line) }
 }
 
 /// An empty place's words: a title in the place's own terms, and at most one line under it.
@@ -108,7 +118,7 @@ extension View {
     /// that needs him; a pick still in the list stays; a pick whose row left makes way for the next, or the
     /// detail clears. Decided when the list's rows or the pose change, never in a body.
     @ViewBuilder
-    func placePick(_ list: Route, ids: [String], pick: PlacePick?) -> some View {
+    func placePick(_ list: Route?, ids: [String], pick: PlacePick?) -> some View {
         if let pick {
             modifier(PlacePicking(list: list, ids: ids, pick: pick))
         } else {
@@ -133,7 +143,7 @@ extension View {
 private struct PlacePicking: ViewModifier {
     @Environment(ShellNavigator.self) private var navigator
     @Environment(\.shellPose) private var pose
-    let list: Route
+    let list: Route?
     let ids: [String]
     let pick: PlacePick
 

@@ -24,7 +24,7 @@ struct HomeView: View {
     /// The list, worked out off the main thread and kept only when a row would draw differently: a working thread's push
     /// moves no row and runs no body here.
     @State private var feed: HomeFeed?
-    /// The computers' own lines and the limits strip, followed off the body the same way.
+    /// The computers' own lines and the limits' one line, followed off the body the same way.
     @State private var shown: Shown?
     #if DEBUG
     /// `TC_TEST_CLICKER`: the clicker on a fake show, over Home.
@@ -49,7 +49,7 @@ struct HomeView: View {
                 let mayAdd = clients.contains { $0.work.isOn && $0.work.may(.workspaceCreate) }
                 List {
                     hostLines(current.hosts)
-                    HomeLimitStrip(stops: current.limits)
+                    if let limit = current.limit { HomeLimitLine(words: limit) }
                     AwayEndNote()
                     Section {
                         // Masters first: what needs him comes before what he may read (the desktop rail's order).
@@ -180,11 +180,12 @@ struct HomeView: View {
     /// What stands around the list.
     private struct Shown: Equatable {
         let hosts: [HomeSections.HostLines]
-        let limits: LimitStops
+        /// The limits he can do nothing about (`LimitStrip.homeLine`).
+        let limit: String?
     }
 
     private func read() -> Shown {
-        Shown(hosts: HomeSections.lines(HomeRows.inputs(model.registry.ordered, notes: slots.hostNotes)), limits: LimitStops.read(model.registry.ordered))
+        Shown(hosts: HomeSections.lines(HomeRows.inputs(model.registry.ordered, notes: slots.hostNotes)), limit: LimitStrip.homeLine(LimitStops.read(model.registry.ordered).lines))
     }
 
     private func keep(_ next: Shown) {
@@ -240,6 +241,30 @@ struct HomeView: View {
             // A chat made by its draft: New thread focuses the workspace's chat draft, whose composer types and sends (DraftComposer).
             launched = true
             presenter.compose(client, workspace, nil, type: .chat)
+        }
+    }
+}
+
+/// A limit that is out while he can do nothing about it: one quiet line, whose press opens Usage. One he can press
+/// something for is Needs You's alone.
+private struct HomeLimitLine: View {
+    let words: String
+    @State private var usage = false
+
+    var body: some View {
+        Button { usage = true } label: {
+            QuietNote(text: words)
+                .frame(minHeight: Layout.rowHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .tcRow()
+        .accessibilityIdentifier("home-limit")
+        .sheet(isPresented: $usage) {
+            NavigationStack {
+                UsageScreen()
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { usage = false } } }
+            }
         }
     }
 }

@@ -77,7 +77,16 @@ struct ThreadPageRow: View {
         }
         // The repo it runs in, where the row stands apart from that repo's heading: said in the model's place.
         if let repo = row.repo { out.model = repo }
-        if row.batch > 0, cue == nil {
+        if row.needs {
+            // Under "Needs you" the mark is the ring, and red for a failure; the second line says what it needs. Its batch
+            // at work, or that it stopped, never takes the ring's place.
+            if row.meta.status != .error { out.status = .waiting }
+            out.running = false
+            if cue == nil, let why = row.why {
+                out.word = nil
+                out.detail = why
+            }
+        } else if row.batch > 0, cue == nil {
             out.running = true
             out.word = nil
             out.detail = row.batch == 1 ? "1 thread at work" : "\(row.batch) threads at work"

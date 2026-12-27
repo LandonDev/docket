@@ -482,8 +482,7 @@ draws it (docs/IOS-DESIGN.md "Today", docs/agents/ios-client.md "Today"):
   LifeOS host choice and cover, `merge`, `fold`, `page` with `apart`,
   `jobsOnly` and the lost line with a wait's `waits`, the `connecting`
   reach, `keepRows`), the store's keeping rule
-  (`kept`, `stillGiven`, `broken`), and the Work list's line (the next
-  meeting, else what is due, never the Outbox's count: `workListLine`).
+  (`kept`, `stillGiven`, `broken`).
 - `TodayWords.swift`: every time and count a row says, as the desktop words
   it. `TodaySources.swift`: each source's rows and marks from plain inputs
   that decode the JSON the desktop reads (Held with the threads' requests,

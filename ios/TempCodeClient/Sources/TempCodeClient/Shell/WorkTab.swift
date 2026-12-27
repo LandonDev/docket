@@ -11,6 +11,20 @@ public enum WorkTab {
     /// The place the tab opens on: Today, and the Outbox until Today ships.
     public static var firstPlace: WorkPlace { WorkPlace.shipped.contains(.today) ? .today : .outbox }
 
+    /// Today is the tab's own page, so inside the tab no route names it: opening it is going back to that page.
+    public static func isRoot(_ route: Route, of tab: AppTab) -> Bool {
+        tab == .work && route == .place(firstPlace)
+    }
+
+    /// A column as the tab has it, a save from before Today was its page among them.
+    public static func column(_ routes: [Route], of tab: AppTab) -> [Route] {
+        routes.filter { !isRoot($0, of: tab) }
+    }
+
+    public static func landing(_ saved: ListLanding?, of tab: AppTab) -> ListLanding? {
+        saved.map { ListLanding(top: $0.top.flatMap { isRoot($0, of: tab) ? nil : $0 }) }
+    }
+
     /// UserDefaults key of the last local day the tab was entered.
     public static let dayKey = "work.tab.day"
 
@@ -106,7 +120,7 @@ public final class UnsentThreads {
     }
 }
 
-/// The Today tab's list: the places for every job at once.
+/// The Today tab's places: every job's at once.
 public enum WorkList {
     public struct Sections: Sendable, Hashable {
         /// Today first.

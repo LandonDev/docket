@@ -6,7 +6,7 @@ import TempCodeContract
 /// The one Today store of the app and what feeds it (docs/IOS-DESIGN.md "Today"). It watches what the phone
 /// already holds of each host (the Outbox's items, the digest's rows, the catalog, the push counters, the link)
 /// through Observation, and LifeOS's lists while Today is on screen, and hands each change to the store whole.
-/// Started by the Work list and by Today, once; nothing here reads a socket.
+/// Started by Today, once; nothing here reads a socket.
 @MainActor
 enum TodayFeed {
     static let store = TodayStore(cache: TodayDiskCache.opened())
@@ -56,8 +56,7 @@ enum TodayFeed {
             }
         }
         forgetOutbox(hosts)
-        // The clock, where the minute moved since the page was built: the Work list's line says it while Today is off
-        // screen too (`TodayScreen` ticks it each minute while on).
+        // The clock, where the minute moved since the page was built (`TodayScreen` ticks it each minute while on).
         // One page for the three, not one each.
         store.together {
             store.tick(now: Date().timeIntervalSince1970 * 1000, ifMoved: true)
@@ -106,7 +105,7 @@ enum TodayFeed {
         revs.msforms = work.msformsRev
         revs.clashes = work.clashesRev
         revs.review = work.reviewRev
-        // What a Send holds back for its five seconds is not counted, as on the Work list's Outbox row.
+        // What a Send holds back for its five seconds is not counted, as on the Outbox's tile.
         let presses = OutboxPresses.shared
         let held = work.items.filter { !presses.hides(OutboxModel.Entry(environmentId: client.environment.id, item: $0)) }
         return TodayHostInput(

@@ -118,6 +118,8 @@ private func need(_ key: String, _ kind: Page.PageNeed.Kind, _ title: String, de
         let held = brief(status: "running", asks: true, threads: [child])
         #expect(Page.needsOf(held, now: NOW) == [.ask, .thread(id: "c", host: "box", title: "Build")])
         #expect(Page.needsOf(brief(status: "running"), now: NOW).isEmpty)
+        #expect(Page.why(held, now: NOW) == "Needs your answer")
+        #expect(Page.why(brief(status: "running"), now: NOW) == nil)
     }
 
     @Test("a master with nothing for him is its title and its status, with when it wrote it") func plainRow() throws {

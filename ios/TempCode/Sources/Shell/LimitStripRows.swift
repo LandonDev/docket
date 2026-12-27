@@ -137,7 +137,7 @@ enum LimitPresses {
     }
 }
 
-/// Home's limits strip, at its top: every paired computer's threads read as
+/// Usage's limits strip: every paired computer's threads read as
 /// one set, so a limit is one row however many computers it stopped threads
 /// on. Nothing is drawn while nothing is stopped.
 struct HomeLimitStrip: View {

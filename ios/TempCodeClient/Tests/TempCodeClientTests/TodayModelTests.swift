@@ -135,62 +135,6 @@ struct TodayModelTests {
         #expect(TodaySources.tick(Self.row("held:x")) == nil)
     }
 
-    @Test func `the Work list's line names the next meeting and never the Outbox's count`() {
-        var meeting = Self.row("event:a", "meetings", title: "Budget sync")
-        meeting.when = "2:00 PM"
-        var over = Self.row("event:z", "meetings", title: "Standup")
-        over.past = true
-        over.when = "9:00 AM"
-        var allDay = Self.row("event:d", "meetings", title: "Tournament")
-        allDay.when = "All day"
-        let held = TodayFed(source: "held", section: TodaySources.held, answer: TodayAnswer(rows: (1...7).map { Self.row("held:\($0)") }))
-        let fed = [held, TodayFed(source: "meetings", section: TodaySources.meetings, answer: TodayAnswer(rows: [over, allDay, meeting]))]
-        let page = TodayModel.page(fed, jobs: [Self.mac], lifeos: .ok, folds: .init(earlier: ["meetings"]))
-        #expect(TodayModel.workListLine(page, now: 0, calendar: Self.cal) == "Budget sync at 2:00 PM")
-        var now = meeting
-        now.whenLine = "Now"
-        let running = TodayModel.page([TodayFed(source: "meetings", section: TodaySources.meetings, answer: TodayAnswer(rows: [now]))], jobs: [Self.mac], lifeos: .ok)
-        #expect(TodayModel.workListLine(running, now: 0, calendar: Self.cal) == "Budget sync now")
-        // Held rows alone: the Outbox's row says them, so the line says nothing.
-        let onlyHeld = TodayModel.page([held], jobs: [Self.mac], lifeos: .ok)
-        #expect(TodayModel.workListLine(onlyHeld, now: 0, calendar: Self.cal) == nil)
-        #expect(TodayModel.workListLine(.clear(line: nil), now: 0, calendar: Self.cal) == nil)
-        #expect(TodayModel.workListLine(.noJobs, now: 0, calendar: Self.cal) == nil)
-        let quiet = TodayModel.page([TodayFed(source: "held", section: TodaySources.held, answer: TodayAnswer(rows: [], loading: true))], jobs: [Self.mac], lifeos: .ok)
-        #expect(TodayModel.workListLine(quiet, now: 0, calendar: Self.cal) == nil)
-    }
-
-    @Test func `with no meeting ahead the Work list's line says what is due`() {
-        func line(_ rows: [TodayRow], meetings: [TodayRow] = []) -> String? {
-            let fed = [
-                TodayFed(source: "meetings", section: TodaySources.meetings, answer: TodayAnswer(rows: meetings)),
-                TodayFed(source: "due", section: TodaySources.due, answer: TodayAnswer(rows: rows)),
-            ]
-            return TodayModel.workListLine(TodayModel.page(fed, jobs: [Self.mac], lifeos: .ok), now: 0, calendar: Self.cal)
-        }
-        var book = Self.row("task:b", "due", title: "Book the ballroom")
-        book.when = "3:00 PM"
-        #expect(line([book]) == "Book the ballroom due at 3:00 PM")
-        var pinned = Self.row("task:p", "due", title: "Call Dana")
-        pinned.when = nil
-        #expect(line([pinned]) == "Call Dana due today")
-        var late = Self.row("task:l", "due", title: "File the report")
-        late.when = "Yesterday"
-        late.late = true
-        #expect(line([late]) == "File the report, late")
-        #expect(line([late, book, pinned]) == "3 due, 1 late")
-        #expect(line([book, pinned]) == "2 due")
-        // A meeting over and one all day say nothing; the due rows speak.
-        var over = Self.row("event:z", "meetings", title: "Standup")
-        over.past = true
-        over.when = "9:00 AM"
-        #expect(line([book], meetings: [over]) == "Book the ballroom due at 3:00 PM")
-        // A meeting still ahead wins.
-        var sync = Self.row("event:a", "meetings", title: "Budget sync")
-        sync.when = "2:00 PM"
-        #expect(line([book], meetings: [sync]) == "Budget sync at 2:00 PM")
-    }
-
     @Test func `a row keeps its value while it shows the same, whatever its press holds`() {
         var a = Self.row("a")
         a.open = .money(TodayPlace(environmentId: "mac", workspaceId: "w"))
@@ -268,19 +212,6 @@ struct TodayModelTests {
         guard case .day(let blocks, _, _) = TodayModel.page(fed, jobs: jobs.jobs, lifeos: .ok) else { Issue.record("clear"); return }
         guard case .lost(let line)? = blocks.first else { Issue.record("no line"); return }
         #expect(line.waits && line.retry == nil && line.said == "Refereeing's meetings and tasks left out")
-    }
-
-    @Test func `the Work list's line counts every late row, folded or not`() {
-        var rows: [TodayRow] = []
-        for i in 0..<12 {
-            var row = Self.row("task:\(i)", "due")
-            row.late = i < 10
-            row.when = "Nov 1"
-            rows.append(row)
-        }
-        let section = TodayModel.fold(TodayModel.MergedSection(def: TodaySources.due, rows: rows))
-        let page = TodayModel.Page.day(blocks: [.section(section)], offline: [], keys: [])
-        #expect(TodayModel.workListLine(page, now: Self.at(24, 9), calendar: Self.cal) == "12 due, 10 late")
     }
 
     // MARK: - the projects' names known (council 9: Opus 4.1, Sol 4)

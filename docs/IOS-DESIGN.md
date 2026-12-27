@@ -72,9 +72,11 @@ desktop's tab says: how many threads are unread, then how many are at work.
 A row that waits on him says that instead, since on a phone there is no
 status line under the tabs to say it.
 
-**A job's page.** At the top its own places, four across, a mark over a
-word: Mail, Tasks, Agenda, Files, People, Outbox, Resources, and the rest
-under More.
+**A job's page.** At the top its own places, four across in two lines, a
+mark over a word: Mail, Tasks, Agenda, Files, People, Outbox, Resources, and
+the rest under More. They stay that low at every text size, since the
+threads are what he came for: at accessibility sizes they are one line that
+scrolls sideways.
 Then the threads as the desktop's side column has them: Needs you, Running,
 then the job's own threads and each linked repo's under the repo's name, and
 last the finished ones behind one row. A thread in Needs you or Running
@@ -146,11 +148,17 @@ changed there and not here fails a test). The app draws them: `HomeView`,
 
 **The Today tab** (`AppTab.work`) is one more `ShellSplit` on its own
 `ShellNavigator`, the engine every tab uses, so a fold is a size change and
-nothing else. Its root is titled "All Jobs" (Work/Shell/WorkListView.swift on
-`WorkList.sections`): the places for every job at once, then Review, the
-Digest, Computers while something is driven or a computer of his can show
-its screen, and Connections while one does not work. A place has a row only
-once the build draws it (`WorkPlace.shipped`). **A place is a list**: its row
+nothing else. Its root is Today itself (Work/Shell/WorkListView.swift, which
+draws `TodayScreen`), so the tab, the page and its title share one name. Over
+the day stand the places for every job at once, in the tiles a job's page has
+(`PlaceTiles` on `WorkList.sections`): Outbox with its count, Mail, Messages,
+Tasks, Agenda, Files, People, then Review and the Digest under More. Under
+them, only while they say something, a row for Computers (something is driven,
+or a computer of his can show its screen), for Connections (one does not
+work) and for a show that runs. No route names Today inside its own tab: a
+press that opens it there goes back to the root, and an older save's Today is
+the root (`WorkTab.isRoot`, `column`, `landing`). A place has a tile only
+once the build draws it (`WorkPlace.shipped`). **A place is a list**: its tile
 pushes `Route.place(place, job:)` in the sidebar column and what he picks
 opens in the detail, so on a phone it is list then thing and on the open Duo
 two columns. The rules, tested in WorkTabTests:
@@ -255,21 +263,17 @@ the box's row while the box is in trouble (`HomeHostInput.via`), and one the
 relay says is locked, asleep or unreachable gets no row: its foot row's line
 already says so, in that one word (`HomeSections.troubled(relay:)`). A host's
 one-off notes ("3 threads resumed after restart") are quiet lines at the
-top. Under them stands **the limits strip** (`HomeLimitStrip`,
-Shell/LimitStripRows.swift; the desktop's strip in the rail's foot): one
-row a usage limit that has stopped threads, every paired computer's
-threads read as one set, drawn as a master's board draws it ("Master: the
-batch is the hero"): "Fable is out until 3:10 PM" over "3 threads
-stopped", with Resume all and Resume as Opus where each has threads to
-move. The mark is amber only while a thread waits for him and a press is
-drawn; a limit the host clears by itself wears the queue's muted mark.
+top. **A usage limit has one home.** One he can press something for is a row
+of Needs You. The rest, which only time clears, are one quiet line at Home's
+top (`LimitStrip.homeLine`, `HomeLimitLine`): "Fable is out until 3:10 PM, and
+1 more", whose press opens Usage, where every limit is a row.
 Nothing is drawn while nothing is stopped. Adding a computer lives in
 Settings → Computers.
 
 **A workspace's page** (Shell/WorkspaceScreen.swift over `WorkspacePage`,
 the desktop's side column). The title is a menu of Home's rows. A job's places
-are four across at the top (`JobPlaces`, More for the rest; rows at
-accessibility sizes), then the sections "Needs you" and "Running", then each
+are tiles at the top (`JobPlaces` on `PlaceTiles`: four across in two lines,
+More for the rest; one line that scrolls sideways at accessibility sizes), then the sections "Needs you" and "Running", then each
 place's threads: the job's own under its name, each repo's under the repo's,
 with that repo's menu and a + at the heading. A page of one place has one
 list, whose heading, "Threads", is there only to part it from those above.
@@ -279,7 +283,10 @@ own menu is in its page's bar. Chats is the same page with two places, "Chats"
 and "Chats across jobs". The desktop's rules decide what shows and in what
 order (`WorkspaceThreads.shows`, `ordered`); a master's row says how many of
 its threads are at work, and those that need him stand in Needs you by
-themselves. One part differs on purpose: a batch thread that failed and that
+themselves. In Needs you the mark is the ring, red for a failure, whatever
+else the thread does meanwhile (a master's batch at work, a stop), and the
+second line says what it needs: the thread's own question, what a master
+raised ("Tests failed", `MastersPage.why`), "Stopped". One part differs on purpose: a batch thread that failed and that
 he has read stays on its master's board alone.
 
 **The thread's shell.** `Route.project(key:thread:seq:)` is a thread's place
@@ -3952,10 +3959,9 @@ failed offers "Try Again" on every Work screen, never "Retry"; a held item
 put away "will not be sent"; a field's limit is said only near it. What
 milestone 46 built, where it lives now:
 
-- **The Today tab's list** (WorkListView.swift). A plain list of bare rows
-  titled "All Jobs". The **Outbox** row has the Outbox's own mark
-  (`.tcOutbox`) in muted in the 20 pt mark column, "Outbox" at rest weight,
-  and the waiting count as a muted stamp (`WorkPlaceRow`). Held is not Needs
+- **The Today tab's places** (WorkListView.swift). The **Outbox** tile has
+  the Outbox's own mark (`.tcOutbox`) over its word, and the waiting count as
+  a muted stamp beside the mark. Held is not Needs
   you: the count is never amber and no Outbox surface takes the warning wash
   or an orange dot. The jobs themselves are Home's rows, each led by its
   **sector's dot** (8 pt, growing with the text to 14 pt at accessibility
@@ -4763,17 +4769,15 @@ reached through the job's host (made on that computer).
 
 ### Today
 
-Today is the Today tab's first place (prototype `.temp-code/prototypes/work-ios/today.html`): the first row of
-the Today tab's list, with the day on its second line: the next meeting with its time ("Budget sync at 2:00 PM"), else
-what is due ("Book the ballroom due at 3:00 PM", "3 due, 1 late"), else none, and never the Outbox's count, which its
-own row says one row down (`TodayModel.workListLine`), and where the tab opens at the day's first entry. One list for every job, drawn on
+Today is the Today tab's own page (prototype `.temp-code/prototypes/work-ios/today.html`), under the places' tiles, and
+where the tab opens at the day's first entry. One list for every job, drawn on
 `WorkPlaceScreen` (Work/Today/TodayScreen.swift):
 
 - **Order and words** are the window's, by the Swift port (`Work/Today` in the client package): Waiting on you,
   Meetings, Due, Waiting on others, Messages, Owed, then Also (the review's cue and the digest's rows). A section
   that has not answered draws bones from three sample rows; an empty one says so in one muted line;
   rows that are over sit muted and folded at the section's head ("2 earlier"); past the fold, "3 more". No count
-  beside a heading: the rows and Today's own row in the list say it.
+  beside a heading: the rows say it.
 - **The row** is the house row, bare, under the kit's headings with no rules: the mark column holds the
   thing's kind in muted (a held act's kind, a chat bubble, the Outbox mark for a request), the failure mark for a
   held send whose reason is a fault, the ring for a task, else nothing; then the title and one line under it, the
@@ -6413,7 +6417,7 @@ How the code holds them (the types are in ios/TempCodeClient/README.md):
   read `listedSessions`, caught up five times a second while a list shows
   (at once when a thread comes or goes; quietly otherwise) and four times a
   second otherwise. The shell and its strip read a `KeptScope` worked out
-  off their bodies; Home, its limits strip and a workspace's screen follow
+  off their bodies; Home, its limits line and a workspace's screen follow
   the hosts off their bodies too and keep only what a row would draw
   differently (`HomeRowModels`: a busy row's first title and
   its count of others, never a working thread's age or activity). A

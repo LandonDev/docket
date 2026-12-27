@@ -74,6 +74,20 @@ import TempCodeContract
         #expect(WorkTab.day(late.addingTimeInterval(3_600), calendar: calendar) == "2026-11-25")
     }
 
+    @Test func `Today is the tab's own page: no route names it there, and an older save's Today is that page`() {
+        let today = Route.place(.today)
+        #expect(WorkTab.isRoot(today, of: .work))
+        // In Home a job's Today, or Today opened from outside, is a page like any other.
+        #expect(!WorkTab.isRoot(today, of: .home))
+        #expect(!WorkTab.isRoot(.place(.today, job: "box:purdue"), of: .work))
+        #expect(WorkTab.column([today], of: .work) == [])
+        #expect(WorkTab.column([today, .place(.outbox)], of: .work) == [.place(.outbox)])
+        #expect(WorkTab.column([today], of: .home) == [today])
+        #expect(WorkTab.landing(.init(top: today), of: .work) == .init(top: nil))
+        #expect(WorkTab.landing(.init(top: .place(.digest)), of: .work) == .init(top: .place(.digest)))
+        #expect(WorkTab.landing(nil, of: .work) == nil)
+    }
+
     // MARK: - the places
 
     @Test func `the list is the places, then the foot, each only once it ships, and nothing with Work off`() {

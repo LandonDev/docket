@@ -93,7 +93,7 @@ final class NavigationTests: XCTestCase {
         _ = app.buttons["work-outbox"].firstMatch.waitForExistence(timeout: 5)
         tab(app, "Today").tap()
         let outbox = app.buttons["work-outbox"].firstMatch
-        expect("a second press on Today shows the places for every job", outbox)
+        expect("Today shows the places for every job over the day", outbox)
         outbox.tap()
         expect("the Outbox opens", app.staticTexts["Outbox"].firstMatch, gone: outbox)
         edgeBack(app)

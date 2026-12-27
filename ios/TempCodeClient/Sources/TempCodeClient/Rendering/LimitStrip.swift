@@ -56,6 +56,14 @@ public enum LimitStrip {
         }
     }
 
+    /// A line he can press something for is Needs You's; Home says the others in one: "Fable is out until 3:10 PM, and
+    /// 1 more".
+    public static func homeLine(_ lines: [Line]) -> String? {
+        let quiet = lines.filter { !$0.needsHim || ($0.resume.isEmpty && $0.fallback.isEmpty) }
+        guard let first = quiet.first else { return nil }
+        return quiet.count == 1 ? first.title : "\(first.title), and \(quiet.count - 1) more"
+    }
+
     /// A thread a press moves, on the host that holds it; nil is the host the caller stands on (a master's own).
     public struct Target: Sendable, Hashable {
         public var environmentId: String?

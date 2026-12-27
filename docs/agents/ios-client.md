@@ -882,7 +882,7 @@
   its host clears by itself, which `sections` files under Waiting; a
   thread whose host stamped no limit keeps the old row by its model
   (`modelLimitRows`). `Shell/LimitStripRows.swift` draws one row for both
-  places (`LimitRowLabel`), Home's strip over every paired computer
+  places (`LimitRowLabel`), Usage's strip over every paired computer
   (`HomeLimitStrip`, keyed `<host>` + `<id>` so two computers never share a
   thread) and the press (`LimitPresses.run`: one `session.batch` a host,
   `continueLimit` or `continueAsFallback`, the outcome as the fleet's
@@ -1415,8 +1415,10 @@ threads (a run by hand on the box).
   or from before Work, is `isOn == false` and shows nothing of Work.
 - **The Today tab** (`AppTab.work`, Shell/WorkTab.swift): the places for every
   job at once, on a `ShellSplit` with its own `ShellNavigator`. Its root is
-  `WorkListView` over `WorkList.sections`: the places this build draws
-  (`WorkPlace.shipped`), then the foot. Jobs, repos and every thread are
+  `WorkListView`: `TodayScreen` under the places' tiles (`PlaceTiles` over
+  `WorkList.sections`, what this build draws, `WorkPlace.shipped`). Today is
+  that root, so `.place(.today)` is never in the tab's own column
+  (`WorkTab.isRoot`; `ShellNavigator.open`, `init` and `restore` drop it). Jobs, repos and every thread are
   Home's. With every host's switch off (`HomeHostInput.workOn`) the bar has no
   Today tab (WorkTabTests). A place is `Route.place(WorkPlace, job:)` in the
   sidebar column (`WorkPlaceList` draws it), here or over a job's page in

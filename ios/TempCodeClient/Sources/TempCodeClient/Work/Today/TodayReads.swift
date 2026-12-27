@@ -127,8 +127,6 @@ public extension TodayHostReads {
 public final class TodayStore {
     /// The page the screen draws; nil before anything is known.
     public private(set) var page: TodayModel.Page?
-    /// The Work list's line ("Budget sync at 2:00 PM", else what is due; `TodayModel.workListLine`).
-    public private(set) var line: String?
     /// Every row on the page is from the disk: no source that shows a row has answered whole on this launch yet. A
     /// press on such a row opens its thing to read; its verbs wait for the fresh row (`isFresh`).
     public private(set) var cached = false
@@ -570,8 +568,6 @@ public final class TodayStore {
         let fresh = !answered.isEmpty
         if fresh { keptKeys = kept }
         if stable != page { page = stable }
-        let nextLine = TodayModel.workListLine(stable, now: now, calendar: calendar)
-        if nextLine != line { line = nextLine }
         let shownRows = Self.rows(stable)
         let fromDisk = !shownRows.isEmpty && !shownRows.contains(where: isFresh)
         if fromDisk != cached { cached = fromDisk }

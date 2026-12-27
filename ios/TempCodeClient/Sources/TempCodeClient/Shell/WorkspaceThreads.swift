@@ -14,6 +14,8 @@ public struct TabThread: Sendable, Hashable, Identifiable {
     public var unseen: Bool
     /// Something of it waits on him: a question, a failure, a stop, an agent's question under it, a master's own ask.
     public var needsYou: Bool
+    /// What it needs, where its own rows do not say it: what a master raised, that it stopped, that something under it asks.
+    public var why: String?
     /// He put its own need away and its status has not moved since.
     public var cleared: Bool
     /// Its state in a list: a master at rest over a batch at work reads running (`masterRunning`).
@@ -57,8 +59,8 @@ public struct WorkspaceThreads: Sendable, Equatable {
 
     public static let empty = WorkspaceThreads(hosts: [], identity: .empty)
 
-    /// `asking`: the masters (`<host>:<id>`) that raised something only he can do (`MastersPage`).
-    public init(hosts: [HomeHostInput], identity: WorkspaceIdentity, asking: Set<String> = []) {
+    /// `asking`: the masters (`<host>:<id>`) that raised something only he can do, with its words (`MastersPage.why`).
+    public init(hosts: [HomeHostInput], identity: WorkspaceIdentity, asking: [String: String] = [:]) {
         // One pass to index, one to climb from what waits, one to place: 1,700 threads cost a few milliseconds.
         struct Held { var host: Int; var meta: SessionMeta }
         var held: [Held] = []
@@ -116,10 +118,13 @@ public struct WorkspaceThreads: Sendable, Equatable {
             let running = isMaster(meta) && (meta.status == .watching || meta.status == .idle) && children.contains(where: Self.batchAtWork)
             // A master over a batch at work reads running, and a running thread is never unread.
             let own = unseen && !running && Self.unreadCanShow(meta) && (!housed || meta.unreported == true)
+            let needsYou = meta.serverAsks == true || (Self.ownNeed(meta) && !cleared) || asked.contains(meta.id) || asking[id] != nil
+            // A waiting or a failed thread's own rows say what it needs (`HomeModel.needsYou`).
+            let says = Self.ownNeed(meta) && meta.status != .stopped
             return TabThread(
                 environmentId: host.environmentId, meta: meta, place: workspace(item).flatMap { identity.group($0)?.id },
                 unread: own || children.contains(where: \.unread), unseen: unseen,
-                needsYou: meta.serverAsks == true || (Self.ownNeed(meta) && !cleared) || asked.contains(meta.id) || asking.contains(id),
+                needsYou: needsYou, why: !needsYou ? nil : asking[id] ?? (meta.status == .stopped ? StatusWord.stopped : says ? nil : MastersPage.needsAnswer),
                 cleared: cleared, status: running ? .running : meta.status, children: children
             )
         }
@@ -250,6 +255,10 @@ public struct WorkspacePage: Sendable, Equatable {
         public var repo: String?
         /// A master's threads at work.
         public var batch: Int
+        /// It stands under "Needs you".
+        public var needs = false
+        /// What it needs (`TabThread.why`).
+        public var why: String?
 
         public var id: String { "\(environmentId):\(meta.id)" }
     }
@@ -336,7 +345,10 @@ extension WorkspaceThreads {
                 let lifted = Self.needs(thread)
                 let ids = Set(lifted.map(\.id))
                 for one in lifted {
-                    needs.append((one.meta.busySince ?? thread.meta.busySince ?? 0, row(one, repo: named ? one.place.flatMap { names[$0] } : nil, lifted: ids)))
+                    var asks = row(one, repo: named ? one.place.flatMap { names[$0] } : nil, lifted: ids)
+                    asks.needs = true
+                    asks.why = one.why
+                    needs.append((one.meta.busySince ?? thread.meta.busySince ?? 0, asks))
                 }
                 guard !ids.contains(thread.id) else { continue }
                 if Self.work(thread, lifted: ids) > 0 {

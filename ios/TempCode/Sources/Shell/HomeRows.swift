@@ -42,8 +42,8 @@ enum HomeRows {
 enum Shapes {
     nonisolated struct Input: Equatable, Sendable {
         var hosts: [HomeHostInput]
-        /// The masters (`<host>:<id>`) that raised something only he can do.
-        var asking: Set<String>
+        /// The masters (`<host>:<id>`) that raised something only he can do, and its words.
+        var asking: [String: String]
     }
 
     private static let last = LastAnswer<Input, WorkspaceShape>()
@@ -52,9 +52,9 @@ enum Shapes {
     static func input(_ registry: ClientRegistry) -> Input {
         let now = Int(Date().timeIntervalSince1970 * 1000)
         let asking = registry.mastersForShell.flatMap { host in
-            host.masters.lazy.filter { !MastersPage.needsOf($0, now: now).isEmpty }.map { "\(host.hostId):\($0.brief.id)" }
+            host.masters.compactMap { held in MastersPage.why(held, now: now).map { ("\(host.hostId):\(held.brief.id)", $0) } }
         }
-        return Input(hosts: HomeRows.inputs(registry.ordered), asking: Set(asking))
+        return Input(hosts: HomeRows.inputs(registry.ordered), asking: Dictionary(asking, uniquingKeysWith: { a, _ in a }))
     }
 
     static func shape(_ input: Input) -> WorkspaceShape {

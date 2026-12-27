@@ -78,8 +78,6 @@ struct TodayStoreTests {
         #expect(store.cached)
         // A cached row opens its thing; its verbs wait for the fresh one.
         #expect(!store.isFresh(TodayStore.rows(store.page)[0]))
-        // Held rows alone give the Work list no line: the Outbox's row counts them.
-        #expect(store.line == nil)
     }
 
     @Test func `the fresh page keeps each unchanged row as the value it was, and writes what changed`() async {

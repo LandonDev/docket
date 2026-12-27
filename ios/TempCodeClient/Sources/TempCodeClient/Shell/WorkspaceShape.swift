@@ -83,7 +83,7 @@ public struct WorkspaceShape: Sendable, Equatable {
 
     public static let empty = WorkspaceShape(hosts: [])
 
-    public init(hosts: [HomeHostInput], asking: Set<String> = []) {
+    public init(hosts: [HomeHostInput], asking: [String: String] = [:]) {
         identity = WorkspaceIdentity(hosts: hosts)
         threads = WorkspaceThreads(hosts: hosts, identity: identity, asking: asking)
         workOn = hosts.contains(where: \.workOn)
