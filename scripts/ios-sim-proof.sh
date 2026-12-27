@@ -482,6 +482,8 @@ trap restore EXIT
 fold() {
   POSE=$(duo_canonical "$1") || { echo "ios-sim-proof: unknown pose $1" >&2; exit 2; }
   if ! LIT=$("$here/ios-duo-pose.sh" "$TC_SIM_UDID" "$POSE"); then
+    # TC_PROOF_KEEP_SIM=1: a simulator other runs share is never shut down; the set goes on to its next pose.
+    [ "${TC_PROOF_KEEP_SIM:-}" = 1 ] && { echo "ios-sim-proof: $POSE did not settle" >&2; return 1; }
     [ "${2:-}" = live ] && { echo "ios-sim-proof: $POSE did not settle with the app running" >&2; exit 1; }
     echo "ios-sim-proof: $POSE did not settle; rebooting the simulator once" >&2
     xcrun simctl shutdown "$TC_SIM_UDID" >/dev/null 2>&1 || true
@@ -2232,14 +2234,14 @@ nav_set() {
     return $failed
   fi
   if [ -n "$POSE" ]; then
-    fold folded
+    fold folded || failed=1
     TC_JOB=Unify shot nav-1-folded-page workspace "" "" "" 10 || failed=1
     TC_JOB="" shot nav-2-folded-thread thread-in-project "Overdue invoices" "" "" 10 || failed=1
-    fold unfolded live; sleep 3; snap nav-3-open || failed=1
-    fold half-open live; sleep 3; snap nav-4-half-open || failed=1
-    fold folded live; sleep 3; snap nav-5-folded-again || failed=1
+    fold unfolded live && sleep 3 && snap nav-3-open || failed=1
+    fold half-open live && sleep 3 && snap nav-4-half-open || failed=1
+    fold folded live && sleep 3 && snap nav-5-folded-again || failed=1
     for mode in folded unfolded unfolded-portrait folded-landscape half-open tabletop; do
-      fold "$mode"
+      fold "$mode" || { failed=1; continue; }
       shot nav-home home "" "" "" 8 || failed=1
       TC_JOB=Unify shot nav-page workspace "" "" "" 8 || failed=1
       shot nav-thread thread-in-project "Overdue invoices" "" "" 10 || failed=1
