@@ -1341,10 +1341,16 @@ export class CrossHostThreads {
   }
 
   /** The start path a start takes: a code start, a code start across a link, or a Work start. */
-  private dispatchStart(caller: CrossHostCaller, start: ThreadStartArgs, id?: string, from = caller.environmentId): Promise<ThreadStartResult> {
+  private async dispatchStart(caller: CrossHostCaller, start: ThreadStartArgs, id?: string, from = caller.environmentId): Promise<ThreadStartResult> {
     const { link, work } = start
-    if (link && link.kind !== 'work') return this.startLinkedCode(caller, start, link, id, from)
-    return work?.kind === 'start' ? this.startWork(caller, start, work, id, from) : this.start(caller, start, id)
+    const started =
+      link && link.kind !== 'work'
+        ? await this.startLinkedCode(caller, start, link, id, from)
+        : work?.kind === 'start'
+          ? await this.startWork(caller, start, work, id, from)
+          : await this.start(caller, start, id)
+    if (start.placed) this.deps.registry.append?.(started.sessionId, placedNotice(start.placed))
+    return started
   }
 
   /**

@@ -599,7 +599,7 @@ export interface BatchesDeps {
   /** the batch's children on other hosts; absent where there are none */
   remote?: RemoteBatchLike
   /** a thread moved between two computers, on this host's own word (remote/sessionMover.ts `move`): move_thread's */
-  move?: (p: { sessionId: string; from: string; to: string; byTool: ByTool }) => Promise<{ sessionId: string; to: string }>
+  move?: (p: { sessionId: string; from: string; to: string; byTool: ByTool; why?: string }) => Promise<{ sessionId: string; to: string }>
   /** where a thread's landing stands while merge_branch still runs for it, else null (mergeReview.ts `landing`): such a child is not done */
   landing?: (sessionId: string) => string | null
   /** the Mac's publish job over the peer link; absent where there is no peer link */
@@ -1941,13 +1941,13 @@ export class Batches {
    * batch's own word, a protected thread never, and both ends' own judgement of the move). `moved`: its id in the
    * batch where it landed, null when it did not move. Never throws.
    */
-  async moveForLoad(masterId: string, threadId: string, to: string): Promise<MovedMember> {
+  async moveForLoad(masterId: string, threadId: string, to: string, why?: string): Promise<MovedMember> {
     const master = this.deps.registry.get(masterId)
     if (!master || !master.isMaster || master.parentId || master.archived || this.gone(masterId)) return { moved: null, words: 'refused: its master is gone' }
-    return this.moveMember(master, threadId, to, true)
+    return this.moveMember(master, threadId, to, true, why)
   }
 
-  private async moveMember(master: SessionMeta, threadId: string, to: string, forLoad = false): Promise<MovedMember> {
+  private async moveMember(master: SessionMeta, threadId: string, to: string, forLoad = false, why?: string): Promise<MovedMember> {
     const refused = (words: string): MovedMember => ({ moved: null, words })
     if (isReviewSeat(threadId)) return refused(REVIEW_SEAT_REFUSAL)
     if (!this.deps.move) return refused('refused: moving threads is not available here')
@@ -1972,7 +1972,7 @@ export class Batches {
       return refused("refused: a job's thread started it, or its sends wait for his press, so only he can move it, from a window")
     let moved: { sessionId: string; to: string }
     try {
-      moved = await this.deps.move({ sessionId: m.sessionId, from, to, byTool: forLoad ? 'load' : job ? 'job' : true })
+      moved = await this.deps.move({ sessionId: m.sessionId, from, to, byTool: forLoad ? 'load' : job ? 'job' : true, ...(why ? { why } : {}) })
     } catch (err) {
       return refused(`refused: "${m.title}" stays where it is (${err instanceof Error ? err.message.split('\n')[0] : String(err)})`)
     }

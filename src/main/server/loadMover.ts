@@ -166,7 +166,7 @@ export interface LoadMoverDeps {
   markMovable: (id: string, project: string) => void
   /** The batch's own move of a member at rest (batch.ts `moveForLoad`): its new id, whether it rejoined the batch
    *  there, or the refusal in words. */
-  move: (masterId: string, id: string, to: string) => Promise<{ moved: string | null; adopted?: false; words: string }>
+  move: (masterId: string, id: string, to: string, why: string) => Promise<{ moved: string | null; adopted?: false; words: string }>
   /** Why a moved thread is where it is, kept for `check_agent` (crossHostAgents.ts `notePlaced`). */
   note?: (masterId: string, id: string, why: string) => void
   /** One line to the master's model at its next turn (sessions.ts `whisper`). */
@@ -292,7 +292,8 @@ export class LoadMover {
         // An earlier move of this pass took seconds: his switch, the thread and the target are read again, and a
         // thread whose state moved meanwhile, or whose target no longer has room, is left for the next pass.
         if (!(await this.stillHolds(thread, move.to.id, project))) continue
-        const done = await this.deps.move(thread.masterId, thread.id, move.to.id)
+        const why = `${plainWords(move.from.name)} was ${move.from.why ?? 'tight'}`
+        const done = await this.deps.move(thread.masterId, thread.id, move.to.id, why)
         if (!done.moved) {
           // Refused by an end or by the batch (it began a turn meanwhile, the far computer would not take it): it
           // stays, and is asked again in a couple of minutes if all still holds.
@@ -308,7 +309,7 @@ export class LoadMover {
         this.deps.setSetting(`${REFUSED_PREFIX}${thread.id}`, null)
         this.deps.setSetting(`${MOVED_PREFIX}${done.moved}`, String(now))
         this.deps.markMovable(done.moved, thread.project)
-        this.deps.note?.(thread.masterId, done.moved, `${move.to.name}: moved for load, ${move.from.name} was ${move.from.why ?? 'tight'}`)
+        this.deps.note?.(thread.masterId, done.moved, `${move.to.name}: moved for load, ${why}`)
         // It landed. Where it did not rejoin the batch, the master is told that too, with the id that brings it back.
         const rejoin = done.adopted === false ? ` It did not rejoin your batch there: adopt_thread {threadId: "${done.moved}"} brings it back.` : ''
         this.deps.tell(thread.masterId, `${movedLine(move, done.moved)}${rejoin}`)

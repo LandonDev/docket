@@ -4951,7 +4951,7 @@ export async function startServer(
       })),
     movable: (id) => crossHostAgents.movable(id),
     markMovable: (id, project) => crossHostAgents.markMovable(id, project),
-    move: (masterId, id, to) => batchRuns.moveForLoad(masterId, id, to),
+    move: (masterId, id, to, why) => batchRuns.moveForLoad(masterId, id, to, why),
     note: (masterId, id, why) => crossHostAgents.notePlaced(masterId, id, why),
     tell: (masterId, line) => registry.whisper(masterId, line),
     getSetting: (key) => store.getSetting(key),

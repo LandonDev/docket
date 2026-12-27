@@ -306,7 +306,9 @@ export const ThreadStartArgsSchema = z
   placeAccess: z.literal(true).optional(),
   /** Start again (startAgain.ts): the thread starts in a worktree of the work the box keeps for `thread`
    *  (`refs/docket/wip/<thread>` in the mirror of `project`), with that thread's notes. */
-  wip: z.object({ project: z.string().min(1).max(200), thread: z.string().regex(/^[A-Za-z0-9_-]{1,120}$/) }).optional()
+  wip: z.object({ project: z.string().min(1).max(200), thread: z.string().regex(/^[A-Za-z0-9_-]{1,120}$/) }).optional(),
+  /** Why placement by load chose this computer, for the thread's own transcript (hostRoom.ts `PLACED`). A host from before it drops the word. */
+  placed: z.string().max(400).optional()
   })
   .superRefine((args, ctx) => {
     if (args.work && args.firstMessage !== '') ctx.addIssue({ code: 'custom', path: ['firstMessage'], message: 'a call for a job leaves firstMessage empty' })
