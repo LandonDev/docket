@@ -107,7 +107,6 @@ struct PdfMarkSheet: View {
                         .focused($focused)
                         .disabled(layer.busy)
                         .onChange(of: note) { error = nil }
-                        .padding(.vertical, Layout.rowVertical)
                         .tcField(focused: focused)
                         .accessibilityIdentifier("pdf-mark-note")
                         .padding(.vertical, Layout.rowVertical)

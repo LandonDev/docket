@@ -5857,7 +5857,7 @@ in light a 0.5 pt `border` rim so the glass does not vanish on white. The
 thread's switcher draws its own pill to follow the pager, on the same
 numbers (`SegmentMetrics`, `.tcFloatingTrack()`). A field
 (`.tcField(focused:invalid:)`) is a 1 pt `input` edge on no fill at the
-field corner, 12 pt in, 44 pt tall. A focused field shows the accent edge:
+field corner, 12 pt in and 6 from the top, 44 pt tall at least. A focused field shows the accent edge:
 every screen that owns a focus binding passes it (`focused:`), and the
 edge is `accent` while focused and `destructive` while what it holds
 cannot be taken (a refused code, a bad address). Its prompt is faint. Menus, alerts, confirmation dialogs, date pickers, the search

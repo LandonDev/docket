@@ -48,7 +48,6 @@ struct AddThreadSheet: View {
                         .lineLimit(3...8)
                         .focused($focused)
                         // Several lines: the words stand in from the field's top and foot as from its sides.
-                        .padding(.vertical, Layout.fieldPadding - 2)
                         .tcField(focused: focused)
                         .tcRow()
                 }
