@@ -310,7 +310,8 @@ export class LoadMover {
     // computer are gone for the next project too.
     const taken = new Map<string, number>()
     for (const project of new Set(threads.map((t) => t.project))) {
-      const hosts = table.hosts.map((h) => {
+      // Held back from new starts (`hosts.held`): nothing is moved onto it either.
+      const hosts = table.hosts.filter((h) => h.environmentId === self || !table.held?.includes(h.environmentId)).map((h) => {
         const host = this.hostOf(h, self, project, still, tightNow, now, table.order.length > 0)
         return { ...host, free: Math.max(0, host.free - (taken.get(host.id) ?? 0)) }
       })
@@ -352,7 +353,7 @@ export class LoadMover {
     if (!m || m.environmentId !== null || m.status !== 'idle' || m.busy || m.cwd !== thread.cwd || m.project !== project || !this.deps.movable(m.id)) return false
     const table = await this.deps.fleet()
     const row = table?.hosts.find((h) => h.environmentId === to)
-    if (!row) return false
+    if (!row || table!.held?.includes(to)) return false
     const tightNow = new Set(isTight(row.facts) ? [to] : [])
     const target = this.hostOf(row, this.deps.environmentId, project, new Set(), tightNow, this.now(), table!.order.length > 0)
     return target.fits && target.room && !target.tightNow && this.deps.serves(to, thread.id)
