@@ -89,7 +89,7 @@ public struct WorkspaceThreads: Sendable, Equatable {
 
         // What waits on him marks every thread above it.
         var asked: Set<String> = []
-        for item in held where item.meta.status == .waiting && !Self.cleared(item.meta) {
+        for item in held where item.meta.status == .waiting && !NeedCleared.own(item.meta) {
             var at = item.meta
             for _ in 0..<64 {
                 guard let owner = at.parentId ?? at.masterId, owner != at.id, asked.insert(owner).inserted, let next = byId[owner] else { break }
@@ -113,7 +113,7 @@ public struct WorkspaceThreads: Sendable, Equatable {
             let unseen = meta.updatedAt > (host.seen[meta.id]?.at ?? host.floor)
             let own = unseen && Self.unreadCanShow(meta) && (!housed || meta.unreported == true)
             let id = "\(host.environmentId):\(meta.id)"
-            let cleared = Self.ownNeed(meta) && Self.cleared(meta)
+            let cleared = Self.ownNeed(meta) && NeedCleared.own(meta)
             let running = isMaster(meta) && (meta.status == .watching || meta.status == .idle) && children.contains(where: Self.batchAtWork)
             return TabThread(
                 environmentId: host.environmentId, meta: meta, place: workspace(item).flatMap { identity.group($0)?.id },
@@ -145,9 +145,6 @@ public struct WorkspaceThreads: Sendable, Equatable {
     }
 
     // MARK: The rules, one thread at a time
-
-    /// He cleared its own need by hand and its status has not moved since (`needCleared`).
-    static func cleared(_ meta: SessionMeta) -> Bool { meta.clearedNeed?.own != nil && meta.clearedNeed?.own == meta.status }
 
     /// Stopped on a usage limit: the limit's own row asks him, not the thread (`waitOf`).
     static func limited(_ meta: SessionMeta) -> Bool {
