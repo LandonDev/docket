@@ -8,6 +8,9 @@
  *  2. a move refused says why and loses nothing: a thread at work, one with unsaved work in two folders
  *  3. by load: a master's thread on a worker that is tight goes to the other worker by itself, whole, and its master is told
  *  4. held back: no start is placed on that worker, one that names it is refused, and its threads at rest leave it
+ *  5. a worker whose disk is nearly full takes no start
+ *  6. a worker that dies for good: ten minutes on, its thread starts again on another from what the box keeps, whole; the
+ *     dead one, back after all, does not run it a second time
  * Run: bun scripts/e2e-worker-moves.ts   (build first: electron-vite build). TC_KEEP=1 keeps the run's folder.
  */
 import './lib/asOwner'
@@ -161,7 +164,50 @@ try {
       check('no start is placed there', typeof next !== 'string' && next.host !== other.env, JSON.stringify(next))
       const named = await start('By name', 'RUN[true]', { environmentId: other.env })
       check('a start that names it is refused in words', typeof named === 'string' && /new (starts|work)|held/i.test(named), JSON.stringify(named))
+      await rig.rpc(X, 'hosts.set', { settings: { ...settings, held: [] } })
     })
+  })
+
+  await rig.stage('5. a disk nearly full', async () => {
+    say(W1, { ...EASY, diskFree: 5e9, diskTotal: 2e12 })
+    await sleep(35_000)
+    for (const n of [1, 2]) {
+      const r = await start(`While its disk is full ${n}`, 'RUN[true]')
+      check(`start ${n} goes to the other worker`, typeof r !== 'string' && r.host === W2.env, JSON.stringify(r))
+    }
+    say(W1, EASY)
+    say(W2, { memShare: 0.88, load1: 1, lagMs: 5 })
+    await sleep(35_000)
+  })
+
+  await rig.stage('6. a worker that dies for good', async () => {
+    const git = 'git -c user.name=Proof -c user.email=proof@example.test'
+    const r = await start('Outlives its computer', `RUN[git worktree add ../outlive -b outlive] RUN[cd ../outlive && echo two > b.txt && git add . && ${git} commit -qm two && echo changed >> a.txt && echo new > c.txt]`)
+    if (typeof r === 'string') throw new Error(r)
+    check('it runs on worker 1', r.host === W1.env, r.placed)
+    await rig.until('it worked', 90_000, () => existsSync(join(W1.work, 'outlive', 'c.txt')))
+    await rest(W1, r.threadId)
+    const head = rig.git(join(W1.work, 'outlive'), 'rev-parse', 'HEAD')
+    await rig.until('the box keeps its work', 120_000, () => rig.git(proj(X), 'for-each-ref', '--format=%(refname)').includes(`refs/docket/wip/${bare(r.threadId)}`) || rig.logText(X).includes(bare(r.threadId)))
+    await sleep(10_000)
+    await rig.stop(W1, 'kill')
+    const again = (): Promise<string> => rig.rpc<string>(X, 'app.restartElsewhere', { sessionId: master.id, threadId: `${W1.env}:${bare(r.threadId)}` })
+    await sleep(20_000)
+    const early = await again()
+    check('it is not started again while its computer may only be restarting', /^refused/.test(early), early)
+    let words = early
+    await rig.until('it may start again', 12 * 60_000, async () => (words = await again()).startsWith('Started'), 20_000)
+    rig.note(words)
+    const next = /as (\S+?)(?: \(|,|\.)/.exec(words)?.[1] ?? ''
+    const on = (await hostOf(next))!
+    await rig.until('it is up', 120_000, async () => (await rig.thread(on, next))?.status === 'idle')
+    const t = (await rig.thread(on, next))!
+    check('its branch, its commit and its uncommitted files are there', whole(t.cwd, 'outlive', head) || rig.git(t.cwd, 'log', '--format=%H').includes(head), `${on.name} ${t.cwd} ${rig.git(t.cwd, 'status', '--short')}`)
+    check('both uncommitted files came back', readFileSync(join(t.cwd, 'a.txt'), 'utf8').includes('changed') && existsSync(join(t.cwd, 'c.txt')))
+    const askedOnce = rig.asked.filter((c) => c.includes('worktree add ../outlive')).length
+    await rig.start(W1)
+    await rig.until('the old copy stops when its computer is back', 180_000, async () => JSON.stringify(await rig.rows(W1, r.threadId)).includes('Started again on'))
+    check('it ran once', askedOnce >= 1 && rig.asked.filter((c) => c.includes('worktree add ../outlive')).length === askedOnce, `${askedOnce}`)
   })
 } catch (err) {
   check('the proof ran to its end', false, (err as Error).stack ?? String(err))

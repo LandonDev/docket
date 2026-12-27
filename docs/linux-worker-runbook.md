@@ -54,7 +54,8 @@ After step 7 threads run there: placement takes it from then on, and Computers s
 - **Update:** Computers › Updates › Update all… brings workers with it. By hand, on the worker as root: `box-update master`.
   One that does not start goes back to the version before.
 - **Check:** step 4's command ends in the check, and skips what is done. PASS, or the name of what is missing.
-- **Take one out:** move its threads off it (each thread's menu, Move to…), then Computers › the worker › Remove.
+- **Take one out:** Computers › the worker: turn off Start new threads here, then Move…. What stays is named with why;
+  a thread at work goes once it rests: press Move… again. Then Remove.
 - **It died:** its threads start again elsewhere from the board ("Start again…"), from what they pushed and what the box
   keeps for them. Then Remove.
 

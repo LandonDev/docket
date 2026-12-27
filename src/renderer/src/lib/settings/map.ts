@@ -149,6 +149,8 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
 
   e("here.mark", "here", "", "Colour and symbol", "every", "box", [], "open"),
   e("here.atOnce", "here", "", "Threads at once", "here", "host", ["Hosts › This Mac › Running threads"]),
+  e("here.takesNew", "here", "", "Start new threads here", "every", "box", []),
+  e("here.moveOff", "here", "", "Move its threads off", "here", "none", [], "act"),
   e("here.stuck", "here", "", "Tell me a thread is stuck after", "here", "host", ["Hosts › This Mac › Stuck after"]),
   e("here.attachment", "here", "", "Largest attachment", "here", "host", ["Hosts › This Mac › Attachment limit"]),
   e("here.resume", "here", "", "Resume after a usage limit or a dropped turn", "here", "host", []),
@@ -252,6 +254,8 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("pc.mark", "computer:*", "", "Colour and symbol", "every", "box", [], "open"),
   e("pc.updateIdle", "computer:*", "", "Update when idle", "computer", "host", []),
   e("pc.atOnce", "computer:*", "Threads on {computer}", "Threads at once", "computer", "host", ["Hosts › {computer} › Running threads"]),
+  e("pc.takesNew", "computer:*", "Threads on {computer}", "Start new threads here", "every", "box", []),
+  e("pc.moveOff", "computer:*", "Threads on {computer}", "Move its threads off", "computer", "none", [], "act"),
   e("pc.stuck", "computer:*", "Threads on {computer}", "Tell me a thread is stuck after", "computer", "host", ["Hosts › {computer} › Stuck after"]),
   e("pc.attachment", "computer:*", "Threads on {computer}", "Largest attachment", "computer", "host", ["Hosts › {computer} › Attachment limit"]),
   e("pc.resume", "computer:*", "Threads on {computer}", "Resume after a usage limit or a dropped turn", "computer", "host", []),

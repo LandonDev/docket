@@ -1,10 +1,13 @@
 import type { ReactElement } from "react";
-import { Eye, FolderPlus, Globe, LogIn, Settings } from "../../chrome/icons";
+import { Eye, FolderPlus, Globe, LogIn, Play, Settings, StopCircle } from "../../chrome/icons";
 import { RowsContextMenu, tidy, type MenuRow } from "../../chrome/menuRows";
 import { heldRows, hostsHeld } from "../../chrome/hostOffline";
 import { registry } from "../../lib/connection/registry";
+import { heldBackNow, setHeldBack } from "../../lib/holdBack";
+import { entryOf, hostFactsStore } from "../../lib/hostFacts";
 import { requestEnvironmentSwitch } from "../../lib/environmentSwitch";
 import { linkMay } from "../../lib/linkMayCore";
+import { toastActionFailed } from "../../lib/threadActionFailure";
 import { threadsToMarkReadOnHost } from "../../lib/markRead";
 import { isWebMode } from "../../lib/nativeWeb";
 import { loadLastSeen, markSessionsSeen, seenFloor } from "../../lib/sessionSeen";
@@ -42,6 +45,8 @@ export type ComputerMenuFacts = {
   computers: number;
   /** This window's key may run the fleet switches there. */
   may: boolean;
+  /** Held back from new starts; null where he cannot say so (lib/holdBack.ts). */
+  heldBack?: boolean | null;
   /** Its threads' counts for each switch, and how many are unread. */
   counts: BatchCounts;
   unread: number;
@@ -60,7 +65,9 @@ export function computerMenuRows(facts: ComputerMenuFacts): MenuRow[] {
     ...(facts.id !== facts.current ? [{ kind: "item", id: "switch", label: `Switch to ${facts.name}`, icon: LogIn } as const] : []),
     ...(facts.screen ? [{ kind: "item", id: "screen", label: "Show screen", icon: Eye } as const] : []),
     ...(facts.may
-      ? [{ kind: "item", id: "add", label: "Add workspace here…", icon: FolderPlus } as const, { kind: "sep" } as const, ...batchMenuRows(facts.counts, facts.unread)]
+      ? [{ kind: "item", id: "add", label: "Add workspace here…", icon: FolderPlus } as const,
+          ...(facts.heldBack == null ? [] : [{ kind: "item", id: "hold", label: facts.heldBack ? "Start new threads here again" : "Start no new threads here", icon: facts.heldBack ? Play : StopCircle } as const]),
+          { kind: "sep" } as const, ...batchMenuRows(facts.counts, facts.unread)]
       : []),
   ]);
   const every: MenuRow[] =
@@ -100,6 +107,7 @@ function factsOf(id: string): ComputerMenuFacts {
     held: hostsHeld([id]),
     // the rule Screens lists computers by (lib/screenMachines.ts)
     screen: screenMachine(id),
+    heldBack: linkMay(registry.primary().environmentId, "hosts.set") ? heldBackNow(id) : null,
   };
 }
 
@@ -120,7 +128,10 @@ export function pickComputerRow(pick: string, id: string, onAddWorkspace: (envir
     pickScreen(id);
     shell.openComputers("screens");
   }
-  else if (verb === "add") onAddWorkspace(id);
+  else if (verb === "hold") {
+    const own = entryOf(hostFactsStore.getState(), id)?.environmentId;
+    if (own) void setHeldBack(own, !heldBackNow(id)).catch((err: unknown) => toastActionFailed("change where new threads start", registry.environment(id)?.name ?? id, err));
+  } else if (verb === "add") onAddWorkspace(id);
   else if (verb === "read") markRead(every ? registry.environmentsSnapshot().map((e) => e.id) : [id]);
   else {
     const action = batchActionOfMenuId(verb);

@@ -70,7 +70,7 @@ type Limit = Parameters<typeof limitsRow>[0]
 export type Runner = (file: string, args: readonly string[]) => Promise<Ran>
 
 export interface ReadinessDeps {
-  /** Whose rows: a platform, or `box` for the headless Linux agent host (index.ts). */
+  /** Whose rows: a platform, `box` for the headless Linux agent host, or `worker` (index.ts). */
   platform?: string
   /** A fix just ran (`forget`): the setup checklist folds again now, not at its next tick (index.ts). */
   onForget?: () => void
@@ -213,7 +213,7 @@ export class ReadinessReader {
       if (want(tool))
         job(async () => {
           const ran = await run(tool, ['--version'])
-          put(toolRow(tool, ran, platform, ran.missing ? await (have ??= toolHave(platform, run)) : undefined))
+          put(toolRow(tool, ran, platform === 'worker' ? 'linux' : platform, ran.missing ? await (have ??= toolHave(platform === 'worker' ? 'linux' : platform, run)) : undefined))
         })
     if (want('ghAuth'))
       job(async () => {

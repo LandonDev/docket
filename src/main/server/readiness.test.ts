@@ -213,6 +213,22 @@ describe('ReadinessReader', () => {
     expect(read.rows.find((r) => r.check === 'backup')?.line).toBe('Newest 6 hours ago')
   })
 
+  it('reads a worker as a server: its service, disk and limits, and nothing of a tunnel, a backup or a VM', async () => {
+    const base = fake().run
+    const run: Runner = async (file, args, ...rest) => (file === 'gh' && args[0] === 'auth' ? { ok: true, out: 'Logged in' } : base(file, args, ...rest))
+    const G = 1024 ** 3
+    const read = await new ReadinessReader({
+      platform: 'worker',
+      run,
+      unit: async () => 'temp-code.service',
+      space: async () => ({ free: 500 * G, total: 1000 * G }),
+      limits: async () => ({ name: 'agents.slice', memory: { used: 7 * G, max: 180 * G }, pids: { used: 900, max: 16000 } }),
+      deploy: () => ({ installed: true, unbound: null }),
+      checkouts: async () => ({ projects: [], linked: 2 })
+    }).read()
+    expect(read.rows.map((r) => r.check)).toEqual(['service', 'disk', 'limits', 'deploy', 'git', 'gh', 'ghAuth', 'node', 'bun', 'checkouts'])
+  })
+
   it("puts a managed computer's administrator first and makes its fixes words", async () => {
     const { run } = fake()
     const read = await new ReadinessReader({

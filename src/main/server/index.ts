@@ -3975,7 +3975,7 @@ export async function startServer(
     // A fix ran (a tool installed, gh signed in, the keeper on, checkouts cloned): the setup checklist shows it now.
     onForget: () => void setupThisPc.publish(),
     // The box reads its own rows and its Windows VM's; a managed computer says who administers it (G5).
-    platform: process.platform === 'linux' && isHomeBox() ? 'box' : process.platform,
+    platform: process.platform !== 'linux' ? process.platform : isHomeBox() ? 'box' : isWorker() ? 'worker' : 'linux',
     managed: () => storedManaged(store),
     deploy: () => ({ installed: hostJobs.deploy.installed(), unbound: enforcesCommit() }),
     vm: () => import('./work/winvm/ready').then((m) => m.liveVmFacts()),

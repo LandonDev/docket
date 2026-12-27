@@ -120,6 +120,7 @@ import { LINE_PREFIX, type KeptLine } from '../fleet/keptJobs'
 import { homeOnly, writerNeedsPress, workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, checkLinked, opensNow, readAnswer, readRefusal, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, wireJobOf, type Reach, type Reader } from '../work/scope'
 import { briefAllowed, jobLaterWords, LOST_JOB, noJobWords, taskChip, notItsProjectWords, notLinkedWords, unaskedWords, whyOf, type LinkSide } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
+import { placedNotice } from '../placement'
 import { CHECK_WORDS_MAX, cutWords, REPORT_WORDS_MAX } from '../replyCut'
 
 /**
@@ -247,7 +248,7 @@ export interface CrossHostThreadsDeps {
     | 'lastTurnStopped'
     | 'turnStartedBy'
   > &
-    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'masterArchive' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks' | 'admitThreadWrite' | 'projectSites' | 'projectMovePeer' | 'plainBlockOf' | 'lateJobOf'>>
+    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'masterArchive' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks' | 'admitThreadWrite' | 'projectSites' | 'projectMovePeer' | 'plainBlockOf' | 'lateJobOf' | 'append'>>
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
   /** This computer's own name, for words read on another one. */

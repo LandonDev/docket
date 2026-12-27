@@ -241,8 +241,8 @@ export function previewMove(sessionId: string): Promise<SessionMovePreview> {
 
 /** Move a thread to `to` (an environment of this window, or another computer by its own id and `toName`) through the
  *  desktop's server. A refusal is a toast unless the caller says it itself (`toastRefusal: false`, the move confirm's
- *  red line). */
-export async function moveThread(sessionId: string, to: string, { toastRefusal = true, toName }: { toastRefusal?: boolean; toName?: string } = {}): Promise<SessionMoveResult> {
+ *  red line). `quiet`: one of many moves whose caller counts them; only what stayed behind is a toast. */
+export async function moveThread(sessionId: string, to: string, { toastRefusal = true, toName, quiet = false }: { toastRefusal?: boolean; toName?: string; quiet?: boolean } = {}): Promise<SessionMoveResult> {
   const from = sessionStore.environmentOf(sessionId);
   if (!from) throw new Error(`unknown session: ${sessionId}`);
   const title = sessionStore.metaOf(sessionId)?.title ?? sessionStore.get(sessionId)?.title ?? "thread";
@@ -256,7 +256,8 @@ export async function moveThread(sessionId: string, to: string, { toastRefusal =
       from: sessionStore.hostIdOf(from),
       to: registry.environment(to) ? sessionStore.hostIdOf(to) : to,
     });
-    set({ notices: [...state.notices, { key: nextKey++, ...notice, result, error: null }] });
+    const said = { key: nextKey++, ...notice, result, error: null };
+    if (!quiet || moveNoticeException(said)) set({ notices: [...state.notices, said] });
     return result;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

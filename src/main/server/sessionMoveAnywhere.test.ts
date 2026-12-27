@@ -329,8 +329,10 @@ describe('a move between two computers, through the box', () => {
     expect(relays(box)).toBe(0)
     // His own move of it is judged by his rules, and goes.
     folders.delete(mini.env)
-    await box.mover.move({ sessionId: ROOT, from: mini.env, to: pc.env })
+    await box.mover.move({ sessionId: ROOT, from: mini.env, to: pc.env, why: 'Mac mini was at 96% memory' })
     expect(row(pc)).toMatchObject({ moving_from: null, archived: 0 })
+    // Where the app gave a reason, the thread says it where it landed.
+    expect(JSON.stringify(pc.store.eventsAfter(ROOT, 0))).toContain('Moved here to balance the load: Mac mini was at 96% memory')
   })
 
   it('Mac to Mac: the Mac mini asks its own server, the box carries the thread to the PC and keeps none of it', async () => {

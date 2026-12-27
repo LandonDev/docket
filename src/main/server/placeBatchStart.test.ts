@@ -95,19 +95,19 @@ describe('placeBatchStart', () => {
   })
 
   it('this computer picked, or no pick: the start goes on as it always did', async () => {
-    expect(await placeBatchStart(world({ pick: { host: 'env_self', why: 'The box: first in the order of computers', here: true } }).reg, master, build)).toBeNull()
+    expect(await placeBatchStart(world({ pick: { host: 'env_self', why: 'The box: first in the order of computers', here: true } }).reg, master, build)).toEqual({ environmentId: undefined, here: 'The box: first in the order of computers' })
     expect(await placeBatchStart(world({ pick: null }).reg, master, build)).toBeNull()
   })
 
   it('every computer that fits tight or full: the start runs here and its answer says why it was not spread', async () => {
     const why = 'this computer: no computer of his is open: The box is at 97% memory; Mac mini has no free slot'
     const w = world({ pick: { host: SELF, why, here: true, stays: true } as never })
-    expect(await placeBatchStart(w.reg, master, build)).toEqual({ environmentId: undefined, placed: why })
+    expect(await placeBatchStart(w.reg, master, build)).toEqual({ environmentId: undefined, here: why, placed: why })
     const answer = await appStartThread(w.reg, member, build)
     expect(answer).toMatchObject({ threadId: 'here-1', placed: why })
     expect(w.started).toEqual([])
-    // It started here: nothing was placed elsewhere, so the master gets no placement line.
-    expect(w.notices).toEqual([])
+    // The thread itself says why it is here.
+    expect(w.notices).toEqual([{ id: 'here-1', message: expect.stringMatching(/^Started on this computer: no computer of his is open/) }])
   })
 
   it('"Balance across my computers" off pins the start to its starter\'s computer, and nothing is asked', async () => {

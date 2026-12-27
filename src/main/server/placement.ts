@@ -107,6 +107,9 @@ function shortWords(h: HostEntry): string {
 /** Why an open computer earlier in his order was passed: the measure that fills it most. */
 const lessRoom = (h: HostEntry, ordered: boolean): string => `${h.name} has less room (${fullOf(h).words}${!ordered && h.facts.here?.here === true ? ', and he is at it' : ''})`
 
+/** One quiet row on a thread the app chose the computer of: that computer, and why. */
+export const placedNotice = (why: string): { type: 'notice'; kind: 'batch'; message: string } => ({ type: 'notice', kind: 'batch', message: `Started on ${why.replace(/[<>]/g, '')}` })
+
 /**
  * Words someone else chose (a thread's title, a computer's name) as they go into a line a model reads: one line,
  * no angle brackets (so nothing in them reads as a tag of the host's), 120 characters at most.

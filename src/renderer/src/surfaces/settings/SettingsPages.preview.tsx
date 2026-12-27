@@ -1629,12 +1629,13 @@ export const GUARDED_PAGES: Partial<Record<SettingPage, { previews: (keyof typeo
   appshots: { previews: ["appshots"] },
   // Sign in with 1Password is drawn only where the window has main's browser bridge on a Mac: Computer.signIn.dom.test.tsx holds it.
   computer: { previews: ["computer", "computer-down"], elsewhere: ["computer.signIn"] },
-  here: { previews: ["here", "here-antigravity"] },
+  // Holding a computer back is drawn once a computer has said which are held: HoldRows.dom.test.tsx holds both rows.
+  here: { previews: ["here", "here-antigravity"], elsewhere: ["here.takesNew", "here.moveOff"] },
   publish: { previews: ["publish"] },
   winvm: { previews: ["winvm"] },
   // Set up from this Mac is the PC's; the box's version, the Work row and the rest are the box's.
   // What a removed computer last wrote is drawn only while it leaves: SetUpHere.dom.test.tsx holds it.
-  "computer:*": { previews: ["computer-box", "computer-box-antigravity", "computer-box-jobs", "computer-pc", "computer-mini"], elsewhere: ["pc.setupWrote"] },
+  "computer:*": { previews: ["computer-box", "computer-box-antigravity", "computer-box-jobs", "computer-pc", "computer-mini"], elsewhere: ["pc.setupWrote", "pc.takesNew", "pc.moveOff"] },
   // What a computer may do on this Mac is its sheet's: drawn open by "sharing-may", held by MaySheet.dom.test.tsx.
   sharing: {
     previews: ["sharing"],

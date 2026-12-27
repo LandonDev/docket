@@ -621,7 +621,9 @@ key, the giver's key or the phone's pairing (`moveAskerOf`, server/index.ts), as
 (`moveRefusal`), and passes the asker to each end, which judges it of itself (`moveTermsHere`): the giver is an end for
 an `own` caller only once he turned that caller on, and a managed computer is never an end. A PC's paths land through
 the home and work root its manifest names (`matchForm`, sessionMove.ts). The account: docs/box.md "Moving a thread
-between hosts". Tests: `sessionMoveAnywhere.test.ts`, `batch.test.ts` ("move_thread"), `lib/threadMove.test.ts`.
+between hosts". His move carries the thread's own worktree, not the shared checkout it is recorded in
+(`askedFolder`, moveFolder.ts): with unsaved work in two folders it refuses and names both. Proof with real instances, in every direction:
+`bun scripts/e2e-worker-moves.ts`. Tests: `moveFolder.test.ts`, `sessionMoveAnywhere.test.ts`, `batch.test.ts` ("move_thread"), `lib/threadMove.test.ts`.
 
 ## Managing another computer
 
@@ -1270,24 +1272,24 @@ is moved to one of his computers with room, by the app, and its master's model i
   under 70% busy, the loop under 100 ms behind, the disk under 85% of its spare gone), has a slot left after the moves already chosen, has taken
   fewer than two within the minute, and serves the thread as it runs (its catalog holds the thread's provider,
   model and effort: a Gemini thread never goes where Gemini is not). A computer that says no numbers is never a
-  target, nor one reached only through the box (a move that names its folder goes straight to the other end).
-- **Whose threads.** Only the threads on the mover's own computer: what a thread holds and which folder its work
-  is in are read in this computer's resources ledger. A thread on another tight computer is moved by that
-  computer's own mover, where its master is; one whose master is elsewhere stays (a limit, named under Not built).
+  target.
+- **Whose threads.** Every batch thread of a master on this computer, wherever it runs, and to any of his computers,
+  one reached through the box too. A thread on another computer is judged there: that computer reads its own ledger
+  when the move asks for it (`byTool: 'load'`) and refuses what it cannot carry whole. A Docket from before the word
+  refuses it, so nothing moves.
+- **A computer held back** (`hosts.held`, [linux-workers.md](linux-workers.md) "Taking one out") loses its threads at
+  rest the same way a tight one does, and is never a target.
 - **At rest** is `idle` with no helper at work under it, no landing under way or held, no review of it open (its
   seats run beside it on this computer and report to it here), no start still out, and nothing the registry itself
   refuses a move for (`moveBlocker`: an approval or a message waiting, a last turn still settling, and now a
   command still running after its turn, which a move would kill; that refusal holds for every move, his too). A
   running thread never moves; nor one that asks him something, is paused, stopped, errored or done.
-- **What it carries** (`workFolderOf`). A build thread starts in the project's shared checkout and makes a worktree
-  of its own; a move by default carries the folder a thread started in. So the app's move names the folder: the
-  thread's one live worktree on this computer (`session.move`'s `cwd`, honoured only for a move this computer
-  itself asks of a thread it holds, straight to the other end), which lands as a worktree there with its branch
-  and uncommitted changes. The folder named must be a worktree of the very repository the thread is recorded in
-  (its git common dir is that checkout's; anything else is refused and the thread stays), and such a move never
-  pushes: its commits cross over the link as a bundle, since nobody asked for them to be on origin. It carries the
-  work whole or not at all: uncommitted changes that cannot be read or are too large to carry refuse the move. A thread with no worktree of its own whose folder is the shared checkout stays, and so
-  does one with several, or one whose own folder is a third place: nothing of the shared checkout, his or a sibling's, is ever pushed or patched across.
+- **What it carries** (`loadFolder`, src/main/server/moveFolder.ts). A build thread starts in the project's shared
+  checkout and makes a worktree of its own. The computer that holds it finds that one live worktree in its ledger, and
+  the move lands it as a worktree there with its branch and uncommitted changes. The folder must be a worktree of
+  the repository the thread is recorded in, and nothing is pushed: the commits cross over the link as a bundle. It
+  carries the work whole or not at all: changes that cannot be read or are too large, no worktree of its own, several, or a folder in a
+  third place keep the thread where it is. Nothing of the shared checkout ever crosses.
 - **What it holds.** A thread with a live dev server on a port, an isolated instance, a simulator or a computer
   session in the ledger, on this computer or on his Mac through the bridge, stays: those would be left behind.
 - **Which threads.** Only a build, never a job's thread or a research thread, whose report is a file of its computer, and only one the app could have placed: marked at its start (`markMovable`, by the same
@@ -1318,13 +1320,14 @@ is moved to one of his computers with room, by the app, and its master's model i
   computer has room is moved within moments, before its next turn in nearly every case, and one that starts in
   that gap runs where it is; with nowhere to go it always runs.
 
-Tests: `loadMover.test.ts` (the rule as a table: a resting thread moves once, a running or unmarked one never, no
-flap, two a minute, two masters sharing slots; `workFolderOf`; the engine over fake computers), `batch.test.ts`
-("the app's own move for load": the folder passed, landed but not adopted), `sessionMoveAnywhere.test.ts` (who may
-name a move's folder), `placeBatchStart.test.ts` ("marks a start the app may place").
+- **Why it is there.** The moved thread's transcript says it in one row ("Moved here to balance the load: … was at 96%
+  memory", the manifest's `why`), as a start the app placed says "Started on …" (`placedNotice`).
 
-**Not built.** A thread on a tight computer whose master runs on another computer (its ledger is not read from
-the master's). The board's line
+Tests: `loadMover.test.ts` (the rule as a table: a resting thread moves once, a running or unmarked one never, no
+flap, two a minute, two masters sharing slots; the engine over fake computers), `moveFolder.test.ts`, `batch.test.ts`
+("the app's own move for load": landed but not adopted), `placeBatchStart.test.ts` ("marks a start the app may place").
+
+**Not built.** The board's line
 for where a batch's threads run and which computer is tight (the board is one
 surface shared with Classic, and its wait kinds are the phone's contract); a new helper held while its computer is
 tight by the table (it reads its parent's worktree and has nowhere else to go; the running cap still holds it on

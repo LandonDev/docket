@@ -284,8 +284,8 @@ describe('LoadMover', () => {
     const members = [member('a'), member('b')]
     const w = engine({ hosts: tightBox, members })
     const move = w.deps.move
-    w.deps.move = async (masterId, id, to) => {
-      const done = await move(masterId, id, to)
+    w.deps.move = async (masterId, id, to, why) => {
+      const done = await move(masterId, id, to, why)
       members.find((m) => m.sessionId === 'b')!.status = 'running'
       return done
     }
@@ -296,8 +296,8 @@ describe('LoadMover', () => {
     const hosts = (): HostEntry[] => (full ? [entry(BOX, { own: true, used: 0.96, tight: true }), entry(MINI, { used: 0.95, tight: true })] : [entry(BOX, { own: true, used: 0.96, tight: true }), entry(MINI)])
     const x = engine({ hosts, members: [member('c'), member('d')] })
     const inner = x.deps.move
-    x.deps.move = async (masterId, id, to) => {
-      const done = await inner(masterId, id, to)
+    x.deps.move = async (masterId, id, to, why) => {
+      const done = await inner(masterId, id, to, why)
       full = true
       return done
     }

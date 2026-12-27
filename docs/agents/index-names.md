@@ -201,7 +201,9 @@ Read the file a task touches before changing that subject.
   `<dataDir>/worker`, `build.worker`; `WORKER_JOIN` and `WORKER_READS` (localCaller.ts), `workerBridge`
   (remote/linkDefaults.ts), `defaultMaxThreads` (remote/crossHostThreads.ts); the kit `scripts/worker/` (`apply.sh`,
   `setup.sh`, `hardware-check.sh`, `docket-join.mjs`, `worker-clean.py`) on `scripts/box/lib.sh`; proofs
-  `scripts/e2e-workers.ts`, `scripts/lib/workerRig.ts`. docs/agents/linux-workers.md (`docs/agents/linux-workers.md`)
+  `scripts/e2e-workers.ts`, `scripts/e2e-worker-moves.ts`, `scripts/lib/workerRig.ts`. Moves: `loadFolder`,
+  `askedFolder` (src/main/server/moveFolder.ts), `moveForLoad`, `byTool: 'load'`; held back: `hosts.held`,
+  `HoldRows.tsx`, `lib/holdBack.ts`, `lib/moveOff.ts`; why it is there: `placedNotice`. docs/agents/linux-workers.md (`docs/agents/linux-workers.md`)
 - **The giver** — `give`, `device` (devices/), setup's checklist (shared/setupRun.ts); from nothing: `scripts/install/`,
   `--setup-link`, `docket://setup` (setup/launchLink.ts), over SSH (setup/overSsh.ts); tools,
   gh sign-in (server/hostTools.ts). docs/agents/pc-setup.md (`docs/agents/pc-setup.md`)

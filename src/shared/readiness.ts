@@ -85,7 +85,8 @@ export interface Readiness {
 
 /**
  * The checks a platform reads, in the order the page draws them. A platform with no list reads the shared tools.
- * `box` is the Linux agent host (headless): its own rows, then the Windows VM's as a group under it. A managed
+ * `box` is the Linux agent host (headless): its own rows, then the Windows VM's as a group under it. `worker` is a Linux
+ * server that runs the box's threads. A managed
  * computer's row comes first wherever it is one.
  */
 const TOOLS: readonly ReadyCheck[] = ['bun', 'node', 'git', 'gh', 'ghAuth', 'checkouts']
@@ -93,6 +94,7 @@ export const READY_CHECKS: Readonly<Record<string, readonly ReadyCheck[]>> = {
   darwin: ['keeper', 'sleep', 'screenLock', 'autoLogin', 'fileVault', 'display', 'accessibility', 'screenRecording', 'xcode', 'simulators', 'signing', ...TOOLS, 'backup'],
   win32: ['keeper', 'sleep', 'display', 'computer', 'gitBash', 'claude', 'git', 'gh', 'ghAuth', 'node', 'bun', 'checkouts'],
   box: ['service', 'tunnel', 'disk', 'limits', 'backup', 'deploy', 'git', 'gh', 'ghAuth', 'node', 'bun', 'checkouts', 'vm', 'vmDoor', 'vmHelper', 'vmPoints'],
+  worker: ['service', 'disk', 'limits', 'deploy', 'git', 'gh', 'ghAuth', 'node', 'bun', 'checkouts'],
 }
 export const readyChecks = (platform: string): readonly ReadyCheck[] => READY_CHECKS[platform] ?? TOOLS
 

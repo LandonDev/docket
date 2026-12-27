@@ -21,6 +21,7 @@ import { SettingRow, SettingSection } from "../parts/SettingRow";
 import { useSaved } from "../parts/useSaved";
 import { ValueWords } from "../parts/ValueWords";
 import type { Host } from "../parts/hostRpc";
+import { HoldRows } from "./HoldRows";
 import { HIDES_EMPTY, SectionRead, lacksMethod, useComputerRead } from "./read";
 import { budgetWords, runningWords } from "./words";
 
@@ -59,6 +60,7 @@ export function ThreadsRows({ host, rows, saysWhoCan = true }: { host: Host; row
     <SectionRead read={admission} computer={host.environmentId} rows={[{ ...field, description: true }, field, field]}>
       {(state) => (
         <>
+          <HoldRows host={host} rows={rows} />
           <AtOnceRow host={host} id={`${rows}.atOnce`} state={state} onState={admission.set} manage={manage} />
           {stuck ? (
             <SectionRead read={status} computer={host.environmentId} rows={[field]}>

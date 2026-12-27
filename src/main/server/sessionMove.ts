@@ -890,6 +890,8 @@ export class MoveImports {
       return c.find((x) => this.exists(x)) ?? c[0]
     }
     const root = manifest.sessions[0]
+    // The app's own move says why on the thread, unless the branch step has something he must know.
+    if (manifest.why) this.notes.set(manifest.rootId, `Moved here to balance the load: ${manifest.why}`)
     // The branch: planned now, so the rows land at the path the thread will run in (a worktree may not exist yet).
     let branch: BranchState | null = null
     const carried = manifest.modules?.project?.[0] as PreparedBranch['project']

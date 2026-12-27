@@ -42,7 +42,7 @@ import { canPropose, proposalWords, refusesProposal, resolveProposal } from './l
 import { codeToolsHidden, FENCED_TITLE, fencedSession, protectedBatchThread, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import { balanceOn } from '@shared/hostOrder'
 import { isTrial } from './modelTests/fence'
-import { plainWords } from './placement'
+import { placedNotice, plainWords } from './placement'
 import { TAKEN_OUT_WORDS } from './crossHostAgents'
 import { ThreadTypeSchema, type ProjectMeta, type ThreadType, type WorkspaceMeta } from '@shared/domain'
 import type { WorkToolMount } from './work/ctx'
@@ -985,6 +985,8 @@ export interface StartThreadArgs {
   here?: true
   /** Placement by load chose `environmentId` for this start, and why: set by the host on its own second pass, never a tool field. */
   placedBy?: string
+  /** Why the computer it goes to was chosen for it (placement by load), said on the thread there. Set by the host. */
+  placed?: string
   /** Started here only because no computer took it: the app may still move it for load later. Set by the host. */
   free?: true
   linkedTask?: LinkedTask
@@ -1326,7 +1328,7 @@ async function startThreadAs(
       : placeStart(crossHost, caller.id, wanted.environmentId, wanted.needs)
   if (typeof at === 'string') return at
   const { needs: _needs, environmentId: _env, placedBy: _placedBy, free: _free, ...rest } = wanted
-  const asked: StartThreadArgs = { ...rest, ...(at.environmentId ? { environmentId: at.environmentId } : {}) }
+  const asked: StartThreadArgs = { ...rest, ...(at.environmentId ? { environmentId: at.environmentId } : {}), ...(wanted.placedBy ? { placed: wanted.placedBy } : {}) }
   // A start the app may place may also be moved for load later (loadMover.ts): marked by its id in the batch.
   // Not a job's thread, whose batch the mover leaves alone, nor a research thread, whose report is a file of its computer.
   const movable = !binding && wanted.threadType === 'implementation' && !fencedSession(reg.get(caller.id) ?? caller) && (!!wanted.free || !!wanted.placedBy || !!balanceEligible(reg, caller, wanted))
@@ -1335,6 +1337,7 @@ async function startThreadAs(
       const project = wanted.projectId ?? caller.projectId
       crossHost?.markMovable?.(started.threadId, project ? reg.getProject(project)?.linkId : null)
     }
+    if (typeof started !== 'string' && balanced?.here) reg.append(started.threadId, placedNotice(balanced.here))
     if (typeof started === 'string' || !at.placed) return started
     // The master hears of a start its batch's thread made that the app placed elsewhere: one line (its own start
     // says the same in its answer).
@@ -1422,7 +1425,7 @@ export async function placeBatchStart(
   wanted: StartThreadArgs,
   /** Computers that already refused this start: never picked again for it. */
   except: readonly string[] = []
-): Promise<{ environmentId: string | undefined; placed?: string } | null> {
+): Promise<{ environmentId: string | undefined; placed?: string; /** The start stays on this computer, by room or for want of any: why. */ here?: string } | null> {
   const linkId = balanceEligible(reg, caller, wanted)
   if (!linkId || !crossHost?.placeBalanced) return null
   const callerNow = reg.get(caller.id) ?? caller
@@ -1451,7 +1454,7 @@ export async function placeBatchStart(
   }).catch(() => null)
   if (!picked) return null
   // Every computer that fits is tight or full: it starts here, and the answer says why it was not spread.
-  if (picked.here) return picked.stays ? { environmentId: undefined, placed: picked.why } : null
+  if (picked.here) return { environmentId: undefined, here: picked.why, ...(picked.stays ? { placed: picked.why } : {}) }
   return { environmentId: picked.host, placed: picked.why }
 }
 
@@ -1625,6 +1628,7 @@ async function startThread(
         ...(args.context1m ? { context1m: true } : {}),
         ...(args.title ? { title: args.title } : {}),
         ...(args.plannedId ? { childId: args.plannedId } : {}),
+        ...(args.placed ? { placed: args.placed } : {}),
         ...(args.planPath && !work ? { planPath: args.planPath } : {}),
         cwd,
         // A Work start names its workspace and sector, and its message rides inside `work` with
@@ -1848,7 +1852,7 @@ async function startAcrossNow(
     const firstMessage = withPlan(args.firstMessage, plan)
     /** the job travels with a thread that carries one, and with a start that would carry it here (work/scope.ts `scopeAtBirth`) */
     const sector = mark ? mark.projectSector : (await reg.kindLiveOf?.(callerNow.id)) && !ONE_KIND_WITHHELD.includes(own.sector ?? '') ? (own.sector ?? undefined) : undefined
-    const common = { threadType: args.threadType, provider: run.provider, model: run.model, reasoning: run.reasoning, ...(args.context1m ? { context1m: true } : {}), ...(args.title ? { title: args.title } : {}), ...(args.plannedId ? { childId: args.plannedId } : {}), firstMessage: '', projectId: null as string | null, cwd: binding ? '/' : callerNow.cwd }
+    const common = { threadType: args.threadType, provider: run.provider, model: run.model, reasoning: run.reasoning, ...(args.context1m ? { context1m: true } : {}), ...(args.title ? { title: args.title } : {}), ...(args.plannedId ? { childId: args.plannedId } : {}), ...(args.placed ? { placed: args.placed } : {}), firstMessage: '', projectId: null as string | null, cwd: binding ? '/' : callerNow.cwd }
     try {
       let started: StartedThread
       if (toWork) {

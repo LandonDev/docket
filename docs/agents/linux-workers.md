@@ -71,6 +71,19 @@ tempcode-box, a machine with production sites, and a Docket that is no worker (`
 Left out on purpose: production sites, Coolify, the tunnel, LifeOS, backups, the Servers service, the Windows VM.
 What a worker keeps is a copy: work is pushed, or kept on the box at each settle ("When one dies").
 
+## Taking one out, and when one dies
+
+**Taking one out** (any computer, not only a worker). Start new threads here, on its page and in its menu on Overview, writes
+`hosts.held` on the box beside his order (lib/holdBack.ts). While it is off, placement picks it for nothing, a thread
+that names it is refused, the mover never sends anything there, and a batch's threads at rest leave it as they leave a tight one. His
+own window still starts what he picks it for. Move… under it (lib/moveOff.ts) moves every thread at rest there, batch or not, one at a
+time by his own move, each to the box or a worker that holds its project and has the most room; each that stays is named with why.
+Neither row is drawn while the box is older.
+
+**When one dies.** A batch thread's work is on the box at each settle (`refs/docket/wip/<thread>`). After ten minutes offline it may
+start again elsewhere from there (several-computers.md "A computer that drops mid-batch"), and the old copy stops when its
+computer is back. A thread outside every batch waits for its computer: what it pushed is on GitHub, the rest is on that disk.
+
 ## Toolchains
 
 The same on every worker, at the box's versions of 2026-12-27: Temurin 21.0.12.1, Rust 1.99.1 and stable with the Windows MSVC,
@@ -93,6 +106,8 @@ image, slices and users that its own setup script makes for one named machine. A
 
 ## Proofs
 
+- `bun scripts/e2e-worker-moves.ts`: a thread with a commit and uncommitted files moved box, worker, worker, box, worker, Mac;
+  refused moves; moved by load; held back; a full disk's numbers; a worker dead for good (it waits the ten minutes).
 - `bun scripts/e2e-workers.ts`: a home box, a Mac's stand-in and two workers from the built tree (scripts/lib/workerRig.ts).
   `TC_OTHERS_APP=<a built checkout>` runs the box and the Mac's stand-in on that Docket: on 2026-12-27 workers on this
   code passed every stage beside 1.0.574, so a worker joins before the box or the Mac is updated.

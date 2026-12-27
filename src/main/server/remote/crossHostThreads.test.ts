@@ -515,6 +515,15 @@ describe('CrossHostThreads', () => {
     // thread.events still refuses a thread the caller did not start.
     await expect(svc.handle('thread.events', { caller, args: { sessionId: own.id } }, ctx)).rejects.toThrow()
   })
+  it('a start placed by load says on the thread why it is here, and one he sent says nothing', async () => {
+    const { svc, registry } = service()
+    const said = async (args: object): Promise<unknown[]> => {
+      const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, ...args } }, ctx)) as { sessionId: string }
+      return registry.eventsRange(sessionId, 0, 50).map((r) => r.event).filter((e) => e.type === 'notice')
+    }
+    expect(await said({ placed: 'Mac mini: tempcode-box has less room (memory 84%)' })).toEqual([{ type: 'notice', kind: 'batch', message: 'Started on Mac mini: tempcode-box has less room (memory 84%)' }])
+    expect(await said({})).toEqual([])
+  })
   it('thread.read is refused on a host with no digest reader', async () => {
     const { svc, registry } = service()
     const own = await registry.create({ provider: 'claude', cwd: '/x', title: 'T' })
