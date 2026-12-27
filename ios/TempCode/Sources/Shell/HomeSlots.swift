@@ -24,9 +24,6 @@ struct HomeSlots {
     /// Deploy drift: the "+N" mark, trailing on the host status row and the
     /// host's row at Home's foot.
     var hostTrailing: ((EnvironmentClient) -> AnyView)?
-    /// The project plan: the "Plan" / "3/7" chip in the project screen's
-    /// bar (ProjectPlanChip.swift).
-    var projectTrailing: ((EnvironmentClient, ProjectMeta) -> AnyView)?
     /// The project plan: its row in the project's menu (the card's ellipsis
     /// and long press), which opens the plan thread; nothing without a plan.
     var projectPlan: ((EnvironmentClient, ProjectMeta) -> AnyView)?
@@ -46,7 +43,6 @@ extension HomeSlots {
     @MainActor static func shell(registry: ClientRegistry) -> HomeSlots {
         var base = HomeSlots(
             projectSettings: { client, project in AnyView(ProjectSettingsMenuItem(client: client, project: project)) },
-            projectTrailing: { AnyView(ProjectPlanChip(client: $0, project: $1)) },
             projectPlan: { AnyView(ProjectPlanMenuItem(client: $0, project: $1)) }
         )
         base.hostTrailing = { AnyView(DriftMark(client: $0)) } // iOS 21: the deploy drift mark (Shell/Hosts)

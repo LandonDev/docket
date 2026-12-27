@@ -264,7 +264,9 @@ struct ThreadScreen: View {
                 }
             }
         }
-        let routed = AnyView(framed)
+        // In its shell the bar has the project's plan: read here, since its item stands only once there is one.
+        let planned = shellTitle == nil ? nil : session.projectId.flatMap { id in client.projects.first { $0.id == id } }
+        let routed = AnyView(framed.projectPlanRead(client, planned))
         .alert("Couldn't do that", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -519,11 +521,12 @@ struct ThreadScreen: View {
         }
     }
 
-    /// The project's plan chip in its shell, a bar item of its own: it draws once the plan is read, and in one item with
-    /// the buttons beside it the bar kept the width it first measured and cut the row.
+    /// The project's plan chip in its shell, a bar item of its own and only for a project that has a plan: in one item with
+    /// the buttons beside it the bar kept the width it first measured and cut the row, and an item with nothing in it
+    /// keeps its room.
     @ToolbarContentBuilder
     private func planItem(_ session: SessionFacts, there: Bool) -> some ToolbarContent {
-        if there, shellTitle != nil, session.exists, !renaming, let id = session.projectId, let project = client.projects.first(where: { $0.id == id }) {
+        if there, shellTitle != nil, session.exists, !renaming, let id = session.projectId, let project = client.projects.first(where: { $0.id == id }), ProjectPlanChip.shows(client, id) {
             ToolbarItem(placement: .topBarTrailing) {
                 ProjectPlanChip(client: client, project: project)
                     .environment(\.inBar, true)

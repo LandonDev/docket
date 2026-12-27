@@ -93,9 +93,9 @@ private struct ShellDraft: View {
         .tcTitle(name)
         .toolbar {
             if case .project(let project) = scope.kind, let lead {
-                if let trailing = slots.projectTrailing {
+                if ProjectPlanChip.shows(lead.client, project.project.id) {
                     ToolbarItem(placement: .primaryAction) {
-                        trailing(lead.client, project.project)
+                        ProjectPlanChip(client: lead.client, project: project.project)
                             .environment(\.inBar, true)
                     }
                 }
@@ -112,6 +112,13 @@ private struct ShellDraft: View {
                 }
             }
         }
+        .projectPlanRead(lead?.client, planned)
+    }
+
+    /// The repo whose plan the bar shows; a job has none of its own.
+    private var planned: ProjectMeta? {
+        guard case .project(let project) = scope.kind else { return nil }
+        return project.project
     }
 
     /// Where New Thread starts: the scope's lead copy.
