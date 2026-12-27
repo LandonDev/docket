@@ -482,6 +482,8 @@ trap restore EXIT
 fold() {
   POSE=$(duo_canonical "$1") || { echo "ios-sim-proof: unknown pose $1" >&2; exit 2; }
   if ! LIT=$("$here/ios-duo-pose.sh" "$TC_SIM_UDID" "$POSE"); then
+    # TC_PROOF_KEEP_SIM=1: a simulator other runs share is never shut down; the set goes on to its next pose.
+    [ "${TC_PROOF_KEEP_SIM:-}" = 1 ] && { echo "ios-sim-proof: $POSE did not settle" >&2; return 1; }
     [ "${2:-}" = live ] && { echo "ios-sim-proof: $POSE did not settle with the app running" >&2; exit 1; }
     echo "ios-sim-proof: $POSE did not settle; rebooting the simulator once" >&2
     xcrun simctl shutdown "$TC_SIM_UDID" >/dev/null 2>&1 || true
@@ -2157,7 +2159,7 @@ ui_tests() {
   local -a what=(test -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -derivedDataPath "$DERIVED")
   [ -n "${TC_PROOF_APP:-}" ] && what=(test-without-building -xctestrun "$(ls -t "$DERIVED"/Build/Products/*.xctestrun | head -1)")
   xcodebuild "${what[@]}" -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
-    -only-testing:"TempCodeUITests/$suite" -resultBundlePath "$dir/result.xcresult" \
+    -only-testing:"TempCodeUITests/$suite" -resultBundlePath "$dir/result.xcresult" -collect-test-diagnostics never \
     > "$dir/xcodebuild.log" 2>&1 &
   xb=$!
   while kill -0 "$xb" 2>/dev/null; do
@@ -2232,20 +2234,21 @@ nav_set() {
     return $failed
   fi
   if [ -n "$POSE" ]; then
-    fold folded
+    fold folded || failed=1
     TC_JOB=Unify shot nav-1-folded-page workspace "" "" "" 10 || failed=1
     TC_JOB="" shot nav-2-folded-thread thread-in-project "Overdue invoices" "" "" 10 || failed=1
-    fold unfolded live; sleep 3; snap nav-3-open || failed=1
-    fold half-open live; sleep 3; snap nav-4-half-open || failed=1
-    fold folded live; sleep 3; snap nav-5-folded-again || failed=1
+    fold unfolded live && sleep 3 && snap nav-3-open || failed=1
+    fold half-open live && sleep 3 && snap nav-4-half-open || failed=1
+    fold folded live && sleep 3 && snap nav-5-folded-again || failed=1
     for mode in folded unfolded unfolded-portrait folded-landscape half-open tabletop; do
-      fold "$mode"
+      fold "$mode" || { failed=1; continue; }
       shot nav-home home "" "" "" 8 || failed=1
       TC_JOB=Unify shot nav-page workspace "" "" "" 8 || failed=1
       shot nav-thread thread-in-project "Overdue invoices" "" "" 10 || failed=1
     done
     return $failed
   fi
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
   TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
   TEST_RUNNER_TC_NAV_OUT="$dir" ui_tests "$dir" NavigationTests
   for mode in light dark a11y; do

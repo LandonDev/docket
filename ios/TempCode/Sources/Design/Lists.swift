@@ -343,6 +343,7 @@ struct SectionHeader<Trailing: View>: View {
     var worktree = false
     let trailing: Trailing
     @Environment(\.columnGround) private var ground
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// The heading's cap height at the size in use: its trailing action centres on the text's line.
     @ScaledMetric(relativeTo: .footnote) private var cap = GlyphMetrics.headingCap
 
@@ -357,7 +358,7 @@ struct SectionHeader<Trailing: View>: View {
         HStack(alignment: .firstTextBaseline, spacing: ButtonMetrics.glyphGap) {
             Text(title)
                 .textStep(.heading)
-                .lineLimit(1)
+                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
             if worktree {
                 MetaGlyph(.arrowTrianglePull, weight: .medium, label: "Worktree")
             }

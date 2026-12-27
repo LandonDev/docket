@@ -38,23 +38,21 @@ struct ThreadRow<Accessory: View>: View {
         // First baseline: the mark and the glyph sit on the title's line, never between the two lines.
         HStack(alignment: .firstTextBaseline, spacing: gap) {
             StatusDot(status: row.status, running: row.running, weight: weight)
-            if let agent = row.agent {
-                AgentGlyph(type: agent, weight: weight)
-            } else {
-                TypeGlyph(type: row.type, weight: weight)
-            }
+            // At an accessibility size the words need the width: the kind stands beside the time, under the title.
+            if !typeSize.isAccessibilitySize { kind }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
                     Text(row.title)
                         .textStep(.title, weight: weight, tint: quiet ? Ink.muted : nil)
-                        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
-                    if let tag = row.tag {
+                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    if !typeSize.isAccessibilitySize, let tag = row.tag {
                         // The tag never truncates; the title does.
                         Text(tag)
                             .textStep(.meta)
                             .fixedSize()
                     }
                 }
+                if typeSize.isAccessibilitySize, let tag = row.tag { Text(tag).textStep(.meta) }
                 ThreadRowSecondLine(line: row.secondLine, model: row.model)
                 // At an accessibility size the time and its marks move under the title and its details.
                 if typeSize.isAccessibilitySize {
@@ -75,9 +73,19 @@ struct ThreadRow<Accessory: View>: View {
 }
 
 extension ThreadRow {
+    @ViewBuilder
+    fileprivate var kind: some View {
+        if let agent = row.agent {
+            AgentGlyph(type: agent, weight: weight)
+        } else {
+            TypeGlyph(type: row.type, weight: weight)
+        }
+    }
+
     /// The accessory, the pin and the time: trailing on the title's line, or under the details at an accessibility size.
     fileprivate var trailing: some View {
         HStack(spacing: 6) {
+            if typeSize.isAccessibilitySize { kind }
             accessory
             if row.pinned {
                 Glyph(.pin, size: .small)
@@ -113,7 +121,8 @@ struct ThreadRowSecondLine: View {
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 2) {
                 modelText
-                detail
+                // Nothing to say takes no line here: the rows' heights differ anyway.
+                if line != .detail(nil) { detail }
             }
         } else {
             HStack(spacing: 8) {

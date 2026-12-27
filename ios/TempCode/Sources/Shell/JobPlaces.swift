@@ -4,7 +4,7 @@ import TempCodeClient
 import TempCodeContract
 
 /// A job's own places at the head of its page, a mark over a word, four across: the seven he opens most and More, whose
-/// menu holds the rest. At accessibility sizes they are rows, since four words across no longer fit. While LifeOS is
+/// menu holds the rest. At accessibility sizes the same eight are rows, since four words across no longer fit. While LifeOS is
 /// out of reach its places read muted.
 struct JobPlaces: View {
     let client: EnvironmentClient
@@ -18,9 +18,10 @@ struct JobPlaces: View {
     var body: some View {
         let places = JobPlace.of(client, workspace)
         if typeSize.isAccessibilitySize {
-            ForEach(places.first + places.more) { place in
+            ForEach(places.first) { place in
                 WorkViewRow(title: place.title, icon: place.icon, id: place.id, quiet: dimmed && place.life) { open(place) }
             }
+            JobMore(places: places.more, open: open).tcRow()
         } else {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 4), spacing: 0) {
                 ForEach(places.first) { place in JobPlaceButton(place: place, quiet: dimmed && place.life) { open(place) } }
@@ -87,6 +88,7 @@ private struct JobPlaceButton: View {
 private struct JobMore: View {
     let places: [JobPlace]
     let open: (JobPlace) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Menu {
@@ -94,7 +96,11 @@ private struct JobMore: View {
                 Button(place.title, icon: place.icon) { open(place) }
             }
         } label: {
-            JobPlaceLabel(title: "More", icon: .ellipsis, quiet: false)
+            if typeSize.isAccessibilitySize {
+                WorkViewRowLabel(title: "More", icon: .ellipsis, quiet: false)
+            } else {
+                JobPlaceLabel(title: "More", icon: .ellipsis, quiet: false)
+            }
         }
         .buttonStyle(.pressable)
         .accessibilityIdentifier("job-more")

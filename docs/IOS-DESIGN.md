@@ -5756,6 +5756,10 @@ a view between the second line and the pin (an account mark: thread 24),
 and `.threadRowActions(client: meta:) { menu }` places rows after Pin and
 before Archive (Start now, Resume: thread 20). A sibling that composes the
 model fills `model`, `detail` or `tag` and never parses them back.
+At an accessibility size the words get the row's width: the title takes up
+to three lines, a master's word stands under it, the kind's glyph goes down
+beside the time, and a thread with nothing more to say keeps no empty line.
+A section's heading wraps to two lines there.
 
 ### Large text
 
