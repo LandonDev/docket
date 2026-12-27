@@ -14,9 +14,11 @@ struct JobPlaces: View {
 
     var body: some View {
         let places = JobPlace.of(client, workspace)
-        PlaceTiles(first: places.first, more: places.more, dimmed: dimmed) { place in
-            if let route = place.route { navigator.open(route) } else { showsResources = true }
-        }
+        PlaceTiles(first: places.first, more: places.more, dimmed: dimmed, open: go)
+    }
+
+    private func go(_ place: JobPlace) {
+        if let route = place.route { navigator.open(route) } else { showsResources = true }
     }
 }
 

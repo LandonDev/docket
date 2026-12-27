@@ -19,9 +19,7 @@ struct WorkListView: View {
         let list = WorkList.sections(workOn: clients.contains { $0.work.isOn }, driving: computers, broken: ConnectionsFeed.shared.needsHim)
         let states: Set<WorkPlace> = [.computers, .connections]
         TodayScreen(head: AnyView(Section {
-            PlaceTiles(first: tiles(list.places.filter { $0 != .today }, clients), more: tiles(list.foot.filter { !states.contains($0) }, clients)) { place in
-                if let route = place.route { navigator.open(route) }
-            }
+            PlaceTiles(first: tiles(list.places.filter { $0 != .today }, clients), more: tiles(list.foot.filter { !states.contains($0) }, clients), open: go)
             ForEach(list.foot.filter(states.contains), id: \.self) { WorkPlaceRow(place: $0) }
             // While a show runs on one of his computers: its clicker, one row a computer.
             ForEach(clients.filter { $0.work.isOn && $0.work.may(.slidesShowPress) }, id: \.environment.id) { client in
@@ -41,6 +39,10 @@ struct WorkListView: View {
                 _ = try? await client.work.winvmState()
             }
         }
+    }
+
+    private func go(_ place: JobPlace) {
+        if let route = place.route { navigator.open(route) }
     }
 
     private func tiles(_ places: [WorkPlace], _ clients: [EnvironmentClient]) -> [JobPlace] {
