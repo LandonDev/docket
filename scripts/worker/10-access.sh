@@ -32,5 +32,7 @@ if [[ ! -f /etc/ssh/sshd_config.d/00-box-baseline.conf ]] || ! ufw status 2>/dev
   systemd-run --quiet --unit="$UNDO" --on-active=60min /usr/local/lib/docket-worker/undo-access
   date +%s > "$STATE/access-changed"
 fi
+# A provider's image has cloud-init, which puts the provider's name back at every boot.
+if [[ -d /etc/cloud/cloud.cfg.d ]]; then printf 'preserve_hostname: true\n' | put /etc/cloud/cloud.cfg.d/99-docket-worker.cfg; fi
 cp "$auth" "$WORKER_DIR/../box/root-key.pub"
 BOX_KEY_VERIFIED=1 bash "$WORKER_DIR/../box/10-access.sh"
