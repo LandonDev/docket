@@ -534,7 +534,7 @@ const secondProcess = spawn(process.execPath, [process.argv[1]], { env: { ...pro
 const second = await new Promise<SecondHost>((resolveSecond, reject) => {
   let buffer = ''
   // TC_TEST_BOOT_MS: longer, for a Mac under heavy load.
-  const bootMs = Number(process.env.TC_TEST_BOOT_MS) || 180_000
+  const bootMs = Number(process.env.TC_TEST_BOOT_MS) || 800_000
   const timer = setTimeout(() => reject(new Error(`the second host did not come up in ${bootMs / 1000} s`)), bootMs)
   secondProcess.stdout.on('data', (chunk: Buffer) => {
     buffer += chunk.toString('utf8')

@@ -462,6 +462,67 @@ private func markedSession(_ id: String, updatedAt: Int, readAt: Int, version: I
         await rig.client.stop()
     }
 
+    @Test func `a thread whose resume was refused, or never answered, goes on by itself on the same socket`() async throws {
+        for refused in [true, false] {
+            let rig = try ClientRig()
+            let (link, resume) = try await returned(rig, rows: (1...5).map { textRow("s1", seq: $0) })
+            if refused {
+                link.refuse(id: resume.id, error: "replay failed")
+            } else {
+                #expect(await rig.wait { rig.clock.wakes.contains(rig.clock.now + 20_000) })
+                await rig.clock.advance(ms: 20_000)
+            }
+            #expect(await rig.waitForRequest(link, "session.unsubscribe") != nil)
+            #expect(await rig.wait { rig.clock.wakes.contains(rig.clock.now + 1_000) })
+            link.deliver(json(ServerPush.events(EventsPush(sessionId: "s1", rows: [textRow("s1", seq: 9)]))))
+            await rig.clock.advance(ms: 1_000)
+            let again = try #require(await rig.waitForRequest(link, "session.events", count: 2))
+            #expect(again.params["afterSeq"] == .number(5))
+            link.answer(id: again.id, result: json(EventsPage(rows: (6...9).map { textRow("s1", seq: $0) }, moreBefore: false, moreAfter: false, reset: false, subscribed: true)))
+            #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 9 })
+            link.deliver(json(ServerPush.events(EventsPush(sessionId: "s1", rows: [textRow("s1", seq: 10)]))))
+            #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 10 })
+            #expect(seqs(rig.client.threads["s1"]!.rows) == Array(1...10))
+            #expect(rig.client.threads["s1"]?.isLive == true)
+            await rig.client.stop()
+        }
+    }
+
+    @Test func `a resync whose list is never answered holds up no push`() async throws {
+        let rig = try ClientRig()
+        await rig.client.start()
+        let fake = await rig.sockets.socket(0)
+        fake.hello()
+        await rig.answerShell(fake, sessions: [clientSession("s1")])
+        await rig.client.openThread("s1")
+        let events = try #require(await rig.waitForRequest(fake, "session.events"))
+        fake.answer(id: events.id, result: json(EventsPage(rows: [textRow("s1", seq: 1)], moreBefore: false, moreAfter: false, reset: false, subscribed: true)))
+        #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 1 })
+        fake.deliver(#"{"push":"resync"}"#)
+        let replay = try #require(await rig.waitForRequest(fake, "session.events", count: 2))
+        fake.answer(id: replay.id, result: json(EventsPage(rows: [textRow("s1", seq: 2)], moreBefore: false, moreAfter: false, reset: false)))
+        fake.deliver(json(ServerPush.events(EventsPush(sessionId: "s1", rows: [textRow("s1", seq: 3)]))))
+        #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 3 })
+        await rig.client.stop()
+    }
+
+    @Test func `a page that joins under a reader who is up folds only what it adds, however much it repeats`() {
+        var state = ThreadState()
+        state.append((1...4_000).map { textRow("s1", seq: $0) }, trim: false)
+        let folds = state.refolds
+        let page = EventsPage(rows: (3_701...4_010).map { textRow("s1", seq: $0) }, moreBefore: true, moreAfter: false, reset: true)
+        let joined = state.join(page, readerAt: 3_900, trim: false, keeping: nil)
+        #expect(joined)
+        #expect(seqs(state.rows) == Array(1...4_010))
+        #expect(state.refolds == folds)
+        // Rows out of order still find their place, and one held already takes the newer words.
+        state.append([textRow("s1", seq: 4_012), textRow("s1", seq: 4_011), textRow("s1", seq: 7, text: "again"), textRow("s1", seq: 4_011, text: "twice")], trim: false)
+        #expect(seqs(state.rows) == Array(1...4_012))
+        #expect(state.rows[6] == textRow("s1", seq: 7, text: "again"))
+        #expect(state.rows[4_010] == textRow("s1", seq: 4_011, text: "twice"))
+        #expect(state.refolds == folds + 1)
+    }
+
     @Test func `a reset page throws the fold away`() async throws {
         let cache = try SessionCache.inMemory()
         try await cache.store("env_test", sessionId: "s1", rows: (1...20).map { textRow("s1", seq: $0) }, moreBefore: false)
