@@ -290,13 +290,22 @@ public final class HostExtras {
 
     // MARK: - reads
 
+    /// A failed read's line. None while the link is on its way: the computer's own state says that at the top of its page,
+    /// and the read is made again once it opens.
+    static func said(_ error: ActionError) -> String? {
+        switch error {
+        case .blocked(.connecting), .blocked(.reconnecting), .blocked(.suspended): nil
+        default: error.message
+        }
+    }
+
     public func refreshDeviceHosts() async {
         do {
             deviceHosts = try await call(Methods.HostDevicesHosts.self, .init())
             deviceHostsError = nil
         } catch {
             if Task.isCancelled { return }
-            deviceHostsError = error.message
+            deviceHostsError = Self.said(error)
         }
     }
 
@@ -306,7 +315,7 @@ public final class HostExtras {
             land(try await call(Methods.HostDevicesWatch.self, .init(environmentId: mac)))
         } catch {
             if Task.isCancelled { return }
-            devices[mac, default: DevicesState()].error = error.message
+            devices[mac, default: DevicesState()].error = Self.said(error)
         }
     }
 
@@ -392,7 +401,7 @@ public final class HostExtras {
         if case .success(let answer) = s { next.sync = Self.byComputer(answer) }
         if case .success(let answer) = w { next.wants = answer }
         // A facts read that failed is asked again on the next round: no answer moved `hostsAskedAt`.
-        next.error = [h?.failure, s.failure, w.failure].compactMap { $0 }.first?.message
+        next.error = [h?.failure, s.failure, w.failure].compactMap { $0 }.first.flatMap(Self.said)
         if next != fleet { fleet = next }
     }
 
@@ -402,7 +411,7 @@ public final class HostExtras {
             appsError = nil
         } catch {
             if Task.isCancelled { return }
-            appsError = error.message
+            appsError = Self.said(error)
         }
     }
 
