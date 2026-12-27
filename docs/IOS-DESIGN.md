@@ -5903,7 +5903,9 @@ keyboard action. Every animated change has a static cue as well.
   held, and a thread's transcript is where the reader left it: at its bottom
   with the newest rows under them, or on the row they were reading, with
   what came since below. The rows and the dock under them stand as iOS
-  photographed them until the app is active again (`ReturnHold`), and then
+  photographed them until that picture is gone (`ReturnHold`), half a
+  second after the app's first frame and later on a phone that draws
+  slowly (`PictureClock`; the app being active says nothing of it), and then
   what was missed lands in one step: iOS fades its picture of the app out
   over the live screen for a fifth of a second, and rows that had moved
   by then stood under the old ones, one reply over another. A group whose
@@ -5922,11 +5924,11 @@ keyboard action. Every animated change has a static cue as well.
   only on `reset`, with no cursor, or on a host that predates the method).
   Every catch-up lands as a diff with no reload, no empty flash and no
   duplicate rows, and with no motion even on screen: a reply that went on
-  while the app was away stands with all of its text at the first paint and
+  while the app was away stands with all of its text as its rows land and
   only what the stream adds after it is written out
   (`ThreadState.pages`, `SmoothTextReveal.land`). For a reader who is up in the thread that
-  tail joins under the rows they have and what lies between is fetched after
-  it (20,000 rows at most, over five minutes of the fastest reply; past that they land on the newest row), since a
+  tail joins the rows they have, whether it begins above them or far below,
+  and what lies between is fetched after it (20,000 rows at most, over five minutes of the fastest reply; past that they land on the newest row), since a
   busy thread passes the host's replay of 128 rows within minutes
   (`EnvironmentClient.readerPlace`). A change that lands where nobody is
   looking (another thread, Home while a thread is up, the shell while the
@@ -5993,7 +5995,7 @@ keyboard action. Every animated change has a static cue as well.
   (read under the cell's clip), anything drawn past its cell after that clip,
   a row at rest whose cell still cuts away more than a line (a group's table
   folding away in its shrinking cell is the glide, and is let be), a row that
-  moves under iOS's picture of the app, a cell left behind, a reply that stands
+  moves within 350 ms of a return, under iOS's fading picture of the app, a cell left behind, a reply that stands
   twice in a turn or a reader whose row moved. Two of its runs play whole turns with tool
   groups, one of them while the app is away.
 - **The transcript proof** (`TC_PROOF_SET=transcript`, `stream` and

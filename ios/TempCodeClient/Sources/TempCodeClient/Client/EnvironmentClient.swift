@@ -220,27 +220,48 @@ public struct ThreadState: Sendable, Hashable {
     /// rows that came next, so a pending turn's `after` falls back to the
     /// newest row both hold.
     mutating func replaceRows(with page: EventsPage) {
-        let held = Dictionary(rows.lazy.filter { $0.ephemeral != true }.map { ($0.seq, $0.ts) }, uniquingKeysWith: { _, new in new })
-        if (page.rows.last?.seq ?? 0) < cursor || page.rows.contains(where: { row in held[row.seq].map { $0 != row.ts } ?? false }) {
-            let shared = page.rows.last { held[$0.seq] == $0.ts }?.seq ?? 0
-            for at in pending.indices { pending[at].after = min(pending[at].after, shared) }
-            fold.forgetKeys(after: shared)
-        }
+        if let shared = rowsLost(by: page) { forgetLost(after: shared) }
         rows = page.rows
         moreBefore = page.moreBefore
         refold()
         settle(page.rows)
     }
 
-    /// Whether a fresh tail can stand under the rows held in place of taking
-    /// theirs: the reader is up at `place`, above the tail, the log is the one
-    /// held, and what was missed between the two is few enough to fetch
-    /// (`Hole`). A busy thread passes the host's replay budget (128 rows) in
-    /// minutes, so a reader who left for longer lost the row they were at.
-    func holds(_ page: EventsPage, readerAt place: Int) -> Bool {
-        guard let first = page.rows.first?.seq, let last = page.rows.last?.seq, place < first, last >= cursor, first - cursor <= Self.longestHole else { return false }
-        let tail = Dictionary(page.rows.lazy.map { ($0.seq, $0.ts) }, uniquingKeysWith: { _, new in new })
-        return !rows.contains { row in row.ephemeral != true && tail[row.seq].map { $0 != row.ts } ?? false }
+    /// The newest row held that the log still has (0: none in the page), when
+    /// the page shows the host lost rows this thread holds; nil when it lost none.
+    private func rowsLost(by page: EventsPage) -> Int? {
+        let held = Dictionary(rows.lazy.filter { $0.ephemeral != true }.map { ($0.seq, $0.ts) }, uniquingKeysWith: { _, new in new })
+        guard (page.rows.last?.seq ?? 0) < cursor || page.rows.contains(where: { row in held[row.seq].map { $0 != row.ts } ?? false }) else { return nil }
+        return page.rows.last { held[$0.seq] == $0.ts }?.seq ?? 0
+    }
+
+    private mutating func forgetLost(after shared: Int) {
+        for at in pending.indices { pending[at].after = min(pending[at].after, shared) }
+        fold.forgetKeys(after: shared)
+    }
+
+    /// Joins a fresh tail to the rows held in place of taking theirs, for a
+    /// reader up at the row `place`: false when it cannot, for the host lost
+    /// the reader's own row or too much was missed to fetch (`Hole`). The
+    /// tail may begin above the reader (three hundred rows of the transcript
+    /// reach back past every piece of a reply that streamed meanwhile) or
+    /// far below them. A busy thread passes the host's replay budget (128
+    /// rows) in minutes, so a reader who left for longer lost the row they
+    /// were at.
+    mutating func join(_ page: EventsPage, readerAt place: Int, trim: Bool, keeping floor: Int?) -> Bool {
+        guard let first = page.rows.first?.seq, first - cursor <= Self.longestHole else { return false }
+        if let shared = rowsLost(by: page) {
+            guard place <= shared else { return false }
+            forgetLost(after: shared)
+            rows.removeAll { $0.ephemeral != true && $0.seq > shared }
+            refold()
+        }
+        pages += 1
+        append(page.rows, trim: trim, keeping: floor)
+        settle(page.rows)
+        isLoading = false
+        isLive = true
+        return true
     }
 
     /// The most rows fetched to join a fresh tail to the rows a reader is at; a longer gap lands them on the newest row.
@@ -1968,12 +1989,16 @@ public final class EnvironmentClient {
         guard let model = models[id] else { return }
         PerfCounters.bump(.pages)
         let place = page.reset ? places[id]?.seq() : nil
-        if let place, let first = page.rows.first?.seq, model.value.holds(page, readerAt: place) {
+        let last = model.value.cursor
+        var joined = false
+        if let place {
+            let trim = trims(id)
+            let floor = windowFloors[id]
+            publish(thread: id, still: true) { joined = model.mutate { $0.join(page, readerAt: place, trim: trim, keeping: floor) } }
+        }
+        if joined {
             // A reader up in the thread keeps every row they have; the tail joins under them, then what lies between.
-            let last = model.value.cursor
-            if first > last + 1 { holes[id] = Hole(after: min(holes[id]?.after ?? last, last), before: first) }
-            append(id, page: page.rows)
-            model.mutate { $0.isLive = true }
+            if let first = page.rows.first?.seq, first > last + 1 { holes[id] = Hole(after: min(holes[id]?.after ?? last, last), before: first) }
         } else if page.reset || tailFirst {
             cancelHistory(id)
             holes[id] = nil

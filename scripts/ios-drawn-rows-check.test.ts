@@ -42,9 +42,10 @@ describe('scripts/lib/drawn_rows_check.py', () => {
     expect(run({ 1: look(100, 'active', [cell(0, 0, { cut: 7 }), cell(1, 100)]) }).ok).toBe(true)
   })
 
-  it('fails a row that moves while iOS still shows its picture of the app, and not once the app is active', () => {
+  it("fails a row that moves while iOS's picture of the app still fades, active or not, and not after it", () => {
     const moved = [cell(0, -36), cell(1, 64)]
     expect(run({ 4: look(400, 'inactive', moved) }).said).toContain("moved by 36 pt under iOS's picture")
-    expect(run({ 5: look(500, 'active', moved), 6: look(600, 'active', moved) }).ok).toBe(true)
+    expect(run({ 5: look(500, 'active', moved), 6: look(600, 'active', moved) }).ok).toBe(false)
+    expect(run({ 5: look(900, 'active', moved), 6: look(1000, 'active', moved) }).ok).toBe(true)
   })
 })

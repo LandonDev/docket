@@ -537,6 +537,39 @@ private func markedSession(_ id: String, updatedAt: Int, readAt: Int, version: I
         }
     }
 
+    /// The host's tail is three hundred rows of the transcript, however many pieces a reply streamed since: most often it
+    /// begins above the reader.
+    @Test func `a reader who is up keeps their place under a fresh tail that begins above them`() async throws {
+        let rig = try ClientRig()
+        rig.client.readerPlace("s1", seq: { 30 }, lost: { Issue.record("the reader's row was kept") })
+        let (link, resume) = try await returned(rig, rows: (1...40).map { textRow("s1", seq: $0) })
+        let keys = rig.client.threads["s1"]!.entries.map(\.key)
+        link.answer(id: resume.id, result: json(EventsPage(rows: (20...720).map { textRow("s1", seq: $0) }, moreBefore: true, moreAfter: false, reset: true, subscribed: true)))
+        #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 720 })
+        #expect(seqs(rig.client.threads["s1"]!.rows) == Array(1...720))
+        #expect(Array(rig.client.threads["s1"]!.entries.map(\.key).prefix(40)) == keys, "no row on screen is made again")
+        #expect(rig.sent(link, "session.events").count == 1, "nothing lies between")
+        await rig.client.stop()
+    }
+
+    /// The host died with rows 37 to 40 unwritten and gave their seqs to the rows that came next.
+    @Test func `a reader who is up keeps their place over a host that lost rows, unless it lost theirs`() async throws {
+        for (place, kept) in [(30, true), (38, false)] {
+            let rig = try ClientRig()
+            var lost = 0
+            rig.client.readerPlace("s1", seq: { place }, lost: { lost += 1 })
+            let (link, resume) = try await returned(rig, rows: (1...40).map { textRow("s1", seq: $0) })
+            let later = (37...38).map { EventRow(sessionId: "s1", seq: $0, ts: 1_800_000_000_000 + $0, event: .assistantText(AssistantTextEvent(text: "later \($0)", delta: false, msgId: "l\($0)", blockIndex: 0))) }
+            link.answer(id: resume.id, result: json(EventsPage(rows: (20...36).map { textRow("s1", seq: $0) } + later, moreBefore: true, moreAfter: false, reset: true, subscribed: true)))
+            #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 38 })
+            let rows = rig.client.threads["s1"]!.rows
+            #expect(seqs(rows) == Array((kept ? 1 : 20)...38))
+            #expect(Array(rows.suffix(2)) == later, "the rows the host lost are gone")
+            #expect(lost == (kept ? 0 : 1))
+            await rig.client.stop()
+        }
+    }
+
     @Test func `a message sent as the link drops is sent once when the host has it, and given back when it has not`() async throws {
         // A computer reached through the box fails the ask in the relay's words before its lane closes.
         for (took, relayed) in [(true, false), (false, false), (true, true)] {

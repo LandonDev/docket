@@ -951,15 +951,12 @@ extension ToolItem {
     }
 }
 
-/// Where the app is, as `ReturnHold` asks it (SwiftUI's scene phase).
-public enum ReturnPhase: Sendable { case active, inactive, background }
-
 /// What a transcript draws of its thread while the app comes and goes. iOS photographs the app as it leaves, and on the
 /// way back lays that picture over the live screen and fades it out: rows that had moved by then stood under the old
-/// ones for a fifth of a second, one reply over another. So from the moment the app is off the screen until it is
-/// active again the transcript stands as it was photographed, and then what came since lands in one step.
-/// `Marks` is what the view reads of the thread. The dock under the rows holds what it draws the same way: its strip
-/// coming or going moves the reader's rows.
+/// ones for a fifth of a second, one reply over another. So from the moment the app is off the screen until that
+/// picture is gone (`PictureClock`) the transcript stands as it was photographed, and then what came since lands in one
+/// step. `Marks` is what the view reads of the thread. The dock under the rows holds what it draws the same way: its
+/// strip coming or going moves the reader's rows.
 public final class ReturnHold<Marks> {
     private var kept: Marks?
     /// How many times the held rows gave way: each is a landing of missed rows, like a page of them.
@@ -969,22 +966,41 @@ public final class ReturnHold<Marks> {
 
     public var holding: Bool { kept != nil }
 
-    /// The marks to draw in this pass. A transcript with no rows yet has nothing to stand still for. `inactive` alone
-    /// (Control Center, a call's banner) holds nothing: only an app that was off the screen has a picture over it.
-    public func draws(_ live: Marks, phase: ReturnPhase, hasRows: Bool) -> Marks {
-        switch phase {
-        case .background: if kept == nil, hasRows { kept = live }
-        case .active: giveWay()
-        case .inactive: break
-        }
+    /// The marks to draw in this pass; `away` is the app off the screen. A transcript with no rows yet has nothing to
+    /// stand still for. An app that is only covered (Control Center, a call's banner) was never away: it holds nothing.
+    public func draws(_ live: Marks, away: Bool, hasRows: Bool) -> Marks {
+        if away, kept == nil, hasRows { kept = live }
         return kept ?? live
     }
 
-    /// The rows go on: the app is active, or stayed half way (a system question over it) past the picture's fade.
+    /// The picture is gone: the rows go on.
     public func giveWay() {
         guard kept != nil else { return }
         kept = nil
         releases += 1
+    }
+}
+
+/// When iOS's picture of the app has gone, told by the frames the app has drawn since it came back. The app being
+/// active says nothing of it: iOS keeps the picture up until the app has drawn, and on a busy phone that was seconds
+/// after it was active. The fade begins at the first frame and takes 0.25 s; `drawn` leaves it as much again. A frame
+/// counts for 50 ms at most, so the wait grows with a phone that draws slowly, to `limit` and no further.
+public struct PictureClock: Sendable {
+    public static let drawn = 0.5
+    static let frame = 0.05
+    static let limit = 3.0
+    private var first: Double?
+    private var last = 0.0
+    private var seen = 0.0
+
+    public init() {}
+
+    /// A frame at `now`; true once the picture is gone.
+    public mutating func frame(at now: Double) -> Bool {
+        guard let first else { first = now; last = now; return false }
+        seen += min(max(0, now - last), Self.frame)
+        last = now
+        return seen >= Self.drawn || now - first >= Self.limit
     }
 }
 
