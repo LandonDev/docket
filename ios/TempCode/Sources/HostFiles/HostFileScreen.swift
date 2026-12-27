@@ -17,20 +17,10 @@ struct HostFileCover: View {
 
     var body: some View {
         NavigationStack {
-            page(file)
-                .navigationDestination(for: LinkedFile.self) { page($0) }
+            HostFileScreen(place: place, file: file)
+                .environment(\.closeCover) { dismiss() }
+                .navigationDestination(for: LinkedFile.self) { HostFileScreen(place: place, file: $0).environment(\.closeCover, nil) }
         }
-    }
-
-    private func page(_ file: LinkedFile) -> some View {
-        HostFileScreen(place: place, file: file)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", icon: .xmark) { dismiss() }
-                        .labelStyle(.iconOnly)
-                        .accessibilityIdentifier("host-file-close")
-                }
-            }
     }
 }
 
@@ -62,14 +52,12 @@ struct HostFileScreen: View {
                 EmptyState(failure.title, icon: failure.waits ? .desktopcomputer : .exclamationmarkTriangle, detail: failure.words) {
                     Button("Try Again") { Task { await load() } }.tcButton(.secondary, size: .small)
                 }
-                .accessibilityIdentifier("host-file-failed")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Surface.background)
         .navigationTitle(file.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .tcTitle(file.name)
+        .coverTitle(file.name)
         .toolbar {
             if let copy = model.copy {
                 ToolbarItem(placement: .primaryAction) {
@@ -80,12 +68,12 @@ struct HostFileScreen: View {
         }
         .task { if model.isUnread { await load() } }
         // The computer it waits for is back: the file fills by itself.
-        .onChange(of: app.registry.ordered.filter { $0.status.transport == .open }.map(\.environment.id)) { was, now in
+        .onChange(of: app.registry.ordered.filter { $0.isUp }.map(\.environment.id)) { was, now in
             if model.waits, !Set(now).subtracting(was).isEmpty { Task { await load() } }
         }
         .onDisappear { model.pause() }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("host-file")
+        .accessibilityIdentifier(model.face.named)
     }
 
     private func load() async {
@@ -113,6 +101,19 @@ final class HostFileModel {
         case page(LivePage, EnvironmentClient)
         case folder([HostFolderRow])
         case failed(Failure)
+
+        /// What a proof reads the screen by.
+        var named: String {
+            switch self {
+            case .waiting: "host-file-waiting"
+            case .text: "host-file-text"
+            case .words: "host-file-words"
+            case .look, .clip: "host-file"
+            case .page: "host-file-page"
+            case .folder: "host-file-folder"
+            case .failed: "host-file-failed"
+            }
+        }
     }
 
     private(set) var face: Face = .waiting
@@ -174,7 +175,7 @@ final class HostFileModel {
         for id in order {
             guard let client = clients.first(where: { $0.environment.id == id }) else { continue }
             let isHome = id == place.threadHost
-            if !isHome, client.status.transport != .open { continue }
+            if !isHome, !client.isUp { continue }
             do throws(HostFileProblem) {
                 return (client, try await client.filePart(file.path, offset: 0, length: EnvironmentClient.firstPart))
             } catch {

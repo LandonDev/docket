@@ -113,6 +113,8 @@ struct MarkdownBlocksView: View {
             }
         }
         .foregroundStyle(dim ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+        // A link's words in the desktop's link blue; the root's neutral tint draws them as plain words.
+        .tint(Tint.link)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

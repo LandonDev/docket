@@ -39,7 +39,7 @@ struct FilesPlaceScreen: View {
 
     var body: some View {
         let clients = model.registry.ordered.filter(\.work.isOn)
-        let jobs = FilesRoot.unique(clients.flatMap { FilesRoot.jobs(environmentId: $0.environment.id, workspaces: $0.workspaces) }, open: Set(clients.filter { $0.status.transport == .open }.map(\.environment.id)))
+        let jobs = FilesRoot.unique(clients.flatMap { FilesRoot.jobs(environmentId: $0.environment.id, workspaces: $0.workspaces) }, open: Set(clients.filter(\.isUp).map(\.environment.id)))
         let shown = FilesRoot.shown(jobs, pick: pick)
         let bands = shown.compactMap { job in model.registry.client(job.environmentId).map { Shown(job: job, client: $0) } }
         let searching = saved != nil || !query.trimmingCharacters(in: .whitespaces).isEmpty
@@ -379,7 +379,7 @@ private struct FarDownRow: View {
 
     var body: some View {
         let client = model.registry.client(host)
-        let isUp = client?.status.transport == .open
+        let isUp = client?.isUp == true
         Button { Task { await ask() } } label: {
             // The host knows one that never answered by its id alone; the phone knows its name.
             FilesRowLabel(icon: .desktopcomputer, title: client?.environment.name ?? (name == host ? "Another Computer" : name), fact: asking ? "Asking…" : fact(client), dimmed: true)

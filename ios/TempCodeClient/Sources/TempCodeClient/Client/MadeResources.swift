@@ -187,7 +187,7 @@ extension EnvironmentClient {
 
     /// One computer's next page of a scope.
     func made(_ ask: MadeAsk, after cursor: String?) async throws(HostFileProblem) -> MadeList.Page {
-        guard status.transport == .open else { throw problem(TransportError.notConnected) }
+        guard isUp else { throw problem(TransportError.notConnected) }
         if let hello = status.lastHello, hello.features?.contains(Self.madeFeature) != true { throw .needsNewest(environment.name) }
         var page = MadeList.Page(rows: [], next: cursor, edge: nil)
         do {
