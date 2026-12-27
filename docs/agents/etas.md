@@ -114,6 +114,15 @@ tick. Older runs use `eta_percent` before holds and omit some waits. The
 report counts the sources separately and keeps its older fields for
 earlier clients. Missing history stays missing.
 
+**A long run's end goes down its samples in steps.** A run can hold
+thousands of samples. Past 100 open ones, `Observations` keeps the end
+in `eta_ends` with one write, then stamps 100 rows a write, a turn of the
+loop between, the oldest end first. The last write drops the kept end. A
+start goes on with what a crash left. Until then a row with no `ended_at`
+may be owed one. `owed` is the one place to ask, for a run's end and for
+whether it is open, and a test holds every reader to it. A host older
+than the table reads such a run as still open.
+
 **Read-only checks.** The seven days ending 2026-12-15 18:41 UTC gave
 490 board finishes. The median miss was 24.09 minutes at first, 9.98
 halfway and 11.88 at last. The last forecast was within ten minutes

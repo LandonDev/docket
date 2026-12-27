@@ -1,5 +1,6 @@
 import type { JobRound } from './job'
 import type { TrackStep } from './track'
+import { owed } from './observations'
 import { hasTable, pastJobs, settleJobs, type JobRow, type JobRun, type ReadDb } from './jobs'
 
 type Window = Pick<JobRun, 'started_at' | 'ended_at' | 'worked' | 'turned'>
@@ -66,15 +67,16 @@ export function jobTraces(db: ReadDb, jobs: JobRow[], runs?: JobRun[], useSaved 
   const turns = runs
     ? Map.groupBy(runs, (r) => r.session_id)
     : read<Window & { session_id: string }>(db, 'eta_runs', 'started_at, ended_at, worked, clean AS turned', ids, 'ORDER BY started_at')
-  type Row = Sample & { session_id: string; batch?: number; ended_at?: number }
+  type Row = Sample & { session_id: string; id?: number; batch?: number; ended_at?: number }
   const history = read<Row>(db, 'eta_history', 'at, eta, pct, kind, NULL AS worked, 0 AS started', ids, 'ORDER BY id')
   const observations = read<Row>(
     db,
     'eta_observations',
-    "at, eta, shown AS pct, worked, 'sample' AS kind, started_at AS started, batch, ended_at",
+    "id, at, eta, shown AS pct, worked, 'sample' AS kind, started_at AS started, batch, ended_at",
     ids,
     'ORDER BY id'
   )
+  const ends = new Map(owed(db).map((o) => [o.id, o.ended_at]))
   const rounds = read<{ session_id: string; at: number; by: string }>(db, 'eta_rounds', 'began_at AS at, "by"', allIds, "AND how!='order' ORDER BY began_at")
   const reviewed = hasTable(db, 'eta_rounds')
   return jobs.map((job) => {
@@ -97,7 +99,7 @@ export function jobTraces(db: ReadDb, jobs: JobRow[], runs?: JobRun[], useSaved 
     if (job.scope !== 'master') for (const r of history.get(id) ?? []) if (inside(r.at)) rows.push(r)
     for (const r of observations.get(id) ?? []) {
       if (!inside(r.at) || !!r.batch !== (job.scope === 'master')) continue
-      if (r.batch ? r.ended_at !== end : !inside(r.started)) continue
+      if (r.batch ? (r.ended_at ?? ends.get(r.id!)) !== end : !inside(r.started)) continue
       rows.push(r)
     }
     rows.sort((a, b) => a.at - b.at)

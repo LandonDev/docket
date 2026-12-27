@@ -502,7 +502,7 @@ export class Etas {
       // A start not noted is one start.
     }
     for (const r of deps.db.prepare(`SELECT session_id, words FROM eta_words`).all() as unknown as { session_id: string; words: number }[]) this.wordsOf.set(r.session_id, r.words)
-    this.observations = new Observations(deps.db, this.now(), (err) => this.failed(err))
+    this.observations = new Observations(deps.db, this.now(), (err) => this.failed(err), yieldUntilIdle)
     this.history = new EtaHistory(deps.db, (err) => this.failed(err))
     for (const r of deps.db.prepare(`SELECT session_id, turn FROM eta_landed`).all() as unknown as { session_id: string; turn: number }[]) this.landedTurn.set(r.session_id, r.turn)
     const now = this.now()

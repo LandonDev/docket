@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { SessionMeta } from '@shared/events'
 import { roundsFor } from './rounds'
+import { owed } from './observations'
 import { isWorking } from './track'
 
 type Kind = 'limit' | 'resume' | 'restart' | 'review'
@@ -165,9 +166,9 @@ export class Waits {
     if (old?.kind === 'resume' || meta.after) return
     const row = this.db
       .prepare(
-        'SELECT started_at,worked FROM eta_observations WHERE session_id=? AND batch=0 AND ended_at IS NULL ORDER BY started_at DESC,id DESC LIMIT 1'
+        'SELECT started_at,worked FROM eta_observations WHERE session_id=? AND batch=0 AND ended_at IS NULL AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY started_at DESC,id DESC LIMIT 1'
       )
-      .get(meta.id)
+      .get(meta.id, JSON.stringify(owed(this.db, meta.id).map((r) => r.id)))
     if (row && Number(row.worked) > 0) this.see(meta.id, Number(row.started_at), now, 'resume')
   }
   /** A resumed run straddling this boot is evidence only if it was still
