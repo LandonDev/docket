@@ -241,6 +241,37 @@ describe('rows out of view give way for a button that may act on none of them, a
       expect(ALL.filter((label) => go(label, at).kept)).toEqual(EASY)
       expect(ALL.filter((label) => go(label, nav(['*Home', 'Files', 'Team']), undefined, step({ action: 'left_click', menu: 'File > Apply' })).kept)).toEqual(EASY)
     })
+    /** File Explorer as its reader prints it: the side tree, the files with their head, and the window's tabs. */
+    const explorer = (tree: string[], files: string[], end = '', app: Screen['app'] = WINDOWS) => (v: string): Screen =>
+      read(`${bar(v)}  [9] pane "Control Host"\n${rows('outline', tree).replace(/^/gm, '  ')}\n  [39] pane "Shell Folder View"\n    [40] list "Items View"\n      [41] group "Header"\n        [42] menu button "Name"\n${files.map((n, i) => `      [${50 + i}] row "${n.replace('*', '')}"${n.startsWith('*') ? ' selected' : ''}`).join('\n')}\n  [70] list\n    [71] tab "Documents" selected${end}`, null, app)
+    const TREE = ['*Home', 'Gallery', 'Downloads'], FILES = ['a.txt', '*b.txt', '*c.txt', 'd.txt']
+    const CUT = '\n(truncated: 90 elements left out; observe with element: 10 to see one part whole)'
+    it('a delete, a remove, a share, a move and access go beside a side tree at its first item, where the files picked stand clear of the edges', () => {
+      for (const [end, app] of [['', WINDOWS], [CUT, MAC]] as const) {
+        const kept = (tree: string[], files: string[]): string[] => ALL.filter((label) => go(label, explorer(tree, files, end, app)).kept)
+        expect(kept(TREE, FILES)).toEqual(ALL)
+        expect(kept(['Home', 'Gallery', '*Downloads'], ['a.txt', '*b.txt', 'c.txt'])).toEqual(ALL)
+        // the files at an edge, one or a run; nothing picked but the tree's own item; two in the tree
+        expect(kept(TREE, ['*a.txt', 'b.txt', 'c.txt'])).toEqual(EASY)
+        expect(kept(TREE, ['a.txt', 'b.txt', '*c.txt'])).toEqual(EASY)
+        expect(kept(TREE, ['a.txt', '*b.txt', '*c.txt'])).toEqual([])
+        expect(kept(TREE, ['a.txt', 'b.txt', 'c.txt'])).toEqual(EASY)
+        expect(kept(['*Home', '*Gallery', 'Downloads'], FILES)).toEqual([])
+        // only a tree is beside the files: a file at an edge is not, whatever the tree has
+        expect(kept(['Home', '*Gallery', 'Downloads'], ['*a.txt', 'b.txt', 'c.txt'])).toEqual(EASY)
+      }
+    })
+    it('and the words of both are bound', () => {
+      for (const label of FENCED) {
+        const goes = (tree: string[], files: string[]): boolean => go(label, explorer(TREE, FILES), explorer(tree, files)).kept
+        expect([label, goes(TREE, ['z.txt', 'a.txt', '*b.txt', '*c.txt', 'd.txt'])]).toEqual([label, true])
+        expect([label, goes(['*Gallery', 'Home', 'Downloads'], FILES)]).toEqual([label, false])
+        expect([label, goes(['Home', '*Gallery', 'Downloads'], FILES)]).toEqual([label, false])
+        expect([label, goes(TREE, ['a.txt', '*b.txt', 'c.txt', 'd.txt'])]).toEqual([label, false])
+        expect([label, goes(TREE, ['a.txt', '*b.txt', '*e.txt', 'd.txt'])]).toEqual([label, false])
+        expect([label, goes(TREE, ['a.txt', 'b.txt', '*b.txt', '*c.txt', 'd.txt'])]).toEqual([label, false])
+      }
+    })
     it('and in a read cut to its budget, but not at an edge the Mac says goes on', () => {
       const cut = (names: string[], more?: string) => (v: string): Screen => read(`${bar(v)}${rows('outline', names, more)}\n(truncated: 90 elements left out; observe with element: 10 to see one part whole)`)
       expect(ALL.filter((label) => go(label, cut(['*Home', 'Files', 'Team'])).kept)).toEqual(EASY)

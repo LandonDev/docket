@@ -1349,9 +1349,14 @@ where it is true, and a tick box with its state. Rows ticked in a page are
 bound by their words too (`tickedRows`), since the window's mark holds a box
 only by where it stands; in a long list they count as selected ones for a
 strict act, which goes once they are in view and away from the edge. The item
-keeps the ease with its mark; a batch goes by its strictest control. Left
-open: a run of rows whose only one in view is the one at the edge, and rows
-picked out of view on a page.
+keeps the ease with its mark; a batch goes by its strictest control. Where the
+reader cannot say, a tree (`outline`) keeps its own place: its one selected
+row at an edge, File Explorer's "Home", does not hold up a strict act when
+another list of the window has rows picked and those pass the strict rule; the
+words of both are bound. With nothing else picked, or both at an edge, it is
+refused. Left open: a run of rows whose only one in view is the one at the
+edge, for a strict act only in such a tree, and rows picked out of view on a
+page.
 
 **What no press could ever run is not kept.** Where the press would be `stale`
 on the very window he was shown (`unkept`), no row is written and nothing of
@@ -1359,14 +1364,14 @@ the call runs: the thread is told why and what to do (`unkeptWords`,
 computer/result.ts). Rows out of view and none in view picked: bring the
 picked ones into view, or pick them in a call of their own, and read again;
 for an act on no row, he does it in the window. A selection that reaches the
-edge: bring the rows around it into view, or, for all of a long list, he does
-it in the window. Two rows or controls alike, or nothing that says whose: he
-does it in the window. A drag by position: name both ends by their numbers.
-The same holds for a page's step (`heldStep`), where the steps before it ran
-and none after it did, and for an act a linked Mac kept, one with an older
-Docket too (bridge.ts). A question a press opened is left open for him, with
-the words on its item (`leftOpen`). A row written before this still reads
-`stale` on his press.
+edge: pick the rows it acts on and bring them and the ones around them into
+view, or, for all of a long list, he does it in the window. Two rows or
+controls alike, or nothing that says whose: he does it in the window. A drag
+by position: name both ends by their numbers. The same holds for a page's step
+(`heldStep`), where the steps before it ran and none after it did, and for an
+act a linked Mac kept, one with an older Docket too (bridge.ts). A question a
+press opened is left open for him, with the words on its item (`leftOpen`). A
+row written before this still reads `stale` on his press.
 
 **A click and the confirm it opens are one act.** When his press runs a held
 step that the screen read as outward ("Remove"), and the steps open a dialog

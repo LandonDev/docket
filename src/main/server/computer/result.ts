@@ -55,7 +55,7 @@ export const leftOpen = (said: string, why: string): ComputerToolOutcome => ({
 
 const UNKEPT_WORDS: Readonly<Record<Unkept | 'old', string>> = {
   unseen: 'it may act on rows picked in a list, none in view is picked, and rows are out of view. Bring the picked rows into view, or pick them in a call of their own, read again, then repeat it. If it acts on no row, tell the owner to do it in the window.',
-  edge: 'the selection reaches the edge of the view and may go on past it. Bring the selected rows and the ones around them into view, read again, then repeat it. If that cannot be, or for all of a long list, tell the owner to do it in the window.',
+  edge: 'the selection reaches the edge of the view and may go on past it. Pick the rows it acts on, bring them and the ones around them into view, read again, then repeat it. If that cannot be, or for all of a long list, tell the owner to do it in the window.',
   alike: 'two rows or controls say the same, so the press could not tell which is meant. Tell the owner to do it in the window.',
   silent: 'nothing beside the control or in the selected row says whose it is, or it is too long to be read whole. Tell the owner to do it in the window.',
   place: 'it drags by position. Name what it drags and where that lands by their numbers (start_element, element).',

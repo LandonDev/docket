@@ -1783,9 +1783,15 @@ function selectedIn(screen: Screen, steps: readonly ComputerAction[], targets: r
   const said = picked.map(words).sort()
   const roles = new Set(picked.map((e) => e.role))
   if (all.some((e) => roles.has(e.role) && ![e, ...ancestors(screen, e.index)].some(isPicked) && said.includes(words(e)))) return { why: 'alike' }
+  const reach = (list: ScreenElement, by = ease): ReturnType<typeof mayReachOn> => mayReachOn(screen, list, picked, by, page)
+  // A tree beside the list a step acts on keeps its own place: its one row at an edge the reader cannot tell of is no
+  // run of rows where another list has rows picked, and those are judged as strictly as ever.
+  const apart = (a: ScreenElement, b: ScreenElement): boolean => a !== b && !ancestors(screen, a.index).includes(b) && !ancestors(screen, b.index).includes(a)
+  const beside = (tree: ScreenElement): boolean =>
+    tree.role === 'outline' && !reach(tree, 'all') && all.some((o) => LIST_ROLES.includes(o.role) && apart(o, tree) && under(screen, o.index).some((e) => picked.includes(e)) && !reach(o))
   for (const e of all) {
-    const why = mayReachOn(screen, e, picked, ease, page)
-    if (why) return { why }
+    const why = reach(e)
+    if (why && !(why === 'edge' && beside(e))) return { why }
   }
   return { mark: boundValue(JSON.stringify(ticked.length ? [said, ticked.map(words).sort()] : said)) }
 }
