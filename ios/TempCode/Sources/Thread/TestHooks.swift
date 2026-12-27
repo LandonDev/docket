@@ -63,6 +63,9 @@ enum TestHooks {
     /// A second search hit in the same thread, opened once the first has landed.
     static let targetSeqNext = env["TC_TEST_TARGET_SEQ_NEXT"].flatMap(Int.init)
     static let history = env["TC_TEST_HISTORY"] == "1"
+    /// A workspace's page opens its finished threads and is scrolled end to end (`WorkListCheck.page`); the value is
+    /// the rows it holds at the least. Documents/page-check.json.
+    static let pageCheck = env["TC_TEST_PAGE_CHECK"].flatMap(Int.init)
     /// An action the thread screen performs once its rows are in, through the
     /// same calls the buttons make: `send:<text>`, `stop`, `approve`, `deny`,
     /// `answer:<label>`, `start-build`, `rename:<title>`, `pin`, `archive`,

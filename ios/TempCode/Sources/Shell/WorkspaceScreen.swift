@@ -77,6 +77,12 @@ struct WorkspaceScreen: View {
         }
         #if DEBUG
         .task { if TestHooks.sheet == "new-thread-here" { try? await Task.sleep(for: .seconds(1)); if let page = read().page { start(page)?() } } }
+        .task {
+            guard let count = TestHooks.pageCheck else { return }
+            for _ in 0..<300 where (feed?.page?.places.reduce(0) { $0 + $1.rows.count + $1.rest.count } ?? 0) < count { try? await Task.sleep(for: .milliseconds(100)) }
+            whole = Set(feed?.page?.places.map(\.id) ?? [])
+            await WorkListCheck.page(count)
+        }
         #endif
         .listOnScreen("workspace:\(key)")
     }
