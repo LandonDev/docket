@@ -136,7 +136,13 @@ try {
   await rig.stage('3. moved by load, from one worker to the other', async () => {
     say(X, FULLER)
     say(G, FULLER)
-    await rig.until('the box says its load', 60_000, async () => JSON.stringify(await rig.rpc(X, 'hosts.facts')).includes('0.88') || true)
+    // A computer says which projects it holds in a round every ten minutes: asked for here, as Clone all does.
+    for (const w of [W1, W2]) await rig.rpc(w, 'sync.now', { kind: 'checkouts' })
+    const link = await linkOf(X)
+    await rig.until('the box hears that both workers hold the project', 120_000, async () => {
+      const { hosts } = await rig.rpc<{ hosts: { environmentId: string; facts: { checkouts?: { rows: { project: string | null }[] } } }[] }>(X, 'hosts.facts')
+      return [W1, W2].every((w) => hosts.find((h) => h.environmentId === w.env)?.facts.checkouts?.rows.some((r) => r.project === link))
+    })
     await sleep(35_000)
     const git = 'git -c user.name=Proof -c user.email=proof@example.test'
     const r = await start('By load', `RUN[git worktree add ../by-load -b by-load] RUN[cd ../by-load && echo two > b.txt && git add . && ${git} commit -qm two && echo changed >> a.txt && echo new > c.txt]`)

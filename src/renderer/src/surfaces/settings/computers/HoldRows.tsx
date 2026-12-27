@@ -59,7 +59,7 @@ export function HoldRows({ host, rows }: { host: Host; rows: "here" | "pc" }) {
         </SettingRow>
       ) : null}
       {run && !run.moving && run.stayed.length ? (
-        <ul data-stayed="" className="m-0 flex list-none flex-col p-0">
+        <ul data-stayed="" data-slot="page-row" className="m-0 flex list-none flex-col p-0 pb-2">
           {run.stayed.map((t) => (
             <li key={t.id}>
               <button
@@ -71,7 +71,7 @@ export function HoldRows({ host, rows }: { host: Host; rows: "here" | "pc" }) {
                 className="-mx-2 flex w-[calc(100%+1rem)] min-w-0 flex-col rounded-md px-2 py-1.5 text-start focus-ring hover:bg-hover-fill active:bg-foreground/12 active:transition-none"
               >
                 <span className="max-w-full truncate text-[13px] leading-5">{t.title}</span>
-                <span className="text-xs leading-4 text-muted-foreground">{t.why}</span>
+                <span className="block text-xs leading-4 text-muted-foreground first-letter:uppercase">{t.why}</span>
               </button>
             </li>
           ))}

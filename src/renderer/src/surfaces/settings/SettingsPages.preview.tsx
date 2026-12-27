@@ -1024,6 +1024,8 @@ const PAGES: Record<
     statuses?: Record<string, Partial<EnvironmentStatus>>;
     /** What each computer says of itself (host facts), as its own link's feed would have said it. */
     facts?: Record<string, HostFacts>;
+    /** The computers held back from new threads, as the box says them. */
+    held?: string[];
     /** The body draws its own frame (a page that is not a `Page` column). */
     bare?: boolean;
   }
@@ -1033,6 +1035,15 @@ const PAGES: Record<
     description: <ComputerLine environmentId="env_box" />,
     environments: THREE_COMPUTERS,
     statuses: { env_box: { lastHello: helloOf(["read", "operate", "approve", "admin"], 397) } },
+    body: () => <AsMac><OtherComputerPage environmentId="env_box" /></AsMac>,
+  },
+  // The box held back from new threads: its switch off, and Move… for the threads still there.
+  "computer-box-held": {
+    title: "The box",
+    description: <ComputerLine environmentId="env_box" />,
+    environments: THREE_COMPUTERS,
+    statuses: { env_box: { lastHello: helloOf(["read", "operate", "approve", "admin"], 397) } },
+    held: ["env"],
     body: () => <AsMac><OtherComputerPage environmentId="env_box" /></AsMac>,
   },
   // Another machine registers under this computer's id: the amber line under its title (several-computers.md).
@@ -1635,7 +1646,7 @@ export const GUARDED_PAGES: Partial<Record<SettingPage, { previews: (keyof typeo
   winvm: { previews: ["winvm"] },
   // Set up from this Mac is the PC's; the box's version, the Work row and the rest are the box's.
   // What a removed computer last wrote is drawn only while it leaves: SetUpHere.dom.test.tsx holds it.
-  "computer:*": { previews: ["computer-box", "computer-box-antigravity", "computer-box-jobs", "computer-pc", "computer-mini"], elsewhere: ["pc.setupWrote", "pc.takesNew", "pc.moveOff"] },
+  "computer:*": { previews: ["computer-box", "computer-box-held", "computer-box-antigravity", "computer-box-jobs", "computer-pc", "computer-mini"], elsewhere: ["pc.setupWrote"] },
   // What a computer may do on this Mac is its sheet's: drawn open by "sharing-may", held by MaySheet.dom.test.tsx.
   sharing: {
     previews: ["sharing"],
@@ -1703,7 +1714,8 @@ export function SettingsPagePreview({ page, host }: { page: keyof typeof PAGES; 
     const linked = PAGES[page].environments;
     Object.assign(registry, { environmentsSnapshot: linked ? () => linked : page === "defaults" || page === "defaults-places" || page === "updates" ? () => TWO_HOSTS : page === "job" ? () => JOB_HOSTS : page === "archive" ? () => ONE_HOST : ownEnvironments });
     statuses = PAGES[page].statuses ?? {};
-    hostFactsStore.setState({ facts: {}, ids: {}, orders: {}, rows: {} });
+    const { held } = PAGES[page];
+    hostFactsStore.setState({ facts: {}, ids: {}, orders: held ? { env_box: [] } : {}, held: held ? { env_box: held } : {}, rows: {} });
     for (const [id, facts] of Object.entries(PAGES[page].facts ?? {})) takeOwn(id, { environmentId: id, facts }, true);
     silentComputers = new Set(Object.entries(statuses).flatMap(([id, st]) => (st.transport && st.transport !== "open" ? [id] : [])));
     deployDriftStore.setState({ master: { release: 399, version: "1.0.399" } as never });
