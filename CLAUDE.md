@@ -108,8 +108,8 @@ env -u ELECTRON_RUN_AS_NODE \
   the process guard, restart resume, backups; children start through `spawnLowered`.
   [linux-agent-host.md](docs/agents/linux-agent-host.md)
   [Box proof](scripts/one-docket-proof/README.md)
-- **Linux workers** — servers with no window that run threads for the box: `isHomeBox()` says
-  who is home, never `isHeadless()`; `scripts/worker/` sets one up.
+- **Linux workers** — windowless servers that run its threads: `isHomeBox()`
+  says who is home, never `isHeadless()`; kit `scripts/worker/`.
   [linux-workers.md](docs/agents/linux-workers.md)
 - **The Windows build** — an unsigned NSIS installer and zip, per user; every build
   passes `--config build/electron-builder.win.yml`.
@@ -169,7 +169,7 @@ env -u ELECTRON_RUN_AS_NODE \
   `guards` in the app's own checkout of the commit, then a ref-bound fast-forward. A
   conflict answers at the call; a landing in line frees its call, and those waiting share one check.
   [review-before-merge.md](docs/agents/review-before-merge.md)
-- **Reviews** — `review_request` runs a recipe's seats (Council) beside the thread, fenced, kept on its host; a thread with none kept is read from its recorded rounds.
+- **Reviews** — `review_request` runs a recipe's seats (Council) beside the thread, fenced, kept on its host; a thread with none kept reads its recorded rounds.
   One Docket's rows, Review section and Reviews page show it. [reviews.md](docs/agents/reviews.md), [model tests](docs/agents/model-tests.md)
 - **The desktop transcript** — a viewport window, streaming
   reveal, the remote tail cache. [desktop-transcript.md](docs/agents/desktop-transcript.md)
