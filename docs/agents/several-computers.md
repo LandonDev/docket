@@ -22,7 +22,8 @@ fence with a thread cap per caller on every PC (lane G2a), and a window that see
                    \________ each dials _______ the box ______/______________/
 ```
 
-The box is home for every synced kind and the only road between two computers. A Mac never links to another Mac.
+The box is home for every synced kind and the only road between two computers. Any number of Linux workers dial it
+too ([linux-workers.md](linux-workers.md)): they run its threads and are home to nothing. A Mac never links to another Mac.
 Today only the 14-inch is linked. The 16-inch is a copy that must not be opened (see "A copied install"). The mini
 is not set up.
 
@@ -497,6 +498,7 @@ Every computer but the box has one kind (src/shared/computerKind.ts):
 | `giver` | his main Mac, the one key the box knows as the giver (pc-setup.md "The giver and the caps") | Gives accounts |
 | `own` | a computer that is his alone, any platform; admin less a deny list (pc-setup.md "One of his own computers") | Yours alone |
 | `given` | set up by link: accounts lent, nothing more | Given |
+| `own`, a worker | a Linux server with no window ([linux-workers.md](linux-workers.md)): the same kind, never a box, `build.worker` on the wire | Yours alone |
 | `managed` | someone else administers it (his Purdue PC), with who and the one Work sector it serves | Managed by Purdue |
 
 `KIND_RULES` says what each kind gets: its default for every synced kind (follow and edit, follow, or off; the values

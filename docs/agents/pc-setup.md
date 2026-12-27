@@ -73,7 +73,8 @@ The plan is .temp-code/plan-d9AVYMURpw9s.md. This page says what is built.
 His own Macs and PCs (the 16-inch, the mini, the gaming PC) join by the setup
 link like any given computer, keep the device key and its binding, and the
 giver marks them `own`. Nothing tests the platform: a PC is made `own` the
-same way.
+same way, and so is a Linux server with no window, joined by `docket-join` in
+a shell ([linux-workers.md](linux-workers.md)).
 
 **What `own` may do.** Everything an admin key may do on the box, less a deny
 list (src/shared/ownCaps.ts). `OWN_ALLOWED` names every admin row it may call
