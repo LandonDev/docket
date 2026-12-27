@@ -1549,8 +1549,8 @@ place, opened by a key many times a day: no motion on open or close.
      state when not plain online ("Offline since 9:14 AM", "Asleep",
      "Signed out"), "Slow to answer" while its answers come late (the
      retired Hosts row's amber dot), "In use" when he is at another computer,
-     how far its setup has got while one runs ("Setting up, 7 of 12"), what it runs
-     ("3 of 8 threads running, 2 waiting"), on the box how far it is behind
+     how far its setup has got while one runs ("Setting up, 7 of 12"), "No new threads" while
+     he holds it back, what it runs ("3 of 8 threads running, 2 waiting"), its free disk ("812 GB free"), on the box how far it is behind
      master ("2 releases behind"), and "Did not answer" when a read failed
      on an open link.
   3. Load's two meters, CPU and Memory (`surfaces/computers/hostLoads.tsx`
@@ -1564,7 +1564,7 @@ place, opened by a key many times a day: no motion on open or close.
   its menu (`surfaces/computers/ComputerMenu.tsx`, the rail's retired Hosts
   row's submenu): Switch to <name> (not for the computer on screen), Show
   screen (another Mac or PC of his this window may watch, never a given or
-  managed one: it picks that computer in Screens and opens it), Add workspace here…, Mark all read and the fleet switches over its threads,
+  managed one: it picks that computer in Screens and opens it), Add workspace here…, Start no new threads here (or, held back, Start new threads here again), Mark all read and the fleet switches over its threads,
   then with two or more computers "Every computer", a submenu of the same
   switches over all of them, and last Settings, the page its name opens. A key that may only read gets Switch to and Settings;
   a computer away past its link's grace holds its own rows, its state their

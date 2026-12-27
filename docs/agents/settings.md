@@ -220,7 +220,8 @@ fails the page: a key that may only read sees the values it may read as words an
 through `useSaved`.
 
 - **The shared sections**, by environment id and the map's prefix (`here` on this Mac's pages, `pc` on another
-  computer's): `ThreadsRows` (Threads at once with "118 of 120 running, 7 waiting" and what the default is sized from on
+  computer's): `ThreadsRows` (`HoldRows` first: Start new threads here, and Move… while it is off, linux-workers.md
+  "Taking one out"; Threads at once with "118 of 120 running, 7 waiting" and what the default is sized from on
   hover, `admission.*`; the limit switches, `limits.settings*`, with "Switch Google accounts when Antigravity
   runs out" (`here.agySwitch`, `pc.agySwitch`) drawn only where agy is offered, so its fixtures are the pages
   `here-antigravity` and `computer-box-antigravity`; Tell me a thread is stuck after, `remote.status` and `remote.settings.set`, left out for a key
