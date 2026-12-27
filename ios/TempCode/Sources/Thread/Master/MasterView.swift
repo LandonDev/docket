@@ -386,6 +386,7 @@ struct MasterView: View, Equatable {
             // Bones while the board's first answer is out and the timeline has brought no update either.
             loading: status == nil && board?.loaded != true && board?.failed != true && open,
             failed: failed,
+            answered: board?.loaded == true,
             open: open,
             hostNames: hostNames,
             named: named,
@@ -449,7 +450,8 @@ struct MasterView: View, Equatable {
     /// so this is rare: the host's first word on a board just opened, or a summary too far back for the pages.
     /// With the host out of reach nothing is on its way.
     private func headStatus(_ board: BoardHeld?) -> (status: MasterStatus?, holding: Bool) {
-        let known = BoardAccount.head(board?.status, entries: feed.reader.pages.entries)
+        let told = BoardAccount.told(board, brief: board?.loaded == true ? nil : client.masters.briefs.first { $0.id == sessionId })
+        let known = BoardAccount.head(told, entries: feed.reader.pages.entries)
         let holding = BoardAccount.headCovered(known, summary: feed.reader.summary) && client.status.transport == .open
         return (known, holding)
     }
@@ -799,6 +801,8 @@ private struct BoardSnapshot: Equatable {
     var loading = false
     /// No read of the batch answered.
     var failed = false
+    /// The host has answered for the board: only then can the head say there is no status.
+    var answered = false
     /// The master's host is in reach.
     var open = false
     var hostNames: [String: String] = [:]
@@ -961,6 +965,7 @@ private struct BoardBody: View, Equatable {
             status: snap.status,
             loading: snap.loading,
             failed: snap.failed,
+            answered: snap.answered,
             unseen: snap.headUnseen,
             holding: snap.holding,
             // The master's host out of reach: its times are from when it was last heard, so none is drawn.

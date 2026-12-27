@@ -807,6 +807,18 @@ private func isSummary(_ item: BoardAccount.Item) -> Bool {
         #expect(press(items(entries: newer, summary: FeedSummary(through: HEAD)))?.summarize == false)
     }
 
+    @Test("until the board answers the head has the Masters list's sentence; a board that answered with none has none") func told() {
+        let brief = MasterBrief(id: "m", title: "M", status: "idle", line: "Two fixes are left.", lineAt: 40, needs: [], failedStep: nil, threads: [], failure: nil, updatedAt: 50)
+        let silent = MasterBrief(id: "m", title: "M", status: "idle", line: nil, lineAt: nil, needs: [], failedStep: nil, threads: [], failure: nil, updatedAt: 50)
+        let own = MasterStatus(line: "One fix is left.", at: 60, movedAt: nil, stale: false)
+        #expect(BoardAccount.told(nil, brief: brief)?.line == "Two fixes are left.")
+        #expect(BoardAccount.told(BoardHeld(), brief: brief)?.at == 40)
+        #expect(BoardAccount.told(BoardHeld(status: own), brief: brief) == own)
+        #expect(BoardAccount.told(BoardHeld(loaded: true), brief: brief) == nil)
+        #expect(BoardAccount.told(nil, brief: silent) == nil)
+        #expect(BoardAccount.told(nil, brief: nil) == nil)
+    }
+
     @Test("the head is the newer of the board's status and the timeline's newest update, a summary saying so") func head() {
         let board = MasterStatus(line: "The sync fix landed.", at: THROUGH, movedAt: at(5, 0), stale: true)
         // The board first, as nearly always: its own status stands.

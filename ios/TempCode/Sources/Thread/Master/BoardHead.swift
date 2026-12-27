@@ -30,6 +30,8 @@ struct BoardHead<Menu: View>: View {
     let status: MasterStatus?
     let loading: Bool
     let failed: Bool
+    /// The host has answered for this board. Out of reach before that, the head claims nothing.
+    let answered: Bool
     /// He has not seen the update the head shows.
     let unseen: Bool
     /// The update shown is one a summary has archived, and the summary's own update is being read: the sentence
@@ -114,7 +116,7 @@ struct BoardHead<Menu: View>: View {
                 // Each update is a sentence of its own: a new one comes in on the row's entrance.
                 .id(status?.at)
                 .transition(Motion.arrive(reduced: reduced))
-        } else {
+        } else if answered {
             Text("No status yet")
                 .textStep(.screen, weight: .regular, tint: Ink.muted)
         }

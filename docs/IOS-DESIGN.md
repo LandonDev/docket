@@ -2672,8 +2672,9 @@ host that has not yet said its platform is of no known kind.
   status is out of date, and sends the master his message as an order
   (below: never a card's answer, one receipt, held while the status stays
   out of date). Before the
-  first answer the sentence is bones; with no status, "No status yet" in
-  muted; when no read answered, "Couldn't load the batch" in red with
+  first answer the sentence is the one the Masters list holds, else bones;
+  with the host out of reach before it, nothing is claimed; when it answered
+  with no status, "No status yet" in muted; when no read answered, "Couldn't load the batch" in red with
   Retry. At an accessibility text size the head is the list's first row
   and scrolls with it: pinned, a sentence four lines tall would leave the
   list no room. The ⋯ holds New thread…, Add existing thread…, Select threads,

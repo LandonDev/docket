@@ -300,6 +300,14 @@ public enum BoardAccount {
         return MasterStatus(line: BoardTimeline.trimmed(newest.text), at: newest.at, movedAt: status?.movedAt, stale: false, summary: newest.summary == nil ? nil : true)
     }
 
+    /// The status the head starts from: the board's own, and until the host has answered for the board, the sentence
+    /// the Masters list already holds of this master. A board that has answered with none has none.
+    public static func told(_ board: BoardHeld?, brief: MasterBrief?) -> MasterStatus? {
+        if let status = board?.status { return status }
+        guard board?.loaded != true, let line = brief?.line, !line.isEmpty, let at = brief?.lineAt else { return nil }
+        return MasterStatus(line: line, at: at, movedAt: nil, stale: false)
+    }
+
     /// Whether the newest update the phone knows of (`head`) is one a summary has archived: the answer that said
     /// the edge came before the summary's own update, which is being read. The head then shows no sentence the
     /// summary covers; that update is a row of the history, as it will be once the summary is here.
