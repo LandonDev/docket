@@ -587,7 +587,7 @@ import { configureCommandSkills, listCommands } from './commands'
 import { workspaceIcon } from './wsicon'
 import { ATTACH_DIR, readAttachment, saveAttachment } from './attachments'
 import { attachmentDir, attachmentDirsOf, dataAttachmentsRoot, setAttachmentDirContext, treeAttachmentsRoot, workspaceFolderOf } from './attachmentDir'
-import { AttachmentUploads, handleAttachmentUploads, sweepAttachmentRoots } from './attachmentUploads'
+import { AttachmentUploads, handleAttachmentUploads, sweepAttachmentRoots, sweepVerdict } from './attachmentUploads'
 import {
   closeAllWatchers,
   fsCreate,
@@ -2813,9 +2813,10 @@ export async function startServer(
     registry.onMeta((m) => sessions.onMeta(m))
     registry.onRemoved((ids) => void sessions.end(ids))
     // A removed thread's history goes at once, wired on its own: sessions.end also runs for an archive and an idle
-    // close, which keep it. A box thread's history on this Mac goes by its 90 days alone.
-    registry.onRemoved((ids) => {
-      for (const id of ids) void history.remove(id)
+    // close, which keep it. A thread that moved away keeps it too, and it goes by its 90 days alone, as a box thread's
+    // history on this Mac does.
+    registry.onRemoved((ids, moved) => {
+      if (!moved) for (const id of ids) void history.remove(id)
     })
     setTimeout(() => void pruneStaleShots(computerData), 30_000).unref()
     // The session tier (computer/schedule.ts): only where there is a person's idle time to keep its own input out of; without it the tier stays refused.
@@ -5628,10 +5629,7 @@ export async function startServer(
       bootMark('archive-sweep done', `${ids.length} archived`)
       await coldMover.kick()
       // Attachments of a thread archived 30 days ago, and directories no thread owns.
-      const swept = await sweepAttachmentRoots(attachmentRoots(), (id) => {
-        const meta = store.getSession(id)
-        return meta ? { archived: meta.archived, updatedAt: meta.updatedAt } : null
-      })
+      const swept = await sweepAttachmentRoots(attachmentRoots(), (id) => sweepVerdict(store, id))
       if (swept.length) console.log(`[attachments] swept ${swept.length} directories`)
     })()
       .catch((err) => console.error('[archive] sweep failed', err))

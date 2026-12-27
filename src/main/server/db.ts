@@ -990,6 +990,8 @@ function toMeta(r: SessionRowRaw): SessionMeta {
 /** A row the app shows: not a tombstone of a thread that moved to another
  *  host, nor a thread still landing here from one (sessionMove.ts). */
 export const VISIBLE = `moved_to IS NULL AND moving_from IS NULL`
+/** `settings`, by thread id: the thread left this host, and a move back replaced the row that said so. Gone once it landed. */
+export const LEFT_HERE = 'moved.left:'
 
 const SEARCH_CAP = 200
 /** A cached StatementSync keeps its last bound string alive until the
@@ -1912,11 +1914,13 @@ export class Store {
     const delFall = this.stmt(`DELETE FROM fable_falls WHERE session_id = ?`)
     const delOwed = this.stmt(`DELETE FROM owed_starts WHERE session_id = ?`)
     const delSaved = this.stmt(`DELETE FROM saved_queues WHERE session_id = ?`)
+    const delLeft = this.stmt(`DELETE FROM settings WHERE key = ?`)
     for (const sid of ids) {
       delPause.run(sid)
       delFall.run(sid)
       delOwed.run(sid)
       delSaved.run(sid)
+      delLeft.run(LEFT_HERE + sid)
       delEvents.run(sid)
       delCold.run(sid)
       delFold.run(sid)
@@ -2163,6 +2167,14 @@ export class Store {
   movingTo(id: string): string | null {
     const r = this.stmt(`SELECT moving_to FROM sessions WHERE id = ?`).get(id) as { moving_to: string | null } | undefined
     return r?.moving_to ?? null
+  }
+
+  /** Whether a thread `getSession` does not show still has what it kept here: it moved to another computer, is landing
+   *  from one, or was moved back by a move that did not finish (sessionMove.ts `LEFT_HERE`). */
+  leftHere(id: string): boolean {
+    return !!this.stmt(
+      `SELECT 1 FROM sessions WHERE id = ? AND NOT (${VISIBLE}) UNION ALL SELECT 1 FROM settings WHERE key = ? LIMIT 1`
+    ).get(id, LEFT_HERE + id)
   }
 
   getSession(id: string): SessionMeta | null {

@@ -217,8 +217,8 @@ export function movePreviewParts(p: SessionMovePreview | null | "error"): string
 }
 
 /** The one fact a finished move's toast carries under its title, when the
- *  person needs it: changes that did not come along, or a branch that landed
- *  somewhere other than asked. Everything else the move did is what they
+ *  person needs it: changes or files that did not come along, or a branch that
+ *  landed somewhere other than asked. Everything else the move did is what they
  *  asked for, so it goes unsaid. */
 export function moveNoticeException(n: Pick<MoveNotice, "result" | "fromName">): string | null {
   const r = n.result;
@@ -227,6 +227,7 @@ export function moveNoticeException(n: Pick<MoveNotice, "result" | "fromName">):
   if (b?.landing.patch === "kept") return `The patch didn't apply; it's at ${b.landing.patchPath}`;
   if (b?.landing.note) return `${b.landing.note[0].toUpperCase()}${b.landing.note.slice(1)}`;
   if (b?.patchSkipped || (!b && r.dirty.length + r.dirtyMore > 0)) return `Uncommitted changes stayed on ${nameInLine(n.fromName)}`;
+  if (r.filesStayed) return `Its files and notes stayed on ${nameInLine(n.fromName)}`;
   return null;
 }
 

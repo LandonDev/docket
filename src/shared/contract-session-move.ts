@@ -153,6 +153,8 @@ export const SessionMoveManifestSchema = z.object({
   dirtyMore: z.number().int().min(0),
   /** Undo checkpoints exist on the source for this subtree (they stay there). */
   checkpoints: z.boolean(),
+  /** The subtree has files or notes on the source (they stay there); absent when it has none, and from an older sender. */
+  filesStay: z.boolean().optional(),
   /** The working branch and its uncommitted changes (they travel); absent from an older sender, null when the cwd is not a git checkout. */
   branch: SessionMoveBranchSchema.nullish(),
   /** Rows a move module keeps for these threads, by its id (sessionMove.ts `MoveModule`); absent from an older sender and when no module has any. */
@@ -267,6 +269,8 @@ export interface SessionMoveResult {
   dirtyMore: number
   /** Undo history stayed on the source host. */
   checkpointsStayed: boolean
+  /** The threads' files and notes stayed on the source host; absent when there are none. */
+  filesStayed?: boolean
   /** The branch step: what the source found and where it landed; null when the cwd was not a git checkout. */
   branch: (SessionMoveBranch & { landing: SessionMoveBranchLanding }) | null
   /** The settle that finishes the move did not reach the destination yet; the next link-up does it. */
