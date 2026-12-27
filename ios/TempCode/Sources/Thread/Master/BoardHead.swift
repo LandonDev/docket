@@ -30,7 +30,7 @@ struct BoardHead<Menu: View>: View {
     let status: MasterStatus?
     let loading: Bool
     let failed: Bool
-    /// The host has answered for this board. Out of reach before that, the head claims nothing.
+    /// The host has answered for this board. While it is offline before that, the head claims nothing.
     let answered: Bool
     /// He has not seen the update the head shows.
     let unseen: Bool
