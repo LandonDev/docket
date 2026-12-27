@@ -1656,8 +1656,8 @@ threads (a run by hand on the box).
   row index once it lands. `TC_WORK_ONLY=m2|m3|m4|m5` are the proof steps M2d, M3d,
   M4c and M5c (`work_m2` to `work_m5`, the Duo from folded, each part back in its
   starting pose). A Work place opens with `TC_TEST_ROUTE=place` (`TC_TEST_WORK_VIEW`
-  names it, `TC_TEST_JOB` narrows it to a job by name, `TC_TEST_OPEN=chat:|person:<sector>:<id>`
-  opens a conversation or a person); `WorkPlaceScreen` writes `Documents/place-<place>.json`
+  names it, `TC_TEST_JOB` narrows it to a job by name, `TC_TEST_OPEN=chat:|person:|prep:<sector>:<id>`
+  opens a conversation, a person or, on the fixture day, a meeting `before` or `after` it); `WorkPlaceScreen` writes `Documents/place-<place>.json`
   once its list answers (`TestHooks.recordPlaceLoaded`), `place_shot` waits on it and
   scripts/lib/work_place_check.py holds the count. Seeds: `seedM2`, `seedFilesM3`,
   `seedSearchM4`, `seedM5` (scripts/lib/ios-work-seeds.ts).
@@ -1878,6 +1878,10 @@ threads (a run by hand on the box).
   Accept sheet and Discard with Undo, Owed's Paid, the month's or year's figures and newest rows. Pure rules:
   `MoneyPage`, `ReviewDesk`; tests: MoneyPageTests, ReviewStoreTests, WeekReviewParityTests, DigestModelTests,
   PushTargetTests, TodayModelTests, WorkTabTests, KeyMayTests.
+- **A Work page's read from one computer** is `.readsHost(client, rev:holds:)` (app Work/WorkRows.swift) over
+  `HostReads.turn` (client Work/Shell): at once on an open link, after four seconds on one still coming, again when it
+  opens or `rev` moves, and never over rows it holds while the link is down. A plain `.task(id: rev)` read fails at
+  launch and stays failed: use this for a new page.
 - **A job's small places (M5b).** The job's page gains **Plays** before Routines (`Route.workView(view: "plays")`,
   `"plays"` in `DigestModel.phoneViews`): `PlaysScreen` (app Work/Places) lists the job's plays (`work.routines.plays`,
   read again on the `work.routines.plays` push, `WorkHost.playsRev`), proposals left out; a play that takes a line

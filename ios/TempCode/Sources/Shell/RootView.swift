@@ -669,6 +669,7 @@ struct RootView: View {
             try? await Task.sleep(for: .milliseconds(600))
             switch parts[0] {
             case "chat": home.open(.chat(environmentId: environmentId, workspaceId: holder.id, chatId: parts[2]))
+            case "prep": home.open(.prep(environmentId: environmentId, workspaceId: holder.id, eventId: parts[2]))
             case "person": home.open(.person(environmentId: environmentId, workspaceId: holder.id, personId: parts[2]))
             default: break
             }

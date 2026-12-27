@@ -52,7 +52,7 @@ struct HouseRulesScreen: View {
         .sheet(item: $editing) { edit in
             if let client { RuleEditSheet(client: client, workspaceId: workspaceId, edit: edit) }
         }
-        .task(id: client?.work.rulesRev[workspaceId] ?? 0) { await load() }
+        .readsHost(client, rev: client?.work.rulesRev[workspaceId] ?? 0, holds: page != nil) { await load() }
         .accessibilityIdentifier("house-rules")
     }
 

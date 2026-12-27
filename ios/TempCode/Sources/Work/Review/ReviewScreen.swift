@@ -478,7 +478,6 @@ private struct ReviewFold: View {
     var body: some View {
         Button(action: open) {
             Text(words).textStep(.meta).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, Layout.glyphWidth + Layout.markWidth + Layout.rowGap)
                 .frame(minHeight: Layout.rowHeight)
                 .contentShape(Rectangle())
         }

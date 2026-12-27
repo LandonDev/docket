@@ -50,3 +50,38 @@ extension ClientRegistry {
         return Dictionary(jobs.map { ($0.sector, $0.name) }, uniquingKeysWith: { first, _ in first })
     }
 }
+
+/// A page's read from one computer: when it comes on screen, at each push that moves `rev`, and when the link comes up
+/// (`HostReads`). A page drawn before the link is up keeps its bones instead of saying it can't be read.
+private struct ReadsHost<Rev: Hashable>: ViewModifier {
+    let client: EnvironmentClient?
+    let rev: Rev
+    let holds: Bool
+    let read: () async -> Void
+
+    private struct Key: Hashable {
+        var rev: Rev
+        var turn: HostReads.Turn
+    }
+
+    func body(content: Content) -> some View {
+        let turn = HostReads.turn(client?.status.transport ?? .unauthorized, holds: holds)
+        content.task(id: Key(rev: rev, turn: turn)) {
+            switch turn {
+            case .keep: return
+            case .now: break
+            case .afterPatience:
+                try? await Task.sleep(for: HostReads.patience)
+                if Task.isCancelled { return }
+            }
+            await read()
+        }
+    }
+}
+
+extension View {
+    /// Reads this page from `client` when `HostReads` says so. `holds`: it has its rows from an earlier read.
+    func readsHost(_ client: EnvironmentClient?, rev: some Hashable, holds: Bool, read: @escaping () async -> Void) -> some View {
+        modifier(ReadsHost(client: client, rev: rev, holds: holds, read: read))
+    }
+}

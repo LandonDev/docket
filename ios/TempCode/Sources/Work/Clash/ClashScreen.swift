@@ -79,7 +79,7 @@ private struct ClashPage: View {
                 try? await Task.sleep(for: .seconds(FleetToastCenter.lingerSeconds))
                 if !Task.isCancelled { capsule = nil }
             }
-            .task(id: client.work.clashesRev) { await load() }
+            .readsHost(client, rev: client.work.clashesRev, holds: clash != nil) { await load() }
             .refreshable { await load() }
             .accessibilityIdentifier("clash")
     }

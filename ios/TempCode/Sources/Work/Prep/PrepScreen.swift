@@ -62,9 +62,7 @@ private struct PrepPageView: View {
             }
             .refreshable { await read() }
             // Read again on its push, and when its computer comes back.
-            .task(id: "\(client.work.prepRev[workspaceId] ?? 0)|\(client.work.linked)") {
-                if client.work.linked || page == nil { await read() }
-            }
+            .readsHost(client, rev: client.work.prepRev[workspaceId] ?? 0, holds: page != nil) { await read() }
             .modifier(PrepThreads(life: life))
             .background { PrepNotesQuiet(notes: notes) { await save(force: false) } }
             .onChange(of: phase) { _, now in if now != .active { Task { await save(force: true) } } }
@@ -375,9 +373,16 @@ private struct PrepPageView: View {
 
     // MARK: - reads and presses
 
+    private func fetch() async throws -> PrepPagePhone {
+        #if DEBUG
+        if TestHooks.lifeFixtures { return try PrepFixtures.page(eventId) }
+        #endif
+        return try await client.work.prepPage(workspaceId: workspaceId, eventId: eventId)
+    }
+
     private func read() async {
         do {
-            let fresh = try await client.work.prepPage(workspaceId: workspaceId, eventId: eventId)
+            let fresh = try await fetch()
             page = fresh
             readError = nil
             line = nil
@@ -544,3 +549,29 @@ private struct PrepNotesQuiet: View {
             }
     }
 }
+
+#if DEBUG
+/// The meeting pages of LifeKit's fixture day (`TC_TEST_OPEN=prep:<sector>:before|after`): one ahead with its brief, one
+/// over with its outcome. Reads only.
+private enum PrepFixtures {
+    static func page(_ eventId: String) throws -> PrepPagePhone {
+        let hour = 3_600_000.0
+        let now = (Date().timeIntervalSince1970 * 1000 / hour).rounded() * hour
+        let over = eventId == "after"
+        let start = over ? now - 3 * hour : now + 2 * hour
+        let brief = #"{"matters":[{"text":"The venue wants a deposit by Friday"},{"text":"Two trailers are still without a date"}],"agreed":[{"text":"Priya owns the bracket"}],"files":[],"at":\#(now)}"#
+        let after = #"{"summary":[{"text":"The budget stands, with the deposit moved into January"}],"decisions":[{"text":"Pay the deposit on Friday"}],"questions":[{"text":"Who signs for the arena?"}],"at":\#(now),"tasks":[{"id":"a","title":"Pay the arena deposit","who":"Priya Shah","due":\#(now + 48 * hour),"state":"proposed"},{"id":"b","title":"Send the new budget round","state":"proposed"}]}"#
+        let json = #"""
+        {"workspaceId":"w","sector":"purdue","rev":1,"state":"\#(over ? "after" : "briefed")",
+         "event":{"id":"\#(eventId)","title":"Budget sync","startsAt":\#(start),"endsAt":\#(start + hour),"allDay":false,"location":"https://meet.example/budget"},
+         "people":[{"name":"Dana Lee","address":"dana@cosmicgames.example","personId":"p-dana","mail":{"id":"th3","subject":"Spring LAN arena hold","at":\#(now - 5 * hour),"unread":true}},{"name":"Priya Shah","address":"pshah@purdue.example"}],
+         "morePeople":0,"files":[],"tasks":[{"id":"t6","title":"Book the arena for the spring LAN","dueAt":\#(now + 24 * hour),"why":"waiting","who":"Karen Mills"}],
+         "last":{"eventId":"last","title":"Budget sync","startsAt":\#(now - 168 * hour),"decided":[{"text":"Keep the prize pool as it is"}],"open":[],"tasks":[]},
+         "doc":{"brief":\#(brief),"notes":\#(over ? #"{"text":"Deposit moves to January","at":\#(now)}"# : "null"),"after":\#(over ? after : "null")},
+         "briefSessionId":null,"followSessionId":null,"briefUntil":null,"followUntil":null,"briefStartedAt":null,"followStartedAt":null,
+         "drafts":[],"notesFile":null,"problems":[]}
+        """#
+        return try JSONDecoder().decode(PrepPagePhone.self, from: Data(json.utf8))
+    }
+}
+#endif
