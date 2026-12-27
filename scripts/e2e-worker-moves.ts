@@ -23,7 +23,10 @@ const { check } = rig
 process.on('SIGINT', () => (check('the proof ran to its end', false, 'stopped by hand'), void rig.end()))
 const pressure = (i: Inst): string => join(i.data, 'pressure.json')
 const say = (i: Inst, numbers: object): void => writeFileSync(pressure(i), JSON.stringify(numbers))
-const EASY = { memShare: 0.2, load1: 1, lagMs: 5 }
+// Every number is played: the machine under the proof may itself be full.
+const EASY = { cpu: 1, memShare: 0.2, load1: 1, lagMs: 5, diskFree: 1e12, diskTotal: 2e12 }
+/** Fuller than the others and still open: under the line where a full swap counts. */
+const FULLER = { ...EASY, memShare: 0.78 }
 
 const G = await rig.inst('mac', { TEMP_CODE_BUILD_PLATFORM: 'darwin' })
 const X = await rig.inst('box')
@@ -131,8 +134,8 @@ try {
   }
 
   await rig.stage('3. moved by load, from one worker to the other', async () => {
-    say(X, { memShare: 0.88, load1: 1, lagMs: 5 })
-    say(G, { memShare: 0.88, load1: 1, lagMs: 5 })
+    say(X, FULLER)
+    say(G, FULLER)
     await rig.until('the box says its load', 60_000, async () => JSON.stringify(await rig.rpc(X, 'hosts.facts')).includes('0.88') || true)
     await sleep(35_000)
     const git = 'git -c user.name=Proof -c user.email=proof@example.test'
@@ -143,7 +146,7 @@ try {
     await rig.until('it worked', 90_000, () => existsSync(join(first.work, 'by-load', 'c.txt')))
     await rest(first, r.threadId)
     const head = rig.git(join(first.work, 'by-load'), 'rev-parse', 'HEAD')
-    say(first, { memShare: 0.97, load1: 90, lagMs: 700 })
+    say(first, { ...EASY, memShare: 0.97, load1: 90, lagMs: 700 })
     const other = first === W1 ? W2 : W1
     await rig.until('it moved by itself', 240_000, async () => !!(await rig.thread(other, r.threadId)))
     const t = await rig.thread(other, r.threadId)
@@ -176,7 +179,7 @@ try {
       check(`start ${n} goes to the other worker`, typeof r !== 'string' && r.host === W2.env, JSON.stringify(r))
     }
     say(W1, EASY)
-    say(W2, { memShare: 0.88, load1: 1, lagMs: 5 })
+    say(W2, FULLER)
     await sleep(35_000)
   })
 
