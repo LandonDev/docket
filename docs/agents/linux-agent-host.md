@@ -477,8 +477,8 @@
   the deploy log as `DRAIN: …`) and writes `drain.done` when the restart
   may come. Meanwhile it starts no new turn (a send that would open one
   waits queued, "Starting after the update", its words kept on disk; a
-  message into a parked thread waits in that thread's queue and goes after
-  the turn its resume brings back), and parks each running turn at its
+  message into a parked thread waits in that thread's queue, on disk like
+  every queue, and goes after the turn its resume brings back), and parks each running turn at its
   stopping point: the end of the tool call
   in flight (`OpenCalls`), at once for a thread inside a wait
   (`isWaitCall`: wait_for_agent and the like), or at the window's end for a

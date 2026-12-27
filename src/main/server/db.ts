@@ -43,7 +43,7 @@ import { resolveModel, type ProviderId } from '@shared/catalog'
  *  `dispatched` is a value older builds wrote: the record goes in the write that dispatches it. */
 export type OwedStartState = 'waiting' | 'picked' | 'stopped' | 'cancelled' | 'dispatched'
 /** The one start the scheduler owes a queued thread: the brief (its text and send options) or the boot nudge, and
- *  whether a teardown (Archive, Delete) sent his saved Stop. The words queued behind it are saved apart
+ *  whether a teardown (Archive, Delete) sent his saved Stop. The thread's queue is saved apart
  *  (`saved_queues`), so no write of the record drops them. */
 export type OwedStart = {
   kind: 'brief' | 'boot'
@@ -316,8 +316,8 @@ export function openDb(path: string): DatabaseSync {
       input      TEXT NOT NULL,
       state      TEXT NOT NULL
     );
-    -- The words queued behind a thread's owed start, as JSON, kept across a restart: written by the queue alone
-    -- (sessions.ts notifyQueue), gone when the queue empties or the thread goes. Apart from owed_starts, so no write of
+    -- Each thread's message queue, as JSON, kept across a restart: written by the queue alone
+    -- (sessions.ts saveQueue), gone when the queue empties or the thread goes. Apart from owed_starts, so no write of
     -- the record drops them.
     CREATE TABLE IF NOT EXISTS saved_queues (
       session_id TEXT PRIMARY KEY,
@@ -2488,7 +2488,7 @@ export class Store {
     this.stmt(`UPDATE sessions SET owes_first = ? WHERE id = ?`).run(on ? 1 : 0, sessionId)
   }
 
-  /** The words saved behind a thread's owed start (`saved_queues`), or null when none are saved. */
+  /** The thread's queue as saved (`saved_queues`), or null when nothing waits. */
   savedQueue(sessionId: string): unknown[] | null {
     const row = this.stmt(`SELECT items FROM saved_queues WHERE session_id = ?`).get(sessionId) as { items: string } | undefined
     return row ? (JSON.parse(row.items) as unknown[]) : null

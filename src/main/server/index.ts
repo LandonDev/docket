@@ -4163,7 +4163,7 @@ export async function startServer(
       return row?.event.type === 'status-update' ? (row.event.summary?.through ?? 0) : 0
     },
     // As a question of his: it answers no card the master may open meanwhile, and changes nothing in its work.
-    send: (masterId, text, by) => void registry.queueAdd(masterId, text, { by, steer: true, ask: true }),
+    send: (masterId, text, by) => void registry.queueAdd(masterId, text, { by, steer: true, ask: true, passing: true }),
     markSeen: (masterId, at) => void batchTimeline.markSeen(masterId, at, [], false),
     flush: () => store.flushEvents(),
     // A phone is a key that registered for notices: a desktop paired by key is not one.
@@ -5233,7 +5233,7 @@ export async function startServer(
   registry.resetStaleStatuses()
   registry.startIdleSweep()
   registry.startLivenessSweep()
-  // A steer the old process held unread (its harness's input, the queue in memory) is said not delivered.
+  // A steer the old process held unread (its harness's input) is said not delivered.
   registry.settleSteersAtBoot()
   // The running cap (admission.ts): sized from memory unless pinned; the
   // scheduler holds every start past it.
@@ -9697,6 +9697,8 @@ export async function startServer(
       gateQueue().settle()
     })
     .catch((err) => console.log(`[landing] rearm: ${err instanceof Error ? err.message : String(err)}`))
+  // The words that waited on a thread whose turn was over when the host stopped.
+  void bootResume.then(() => registry.sendKeptQueues()).catch((err) => console.log(`[queue] kept words: ${err instanceof Error ? err.message : String(err)}`))
   // A question kept open across the restart, on a thread already away: answered now, as the flip would have.
   void bootResume.then(() => registry.answerAwayWaiting()).catch((err) => console.log(`[away] waiting questions: ${err instanceof Error ? err.message : String(err)}`))
   // Empty placeholder threads an older New thread… made at the click are archived once, on a quiet loop.

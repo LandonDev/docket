@@ -1,6 +1,6 @@
 import { nanoid } from 'nanoid'
 import type { AgentEvent, Attachment, PermissionPolicy } from '@shared/events'
-import type { DriverCtx, DriverHandle, HarnessDriver } from './types'
+import { SendStoodDown, type DriverCtx, type DriverHandle, type HarnessDriver, type SendOpts } from './types'
 import { resolveGrokBinary } from './harness/child'
 import {
   bindGrokSession,
@@ -82,9 +82,11 @@ export const grokDriver: HarnessDriver = {
     }
 
     return {
-      async send(text: string, attachments: Attachment[] = []): Promise<void> {
+      async send(text: string, attachments: Attachment[] = [], opts?: SendOpts): Promise<void> {
         if (disposed) throw new Error('grok session is disposed')
         if (running) throw new Error('grok session is still running a turn')
+        // The host's last check before the text goes in (SendOpts.still).
+        if (opts?.still && !opts.still()) throw new SendStoodDown()
         running = true
         errored = false
         translator.beginTurn()

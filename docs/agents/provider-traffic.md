@@ -1362,11 +1362,25 @@ routed to (aliax-core's `forward`). Two listeners:
   waits behind it as a plain queued message, by one check at the top of
   `sendTurn` and in `queueAdd`'s steer test (`owesStart`): his typed
   words, a steer, a master's send, a forward, Send now. It has no row
-  until it goes. The words queued behind an owed start are saved on disk
-  under their own key (`saved_queues`, one row per thread, written by
-  the queue (`notifyQueue`) and, at boot, by the restore that promotes its
+  until it goes. Every thread's queue is saved on disk
+  under its own key (`saved_queues`, one row per thread, written whole at
+  each change of the queue (`saveQueue`), in one transaction with the rows of
+  that step, and, at boot, by the restore that promotes its
   head; gone when the queue empties or the thread goes), apart from the
-  record, so no write of the record can drop them. A saved word has the
+  record, so no write of the record can drop them. Not saved: a message true
+  only at its moment (`passing`: a review's nudge, the order for a summary of
+  the updates, his notes on the looks, the watchdog's retry of a host nudge).
+  At a boot the queue is back before anything runs. A turn the ledger owes
+  goes first and lets the queue go at its settle; a thread at rest sends its
+  queue once the boot resume is done (`sendKeptQueues`: one thread at a time,
+  750 ms apart, each through the running cap), and what he sends it before
+  then goes behind. Nothing wakes a paused, stopped, failed or archived
+  thread, nor a head the harness refused (`refused`). A message a kill caught
+  between the driver's last check and the harness is never sent again by the
+  host: when nothing followed its row, a notice under it says that it may not
+  have been read (`MAYBE_UNREAD`), the resume nudge asks the thread, and a
+  thread of this computer that wrote it reads of it with its next turn
+  (`holdNotice`). A saved word has the
   owed start's dispatch boundary: the release that takes it (the drain,
   Send now) owns it through preparation, and it stays saved, at the head,
   until the driver's last check hands it over (`handOff`). That check, and

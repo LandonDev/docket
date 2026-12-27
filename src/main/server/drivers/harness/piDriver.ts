@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import type { Attachment } from '@shared/events'
-import type { DriverCtx, DriverHandle, HarnessDriver } from '../types'
+import { SendStoodDown, type DriverCtx, type DriverHandle, type HarnessDriver, type SendOpts } from '../types'
 import {
   bindSession,
   cancelTurn,
@@ -94,16 +94,20 @@ async function start(flavor: PiFlavor, ctx: DriverCtx): Promise<DriverHandle> {
   }
 
   return {
-    async send(text: string, attachments: Attachment[] = []): Promise<void> {
+    async send(text: string, attachments: Attachment[] = [], opts?: SendOpts): Promise<void> {
       const message = await piMessage(text, attachments)
       if (turn) {
         if (!hasActiveTurn(flavor, session.id)) {
           // still booting the child: the registry front-queues on this text
           throw new Error(`${flavor.label} session is still running a turn`)
         }
+        // The host's last check before the text goes in (SendOpts.still).
+        if (opts?.still && !opts.still()) throw new SendStoodDown()
         await steerTurn(flavor, { ...base, ...message })
         return
       }
+      // The host's last check before the text goes in (SendOpts.still).
+      if (opts?.still && !opts.still()) throw new SendStoodDown()
       translator.beginTurn()
       let accepted!: () => void
       const acceptedP = new Promise<void>((resolve) => (accepted = resolve))
