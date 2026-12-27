@@ -218,11 +218,11 @@ export class Ledger {
       .get(id) as SessionBits | undefined
   }
 
-  /** The thread's notices, errors and turn ends in [from, to], in order, from the hot file and the cold one. */
+  /** The thread's notices, errors and turn ends in [from, to], in order, from the hot file and the cold one: each once, though a move the host died in left it in both. */
   private events(id: string, from: number, to: number): { ts: number; payload: Record<string, unknown> }[] {
     const where = `session_id=? AND ts BETWEEN ? AND ? AND json_extract(payload, '$.type') IN ('notice', 'error', 'turn-complete')`
     const sql = this.cold
-      ? `SELECT seq, ts, payload FROM events WHERE ${where} UNION ALL SELECT seq, ts, payload FROM cold.events WHERE ${where} ORDER BY seq`
+      ? `SELECT seq, ts, payload FROM events WHERE ${where} UNION SELECT seq, ts, payload FROM cold.events WHERE ${where} ORDER BY seq`
       : `SELECT seq, ts, payload FROM events WHERE ${where} ORDER BY seq`
     const args = this.cold ? [id, from, to, id, from, to] : [id, from, to]
     return (this.db.prepare(sql).all(...args) as { ts: number; payload: string }[]).flatMap((r) => {

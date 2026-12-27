@@ -269,10 +269,11 @@ it('the turn index: a search matches in FTS and reaches each hit\'s row by key',
   // From a match: its session by ordinal, its row by (session_id, seq), its session's row by id (read, not covered: a
   // sister's hits are left out by `s.sister_of`, 660c579c5).
   const hit = ['ti USING INTEGER PRIMARY KEY (rowid=?)', `e USING INDEX ${PK} (session_id=? AND seq=?)`, 's USING INDEX sqlite_autoindex_sessions_1 (id=?)']
-  // The two `SCAN`s are FTS5's MATCH, one a file; the sort ranks the hits.
+  // The first two `SCAN`s are FTS5's MATCH, one a file; the third is one rowid asked of the hot index for a cold hit
+  // of a thread not marked cold (a row a killed move left in both); the sort ranks the hits.
   expect(await planOf((s) => s.searchEvents({ query: 'zebra', archived: true }), /events_fts MATCH/)).toEqual({
     seeks: [...hit, ...hit],
-    scans: ['events_fts VIRTUAL TABLE INDEX 0:M1', 'cold.events_fts VIRTUAL TABLE INDEX 0:M1'],
+    scans: ['events_fts VIRTUAL TABLE INDEX 0:M1', 'cold.events_fts VIRTUAL TABLE INDEX 0:M1', 'h VIRTUAL TABLE INDEX 0:='],
     sorts: true
   })
 })
@@ -300,13 +301,13 @@ it('search with sessions not indexed yet scans only their rows; with no FTS5 it 
     return s.searchEvents({ query: 'zebra', archived: true })
   }, /events_fts MATCH/)
   // After the two FTS parts: for each file, the sessions not ready (a walk of `sessions`), then their rows by key.
-  expect(some.seeks.slice(6)).toEqual([...pendingRows, ...pendingRows])
-  expect(some.scans.slice(2)).toEqual(['p USING COVERING INDEX sqlite_autoindex_sessions_1', 'p USING COVERING INDEX sqlite_autoindex_sessions_1'])
+  expect(some.seeks.slice(6)).toEqual([...pendingRows, ...pendingRows, `h USING COVERING INDEX ${PK} (session_id=? AND seq=?)`])
+  expect(some.scans.slice(3)).toEqual(['p USING COVERING INDEX sqlite_autoindex_sessions_1', 'p USING COVERING INDEX sqlite_autoindex_sessions_1'])
   // The search of before the index: every row of both files, 0.2–9 s on a 4 GB file, which is why it runs on a
   // reader worker and only where this SQLite has no FTS5.
   const none = await planOf((s) => {
     ;(s.turnIndex as unknown as { available: boolean }).available = false
     return s.searchEvents({ query: 'zebra', archived: true })
   }, /FROM events e JOIN sessions s/)
-  expect(none).toEqual({ seeks: ['s USING INDEX sqlite_autoindex_sessions_1 (id=?)', 's USING INDEX sqlite_autoindex_sessions_1 (id=?)'], scans: ['e', 'e'], sorts: true })
+  expect(none).toEqual({ seeks: ['s USING INDEX sqlite_autoindex_sessions_1 (id=?)', 's USING INDEX sqlite_autoindex_sessions_1 (id=?)', `h USING COVERING INDEX ${PK} (session_id=? AND seq=?)`], scans: ['e', 'e'], sorts: true })
 })

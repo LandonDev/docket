@@ -3872,6 +3872,12 @@ cold mover's first drain in server/index.ts and again hourly) indexes every
 session without a ready `turn_index` row, newest first, in transactions of
 5,000 event rows with a yield between them, marking it ready only when every
 row is in; and `moveToCold` / `moveToHot` carry the rows between the files.
+SQLite commits a transaction over both WAL files one file at a time, the hot
+one first, so whichever file gets rows has to commit before the other lets
+them go: `moveToHot` and `tidyCold` get that from the order, `moveToCold`
+takes two transactions, the copy and then the clearing. A host killed between
+them leaves a step in both files, the thread still hot; the next move writes
+over it, and what reads both files counts such a row once (the hot one).
 An unarchive of a thread with more than 5,000 cold rows (`UNARCHIVE_CHUNK`)
 no longer moves it in one transaction (0.37 s of the loop for 30,000 rows,
 timed Nov 26): the archive toggle first copies its rows back in chunks with

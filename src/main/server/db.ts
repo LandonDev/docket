@@ -1954,10 +1954,17 @@ export class Store {
     }
   }
 
-  /** Move up to `limit` of a session's hot rows (lowest seq first) to cold
-   *  in one transaction; with no limit, all of them. Returns how many moved
-   *  and whether the session is now wholly cold. Between partial batches
-   *  the session is `moving`, so readers settle it before reading. */
+  /** Move up to `limit` of a session's hot rows (lowest seq first) to cold;
+   *  with no limit, all of them. Returns how many moved and whether the
+   *  session is now wholly cold. Between partial batches the session is
+   *  `moving`, so readers settle it before reading.
+   *
+   *  Two transactions, one per file: the cold file has the rows for good
+   *  before the hot file lets them go. SQLite commits a transaction over two
+   *  WAL files one file at a time, the hot one first, so a process that died
+   *  inside one COMMIT lost the step from both. A death between these two
+   *  leaves the step in both files, the session still hot, and the next move
+   *  writes over it. */
   moveToCold(sessionId: string, limit = 0): { moved: number; done: boolean } {
     this.flushEvents()
     // Archived again before its tidy ended: what the tidy would have cleared is this move's to write over, and the
@@ -1974,24 +1981,39 @@ export class Store {
       if (edge) upTo = edge.seq - 1
     }
     const done = upTo === Number.MAX_SAFE_INTEGER
+    const { lo } = this.stmt(`SELECT MIN(seq) AS lo FROM events WHERE session_id = ?`).get(sessionId) as { lo: number | null }
+    let moved = 0
+    if (lo !== null)
+      this.transact(() => {
+        moved = Number(
+          this
+            .stmt(
+              `INSERT OR REPLACE INTO cold.events (session_id, seq, ts, payload)
+               SELECT session_id, seq, ts, payload FROM events WHERE session_id = ? AND seq <= ?`
+            )
+            .run(sessionId, upTo).changes
+        )
+        this.turnIndex.addRange(sessionId, 'cold.events', lo, upTo)
+      })
+    this.transact(() => {
+      if (lo !== null) {
+        this.stmt(`DELETE FROM events WHERE session_id = ? AND seq <= ?`).run(sessionId, upTo)
+        this.turnIndex.dropRange(sessionId, 'events', lo, upTo)
+      }
+      if (done) this.stmt(`UPDATE sessions SET cold = 1 WHERE id = ?`).run(sessionId)
+    })
+    if (done) {
+      this.coldIds.add(sessionId)
+      if (this.moving === sessionId) this.moving = null
+    } else this.moving = sessionId
+    return { moved, done }
+  }
+
+  private transact(write: () => void): void {
     this.db.exec('BEGIN')
     try {
-      const low = this.stmt(`SELECT MIN(seq) AS lo FROM events WHERE session_id = ?`).get(sessionId) as { lo: number | null }
-      const moved = this
-        .stmt(
-          `INSERT OR REPLACE INTO cold.events (session_id, seq, ts, payload)
-           SELECT session_id, seq, ts, payload FROM events WHERE session_id = ? AND seq <= ?`
-        )
-        .run(sessionId, upTo).changes
-      this.stmt(`DELETE FROM events WHERE session_id = ? AND seq <= ?`).run(sessionId, upTo)
-      if (done) this.stmt(`UPDATE sessions SET cold = 1 WHERE id = ?`).run(sessionId)
-      if (low.lo !== null) this.turnIndex.moveRows(sessionId, 'events', 'cold.events', low.lo, upTo)
+      write()
       this.db.exec('COMMIT')
-      if (done) {
-        this.coldIds.add(sessionId)
-        if (this.moving === sessionId) this.moving = null
-      } else this.moving = sessionId
-      return { moved: Number(moved), done }
     } catch (error) {
       this.db.exec('ROLLBACK')
       throw error
@@ -2030,7 +2052,9 @@ export class Store {
   }
 
   /**
-   * Bring a session back to the hot file, in one transaction. Idempotent; a
+   * Bring a session back to the hot file, in one transaction: the hot file,
+   * which gets the rows, commits before the cold one, which lets them go
+   * (see `moveToCold`; `tidyCold` the same). Idempotent; a
    * session split across the files (a move that quit half-way) comes back
    * whole, and a row `warmToHot` already copied is found in place, not
    * written again.
@@ -3250,7 +3274,8 @@ export class Store {
     const only = options.sessionIds ? JSON.stringify(options.sessionIds) : null
     const tables: ('events' | 'cold.events')[] = options.archived ? ['events', 'cold.events'] : ['events']
     // The scan the search was before the index: every turn row of a table,
-    // or only the rows of sessions the backfill has not reached yet.
+    // or only the rows of sessions the backfill has not reached yet. A row a
+    // killed move left in both files is the hot file's hit alone.
     const scan = (table: string, pendingOnly: boolean): string =>
       `SELECT e.session_id AS sessionId, e.seq AS seq, e.ts AS ts,
               json_extract(e.payload, '$.type') AS type,
@@ -3260,6 +3285,7 @@ export class Store {
        FROM ${table} e JOIN sessions s ON s.id = e.session_id
        WHERE ${TURN_ROW_SQL} AND s.sister_of IS NULL
          AND instr(lower(json_extract(e.payload, '$.text')), ?) > 0
+         ${table === 'cold.events' ? 'AND (s.cold = 1 OR NOT EXISTS (SELECT 1 FROM main.events h WHERE h.session_id = e.session_id AND h.seq = e.seq))' : ''}
          ${ws ? 'AND s.workspace_id = ?' : ''}
          ${work ? WORK_ROWS_SQL : ''}
          ${only ? THREADS_SQL('e.session_id') : ''}
