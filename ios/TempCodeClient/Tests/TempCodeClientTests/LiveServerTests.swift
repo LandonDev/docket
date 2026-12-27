@@ -562,7 +562,7 @@ struct AccountsLiveTests {
         let snapshot = try await socket.request(Methods.AccountsList.self, NoParams())
         let claude = try #require(snapshot.providers["claude"])
         #expect(claude.profiles.map(\.name) == ["work@example.com", "spare@example.com"])
-        #expect(claude.profiles.first?.nickname == "work")
+        #expect(claude.profiles.first?.nickname == "nora")
         #expect(claude.profiles.first?.color == "#5b8def")
         #expect(claude.reports.map(\.profileName) == ["work@example.com", "spare@example.com"])
         #expect(claude.headroom?["work@example.com"]?.room == 0.8)

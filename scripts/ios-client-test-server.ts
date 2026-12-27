@@ -1393,7 +1393,7 @@ const seededAccounts: AccountsSnapshot = {
       pinned: null,
       owner: null,
       profiles: [
-        { name: 'work@example.com', email: 'work@example.com', nickname: 'work', color: '#5b8def', createdAt: Date.now() - 30 * 24 * hour, active: true },
+        { name: 'work@example.com', email: 'work@example.com', nickname: 'nora', color: '#5b8def', createdAt: Date.now() - 30 * 24 * hour, active: true },
         { name: 'spare@example.com', email: 'spare@example.com', color: '#d97757', createdAt: Date.now() - 10 * 24 * hour, active: false }
       ],
       reports: [
