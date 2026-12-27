@@ -24,6 +24,7 @@ import {
   computerHeldRows,
   runSkipAsk
 } from './lib/ios-seeds'
+import { resolve } from 'node:path'
 import { inflateSync } from 'node:zlib'
 import { MoneyRequestSchemas } from '../src/shared/contract-work-money'
 import { FilesRequestSchemas } from '../src/shared/contract-work-files'
@@ -241,5 +242,14 @@ describe('the proof parts m2 to m5', () => {
   it('m5 saves one play that takes a date and text and one that takes a mail', () => {
     const plays = m5Plays('ws-p').map((p) => wire(RoutinesRequestSchemas as never, 'work.routines.playSave', p))
     expect(plays.map((p) => p.takes)).toEqual([['date', 'text'], ['mail']])
+  })
+})
+
+describe('the runner bun starts (ios-sim-proof-local.ts)', () => {
+  it('reaches no node:sqlite, which bun has not', async () => {
+    const { build } = await import('esbuild')
+    const { metafile } = await build({ entryPoints: [resolve(import.meta.dirname, 'ios-sim-proof-local.ts')], bundle: true, write: false, metafile: true, platform: 'node', format: 'esm', packages: 'external', alias: { '@shared': resolve(import.meta.dirname, '../src/shared') }, logLevel: 'error' })
+    const reach = Object.entries(metafile.inputs).filter(([, file]) => file.imports.some((i) => i.path === 'node:sqlite'))
+    expect(reach.map(([path]) => path)).toEqual([])
   })
 })

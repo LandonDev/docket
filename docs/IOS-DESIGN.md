@@ -950,7 +950,8 @@ they change; nothing animates on the first paint.
 
 The toolbar's trailing group on a phone and the Duo, left to right: in the
 shell the project's plan chip (`ProjectPlanChip`, when the project has a
-plan), then one button for everything the thread has (`ThingsButton`, "The
+plan), a bar item of its own since it draws late and an item keeps the width it
+first took, then one button for everything the thread has (`ThingsButton`, "The
 thread's things" below), and the ellipsis menu last. An iPad outside its desk
 keeps the agents button and Notes (roots) in that button's place. The button
 (and the iPad's agents button) follows the desktop's cue (`AgentsCue`): while
@@ -1037,8 +1038,7 @@ box's edges are the text's; the scroll indicators stay at the screen's
 edge. The rows carry the measure in their own insets on every device
 (`TranscriptMeasure.rowExtra`), never as the list's `contentMargins`: a row
 with insets of its own loses the list's margins on one side, and a margin
-that moved after a fold left each cell at the height of the old column, its
-last lines cut. The plan page, the research report and Notes read at 640
+that moves is one the rows are not measured by. The plan page, the research report and Notes read at 640
 (`ReadingMeasure.documentCap`; `ReadingMeasure.cap(for:)` is the rule by
 segment); the board, fleet, sources and master lists are rows and
 take the column. An agent page in the transcript is 640 wide in a lone
@@ -1060,7 +1060,11 @@ restarting the run. While it is open the list's own pass keeps a reader at
 the end there whichever way the content moves (`FollowRule.passOffset`),
 and no cell slides (`ListGlide.still`): the system lays the list out inside
 its own turn, where a row that had grown stood over the ones still on their
-way down. A size change is not an open: `TranscriptLanding` is
+way down. From then on the transcript checks its visible rows' heights
+after each step (`ListScroll.remeasure`): SwiftUI tells the list to measure
+a row again only when its height at the width it was first drawn at
+changes, so on a Duo folded after the thread was opened a streaming reply
+stood up to three lines short, its last words cut. A size change is not an open: `TranscriptLanding` is
 untouched. A reader inside a long reply keeps their place inside it: at
 the capture the view reads the top row's frame from the list's own
 layout (the `UICollectionView` under the `List`, the row's item found by
@@ -1613,8 +1617,10 @@ nothing runs: each background command, server, window or browser the thread or
 its agents hold (`running.get`, read every 5 s while the sheet is up; from a
 host before it, the background tasks on the thread's meta), its glyph, its
 name, one line in the desktop's words (`RunningWords`), its output on a tap
-where it has some, and Stop, which asks first ("Stop Vite dev server on
-Studio?") and turns to a spinner while it is out. The agent app itself has no
+where it has some, and Stop, the word in a small secondary button (its square
+alone read as a box to tick; under the words at accessibility sizes), which
+asks first ("Stop Vite dev server on Studio?") and turns to a spinner while it
+is out. The agent app itself has no
 row (the thread's own Stop ends it), nor has a thing that ended well; one that
 ended badly stays in red with no Stop. Under it one ruled row for each thing
 there is, its one figure at the end: Agents (closes the sheet and pushes the
@@ -1637,7 +1643,8 @@ sends the thread or its agents hold ("2 mails to send", "Couldn't send" in the
 destructive tint), whose Review opens a sheet with each act open, its Send,
 Edit and Discard as in the transcript (`HeldInline`). A send whose own row is
 on screen is not said a second time (`HeldInView`). Who may press is the row's
-own rule and the host's, as before. A row finds its act by number and by the
+own rule and the host's, as before. The lines over the composer stack each over
+the one below, so no dock fade lies on their words. A row finds its act by number and by the
 thread that wrote it, on whichever computer holds it (`OutboxModel.holder`): a
 job's act waits at the job's home, and each computer numbers its own. It reads
 "Was held" only once the lists that could hold it have been read.
@@ -5869,7 +5876,7 @@ in light a 0.5 pt `border` rim so the glass does not vanish on white. The
 thread's switcher draws its own pill to follow the pager, on the same
 numbers (`SegmentMetrics`, `.tcFloatingTrack()`). A field
 (`.tcField(focused:invalid:)`) is a 1 pt `input` edge on no fill at the
-field corner, 12 pt in, 44 pt tall. A focused field shows the accent edge:
+field corner, 12 pt in and 6 from the top, 44 pt tall at least. A focused field shows the accent edge:
 every screen that owns a focus binding passes it (`focused:`), and the
 edge is `accent` while focused and `destructive` while what it holds
 cannot be taken (a refused code, a bad address). Its prompt is faint. Menus, alerts, confirmation dialogs, date pickers, the search
@@ -6091,7 +6098,7 @@ left in a view.
 | Bones showing | nothing for 150 ms, the room kept; then the bones at once | `Bones` (`MotionValues.bonesHold`, `Motion.bonesHold`) |
 | Bones' sweep | one `skeleton-sheen` band crosses the region every 4 s, leaning 20°, offset only; stopped off screen, in the background and after 20 s; none under reduced motion | one `CAGradientLayer` a region (`MotionValues.bonesSweep`, `.bonesLean`, `.bonesSweepCap`, `sweepLeft(elapsed:)`) |
 | Rows landing on the bones | top-down across 320 ms, each a `fast` cross-fade in place, nothing moves; all at once under reduced motion | `MotionValues.boneLanding(index:count:reduced:)`, `.bonesSpread`, `Motion.boneLand` |
-| Word morph | the old words lift 3 pt and fade over `swapOut`, then the new rise 3 pt over `base` on the swap curve while the box glides its width over `base` from the old words' width to the new (the new words are measured behind the box and never size it, `MorphModel.boxWidth`) and never past the room it is given, the arriving words clipped, never cut with an ellipsis; new words under one key drawn at once; nothing on mount | `MorphText` (`Motion.swapOut`, `Motion.swapIn`, `Motion.morphLift`); reduced motion fades out, then in, `fast` each, no lift and no glide |
+| Word morph | the old words lift 3 pt and fade over `swapOut`, then the new rise 3 pt over `base` on the swap curve while the box glides its width over `base` from the old words' width to the new (the new words are measured behind the box and never size it, `MorphModel.boxWidth`) and never past the room it is given, the arriving words clipped, never cut with an ellipsis; new words under one key drawn at once; nothing on mount; words that wrap (an accessibility size) take their width at once, with no glide (`MorphModel.glides`) | `MorphText` (`Motion.swapOut`, `Motion.swapIn`, `Motion.morphLift`); reduced motion fades out, then in, `fast` each, no lift and no glide |
 | The working line settling | once every row of the turn has finished revealing: the mark leaves as a glyph trading state, the words morph into the closing words and slide 22 pt to the prose edge on `base` and the swap curve | `TurnLineRow` (`Motion.settleSlide`); the morph's fades and no slide under reduced motion |
 | The working line held, the busy line | folds closed and opens again on the layout spring, the words kept; never unmounted while on screen | `Motion.layout`; opacity on `fast` under reduced motion |
 | Status dot to spinner | cross-fade over `fast` | `StatusDot` (`Motion.crossFade`) |
@@ -6102,7 +6109,7 @@ left in a view.
 | The slot above the composer | between states `fast` opacity only, the row never changes height; at compact width it rises in on the layout spring (opacity and 4 pt) and leaves inert on a `fast` fade, the box gliding down after it; regular width keeps its 28 pt; reduced motion: a fade in, gone at once | `Motion.fast`, `Motion.layout`, `Motion.travel` (BottomDock, WorkingStripView) |
 | Attachment chip | appears 200 ms ease-out, opacity and 8 pt translateY; removal 150 ms opacity only | `Motion.appear(reduced:)` |
 | Upload bar | width on the 150 ms numeric curve; hidden once the host has the file | `Motion.numeric` |
-| Card decided | buttons fade, card settles 200 ms ease-out; a refusal's quiet line cross-fades in 150 ms | `Motion.collapse`, `Motion.crossFade` |
+| Card decided | the card takes its decided words at once and its cell and the rows under it glide on the layout spring, as for a hand's resize, never the words inside it; a refusal's quiet line cross-fades in 150 ms | `TranscriptFollow.settle` (`ListGlide`), `Motion.crossFade` |
 | Haptics | light impact on send and on a decision; nothing on keyboard input | `.sensoryFeedback(.impact(weight: .light), trigger:)` |
 | Jump-to-latest pill | `fast` opacity and 4 pt translateY, both directions | `.jumpTransition()` (`Motion.jump(reduced:)`) |
 | Diff hunk sideways | follows the finger through an interactive spring, momentum from the release velocity, rubber band at both ends, settles with spring `duration min(0.6, 0.35 + travel × 0.0004), bounce 0`; next and previous hunk scroll 250 ms on `timingCurve(0.23, 1, 0.32, 1)` to the header's exact offset | `DiffMotion.track`, `DiffMotion.settle(travel:)`, `DiffMotion.jump` (Thread/DiffStyles.swift); `DiffLayout.hunkStarts` for the offsets |
@@ -6157,7 +6164,13 @@ keyboard action. Every animated change has a static cue as well.
   screen the person left is still there, painted from what the app already
   held, and a thread's transcript is where the reader left it: at its bottom
   with the newest rows under them, or on the row they were reading, with
-  what came since below. The app coming and going writes no offset. A thread
+  what came since below. The rows and the dock under them stand as iOS
+  photographed them until the app is active again (`ReturnHold`), and then
+  what was missed lands in one step: iOS fades its picture of the app out
+  over the live screen for a fifth of a second, and rows that had moved
+  by then stood under the old ones, one reply over another. A group whose
+  work ended meanwhile is folded as its rows land, with no motion.
+  The app coming and going writes no offset. A thread
   closed and opened again lands on its newest row (`TranscriptLanding`).
   Home, Search, the board, the
   plan page and the other lists keep their positions. Within the
@@ -6175,7 +6188,7 @@ keyboard action. Every animated change has a static cue as well.
   only what the stream adds after it is written out
   (`ThreadState.pages`, `SmoothTextReveal.land`). For a reader who is up in the thread that
   tail joins under the rows they have and what lies between is fetched after
-  it (3,000 rows at most; past that they land on the newest row), since a
+  it (20,000 rows at most, over five minutes of the fastest reply; past that they land on the newest row), since a
   busy thread passes the host's replay of 128 rows within minutes
   (`EnvironmentClient.readerPlace`). A change that lands where nobody is
   looking (another thread, Home while a thread is up, the shell while the
@@ -6239,8 +6252,10 @@ keyboard action. Every animated change has a static cue as well.
   notes what the list draws twenty times a second (`TC_TEST_DRAWN_ROWS`,
   `Thread/DrawnRows.swift`), and scripts/lib/drawn_rows_check.py fails on a
   row over the next, a cell whose height is not the one its row asks for now
-  (read under the cell's clip; a group's table folding away in its shrinking
-  cell is the glide, and is let be), a cell left behind, a reply that stands
+  (read under the cell's clip), anything drawn past its cell after that clip,
+  a row at rest whose cell still cuts away more than a line (a group's table
+  folding away in its shrinking cell is the glide, and is let be), a row that
+  moves under iOS's picture of the app, a cell left behind, a reply that stands
   twice in a turn or a reader whose row moved. Two of its runs play whole turns with tool
   groups, one of them while the app is away.
 - **The transcript proof** (`TC_PROOF_SET=transcript`, `stream` and

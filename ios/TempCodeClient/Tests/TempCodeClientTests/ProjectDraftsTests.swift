@@ -82,6 +82,14 @@ import TempCodeContract
         #expect(drafts.draft("p", now: 2) == nil)
     }
 
+    @Test func `a failed send says why and what to press, and names no press that would be refused again`() {
+        func server(_ message: String) -> String { DraftSend.failed(TransportError.server(method: "session.create", message: message)) }
+        #expect(DraftSend.failed(TransportError.notConnected) == "Not sent: the link dropped. Press Send to try again.")
+        #expect(server("internal: disk full at /tmp/x") == "Not sent: the computer could not start it. Press Send to try again.")
+        #expect(server("refused: no such model") == "Not sent. No such model. Press Send to try again.")
+        #expect(server("forbidden: session.create needs operate") == "Not sent. This key can read but not act.")
+    }
+
     @Test func `without photos one create carries the message; with photos create, upload, send, archive on failure`() {
         #expect(DraftSend.steps(text: "  hello  ", photos: 0) == [.create(firstMessage: "hello")])
         #expect(DraftSend.steps(text: "", photos: 0) == [.create(firstMessage: nil)])

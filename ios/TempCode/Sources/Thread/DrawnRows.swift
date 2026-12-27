@@ -27,8 +27,9 @@ extension View {
 /// edge to the end of its last row), `bottom` (the reader is at the bottom), `count` rows in the window, `again` how many
 /// replies stand twice in one turn, and `cells`: item, row key, top on the screen, height, the height of its content, and
 /// `want`, the height the list would give the row if it asked again now: a cell that kept an old height differs from
-/// it, whether its words hang over or were cut short. `spill` is how far what the cell draws reaches past it. Both are
-/// read under the cell's own clip, which would hide the fault they look for.
+/// it, whether its words hang over or were cut short. `spill` is how far what is on the glass reaches past the cell, after
+/// every cut: a cell whose cut is lost shows here at once. `cut` is how far it would reach without the cell's own cut,
+/// which hides what a row has let go of.
 /// A cell the list no longer counts among its rows and still draws has item -1. scripts/lib/drawn_rows_check.py reads it.
 @MainActor
 final class DrawnRows {
@@ -41,8 +42,10 @@ final class DrawnRows {
         var height: Double
         var content: Double
         var want: Double
-        /// How far what the cell draws reaches past it, above or below.
+        /// How far what is drawn reaches past the cell, above or below, after the cell's own cut.
         var spill: Double
+        /// The same without the cell's own cut.
+        var cut: Double
         /// The cell is on its way to another height (a group folding or opening): its clip is what folds its table away.
         var gliding: Bool
     }
@@ -106,7 +109,8 @@ final class DrawnRows {
             cells.append(Cell(item: item, key: row?.id.key ?? -1, top: tenths(frame.minY - offset), height: tenths(frame.height),
                               content: tenths(row.flatMap { content[$0.id] } ?? 0),
                               want: tenths(Self.want(cell, in: list) ?? frame.height),
-                              spill: tenths(Self.spill(cell.layer.presentation() ?? cell.layer)),
+                              spill: tenths(Self.reach(cell.layer.presentation() ?? cell.layer, cut: true)),
+                              cut: tenths(Self.reach(cell.layer.presentation() ?? cell.layer, cut: false)),
                               gliding: abs(frame.height - cell.bounds.height) > 0.5))
         }
         cells.sort { ($0.top, $0.item) < ($1.top, $1.item) }
@@ -148,7 +152,8 @@ final class DrawnRows {
 
     /// Read from the layers as they stand on the glass: a table still fading in a cell that has shrunk to one line is
     /// drawn over the rows below it, which no cell's frame shows. A clip on the way cuts what it holds.
-    private static func spill(_ cell: CALayer) -> CGFloat {
+    private static func reach(_ cell: CALayer, cut: Bool) -> CGFloat {
+        let edge = cut && cell.masksToBounds ? cell.bounds : .infinite
         func reach(_ layer: CALayer, clip: CGRect, opacity: Float) -> CGFloat {
             let opacity = opacity * layer.opacity
             guard !layer.isHidden, opacity > 0.05 else { return 0 }
@@ -163,7 +168,7 @@ final class DrawnRows {
             for child in layer.sublayers ?? [] { worst = max(worst, reach(child, clip: inner, opacity: opacity)) }
             return max(0, worst)
         }
-        return (cell.sublayers ?? []).map { reach($0, clip: .infinite, opacity: 1) }.max() ?? 0
+        return (cell.sublayers ?? []).map { reach($0, clip: edge, opacity: 1) }.max() ?? 0
     }
 
     private func tenths(_ value: CGFloat) -> Double { (Double(value) * 10).rounded() / 10 }

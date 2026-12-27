@@ -16,6 +16,8 @@ struct ThreadFinishLine: View {
     let meta: SessionMeta
     let client: EnvironmentClient
     @State private var eta: ThreadEta?
+    /// Under iOS's picture of the app the line stays as it was, with the link down or not.
+    @Environment(\.transcriptHeld) private var held
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -54,10 +56,14 @@ struct ThreadFinishLine: View {
             .animation(reduced ? nil : Motion.crossFade, value: words)
         }
         // Asked when the thread starts working, again each minute, and when its tally moves.
-        .task(id: Ask(works: works, done: meta.tasks?.done, total: meta.tasks?.total, open: client.status.transport == .open)) {
+        .task(id: Ask(works: works, done: meta.tasks?.done, total: meta.tasks?.total, open: client.status.transport == .open, held: held)) {
+            guard !held else { return }
             guard works, client.status.transport == .open else {
                 // A thread at rest has no finish, and a host out of reach gives none: a time is shown again only
-                // from a fresh answer.
+                // from a fresh answer. A link that is made again in a moment (the app coming back) takes nothing
+                // away: the line left and came back, and every row above it jumped twice.
+                if works { try? await Task.sleep(for: .seconds(5)) }
+                guard !Task.isCancelled else { return }
                 eta = nil
                 return
             }
@@ -77,5 +83,6 @@ struct ThreadFinishLine: View {
         let done: Int?
         let total: Int?
         let open: Bool
+        let held: Bool
     }
 }

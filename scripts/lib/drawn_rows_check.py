@@ -8,10 +8,17 @@ glass (phase active or inactive):
 
   - no cell's bottom passes the next one's top, every cell has the height its row asks for now, and no cell the list has let go of
     is still drawn, each for no longer than one look (two looks in a row are a person's to see);
-  - nothing a cell at rest draws reaches past the cell (while a group folds, its shrinking cell cuts the table: the glide);
+  - nothing on the glass reaches past its cell, after every cut (`spill`), whatever the row is doing: a cut that is lost
+    fails here;
+  - a row at rest has nothing left that its cell must cut away (`cut`: the old options of an answered card, the table of a
+    group that folded while the app was away) but a line's words on their way out. A group folding on screen is cut by
+    its shrinking cell: that is the glide;
+  - no row moves while iOS's picture of the app still lies over it (`under`): from the last look in the background until
+    the app is active the rows stand where they were photographed, or the old ones show through the new;
   - the rows run down the screen in the list's order;
   - no reply stands twice in one turn;
-  - a reader at the bottom (`bottom`) is there at the first look after a return and stays;
+  - a reader at the bottom (`bottom`) is there after a return and stays: more than a line of the largest text (70 pt)
+    away for no longer than two looks, the passes the list takes to settle rows that shrank;
   - a reader up reading (`up`) has the row they left at the top edge, where they left it, at every look after a return.
 
 Exit 1 on a failure, with the worst of each in points.
@@ -20,11 +27,13 @@ import json
 import sys
 
 SLACK = 1.0  # points: half-pixel rounding on both sides
+LINE = 72.0  # points: a line of the largest text
+LEAVING = 24.0  # points: the words of a line that has changed, fading out
 
 path, label, place = sys.argv[1:4]
 samples = json.load(open(path))
 failures = []
-worst = {'over': 0.0, 'past': 0.0, 'short': 0.0, 'spill': 0.0, 'again': 0, 'left': 0, 'moved': 0.0, 'gap': 0.0}
+worst = {'over': 0.0, 'past': 0.0, 'short': 0.0, 'spill': 0.0, 'cut': 0.0, 'under': 0.0, 'again': 0, 'left': 0, 'moved': 0.0, 'gap': 0.0}
 
 
 def rows_over(sample):
@@ -38,6 +47,19 @@ def rows_over(sample):
 def content_past(sample):
     """How far the tallest content passes its cell: as laid out, or as the row would be if the list asked it again."""
     return max([max(0.0 if c.get('gliding') else c['content'], c.get('want', c['height'])) - c['height'] for c in sample['cells']] or [0.0])
+
+
+def cut_at_rest(sample):
+    most = max([c.get('cut', 0.0) for c in sample['cells'] if not c.get('gliding')] or [0.0])
+    return most if most > LEAVING else 0.0
+
+
+def moved_under(was, now):
+    """How far the rows of two looks differ, in points; a row that came or left counts as its height."""
+    old = {(c['item'], c['key']): c for c in was['cells']}
+    new = {(c['item'], c['key']): c for c in now['cells']}
+    far = [max(abs(old[k]['top'] - c['top']), abs(old[k]['height'] - c['height'])) if k in old else c['height'] for k, c in new.items()]
+    return max(far + [c['height'] for k, c in old.items() if k not in new] + [0.0])
 
 
 def content_short(sample):
@@ -66,7 +88,8 @@ if len(glass) < 5:
 held('over', [(s, rows_over(s)) for s in glass], 'a row was over the next')
 held('past', [(s, content_past(s)) for s in glass], "a row's content was taller than its cell")
 held('short', [(s, content_short(s)) for s in glass], "a cell was taller than its row's content")
-held('spill', [(s, max([c.get('spill', 0.0) for c in s['cells'] if not c.get('gliding')] or [0.0])) for s in glass], 'a row drew over the ones round it')
+held('spill', [(s, max([c.get('spill', 0.0) for c in s['cells']] or [0.0])) for s in glass], 'a row drew over the ones round it')
+held('cut', [(s, cut_at_rest(s)) for s in glass], 'a row at rest had more to cut away than a line')
 held('left', [(s, sum(1 for c in s['cells'] if c['item'] < 0)) for s in glass], 'cells the list let go of were still drawn,')
 held('again', [(s, s['again']) for s in glass], 'replies stood twice')
 for s in glass:
@@ -86,13 +109,27 @@ for at in range(1, len(samples)):
                 break
             after.append(s)
         returns.append((before, after))
+        under = 0.0
+        for s in after:
+            if s['phase'] != 'inactive':
+                break
+            under = max(under, moved_under(samples[at - 1], s))
+        worst['under'] = max(worst['under'], under)
+        if under > SLACK:
+            failures.append(f"return {len(returns)}: a row moved by {round(under, 1)} pt under iOS's picture of the app")
 if place == 'bottom':
     for n, (_, after) in enumerate(returns, 1):
         gap = max([abs(s['end']) for s in after[:40]] or [0])
         worst['gap'] = max(worst['gap'], gap)
-        off = [s for s in after if abs(s['end']) > 64 or not s['bottom']]
-        if off:
-            failures.append(f"return {n}: the reader was off the bottom at {len(off)} looks, the first at {off[0]['t']} ms by {off[0]['end']} pt")
+        off, run = [], []
+        for s in after + [None]:
+            if s and (abs(s['end']) > LINE or not s['bottom']):
+                run.append(s)
+            else:
+                off, run = max(off, run, key=lambda r: sum(x.get('looks', 1) for x in r)), []
+        looks = sum(s.get('looks', 1) for s in off)
+        if looks > 2:
+            failures.append(f"return {n}: the reader was off the bottom at {looks} looks, the first at {off[0]['t']} ms by {off[0]['end']} pt")
 else:
     for n, (before, after) in enumerate(returns, 1):
         if not before:

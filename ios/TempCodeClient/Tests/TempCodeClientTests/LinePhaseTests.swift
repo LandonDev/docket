@@ -268,6 +268,12 @@ private func entry(_ item: TranscriptItem) -> ThreadEntry { ThreadEntry(item: it
         #expect(reduced.boxWidth(old: 10, new: 40, at: 0.01) == nil, "no glide under reduced motion")
     }
 
+    @Test func `only one line glides its width: words that wrap take theirs at once`() {
+        #expect(MorphModel.glides(lines: 1, reduced: false))
+        #expect(!MorphModel.glides(lines: nil, reduced: false), "a wrapped line has no measured end to glide to")
+        #expect(!MorphModel.glides(lines: 1, reduced: true))
+    }
+
     @Test func `reduced motion fades out then in, fast each, with no lift`() {
         var morph = MorphModel("A", reduced: true)
         morph.set("B", at: 0)

@@ -298,6 +298,8 @@ private struct RunningSection: View {
     let runs: ThreadRuns
     let stop: (ThreadRun) -> Void
     let open: (ThreadRun) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .subheadline) private var glyphWidth = Layout.glyphWidth
 
     var body: some View {
         if !runs.rows.isEmpty {
@@ -320,12 +322,15 @@ private struct RunningSection: View {
 
     private func row(_ run: ThreadRun) -> some View {
         let stopping = runs.stopping.contains(run.id)
-        return HStack(spacing: Layout.rowGap) {
+        // At accessibility sizes Stop stands under the words, on their edge: beside them it left a word a line.
+        let big = typeSize.isAccessibilitySize
+        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: Layout.rowGap))
+        return layout {
             Button { open(run) } label: {
                 HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
                     Glyph(Self.glyph(run.kind))
                         .foregroundStyle(Ink.muted)
-                        .frame(width: Layout.glyphWidth)
+                        .frame(width: glyphWidth)
                     VStack(alignment: .leading, spacing: CardMetrics.branchGap) {
                         Text(run.name)
                             .textStep(.title, tint: run.ended ? Ink.muted : nil)
@@ -346,21 +351,19 @@ private struct RunningSection: View {
             .buttonStyle(.pressable)
             .disabled(run.output == nil)
             .accessibilityHint(run.output == nil ? "" : "Opens its output")
-            if stopping {
-                ProgressView()
-                    .controlSize(.small)
-                    .frame(width: Layout.hitTarget, height: Layout.hitTarget, alignment: .trailing)
-            } else if run.stop != nil, client.operateBlock == nil {
-                Button { stop(run) } label: {
-                    Glyph(.stopFill, size: .small)
-                        .foregroundStyle(Ink.muted)
-                        // The glyph ends where the rows' chevrons do, its finger's room before it.
-                        .frame(width: Layout.hitTarget, height: Layout.hitTarget, alignment: .trailing)
-                        .contentShape(Rectangle())
+            Group {
+                if stopping {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(width: Layout.hitTarget, height: Layout.hitTarget, alignment: big ? .leading : .trailing)
+                } else if run.stop != nil, client.operateBlock == nil {
+                    // The word: the glyph alone, an empty square at a row's end, read as a box to tick.
+                    PillButton("Stop") { stop(run) }
+                        .accessibilityLabel("Stop \(run.name)")
                 }
-                .buttonStyle(.pressableStatic)
-                .accessibilityLabel("Stop \(run.name)")
             }
+            .padding(.leading, big ? glyphWidth + Layout.rowGap : 0)
+            .padding(.bottom, big ? Layout.rowVertical : 0)
         }
         .tcRow(.ruled)
         .accessibilityIdentifier("thread-run")
@@ -466,16 +469,16 @@ private struct ThreadReviewPage: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        ScrollView {
+        // Not laid over an empty scroll view: with nothing in it that has no width, and the words over it drew nothing.
+        ZStack {
             if let review {
-                Tick(every: 60) { now in
-                    page(review, now: Int(now.timeIntervalSince1970 * 1000))
+                ScrollView {
+                    Tick(every: 60) { now in
+                        page(review, now: Int(now.timeIntervalSince1970 * 1000))
+                    }
                 }
-            }
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .overlay {
-            if review == nil {
+                .scrollBounceBehavior(.basedOnSize)
+            } else {
                 if let why = failure {
                     EmptyState("Couldn't load the review", icon: .exclamationmarkTriangle, detail: why) {
                         Button("Retry") {
@@ -491,6 +494,7 @@ private struct ThreadReviewPage: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .tcGround()
         .navigationTitle("Review")
         .tcTitle("Review")

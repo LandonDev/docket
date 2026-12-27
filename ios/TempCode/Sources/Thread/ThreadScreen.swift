@@ -240,6 +240,7 @@ struct ThreadScreen: View {
                     .modifier(ThreadTitleRoom(barWidth: barWidth, renaming: renaming, reserve: frame.isDesk ? ThreadTitleRoom.deskReserve : 0))
             }
             .sharedBackgroundVisibility(.hidden)
+            planItem(session)
             ToolbarItem(placement: .topBarTrailing) {
                 // The field takes the whole bar while renaming; nothing acts on a thread that is gone.
                 HStack(spacing: 0) {
@@ -518,7 +519,20 @@ struct ThreadScreen: View {
         }
     }
 
-    /// The trailing group: the project's plan chip in its shell, the thread's things (`ThingsButton`; on an iPad
+    /// The project's plan chip in its shell, a bar item of its own: it draws once the plan is read, and in one item with
+    /// the buttons beside it the bar kept the width it first measured and cut the row.
+    @ToolbarContentBuilder
+    private func planItem(_ session: SessionFacts) -> some ToolbarContent {
+        if shellTitle != nil, session.exists, !renaming, gone == nil, let id = session.projectId, let project = client.projects.first(where: { $0.id == id }) {
+            ToolbarItem(placement: .topBarTrailing) {
+                ProjectPlanChip(client: client, project: project)
+                    .environment(\.inBar, true)
+                    .threadVerticalBar()
+            }
+        }
+    }
+
+    /// The trailing group: the thread's things (`ThingsButton`; on an iPad
     /// outside the desk the agents button and Notes), the menu last. A planning root's Start and Build live
     /// in the plan page's header row (PlanFlow.swift), not here.
     @ViewBuilder
@@ -527,11 +541,7 @@ struct ThreadScreen: View {
         // On a phone and the Duo both, and all else the thread has, are behind one button (`ThingsButton`).
         let notes = DeskDevice.pad && PanelBar.showsNotes(frame: frame, root: session.root)
         if shellTitle != nil {
-            // In the shell: the plan chip, the agents button (the agents cue's place), Notes, the menu.
-            if let project = session.projectId.flatMap({ id in client.projects.first { $0.id == id } }) {
-                ProjectPlanChip(client: client, project: project)
-                    .environment(\.inBar, true)
-            }
+            // In the shell: the agents button (the agents cue's place), Notes, the menu, after the plan chip (`planItem`).
             if DeskDevice.pad { agentsSlot(segments) } else { ThingsButton(client: client, sessionId: sessionId, segments: segments) { showThings = true } }
             if notes { NotesButton(client: client, sessionId: sessionId, open: notesKeeper == nil ? nil : { openNotes() }) }
         } else {
@@ -1518,18 +1528,25 @@ private struct DockHost: View {
     let open: (ThreadScreenRoute) -> Void
 
     var body: some View {
-        let session = client.session(sessionId)
+        let (session, dock) = hold.draws((client.session(sessionId), client.thread(sessionId)?.dock ?? DockState()), phase: ReturnPhase(scenePhase), hasRows: true)
         let work = client.serverWork(of: sessionId)
         VStack(spacing: 0) {
+            // Each line over the one below: a dock ground starts with a fade above itself, which would lie on their words.
             ThreadNeedLine(client: client, sessionId: sessionId, open: open)
+                .zIndex(2)
             WaitingLine(client: client, sessionId: sessionId)
+                .zIndex(1)
             if !work.threads.isEmpty || session?.serverAsks == true {
                 ThreadServers(client: client, sessionId: sessionId, work: work, asks: session?.serverAsks == true)
             }
-            BottomDock(client: client, sessionId: sessionId, chrome: ComposerChrome(session, pausedBatch: session?.isMaster == true && session?.status == .paused ? client.pausedBatch(of: sessionId) : 0), dock: client.thread(sessionId)?.dock ?? DockState(), focused: $focused, regularWidth: regularWidth, seed: seed)
+            BottomDock(client: client, sessionId: sessionId, chrome: ComposerChrome(session, pausedBatch: session?.isMaster == true && session?.status == .paused ? client.pausedBatch(of: sessionId) : 0), dock: dock, focused: $focused, regularWidth: regularWidth, seed: seed)
                 .equatable()
         }
     }
+
+    /// The dock stands still under iOS's picture of the app, as the rows over it do.
+    @State private var hold = ReturnHold<(session: SessionMeta?, dock: DockState)>()
+    @Environment(\.scenePhase) private var scenePhase
 }
 
 /// Watches the session's meta from a view of its own and hands on what the screen reads of it (`SessionFacts`)

@@ -48,7 +48,6 @@ struct LookNotes<Header: View>: View {
                         .focused($focused)
                         .submitLabel(.done)
                         .onSubmit(add)
-                        .padding(.vertical, ButtonMetrics.regularVertical)
                         .tcField(focused: focused, invalid: failure != nil)
                         .accessibilityIdentifier("look-note-field")
                     Button("Add", action: add)
