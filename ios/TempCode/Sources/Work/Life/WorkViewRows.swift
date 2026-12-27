@@ -12,7 +12,6 @@ struct WorkViewRow: View {
     /// LifeOS out of reach: the row reads muted, as an away workspace does.
     var quiet = false
     let open: () -> Void
-    @ScaledMetric(relativeTo: .subheadline) private var mark: CGFloat = Layout.glyphWidth
 
     init(title: String, icon: Icon, id: String, quiet: Bool = false, open: @escaping () -> Void) {
         self.title = title
@@ -23,26 +22,36 @@ struct WorkViewRow: View {
     }
 
     var body: some View {
-        Button(action: open) {
-            HStack(spacing: Layout.rowGap) {
-                Glyph(icon)
-                    .foregroundStyle(Ink.muted)
-                    .frame(width: mark, height: mark)
-                Text(title)
-                    .textStep(.title, tint: quiet ? Ink.muted : nil)
-                    .lineLimit(1)
-                Spacer(minLength: Layout.rowGap)
-            }
-            .padding(.vertical, Layout.rowVertical)
-            .frame(minHeight: Layout.rowHeight)
-            .contentShape(Rectangle())
-        }
+        Button(action: open) { WorkViewRowLabel(title: title, icon: icon, quiet: quiet) }
         .buttonStyle(.pressable)
         // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone.
         .deskRow(id)
         .tcRow()
         .accessibilityAddTraits(.isLink)
         .accessibilityIdentifier(id)
+    }
+}
+
+/// What a view row says: its mark and its word.
+struct WorkViewRowLabel: View {
+    let title: String
+    let icon: Icon
+    let quiet: Bool
+    @ScaledMetric(relativeTo: .subheadline) private var mark: CGFloat = Layout.glyphWidth
+
+    var body: some View {
+        HStack(spacing: Layout.rowGap) {
+            Glyph(icon)
+                .foregroundStyle(Ink.muted)
+                .frame(width: mark, height: mark)
+            Text(title)
+                .textStep(.title, tint: quiet ? Ink.muted : nil)
+                .lineLimit(1)
+            Spacer(minLength: Layout.rowGap)
+        }
+        .padding(.vertical, Layout.rowVertical)
+        .frame(minHeight: Layout.rowHeight)
+        .contentShape(Rectangle())
     }
 }
 
