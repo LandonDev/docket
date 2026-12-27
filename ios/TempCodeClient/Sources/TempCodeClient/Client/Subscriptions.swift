@@ -43,7 +43,7 @@ public struct SubscriptionHandlers: Sendable {
 
 public let resumeConcurrency = 4
 
-/// How long an ask for a thread's rows waits for its answer. An ask after one that got none waits twice as long, up to
+/// How long a resume waits for its answer. An ask after one that got none waits twice as long, up to
 /// four times: a host that is only slow answers in the end.
 func resumeLimit(unanswered: Int) -> Double { 20_000 * Double(1 << min(unanswered, 2)) }
 
@@ -145,7 +145,6 @@ public final class Subscriptions {
     public func resume(_ sessionId: String, tail: Int? = nil) -> Task<EventsPage, any Error> {
         if let pending = inFlight[sessionId] { return pending }
         let wire = self.wire
-        let clock = self.clock
         retries[sessionId]?.timer?.cancel()
         retries[sessionId]?.timer = nil
         let limit = resumeLimit(unanswered: retries[sessionId]?.unanswered ?? 0)
@@ -160,8 +159,10 @@ public final class Subscriptions {
             guard let self else { throw TransportError.notConnected }
             var completed = false
             var gone = false
-            var unanswered = false
+            // Beside the ask, never round it: the ask leaves from this task at once, ahead of all that is asked after it.
+            let timer = self.giveUp(sessionId, token: token, after: limit)
             defer {
+                timer.cancel()
                 if self.resumeTokens[sessionId] == token {
                     // Keep the gate closed after a failed gap fetch. Later
                     // pushes must not move the cursor before the next replay.
@@ -172,7 +173,8 @@ public final class Subscriptions {
                     if completed {
                         self.retries[sessionId] = nil
                     } else if !gone {
-                        self.askAgain(sessionId, tail: tail, unanswered: unanswered)
+                        // Its timer alone cancels a resume that still has its token.
+                        self.askAgain(sessionId, tail: tail, unanswered: Task.isCancelled)
                     }
                 }
             }
@@ -192,10 +194,9 @@ public final class Subscriptions {
             )
             let page: EventsPage
             do {
-                page = try await answered(within: limit, on: clock) { try await wire.request(Methods.SessionEvents.self, params) }
+                page = try await wire.request(Methods.SessionEvents.self, params)
                 try Task.checkCancellation()
             } catch {
-                unanswered = Self.wasUnanswered(error)
                 if together {
                     // The host may have subscribed before the answer was lost.
                     self.letGo(sessionId, generation: generation, token: token)
@@ -215,9 +216,8 @@ public final class Subscriptions {
                 // A host that predates the flag read the page unsubscribed:
                 // subscribe now and fold what landed between the two.
                 do {
-                    _ = try await answered(within: limit, on: clock) { try await wire.request(Methods.SessionSubscribe.self, .init(sessionId: sessionId)) }
+                    _ = try await wire.request(Methods.SessionSubscribe.self, .init(sessionId: sessionId))
                 } catch {
-                    unanswered = Self.wasUnanswered(error)
                     gone = self.refused(sessionId, error, handlers, unknownOnly: false)
                     throw error
                 }
@@ -226,7 +226,7 @@ public final class Subscriptions {
                 self.live.insert(sessionId)
                 let cursor = handlers.cursor()
                 let after = Methods.SessionEvents.Params(sessionId: sessionId, afterSeq: cursor, afterTs: cursor > 0 ? handlers.cursorTs() : nil, shown: handlers.shown() ? true : nil)
-                let gap = try await answered(within: limit, on: clock) { try await wire.request(Methods.SessionEvents.self, after) }
+                let gap = try await wire.request(Methods.SessionEvents.self, after)
                 try Task.checkCancellation()
                 guard current() else { throw TransportError.notConnected }
                 handlers.page(gap, false)
@@ -276,8 +276,16 @@ public final class Subscriptions {
         retries[sessionId] = retry
     }
 
-    /// The ask was given up for want of an answer (`answered`).
-    private static func wasUnanswered(_ error: any Error) -> Bool { error as? TransportError == .cancelled }
+    /// Cancels the resume `token` owns once `limit` has passed. The socket ends a cancelled ask at once
+    /// (`Transport.request`) and drops its late answer; one that went on would keep its place until it ended, so two
+    /// are never out.
+    private func giveUp(_ sessionId: String, token: UUID, after limit: Double) -> Task<Void, Never> {
+        Task { [weak self, clock] in
+            try? await clock.sleep(ms: limit)
+            guard !Task.isCancelled, let self, self.resumeTokens[sessionId] == token else { return }
+            self.inFlight[sessionId]?.cancel()
+        }
+    }
 
     /// The host refused the ask that subscribes: the session is gone from it.
     /// A read is refused for other causes too (a log it could not read), so
