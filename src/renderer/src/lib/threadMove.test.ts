@@ -157,4 +157,9 @@ describe("moveNoticeException", () => {
     expect(n(moved({ dirty: ["big.bin"], branch: landed({ dirty: ["big.bin"], patchSkipped: "over 64 MiB" }) }))).toBe("Uncommitted changes stayed on this Mac");
     expect(n(moved({ dirty: ["a.ts"] }))).toBe("Uncommitted changes stayed on this Mac");
   });
+
+  it("says the files and notes stayed when there were any, after anything of the branch", () => {
+    expect(n(moved({ filesStayed: true, branch: landed() }))).toBe("Its files and notes stayed on this Mac");
+    expect(n(moved({ filesStayed: true, dirty: ["a.ts"] }))).toBe("Uncommitted changes stayed on this Mac");
+  });
 });

@@ -217,14 +217,22 @@ export class TurnIndex {
    *  and are read again from `to`'s events table. A session not ready is
    *  left to the backfill, which reads whichever file holds it then. */
   moveRows(sessionId: string, from: IndexTable, to: IndexTable, loSeq: number, hiSeq: number): void {
-    if (!this.available) return
+    this.dropRange(sessionId, from, loSeq, hiSeq)
+    this.addRange(sessionId, to, loSeq, hiSeq)
+  }
+
+  /** The half of a move that writes: `to`'s index rows, read from `to`'s events table. */
+  addRange(sessionId: string, to: IndexTable, loSeq: number, hiSeq: number): void {
+    const ordinal = this.ready.get(sessionId)
+    if (ordinal !== undefined) this.writeRows(ordinal, sessionId, to, Math.max(0, loSeq) - 1, 0, Math.min(hiSeq, SEQ_MASK))
+  }
+
+  /** The half of a move that clears: `from`'s index rows. */
+  dropRange(sessionId: string, from: IndexTable, loSeq: number, hiSeq: number): void {
     const ordinal = this.ready.get(sessionId)
     if (ordinal === undefined) return
-    const lo = Math.max(0, loSeq)
-    const hi = Math.min(hiSeq, SEQ_MASK)
     const base = BigInt(ordinal) << ORDINAL_SHIFT
-    this.stmt(`DELETE FROM ${ftsOf(from)} WHERE rowid >= ? AND rowid <= ?`).run(base + BigInt(lo), base + BigInt(hi))
-    this.writeRows(ordinal, sessionId, to, lo - 1, 0, hi)
+    this.stmt(`DELETE FROM ${ftsOf(from)} WHERE rowid >= ? AND rowid <= ?`).run(base + BigInt(Math.max(0, loSeq)), base + BigInt(Math.min(hiSeq, SEQ_MASK)))
   }
 
   /** Drop a session's rows from the index of one file, or both. */
@@ -349,7 +357,8 @@ export class TurnIndex {
    *  better), joined to `events` for ts and role, with FTS5's snippet.
    *  Binds: the MATCH expression, then the workspace id when asked. `work`
    *  holds it to Work threads (`sessions.scope`). The caller unions the two
-   *  files and orders. */
+   *  files and orders: a row in both indexes (a move the host died in) is
+   *  the hot file's hit alone. */
   matchSql(table: IndexTable, workspace: boolean, work = false, threads = false): string {
     // FTS5's auxiliary functions and MATCH take the table's own name, never
     // an alias; inside this SELECT `events_fts` is the one in `table`'s file.
@@ -361,7 +370,9 @@ export class TurnIndex {
        JOIN turn_index ti ON ti.ordinal = (events_fts.rowid >> 32)
        JOIN ${table} e ON e.session_id = ti.session_id AND e.seq = (events_fts.rowid & ${SEQ_MASK})
        JOIN sessions s ON s.id = ti.session_id
-       WHERE events_fts MATCH ? AND s.sister_of IS NULL ${workspace ? 'AND s.workspace_id = ?' : ''} ${work ? WORK_ROWS_SQL : ''} ${threads ? THREADS_SQL('ti.session_id') : ''}`
+       WHERE events_fts MATCH ? AND s.sister_of IS NULL
+         ${table === 'cold.events' ? 'AND (s.cold = 1 OR NOT EXISTS (SELECT 1 FROM main.events_fts h WHERE h.rowid = events_fts.rowid))' : ''}
+         ${workspace ? 'AND s.workspace_id = ?' : ''} ${work ? WORK_ROWS_SQL : ''} ${threads ? THREADS_SQL('ti.session_id') : ''}`
   }
 }
 

@@ -42,6 +42,8 @@ import { stripSlash, type HistoryMapping } from './pathMap'
 import { landedWorking } from './historyImport'
 import { BlobLanding, landBranch, landProjectBranch, planProjectBranch, planBranchLanding, runGit, undoBranchLanding, type GitRunner, type PreparedBranch } from './sessionMoveBranch'
 import { cleanCommand } from './childPriority'
+import { hasAttachments } from './attachmentUploads'
+import { LEFT_HERE } from './db'
 
 /**
  * Moving one thread between hosts: the data half (docs/box.md "Moving a
@@ -592,6 +594,7 @@ export class MoveExport {
       dirty: dirtyAll.slice(0, DIRTY_CAP),
       dirtyMore: Math.max(0, dirtyAll.length - DIRTY_CAP),
       checkpoints,
+      ...(ids.some(hasAttachments) ? { filesStay: true } : {}),
       branch: branch?.descriptor ?? null,
       ...(Object.keys(modules).length ? { modules } : {}),
       // Present whenever a Work thread rides, so a receiver can tell "no home" from "a sender that does not say".
@@ -1029,6 +1032,9 @@ export class MoveImports {
       // A retried import may replace a hidden landing with pending acts.
       const stale = ids.filter(id => moveCols(db, id)?.moving_from)
       if (stale.length) mods.get('project-held')?.drop?.(this.host, stale)
+      // A tombstone replaced here is not put back if this move fails; its files on this host still have their thread.
+      const left = db.prepare(`INSERT OR REPLACE INTO settings (key, value) SELECT ? || id, moved_to FROM sessions WHERE id = ? AND moved_to IS NOT NULL`)
+      for (const id of ids) left.run(LEFT_HERE, id)
       dropRows(db, ids)
       for (const row of rows) {
         // A Work subagent's record keeps only what means the same here (historyImport.ts `landedWorking`).
@@ -1275,7 +1281,11 @@ export function claimLanding(host: MoveHost, opts: { sessionId?: string; moveId?
   if (ids.length === 0 && opts.sessionId) ids = subtreeIds(db, opts.sessionId).filter((id) => moveCols(db, id)?.moving_from)
   const from = ids.length ? (moveCols(db, ids[0])?.moving_from ?? '') : ''
   const st = db.prepare(`UPDATE sessions SET moving_from = NULL, move_id = NULL WHERE id = ?`)
-  for (const id of ids) st.run(id)
+  const back = db.prepare(`DELETE FROM settings WHERE key = ?`)
+  for (const id of ids) {
+    st.run(id)
+    back.run(LEFT_HERE + id)
+  }
   host.forget?.(ids)
   if (ids.length)
     for (const m of modulesOf(db)) {

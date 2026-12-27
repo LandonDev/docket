@@ -363,7 +363,8 @@ export function handoffFromLog(store: Store, sessionId: string): string {
   }
   return transcriptHandoff(pages.flat())
 }
-type RemovedListener = (sessionIds: string[]) => void
+/** `moved`: the threads went to another computer, they were not deleted. */
+type RemovedListener = (sessionIds: string[], moved?: boolean) => void
 /** Whose tool hold a line is: a computer step's (computer/rpc.ts) or a Work call's wait (work/waiting.ts). */
 export type ToolHoldSlot = 'computer' | 'work'
 type MovedListener = (rootId: string, sessionIds: string[], to: string) => void
@@ -9712,7 +9713,7 @@ export class SessionRegistry {
     this.resumer.reload(ids)
     for (const l of this.movedListeners) l(rootId, ids, to)
     for (const id of ids) this.turnsCompleted.delete(id)
-    for (const l of this.removedListeners) l(ids)
+    for (const l of this.removedListeners) l(ids, true)
     for (const id of ids) this.subscribers.delete(id)
   }
 

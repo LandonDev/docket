@@ -648,6 +648,7 @@ export class SessionMover {
       dirty: m.dirty,
       dirtyMore: m.dirtyMore,
       checkpointsStayed: m.checkpoints,
+      ...(m.filesStay ? { filesStayed: true } : {}),
       branch: branch && landing ? { ...branch.descriptor, landing } : null,
       ...(pendingRelease ? { pendingRelease } : {})
     }

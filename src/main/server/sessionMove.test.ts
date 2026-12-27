@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ClientRequestSchema } from '@shared/contract'
 import type { SessionMoveResult } from '@shared/contract-session-move'
@@ -11,6 +11,8 @@ import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
 import { claudeSlug, landingCandidates, setMovingTo, type MoveHost } from './sessionMove'
 import { SessionMover, handleSessionMove } from './remote/sessionMover'
+import { setAttachmentDirContext } from './attachmentDir'
+import { sweepAttachmentRoots, sweepVerdict } from './attachmentUploads'
 import type { PeerLink } from './remote/peers'
 
 const MAC = 'env_mac'
@@ -367,6 +369,111 @@ describe('moving a thread', () => {
     expect(raw(box, ROOT)).toBeUndefined()
     expect(raw(mac, ROOT)).toMatchObject({ moving_to: null, moved_to: null })
     expect(eventCount(mac, ROOT)).toBeGreaterThan(50)
+  })
+})
+
+// ── what stays behind ─────────────────────────────────────────────────────
+
+describe('the files and notes a moved thread leaves here', () => {
+  const HOUR = 3_600_000
+  const rootOf = (h: Host): string => join(h === mac ? macProject() : boxProject(), '.temp-code', 'attachments')
+  const keep = (h: Host, id: string): string => {
+    put(join(rootOf(h), id, 'spec.pdf'), 'a file dropped on the thread')
+    put(join(rootOf(h), id, 'notes.md'), '## Goal')
+    return join(rootOf(h), id)
+  }
+  const sweep = async (h: Host, hours: number): Promise<string[]> =>
+    (await sweepAttachmentRoots([rootOf(h)], (id) => sweepVerdict(h.store, id), { now: Date.now() + hours * HOUR, between: async () => {} })).map((d) => basename(d)).sort()
+  /** The host whose folders the export looks into: one server runs in a process, so its context is one. */
+  const as = (h: Host): void =>
+    setAttachmentDirContext({ session: (id) => h.store.getSession(id), projectCwd: (id) => h.store.getProject(id)?.cwd, workspacePath: () => null, dataDir: h.data })
+  afterEach(() => setAttachmentDirContext(null))
+
+  it('stay after the move, a day and sixty days on; a deleted thread\'s and a draft\'s go as before', async () => {
+    seedMac()
+    seedBox()
+    mac.store.insertSession(meta({ id: 'thread-gone', cwd: macProject(), projectId: 'proj-mac' }))
+    const dirs = [keep(mac, ROOT), keep(mac, CHILD)]
+    keep(mac, 'thread-gone')
+    keep(mac, 'draft-unsent')
+    mac.store.deleteSessionTree('thread-gone')
+    await mac.mover.move({ sessionId: ROOT, to: BOX })
+    expect(await sweep(mac, 25)).toEqual(['draft-unsent', 'thread-gone'])
+    expect(await sweep(mac, 60 * 24)).toEqual([])
+    for (const d of dirs) expect(readdirSync(d).sort()).toEqual(['notes.md', 'spec.pdf'])
+  })
+
+  it('are the thread\'s again once it is back: kept while it lives, gone a month after its archive, or with it', async () => {
+    seedMac()
+    seedBox()
+    const dir = keep(mac, ROOT)
+    keep(mac, CHILD)
+    await mac.mover.move({ sessionId: ROOT, to: BOX })
+    await mac.mover.move({ sessionId: ROOT, from: BOX, to: MAC })
+    expect(mac.store.leftHere(ROOT)).toBe(false)
+    expect(await sweep(mac, 60 * 24)).toEqual([])
+    mac.store.updateSession(CHILD, { archived: true })
+    expect(await sweep(mac, 29 * 24)).toEqual([])
+    expect(await sweep(mac, 31 * 24)).toEqual([CHILD])
+    as(mac)
+    await mac.registry.delete(ROOT)
+    expect(existsSync(dir)).toBe(false)
+  })
+
+  it('stay through a move back that fails, and while one lands', async () => {
+    seedMac()
+    seedBox()
+    keep(mac, ROOT)
+    await mac.mover.move({ sessionId: ROOT, to: BOX })
+    faults.corruptPart = 0
+    await expect(box.mover.move({ sessionId: ROOT, to: MAC })).rejects.toThrow(/digest/)
+    expect(raw(mac, ROOT)).toBeUndefined() // the failed landing took the tombstone's place and went
+    expect(box.store.getSession(ROOT)).not.toBeNull()
+    expect(await sweep(mac, 60 * 24)).toEqual([])
+    faults.corruptPart = undefined
+    await mac.mover.move({ sessionId: ROOT, from: BOX, to: MAC })
+    mac.db.prepare(`UPDATE sessions SET moving_from = ? WHERE id = ?`).run(BOX, ROOT)
+    expect(mac.store.getSession(ROOT)).toBeNull()
+    expect(await sweep(mac, 60 * 24)).toEqual([])
+  })
+
+  it('stay when the thread is deleted where it went, and go when it is deleted here', async () => {
+    seedMac()
+    seedBox()
+    keep(mac, ROOT)
+    await mac.mover.move({ sessionId: ROOT, to: BOX })
+    await box.registry.delete(ROOT)
+    expect(await sweep(mac, 60 * 24)).toEqual([])
+    await mac.registry.delete(ROOT)
+    expect(raw(mac, ROOT)).toBeUndefined()
+    expect(await sweep(mac, 25)).toEqual([ROOT])
+  })
+
+  it('are named by the answer when there are any, for a push and for a pull', async () => {
+    seedMac()
+    seedBox()
+    as(mac)
+    keep(mac, CHILD)
+    expect((await mac.mover.move({ sessionId: ROOT, to: BOX })).filesStayed).toBe(true)
+    as(box)
+    expect(await mac.mover.move({ sessionId: ROOT, from: BOX, to: MAC })).not.toHaveProperty('filesStayed')
+    rmSync(rootOf(mac), { recursive: true })
+    as(mac)
+    expect(await mac.mover.move({ sessionId: ROOT, to: BOX })).not.toHaveProperty('filesStayed')
+    as(box)
+    keep(box, ROOT)
+    expect((await mac.mover.move({ sessionId: ROOT, from: BOX, to: MAC })).filesStayed).toBe(true)
+  })
+
+  it('who hears that a thread left the list hears whether it moved or was deleted', async () => {
+    seedMac()
+    seedBox()
+    const heard: [string[], boolean][] = []
+    mac.registry.onRemoved((ids, moved) => heard.push([ids, !!moved]))
+    await mac.mover.move({ sessionId: ROOT, to: BOX })
+    await mac.mover.move({ sessionId: ROOT, from: BOX, to: MAC })
+    await mac.registry.delete(ROOT)
+    expect(heard).toEqual([[[ROOT, CHILD], true], [[ROOT, CHILD], false]])
   })
 })
 

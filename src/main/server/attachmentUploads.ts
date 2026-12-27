@@ -20,6 +20,7 @@ import {
 } from '@shared/contract-attachments'
 import { assertSessionId, attachmentDirsOf, WORK_IMPORTS_DIR, type AttachmentSession } from './attachmentDir'
 import { mimeFor } from './attachments'
+import type { Store } from './db'
 import { yieldUntilIdle } from './stalls'
 
 /**
@@ -449,14 +450,32 @@ export function sweepThreadAttachments(session: AttachmentSession): void {
   }
 }
 
+/** Whether a thread keeps any file on this host (its notes are one of them). */
+export function hasAttachments(sessionId: string): boolean {
+  try {
+    return attachmentDirsOf(sessionId).some((dir) => existsSync(dir) && readdirSync(dir).length > 0)
+  } catch {
+    return false // not configured (unit tests)
+  }
+}
+
 /** What the archive sweep needs to know about one session id. */
 export type SweepVerdict = { archived: boolean; updatedAt: number } | null
+
+/** The sweep's word on a directory's thread. One that moved to another computer left its files here and nowhere else, so
+ *  they stay as a live thread's do; only an id this host knows nothing of has no owner. */
+export function sweepVerdict(store: Pick<Store, 'getSession' | 'leftHere'>, id: string): SweepVerdict {
+  const meta = store.getSession(id)
+  if (meta) return { archived: meta.archived, updatedAt: meta.updatedAt }
+  return store.leftHere(id) ? { archived: false, updatedAt: 0 } : null
+}
 
 /**
  * The retention sweep over the attachment roots: a thread archived for
  * `archivedDays` loses its attachment directory, and so does a directory no
  * session owns any more (a draft never sent, a thread deleted while its
- * host was off) once it is a day old. Live threads keep theirs. Answers the
+ * host was off) once it is a day old. Live threads keep theirs, and so do
+ * threads that moved to another computer (`sweepVerdict`). Answers the
  * directories removed.
  */
 export async function sweepAttachmentRoots(

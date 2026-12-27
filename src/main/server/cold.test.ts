@@ -170,6 +170,43 @@ describe('ColdMover', () => {
     expect(fresh.coldBacklog()).toEqual({ toCold: [], toHot: [] })
   })
 
+  it('moves 500 rows a step with the loop given back between, each row in one file, and a stop leaves the rest to the next start', async () => {
+    seed('a', 1_200, { archived: true })
+    const whole = store.eventsAfter('a', 0)
+    const files = (): number[][] => ['events', 'cold.events'].map((t) => db.prepare(`SELECT seq FROM ${t} WHERE session_id = 'a' ORDER BY seq`).all().map((r) => Number(r.seq)))
+    const turns = (): number => ['events_fts', 'cold.events_fts'].reduce((n, t) => n + Number(db.prepare(`SELECT count(*) AS n FROM ${t}`).get()!.n), 0)
+    const seen: (string | number)[] = []
+    const run = (of: Store, stop: boolean): Promise<void> =>
+      new ColdMover(of, {
+        onProgress: (p) => seen.push(p.moved),
+        yieldNow: () => {
+          seen.push('loop')
+          const [hot, cold] = files()
+          expect([...cold, ...hot]).toEqual(whole.map((r) => r.seq))
+          expect(turns()).toBe(1_200)
+          return stop ? new Promise(() => {}) : Promise.resolve()
+        }
+      }).kick()
+    // The app quits after the first step: this drain never goes on.
+    void run(store, true)
+    expect(seen.splice(0)).toEqual([500, 'loop'])
+    const next = new Store(db)
+    await run(next, false)
+    expect(seen).toEqual([500, 'loop', 200, 'loop'])
+    expect(files().map((f) => f.length)).toEqual([0, 1_200])
+    expect(next.eventsAfter('a', 0)).toEqual(whole)
+  })
+
+  it('still clears 5,000 rows a step behind a long thread unarchived', async () => {
+    seed('a', 5_100, { archived: true })
+    store.moveToCold('a')
+    store.updateSession('a', { archived: false })
+    const seen: (string | number)[] = []
+    await new ColdMover(store, { onProgress: (p) => seen.push(p.moved), yieldNow: async () => void seen.push('loop') }).kick()
+    expect(seen).toEqual([5_000, 'loop', 100, 'loop'])
+    expect(store.eventCounts('a')).toEqual({ hot: 5_100, cold: 0 })
+  })
+
   it('resumes after an interrupted batch', async () => {
     seed('a', 25, { archived: true })
     // One batch landed, then the app quit.

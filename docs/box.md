@@ -1885,6 +1885,7 @@ attachment directories. The hourly archive sweep removes the directory of a
 thread archived more than 30 days ago (its transcript then shows the file
 chips without thumbnails; unarchiving does not bring them back) and any
 directory under an attachments root that no thread owns once it is a day old.
+A thread that moved to another computer still owns the directory it left here.
 
 Proof: `bun run script:e2e-attachments` (two headless instances under
 `xvfb-run`: a 5 MiB file read off one in ranges crosses to the other's
@@ -2074,8 +2075,11 @@ files in 2 MiB chunks; every frame carries the running digest of the bundle
 (a hash chain over each part's bytes), so a corrupted part is refused on
 arrival and the commit compares one value.
 
-What does not cross: checkpoints (baselines of the source's tree). Event payloads keep the paths they
-recorded, as in the history move.
+What does not cross: checkpoints (baselines of the source's tree), and the thread's files and notes (its
+attachment directory and its notes row). They stay on the old computer, the move's answer says so
+(`filesStayed`), and the hourly sweep leaves them alone with no end date. A master's run plan and its
+briefs do not cross either, and the old computer drops them. Event payloads keep the paths they recorded, as in the
+history move.
 
 **The branch travels too.** Before any part goes, the source reads the
 thread's cwd (`src/main/server/sessionMoveBranch.ts`, `inspectBranch`): the
@@ -3872,6 +3876,12 @@ cold mover's first drain in server/index.ts and again hourly) indexes every
 session without a ready `turn_index` row, newest first, in transactions of
 5,000 event rows with a yield between them, marking it ready only when every
 row is in; and `moveToCold` / `moveToHot` carry the rows between the files.
+SQLite commits a transaction over both WAL files one file at a time, the hot
+one first, so whichever file gets rows has to commit before the other lets
+them go: `moveToHot` and `tidyCold` get that from the order, `moveToCold`
+takes two transactions, the copy and then the clearing. A host killed between
+them leaves a step in both files, the thread still hot; the next move writes
+over it, and what reads both files counts such a row once (the hot one).
 An unarchive of a thread with more than 5,000 cold rows (`UNARCHIVE_CHUNK`)
 no longer moves it in one transaction (0.37 s of the loop for 30,000 rows,
 timed Nov 26): the archive toggle first copies its rows back in chunks with

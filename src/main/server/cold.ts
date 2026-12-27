@@ -20,8 +20,14 @@ import { yieldUntilIdle } from './stalls'
  *   harness still holds, and drops their checkpoint dirs.
  */
 
+/** Rows a step of the move takes, its two transactions run without a break: each row is written to the other file and to
+ *  both files' indexes, so 5,000 of them held the loop for some 1,700 to 3,000 pages. */
+const MOVE_ROWS = 500
+/** Rows a transaction of the tidy clears. It writes far less a row, and smaller steps would double its pages in all. */
+const TIDY_ROWS = 5_000
+
 export interface MoverOptions {
-  /** rows per transaction */
+  /** rows a step, of the move and the tidy alike */
   batch?: number
   yieldNow?: () => Promise<void>
   onProgress?: (info: { sessionId: string; moved: number; done: boolean }) => void
@@ -53,9 +59,7 @@ export class ColdMover {
   }
 
   private async drain(): Promise<void> {
-    // 5k rows (about 2.5 MB of payload) keeps one transaction under ~50 ms
-    // on the loop; 20k batches blocked it for 200 ms each on a 4 GB file.
-    const batch = this.opts.batch ?? 5_000
+    const { batch } = this.opts
     const yieldNow = this.opts.yieldNow ?? (() => yieldUntilIdle())
     const { toCold, toHot } = this.store.coldBacklog()
     for (const id of toHot) {
@@ -67,7 +71,7 @@ export class ColdMover {
       for (;;) {
         // Unarchived while we worked: its rows came back with the flip.
         if (!this.store.getSession(id)?.archived) break
-        const { moved, done } = this.store.moveToCold(id, batch)
+        const { moved, done } = this.store.moveToCold(id, batch ?? MOVE_ROWS)
         this.opts.onProgress?.({ sessionId: id, moved, done })
         if (done) break
         await yieldNow()
@@ -76,7 +80,7 @@ export class ColdMover {
     }
     for (const id of this.store.tidyBacklog()) {
       for (;;) {
-        const { cleared, done } = this.store.tidyCold(id, batch)
+        const { cleared, done } = this.store.tidyCold(id, batch ?? TIDY_ROWS)
         this.opts.onProgress?.({ sessionId: id, moved: cleared, done })
         if (done) break
         await yieldNow()
