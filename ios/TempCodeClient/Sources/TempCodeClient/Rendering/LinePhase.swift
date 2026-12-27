@@ -329,6 +329,9 @@ public struct MorphModel: Sendable, Hashable {
 
     public static let lift = 3.0
 
+    /// Whether the box glides its width: for one line alone, and never under reduced motion.
+    public static func glides(lines: Int?, reduced: Bool) -> Bool { lines == 1 && !reduced }
+
     public let reduced: Bool
     public private(set) var stage: Stage
     private var startedAt = 0.0

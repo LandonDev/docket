@@ -1030,8 +1030,7 @@ box's edges are the text's; the scroll indicators stay at the screen's
 edge. The rows carry the measure in their own insets on every device
 (`TranscriptMeasure.rowExtra`), never as the list's `contentMargins`: a row
 with insets of its own loses the list's margins on one side, and a margin
-that moved after a fold left each cell at the height of the old column, its
-last lines cut. The plan page, the research report and Notes read at 640
+that moves is one the rows are not measured by. The plan page, the research report and Notes read at 640
 (`ReadingMeasure.documentCap`; `ReadingMeasure.cap(for:)` is the rule by
 segment); the board, fleet, sources and master lists are rows and
 take the column. An agent page in the transcript is 640 wide in a lone
@@ -1053,7 +1052,11 @@ restarting the run. While it is open the list's own pass keeps a reader at
 the end there whichever way the content moves (`FollowRule.passOffset`),
 and no cell slides (`ListGlide.still`): the system lays the list out inside
 its own turn, where a row that had grown stood over the ones still on their
-way down. A size change is not an open: `TranscriptLanding` is
+way down. From then on the transcript checks its visible rows' heights
+after each step (`ListScroll.remeasure`): SwiftUI tells the list to measure
+a row again only when its height at the width it was first drawn at
+changes, so on a Duo folded after the thread was opened a streaming reply
+stood up to three lines short, its last words cut. A size change is not an open: `TranscriptLanding` is
 untouched. A reader inside a long reply keeps their place inside it: at
 the capture the view reads the top row's frame from the list's own
 layout (the `UICollectionView` under the `List`, the row's item found by
@@ -6090,7 +6093,7 @@ left in a view.
 | Bones showing | nothing for 150 ms, the room kept; then the bones at once | `Bones` (`MotionValues.bonesHold`, `Motion.bonesHold`) |
 | Bones' sweep | one `skeleton-sheen` band crosses the region every 4 s, leaning 20°, offset only; stopped off screen, in the background and after 20 s; none under reduced motion | one `CAGradientLayer` a region (`MotionValues.bonesSweep`, `.bonesLean`, `.bonesSweepCap`, `sweepLeft(elapsed:)`) |
 | Rows landing on the bones | top-down across 320 ms, each a `fast` cross-fade in place, nothing moves; all at once under reduced motion | `MotionValues.boneLanding(index:count:reduced:)`, `.bonesSpread`, `Motion.boneLand` |
-| Word morph | the old words lift 3 pt and fade over `swapOut`, then the new rise 3 pt over `base` on the swap curve while the box glides its width over `base` from the old words' width to the new (the new words are measured behind the box and never size it, `MorphModel.boxWidth`) and never past the room it is given, the arriving words clipped, never cut with an ellipsis; new words under one key drawn at once; nothing on mount | `MorphText` (`Motion.swapOut`, `Motion.swapIn`, `Motion.morphLift`); reduced motion fades out, then in, `fast` each, no lift and no glide |
+| Word morph | the old words lift 3 pt and fade over `swapOut`, then the new rise 3 pt over `base` on the swap curve while the box glides its width over `base` from the old words' width to the new (the new words are measured behind the box and never size it, `MorphModel.boxWidth`) and never past the room it is given, the arriving words clipped, never cut with an ellipsis; new words under one key drawn at once; nothing on mount; words that wrap (an accessibility size) take their width at once, with no glide (`MorphModel.glides`) | `MorphText` (`Motion.swapOut`, `Motion.swapIn`, `Motion.morphLift`); reduced motion fades out, then in, `fast` each, no lift and no glide |
 | The working line settling | once every row of the turn has finished revealing: the mark leaves as a glyph trading state, the words morph into the closing words and slide 22 pt to the prose edge on `base` and the swap curve | `TurnLineRow` (`Motion.settleSlide`); the morph's fades and no slide under reduced motion |
 | The working line held, the busy line | folds closed and opens again on the layout spring, the words kept; never unmounted while on screen | `Motion.layout`; opacity on `fast` under reduced motion |
 | Status dot to spinner | cross-fade over `fast` | `StatusDot` (`Motion.crossFade`) |
@@ -6174,7 +6177,7 @@ keyboard action. Every animated change has a static cue as well.
   only what the stream adds after it is written out
   (`ThreadState.pages`, `SmoothTextReveal.land`). For a reader who is up in the thread that
   tail joins under the rows they have and what lies between is fetched after
-  it (3,000 rows at most; past that they land on the newest row), since a
+  it (20,000 rows at most, over five minutes of the fastest reply; past that they land on the newest row), since a
   busy thread passes the host's replay of 128 rows within minutes
   (`EnvironmentClient.readerPlace`). A change that lands where nobody is
   looking (another thread, Home while a thread is up, the shell while the
