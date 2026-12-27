@@ -55,6 +55,10 @@ struct TranscriptView: View {
     @State private var model = TranscriptModel()
     /// Which rows were born live (read and written outside observation).
     @State private var bornRows = BornRows()
+    /// The rows stand still from the app's leaving until iOS's picture of it is gone.
+    @State private var returnHold = ReturnHold<Marks>()
+    /// Bumped when the hold gives way with the app still half way back.
+    @State private var gaveWay = 0
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.markdownScope) private var markdownScope
@@ -70,9 +74,14 @@ struct TranscriptView: View {
 
     var body: some View {
         let _ = PerfCounters.bump(.transcriptBody)
-        let content = thread.content
-        let flags = thread.flags
-        let built = model.update(thread.value, waits: waitRead, statusOf: waitStatus)
+        let _ = gaveWay
+        let marks = returnHold.draws(Marks(content: thread.content, flags: thread.flags, pages: thread.value.pages),
+                                     phase: ReturnPhase(scenePhase),
+                                     hasRows: !model.rows.isEmpty)
+        let content = marks.content
+        let flags = marks.flags
+        let held = returnHold.holding
+        let built = held ? false : model.update(thread.value, waits: waitRead, statusOf: waitStatus)
         let _ = PerfCounters.bump(.rowBuilds, by: built ? 1 : 0)
         let _ = PerfCounters.bump(.rowsBuilt, by: model.built)
         #if DEBUG
@@ -99,8 +108,10 @@ struct TranscriptView: View {
         let _ = listScroll.joined = { regrow() }
         let _ = bornRows.open(loading: flags.isLoading, live: flags.isLive, hasRows: flags.hasRows, lastSeq: content.lastSeq)
         // What was missed while away stands at once: its rows are not born, its text is not written out again.
-        let _ = bornRows.landed(pages: thread.value.pages, lastSeq: content.lastSeq, rows: model.rows)
-        let _ = follow.pages = thread.value.pages
+        let landings = marks.pages + returnHold.releases
+        let _ = bornRows.landed(pages: landings, lastSeq: content.lastSeq, rows: model.rows)
+        let _ = follow.pages = landings
+        let _ = follow.away = held || scenePhase != .active
         #if DEBUG
         let _ = LayoutProbe.note("bornOpenedAt", bornRows.openedAt.map(String.init) ?? "waiting")
         #endif
@@ -179,6 +190,7 @@ struct TranscriptView: View {
             .environment(scrollState)
             .environment(\.revealDrain, revealDrain)
             .environment(\.transcriptFollow, follow)
+            .environment(\.transcriptHeld, held)
             #if DEBUG
             .environment(\.proofGroupTap, proofTap)
             #endif
@@ -257,11 +269,21 @@ struct TranscriptView: View {
             .onAppear {
                 client.readerPlace(sessionId) { readerRow } lost: { snapToBottom(proxy: proxy) }
             }
-            #if DEBUG
             .onChange(of: scenePhase) { _, phase in
+                // The picture iOS takes is of rows at rest: a glide under way is over.
+                if phase != .active { listScroll.touched() }
+                #if DEBUG
                 if phase == .active { TestHooks.recordTranscript(sessionId: sessionId, state: scrollState) }
+                #endif
             }
-            #endif
+            // Half way back for longer than the picture's fade (a system question over the app): the rows go on.
+            .task(id: scenePhase) {
+                guard scenePhase == .inactive, returnHold.holding else { return }
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                returnHold.giveWay()
+                gaveWay += 1
+            }
             .onChange(of: count, initial: true) {
                 if !empty, !initializedScroll, FollowRule.write(for: .opened, atBottom: true, landing: targetSeq != nil) == .snap {
                     initializedScroll = true
@@ -1178,7 +1200,7 @@ final class ListScroll: NSObject, UIGestureRecognizerDelegate {
         }
     }
 
-    /// The reader took the list: a glide under way ends at once (`ListGlide.stop`), and the follow rule hears it is over.
+    /// The reader took the list, or the app leaves: a glide under way ends at once (`ListGlide.stop`), and the follow rule hears it is over.
     func touched() {
         guard let animator = glide else { return }
         glide = nil
@@ -1368,6 +1390,23 @@ final class ListScroll: NSObject, UIGestureRecognizerDelegate {
 /// The prefetch ledger, held outside observation: a pass writes it and no body reads it.
 final class PrefetchBox {
     var ledger = PrefetchLedger()
+}
+
+extension ReturnPhase {
+    init(_ scene: ScenePhase) {
+        switch scene {
+        case .active: self = .active
+        case .background: self = .background
+        default: self = .inactive
+        }
+    }
+}
+
+/// What a pass reads of the thread: held together while the app is away (`ReturnHold`).
+private struct Marks {
+    var content: ThreadModel.Content
+    var flags: ThreadModel.Flags
+    var pages: Int
 }
 
 /// The window's rows as an update sees them: a change of any is rows joining, leaving or growing.

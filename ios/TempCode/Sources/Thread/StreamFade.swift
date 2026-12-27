@@ -74,6 +74,8 @@ extension EnvironmentValues {
     @Entry var revealDrain: RevealDrain? = nil
     /// The transcript's follow: a revealing row grew (a step shown), pin if the reader is at the bottom.
     @Entry var transcriptFollow: TranscriptFollow? = nil
+    /// The transcript stands as iOS photographed it (`ReturnHold`): a row that reads the thread live waits too.
+    @Entry var transcriptHeld = false
     #if DEBUG
     /// The glide proof's tap on a group (`TestHooks.groupGlide`).
     @Entry var proofGroupTap: ProofGroupTap? = nil
@@ -99,12 +101,24 @@ struct ProofGroupTap: Equatable {
 final class TranscriptFollow {
     var pin: () -> Void = {}
     var resize: (_ change: () -> Void) -> Void = { change in withAnimation(Motion.layout) { change() } }
-    /// The pages of missed rows the thread has taken (`ThreadState.pages`), as the last pass drew it.
-    var pages = 0
+    /// The landings of missed rows (`ThreadState.pages`, `ReturnHold.releases`), as the last pass drew them.
+    var pages = 0 {
+        didSet { if pages != oldValue { arrivedAt = Date().timeIntervalSinceReferenceDate } }
+    }
+    /// The app is not on the screen, or iOS's picture of it still is: no row changes its height.
+    var away = false
+    private var arrivedAt = 0.0
+    /// Missed rows are landing in this pass: what ended while nobody looked has ended, with no motion.
+    var arriving: Bool { Date().timeIntervalSinceReferenceDate - arrivedAt < 0.3 }
 
     /// A hand's resize through the transcript the row is in, else on the layout spring alone.
     static func resize(_ follow: TranscriptFollow?, _ change: () -> Void) {
         if let follow { follow.resize(change) } else { withAnimation(Motion.layout) { change() } }
+    }
+
+    /// A row's own resize (a card that was answered): the same glide, and none while missed rows land.
+    static func settle(_ follow: TranscriptFollow?, _ change: () -> Void) {
+        if follow?.away == true || follow?.arriving == true { Motion.withoutAnimation { change() } } else { resize(follow, change) }
     }
 }
 
