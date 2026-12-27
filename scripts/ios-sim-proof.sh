@@ -2218,6 +2218,7 @@ files_anywhere_set() {
 # The nav set (TC_PROOF_SET=nav): see the header.
 nav_set() {
   local dir="$OUT/nav" mode failed=0
+  rm -rf "$dir"
   mkdir -p "$dir"
   if [ -n "$POSE" ]; then
     fold folded
