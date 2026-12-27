@@ -60,7 +60,7 @@ struct HtmlRenderRow: View {
         .accessibilityLabel(render.title)
         .accessibilityHint("Opens the page")
         // Asked again when the page's computer is back, so the row fills by itself.
-        .task(id: PageAttempt(render: render, open: client.status.transport == .open)) {
+        .task(id: PageAttempt(render: render, open: client.isUp)) {
             guard html == nil else { return }
             do throws(HostFileProblem) {
                 html = try await HtmlPages.shared.load(render, client: client)
@@ -112,7 +112,7 @@ struct HtmlRenderScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Surface.background)
         .navigationTitle(render.title)
-        .tcTitle(render.title)
+        .coverTitle(render.title)
         .toolbar {
             if let file = html.flatMap({ HtmlPages.shared.file(for: render, html: $0) }) {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -121,7 +121,7 @@ struct HtmlRenderScreen: View {
             }
         }
         .safariCover($link)
-        .task(id: PageAttempt(render: render, open: client.status.transport == .open)) {
+        .task(id: PageAttempt(render: render, open: client.isUp)) {
             guard html == nil else { return }
             await load()
         }

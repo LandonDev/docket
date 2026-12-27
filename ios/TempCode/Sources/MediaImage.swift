@@ -70,7 +70,7 @@ struct MediaImage: View {
             if let image { Button("Copy Image", icon: .docOnDoc) { UIPasteboard.general.image = image } }
         }
         // Keyed on the link too: a load that failed while the computer was away runs again once it is back.
-        .task(id: Attempt(path: path, open: client.status.transport == .open)) { await load() }
+        .task(id: Attempt(path: path, open: client.isUp)) { await load() }
     }
 
     private struct Attempt: Hashable {

@@ -7,6 +7,8 @@ import UIKit
 extension EnvironmentValues {
     /// Opens a file of the thread in view, on the computer it is on; nil where no thread is.
     @Entry var openHostFile: (@MainActor (LinkedFile) -> Void)?
+    /// Closes the cover this page is the first of; nil on a page with a Back of its own.
+    @Entry var closeCover: (@MainActor () -> Void)?
 }
 
 extension View {
@@ -19,6 +21,30 @@ extension View {
     /// The same for a file's own words, whose short links start at its folder.
     func opensLinks(client: EnvironmentClient, cwd: String?) -> some View {
         modifier(LinkOpening(client: client) { cwd })
+    }
+}
+
+extension View {
+    /// A page's title, after the cover's Close where the page is a cover's first: the bar reads as a pushed page's does.
+    func coverTitle(_ title: String) -> some View { modifier(CoverTitle(title: title)) }
+}
+
+private struct CoverTitle: ViewModifier {
+    let title: String
+    @Environment(\.closeCover) private var close
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                if let close {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Close", icon: .xmark) { close() }
+                            .labelStyle(.iconOnly)
+                            .accessibilityIdentifier("cover-close")
+                    }
+                }
+            }
+            .tcTitle(title)
     }
 }
 

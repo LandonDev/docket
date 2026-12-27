@@ -2232,10 +2232,11 @@ A thread's pages, pictures, clips, PDFs and files open whichever computer the th
   computer, `page.read` on a lane), `livePage` and `livePageFile` (`fs.page`, `fs.pagePart`), `folder` (`fs.list` in a
   project, else `fs.projectFiles` read one level deep).
 - **Which Docket answers.** `attachment.readRange`, `fs.media`, `fs.page` and `resources.made.*` cross a lane from
-  1.0.572; `page.read` from 1.0.574 at both ends. An older one refuses, and `HostFileProblem.needsNewest` says "GamingPC
+  1.0.572; `page.read` from 1.0.574 at both ends. An older one refuses, and `HostFileProblem.needsNewest` says "Studio PC
   needs the newest Docket to show this". `HostFileProblem` is the one place a failed read becomes words: away (asleep,
   offline, trying, locked), older, missing, outside the fence, a folder, too large. A view that failed with
-  `waitsForLink` reads again when a computer comes back, with no tap.
+  `waitsForLink` reads again when a computer comes back, with no tap. It is back when `EnvironmentClient.isUp` turns true,
+  never when the socket opens: a sleeping computer's lane stays open and the box refuses each read.
 - **A tap on a link.** `LinkTarget` (Rendering/LinkTarget.swift) reads an address as the desktop does (`parseLinkHref`,
   `threadMentions`): web, mail or phone, a thread, a file with its line, or nothing. `AttributedString.linkFiles`
   makes a link of inline code only when it can hardly be anything but a file (`src/app.ts:12` yes, `console.log` and
@@ -2245,7 +2246,8 @@ A thread's pages, pictures, clips, PDFs and files open whichever computer the th
   since a link sits on any of them. `HostFileScreen` asks the thread's own computer, then the computer the address
   names, then the others that are up (`HostPath.askOrder`); when the thread's own is away the search stops there, since
   the same path elsewhere is another file. Then by `FileKind`: Quick Look for pictures, PDFs, Office files and sound; a
-  clip through `RecordingLoader` by range; `CodeReader` for text up to 2 MB, at its line; `MarkdownPage` for `.md`;
+  clip through `RecordingLoader` by range (it is `nonisolated`: the system calls it on its own queue, and on the app's
+  default main actor the first clip or meeting recording stopped the app); `CodeReader` for text up to 2 MB, at its line; `MarkdownPage` for `.md`;
   `LivePageView` for HTML; a folder's rows. A name that does not say is read by its first bytes.
 - **The live page's fence.** The web view holds no key and no store. Its own scheme (`docket-page:`) asks `fs.pagePart`
   with the page's token, and the host judges every address. Where the host's answer says `web: false` a content rule

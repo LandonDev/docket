@@ -110,8 +110,9 @@ final class MeetingPlayer {
 }
 
 /// The system player's byte ranges answered from the host. Each request reads its ranges in turn and is cancelled
-/// when the player drops it.
-final class RecordingLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
+/// when the player drops it. `nonisolated`: the system calls it on `queue`, and a method of the app's default main
+/// actor stops the app there.
+nonisolated final class RecordingLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     static let scheme = "tc-recording"
     let queue = DispatchQueue(label: "dev.landon.tempcode.recording")
     private let size: Int
@@ -127,7 +128,7 @@ final class RecordingLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked
     }
 
     /// A request crossing into the read's task: only `respond` and `finish` touch it, in order.
-    private struct Held: @unchecked Sendable { let request: AVAssetResourceLoadingRequest }
+    private nonisolated struct Held: @unchecked Sendable { let request: AVAssetResourceLoadingRequest }
 
     func resourceLoader(_ loader: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource request: AVAssetResourceLoadingRequest) -> Bool {
         if let info = request.contentInformationRequest {

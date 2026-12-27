@@ -63,7 +63,7 @@ private struct MadeReading: ViewModifier {
 
     func body(content: Content) -> some View {
         let named = Set(asks.map(\.environmentId))
-        let open = app.registry.ordered.filter { named.contains($0.environment.id) && $0.status.transport == .open }.map(\.environment.id)
+        let open = app.registry.ordered.filter { named.contains($0.environment.id) && $0.isUp }.map(\.environment.id)
         content.task(id: Turn(asks: asks, open: open)) { await list.load(asks, from: app.registry.ordered) }
     }
 }
@@ -262,14 +262,7 @@ private struct MadeCover<Page: View>: View {
     var body: some View {
         NavigationStack {
             page
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Close", icon: .xmark) { dismiss() }
-                            .labelStyle(.iconOnly)
-                            .accessibilityIdentifier("made-close")
-                    }
-                }
+                .environment(\.closeCover) { dismiss() }
         }
     }
 }
@@ -287,7 +280,7 @@ private struct WordsScreen: View {
         }
         .background(Surface.background)
         .navigationTitle(title)
-        .tcTitle(title)
+        .coverTitle(title)
         .toolbar { ToolbarItem(placement: .primaryAction) { ShareLink(item: text, preview: SharePreview(title)) } }
     }
 }
@@ -310,7 +303,7 @@ private struct PictureSetScreen: View {
         .background(Surface.background)
         .overlay { if pictures.isEmpty { EmptyState("No Pictures", icon: .photo) } }
         .navigationTitle(title)
-        .tcTitle(title)
+        .coverTitle(title)
     }
 }
 
@@ -342,7 +335,7 @@ private struct SetPicture: View {
             if let words = picture.words { Text(words).textStep(.meta) }
         }
         .accessibilityElement(children: .combine)
-        .task(id: client.status.transport == .open) {
+        .task(id: client.isUp) {
             guard image == nil else { return }
             do throws(HostFileProblem) {
                 let bytes = try await client.picture(picture)

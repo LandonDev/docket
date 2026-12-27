@@ -56,6 +56,10 @@ public struct LivePage: Sendable, Hashable {
 /// One rule for every kind: the read goes over this client's own socket, which for a computer behind the box is that
 /// computer's lane. The box's `/asset` address serves the box's own files alone, so nothing of another computer is asked there.
 extension EnvironmentClient {
+    /// Whether a read asked now would be answered. A sleeping computer's lane stays open (the box refuses each read), so
+    /// the socket alone does not say when it is back.
+    public var isUp: Bool { hostState.link.takesWork }
+
     /// The most one read asks for: small enough that a reply streaming on the same socket is not held behind it.
     nonisolated static let filePart = 512 * 1024
 

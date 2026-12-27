@@ -132,7 +132,7 @@ import { asOwner, ownerKey } from './lib/ownerKey'
 import { attachmentDir } from '../src/main/server/attachmentDir'
 import { looksRowKey, type Look, type LookNote, type ThreadLooks } from '../src/shared/looks'
 import { FABLE_FALLBACK_SETTING, LIMIT_RESUME_SETTING } from '../src/main/server/sessions'
-import { appPostStatus } from '../src/main/server/apptools'
+import { appPostStatus, bridgeMcpConfig } from '../src/main/server/apptools'
 import { freshRow } from '../src/main/server/batch'
 import { FEED_SEEN_PREFIX } from '../src/main/server/batchTimeline'
 import { SUMMARY_ASK_PREFIX } from '../src/main/server/statusSummary'
@@ -3454,7 +3454,7 @@ if (process.env.TC_TEST_FILES_SEEDS === '1') {
     await new Promise<void>((ok, bad) => { ws.addEventListener('open', () => ok(), { once: true }); ws.addEventListener('error', () => bad(new Error('the app socket did not open')), { once: true }) })
     const said = await new Promise<{ ok: boolean; error?: string }>((done) => {
       ws.addEventListener('message', (ev) => { const frame = JSON.parse(String(ev.data)) as { id?: string; ok: boolean; error?: string }; if (frame.id === 'trail') done(frame) })
-      ws.send(JSON.stringify({ id: 'trail', method: 'app.resource', params: { sessionId, call: { tool: 'resource_file', args } } }))
+      ws.send(JSON.stringify({ id: 'trail', method: 'app.resource', params: { sessionId, appToken: (bridgeMcpConfig(sessionId)?.env as Record<string, string> | undefined)?.TEMP_CODE_APP_TOKEN, call: { tool: 'resource_file', args } } }))
     })
     ws.close()
     console.error(`files seeds: ${String(args.title)}: ${said.ok ? 'filed' : said.error}`)

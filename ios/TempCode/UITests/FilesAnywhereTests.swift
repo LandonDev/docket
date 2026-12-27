@@ -11,15 +11,15 @@ final class FilesAnywhereTests: XCTestCase {
     private static let farId = "env_relayAvailable00000000"
 
     /// What a link opens, as the element that says it is on screen.
-    private enum Shown: String {
-        case look = "host-file", text = "host-file-text", page = "live-page", words = "markdown-page", failed = "host-file-failed"
+    private enum Shown: String, CaseIterable {
+        case look = "host-file", text = "host-file-text", page = "host-file-page", words = "host-file-words", folder = "host-file-folder", failed = "host-file-failed"
     }
 
     private static let links: [(words: String, shown: Shown)] = [
         ("Trail map", .look), ("Tall poster", .look), ("Loop sketch", .look), ("Badge", .look), ("Field handbook", .look),
         ("Warm-up clip", .look), ("Bell", .look), ("Letter", .look), ("Budget", .look), ("Briefing", .look),
         ("Live page", .page), ("Read me", .words), ("Loader at its line", .text), ("Long log", .text), ("Stops", .text),
-        ("Whole folder", .look), ("Gone", .failed),
+        ("Whole folder", .folder), ("Gone", .failed),
     ]
 
     override func setUp() { continueAfterFailure = true }
@@ -47,15 +47,34 @@ final class FilesAnywhereTests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: out).appending(path: "\(name).png"))
     }
 
-    /// The link of these words, brought on screen.
+    /// The link of these words, brought clear of the bars.
     @MainActor
     private func link(_ app: XCUIApplication, _ words: String) -> XCUIElement? {
         let found = app.links[words].firstMatch
-        for turn in 0 ..< 6 {
-            if found.exists, found.isHittable { return found }
-            if turn < 3 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
+        guard found.waitForExistence(timeout: 5) else { return nil }
+        let screen = app.frame.height
+        for _ in 0 ..< 6 {
+            let y = found.frame.midY
+            if y > screen * 0.2, y < screen * 0.8 { break }
+            // A drag held still at its end moves the list by its own length and no more.
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: y < screen * 0.2 ? 0.35 : 0.7))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: y < screen * 0.2 ? 0.7 : 0.35))
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0.2)
         }
-        return found.exists ? found : nil
+        return found
+    }
+
+    /// What the reader shows once it no longer waits; nil after `limit`.
+    @MainActor
+    private func face(_ app: XCUIApplication, limit: TimeInterval = 25) -> Shown? {
+        let end = Date().addingTimeInterval(limit)
+        let faces = app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN %@", Shown.allCases.map(\.rawValue)))
+        while Date() < end {
+            if app.state != .runningForeground { return nil }
+            if faces.firstMatch.exists { return Shown(rawValue: faces.firstMatch.identifier) }
+            usleep(100_000)
+        }
+        return nil
     }
 
     @MainActor
@@ -71,6 +90,12 @@ final class FilesAnywhereTests: XCTestCase {
             sleep(2)
             shot("\(side)-0-thread")
             for (index, step) in Self.links.enumerated() {
+                if app.state != .runningForeground {
+                    note("\(side) \(step.words): the app had stopped, opened again")
+                    app.launch()
+                    _ = app.links["Trail map"].firstMatch.waitForExistence(timeout: 60)
+                    sleep(2)
+                }
                 guard let target = link(app, step.words) else {
                     note("\(side) \(step.words): NO LINK")
                     XCTFail("\(side): no link for \(step.words)")
@@ -78,20 +103,15 @@ final class FilesAnywhereTests: XCTestCase {
                 }
                 let started = Date()
                 target.tap()
-                let cover = app.buttons["host-file-close"]
-                let opened = cover.waitForExistence(timeout: 10)
-                let element = app.descendants(matching: .any)[step.shown.rawValue].firstMatch
-                let there = element.waitForExistence(timeout: 20)
-                let bar = app.progressIndicators.firstMatch
-                while bar.exists, Date().timeIntervalSince(started) < 25 { usleep(100_000) }
+                let shown = face(app)
                 let took = Date().timeIntervalSince(started)
-                let failed = app.descendants(matching: .any)[Shown.failed.rawValue].firstMatch.exists
                 sleep(2)
                 shot("\(side)-\(index + 1)-\(step.words.replacingOccurrences(of: " ", with: "-"))")
-                let right = opened && there && failed == (step.shown == .failed)
-                note("\(side) \(step.words): \(right ? "OK" : "WRONG opened=\(opened) there=\(there) failed=\(failed)") \(String(format: "%.1f", took)) s")
+                let right = shown == step.shown
+                note("\(side) \(step.words): \(right ? "OK" : "WRONG \(shown?.rawValue ?? "nothing")") \(String(format: "%.1f", took)) s")
                 XCTAssertTrue(right, "\(side): \(step.words)")
-                if cover.exists { cover.tap(); _ = cover.waitForNonExistence(timeout: 5) }
+                let close = app.buttons["cover-close"].firstMatch
+                if close.exists { close.tap(); _ = close.waitForNonExistence(timeout: 5) }
             }
             if let thread = link(app, "The gateway thread") {
                 thread.tap()
@@ -113,15 +133,14 @@ final class FilesAnywhereTests: XCTestCase {
         try await power("asleep")
         sleep(2)
         try XCTUnwrap(link(app, "Trail map")).tap()
-        let failed = app.descendants(matching: .any)[Shown.failed.rawValue].firstMatch
-        let said = failed.waitForExistence(timeout: 30)
+        let said = face(app) == .failed && app.staticTexts["\(Self.farName) is asleep"].exists
         sleep(1)
         shot("asleep-1-waits")
         note("asleep says so: \(said ? "OK" : "WRONG") \(app.staticTexts.allElementsBoundByIndex.map(\.label).filter { $0.contains(Self.farName) })")
         XCTAssertTrue(said)
         try await power("awake")
         let started = Date()
-        let filled = failed.waitForNonExistence(timeout: 60)
+        let filled = app.descendants(matching: .any)[Shown.look.rawValue].firstMatch.waitForExistence(timeout: 60)
         sleep(3)
         shot("asleep-2-filled")
         note("awake fills by itself: \(filled ? "OK" : "WRONG") \(String(format: "%.1f", Date().timeIntervalSince(started) - 3)) s")
@@ -132,7 +151,7 @@ final class FilesAnywhereTests: XCTestCase {
     func testResourcesListAndOpenFromAnyComputer() {
         for (name, thread) in [("thread", "Trail guide files"), ("master", "Ship the stats pipeline")] {
             let app = launch(on: Self.farName, ["TC_TEST_THREAD": thread, "TC_TEST_SHEET": "resources"])
-            let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'made-' AND NOT identifier IN {'made-more', 'made-close', 'made-silent'}"))
+            let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'made-' AND NOT identifier IN {'made-more', 'made-silent'}"))
             let there = rows.firstMatch.waitForExistence(timeout: 60)
             sleep(2)
             shot("resources-\(name)")
@@ -142,7 +161,7 @@ final class FilesAnywhereTests: XCTestCase {
                 let row = rows.element(boundBy: index)
                 let label = row.label
                 row.tap()
-                let close = app.buttons.matching(NSPredicate(format: "identifier IN {'made-close', 'host-file-close'}")).firstMatch
+                let close = app.buttons["cover-close"].firstMatch
                 let opened = close.waitForExistence(timeout: 20)
                 sleep(3)
                 shot("resources-\(name)-\(index + 1)")
