@@ -76,6 +76,14 @@ private func held(_ n: Int, session: String? = "t1", state: OutboxItem.State = .
         #expect(items[2] == [.init(sessionId: "t1", sends: ["host:h2", "host:h1"])])
     }
 
+    @Test func `a limit stands here only while he can press something about it`() {
+        func line(_ key: String, resume: [String] = [], fallback: [String] = [], needsHim: Bool = true) -> LimitStrip.Line {
+            .init(key: key, provider: .claude, name: key, title: key, detail: "", resetsAt: nil, about: false, accounts: [], ids: ["t1"], resume: resume, fallback: fallback, needsHim: needsHim)
+        }
+        let rows = NeedsList.rows([], limits: [line("back", resume: ["t1"]), line("other", fallback: ["t1"]), line("out"), line("itself", resume: ["t1"], needsHim: false)], now: 1_000)
+        #expect(rows.map(\.id) == ["limit:back", "limit:other"])
+    }
+
     // MARK: - the ask
 
     private func row(_ seq: Int, _ event: AgentEvent) -> EventRow { EventRow(sessionId: "t1", seq: seq, ts: seq, event: event) }
