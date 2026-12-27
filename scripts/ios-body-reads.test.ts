@@ -75,7 +75,7 @@ export const ACTION_CALLEES = new Set(['AddToThreadSheet', 'TemplateFillView', '
 const VIEW_LABELS = new Set(['label', 'content', 'header', 'footer', 'icon', 'title', 'message', 'actions', 'placeholder', 'detail', 'sidebar', 'get', 'leading', 'trailing', 'background', 'overlay', 'preview', 'currentValueLabel', 'minimumValueLabel', 'maximumValueLabel', 'description'])
 
 const EFFECT =
-  /(?:\bTask(?:\.detached)?|\.task|\.onAppear|\.onDisappear|\.onChange|\.onReceive|\.onSubmit|\.refreshable|\.onTapGesture|\.onLongPressGesture|\bwithAnimation|\.onScrollPhaseChange|\.onGeometryChange|\.dropDestination|\.onDrop|\.onOpenURL|\.onKeyPress|\.onPreferenceChange|\.onEnded|\.onChanged|\.fileImporter|\.onContinuousHover|\.onHover|\.onMoveCommand|\.onDelete|\.onMove)\s*(?:\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))?\s*(?:action:\s*)?\{/g
+  /(?:\bTask(?:\.detached)?|\.task|\.readsHost|\.onAppear|\.onDisappear|\.onChange|\.onReceive|\.onSubmit|\.refreshable|\.onTapGesture|\.onLongPressGesture|\bwithAnimation|\.onScrollPhaseChange|\.onGeometryChange|\.dropDestination|\.onDrop|\.onOpenURL|\.onKeyPress|\.onPreferenceChange|\.onEnded|\.onChanged|\.fileImporter|\.onContinuousHover|\.onHover|\.onMoveCommand|\.onDelete|\.onMove)\s*(?:\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))?\s*(?:action:\s*)?\{/g
 
 /** Comments and string contents go: they paint nothing and hold braces of their own. */
 export function strip(text: string): string {
