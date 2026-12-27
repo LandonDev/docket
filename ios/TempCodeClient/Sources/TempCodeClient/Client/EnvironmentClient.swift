@@ -244,7 +244,9 @@ public struct ThreadState: Sendable, Hashable {
     }
 
     /// The most rows fetched to join a fresh tail to the rows a reader is at; a longer gap lands them on the newest row.
-    static let longestHole = 3_000
+    /// A reply streams up to fifty rows a second, so this is more than five minutes of the fastest: the fetch is behind
+    /// the reader's back, a page at a time.
+    static let longestHole = 20_000
 
     /// A send leaves: busy from the click, and the clock stamped when no
     /// turn is open (a steer into an open turn keeps that turn's clock).

@@ -87,9 +87,8 @@ struct TranscriptView: View {
         let start = model.windowStart(top: windowTop, count: window)
         let shown = Array(model.rows[start...])
         // The rows' edge, once per pass (never per row): 16 pt, plus what centres the measure. The rows carry it on every
-        // device, and the list has no margin of its own: a `List` whose `contentMargins` moved after its width did kept
-        // its cells at the height of the old column, so a Duo unfolded cut the last lines of a reply. An inset that
-        // moves is a row that is measured again.
+        // device, and the list has no margin of its own: a row with insets of its own loses the list's `contentMargins`
+        // on one side, so an unfolded Duo's text ran past the composer's edge.
         let edge = ReadingMeasure.edge + TranscriptMeasure.rowExtra(measured: measured, width: listWidth)
         let moreAbove = start > 0 || flags.moreBefore
         let gaps = model.gaps(from: start)
@@ -106,7 +105,10 @@ struct TranscriptView: View {
         let _ = LayoutProbe.note("bornOpenedAt", bornRows.openedAt.map(String.init) ?? "waiting")
         #endif
         ScrollViewReader { proxy in
-            let _ = follow.pin = { pinTail(proxy: proxy) }
+            let _ = follow.pin = {
+                listScroll.remeasure()
+                pinTail(proxy: proxy)
+            }
             let _ = follow.resize = { change in handResize(proxy: proxy, change) }
             List {
                 if moreAbove {
@@ -195,6 +197,7 @@ struct TranscriptView: View {
             .onChange(of: PrefetchKey(top: shown.first?.id, count: shown.count, settled: model.newestSettledReply(from: start)), initial: true) { prefetch(from: start) }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { was, now in
                 listWidth = now
+                if was > 0, was != now { listScroll.rewrapped = true }
                 if TranscriptReflow.widthChanged(was, now) { reflow(proxy: proxy) }
             }
             .navigationLinkIndicatorVisibility(.hidden)
@@ -246,6 +249,7 @@ struct TranscriptView: View {
                 if scrollState.readerMoving, landing == .missed { landing = nil }
             }
             .onChange(of: content.lastSeq) {
+                listScroll.remeasure()
                 pinTail(proxy: proxy)
                 if hold != nil { noteHold(nil) }
             }
@@ -1196,6 +1200,37 @@ final class ListScroll: NSObject, UIGestureRecognizerDelegate {
         glide = nil
         ListGlide.cut(scroll)
         state?.glide.end()
+    }
+
+    /// The list's width has changed since its first rows were drawn: from then on their heights are checked (`remeasure`).
+    var rewrapped = false
+    private var remeasuring = false
+
+    /// Gives every row on screen the height it asks for, on the next turn. After a change of width a `List` measures a
+    /// row again only when the row's height at its OLD width changes: on a Duo folded after its thread was opened, a
+    /// reply that streamed stood one to three lines short for up to two seconds, its last words cut. The heights go
+    /// in by the road the list's own measuring takes. A list that kept its width (every phone held one way) does nothing.
+    func remeasure() {
+        guard rewrapped, !remeasuring else { return }
+        remeasuring = true
+        Task { @MainActor in
+            remeasuring = false
+            guard let list = scroll as? UICollectionView else { return }
+            let layout = list.collectionViewLayout
+            UIView.performWithoutAnimation {
+                var stale = false
+                for cell in list.visibleCells {
+                    guard let path = list.indexPath(for: cell), let held = list.layoutAttributesForItem(at: path),
+                          let own = held.copy() as? UICollectionViewLayoutAttributes else { continue }
+                    let asked = cell.preferredLayoutAttributesFitting(own)
+                    guard abs(asked.size.height - held.size.height) > 0.5,
+                          layout.shouldInvalidateLayout(forPreferredLayoutAttributes: asked, withOriginalAttributes: held) else { continue }
+                    layout.invalidateLayout(with: layout.invalidationContext(forPreferredLayoutAttributes: asked, withOriginalAttributes: held))
+                    stale = true
+                }
+                if stale { list.layoutIfNeeded() }
+            }
+        }
     }
 
     /// A join is in flight: the window grows no further until it has landed.

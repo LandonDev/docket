@@ -8,10 +8,12 @@ glass (phase active or inactive):
 
   - no cell's bottom passes the next one's top, every cell has the height its row asks for now, and no cell the list has let go of
     is still drawn, each for no longer than one look (two looks in a row are a person's to see);
-  - nothing a cell at rest draws reaches past the cell (while a group folds, its shrinking cell cuts the table: the glide);
+  - nothing a row at rest draws reaches past its cell. What a row has let go of (a folded group's table, a status that
+    left) fades out cut by the cell's edge while the row itself fits: that is counted (`fading`), not failed;
   - the rows run down the screen in the list's order;
   - no reply stands twice in one turn;
-  - a reader at the bottom (`bottom`) is there at the first look after a return and stays;
+  - a reader at the bottom (`bottom`) is there after a return and stays: more than a line of the largest text (70 pt)
+    away for no longer than two looks, the passes the list takes to settle rows that shrank;
   - a reader up reading (`up`) has the row they left at the top edge, where they left it, at every look after a return.
 
 Exit 1 on a failure, with the worst of each in points.
@@ -20,11 +22,12 @@ import json
 import sys
 
 SLACK = 1.0  # points: half-pixel rounding on both sides
+LINE = 72.0  # points: a line of the largest text
 
 path, label, place = sys.argv[1:4]
 samples = json.load(open(path))
 failures = []
-worst = {'over': 0.0, 'past': 0.0, 'short': 0.0, 'spill': 0.0, 'again': 0, 'left': 0, 'moved': 0.0, 'gap': 0.0}
+worst = {'over': 0.0, 'past': 0.0, 'short': 0.0, 'spill': 0.0, 'fading': 0.0, 'again': 0, 'left': 0, 'moved': 0.0, 'gap': 0.0}
 
 
 def rows_over(sample):
@@ -38,6 +41,11 @@ def rows_over(sample):
 def content_past(sample):
     """How far the tallest content passes its cell: as laid out, or as the row would be if the list asked it again."""
     return max([max(0.0 if c.get('gliding') else c['content'], c.get('want', c['height'])) - c['height'] for c in sample['cells']] or [0.0])
+
+
+def fits(cell):
+    """The row's own content stands inside its cell, or the cell is on its way to it."""
+    return cell.get('gliding') or max(cell['content'], cell.get('want', cell['height'])) - cell['height'] <= SLACK
 
 
 def content_short(sample):
@@ -66,7 +74,8 @@ if len(glass) < 5:
 held('over', [(s, rows_over(s)) for s in glass], 'a row was over the next')
 held('past', [(s, content_past(s)) for s in glass], "a row's content was taller than its cell")
 held('short', [(s, content_short(s)) for s in glass], "a cell was taller than its row's content")
-held('spill', [(s, max([c.get('spill', 0.0) for c in s['cells'] if not c.get('gliding')] or [0.0])) for s in glass], 'a row drew over the ones round it')
+held('spill', [(s, max([c.get('spill', 0.0) for c in s['cells'] if not fits(c)] or [0.0])) for s in glass], 'a row drew over the ones round it')
+worst['fading'] = max([c.get('spill', 0.0) for s in glass for c in s['cells'] if fits(c)] or [0.0])
 held('left', [(s, sum(1 for c in s['cells'] if c['item'] < 0)) for s in glass], 'cells the list let go of were still drawn,')
 held('again', [(s, s['again']) for s in glass], 'replies stood twice')
 for s in glass:
@@ -90,9 +99,15 @@ if place == 'bottom':
     for n, (_, after) in enumerate(returns, 1):
         gap = max([abs(s['end']) for s in after[:40]] or [0])
         worst['gap'] = max(worst['gap'], gap)
-        off = [s for s in after if abs(s['end']) > 64 or not s['bottom']]
-        if off:
-            failures.append(f"return {n}: the reader was off the bottom at {len(off)} looks, the first at {off[0]['t']} ms by {off[0]['end']} pt")
+        off, run = [], []
+        for s in after + [None]:
+            if s and (abs(s['end']) > LINE or not s['bottom']):
+                run.append(s)
+            else:
+                off, run = max(off, run, key=lambda r: sum(x.get('looks', 1) for x in r)), []
+        looks = sum(s.get('looks', 1) for s in off)
+        if looks > 2:
+            failures.append(f"return {n}: the reader was off the bottom at {looks} looks, the first at {off[0]['t']} ms by {off[0]['end']} pt")
 else:
     for n, (before, after) in enumerate(returns, 1):
         if not before:
