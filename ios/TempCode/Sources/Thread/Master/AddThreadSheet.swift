@@ -47,7 +47,6 @@ struct AddThreadSheet: View {
                     TextField("What this thread should do, and what done looks like.", text: $brief, axis: .vertical)
                         .lineLimit(3...8)
                         .focused($focused)
-                        // Several lines: the words stand in from the field's top and foot as from its sides.
                         .tcField(focused: focused)
                         .tcRow()
                 }
