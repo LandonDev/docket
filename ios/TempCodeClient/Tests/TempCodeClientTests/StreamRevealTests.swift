@@ -201,13 +201,15 @@ import Testing
     ]
 
     @Test(arguments: texts)
-    func `the drained streaming document equals the settled parse`(text: String) {
+    func `the drained streaming document equals the settled parse`(text: String) async {
         let cache = MarkdownCache()
         // Streamed in pieces first, as a row does, then drawn settled.
         var shown = ""
         for piece in text.split(separator: " ", omittingEmptySubsequences: false) {
             shown += shown.isEmpty ? String(piece) : " " + piece
             _ = cache.streamingDocument(seq: 7, text: shown)
+            // The long text is close to two thousand steps: other tests get the main actor between them.
+            await Task.yield()
         }
         #expect(cache.streamingDocument(seq: 7, text: text, settled: true) == MarkdownDocument.parse(text))
     }

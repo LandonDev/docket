@@ -223,8 +223,9 @@ struct FilesFoundTests {
         let wire = StubFilesWire()
         let host = FilesHost(wire: wire, environmentId: "env_box", caps: .init(operate: true, approve: true))
         await wire.answer("work.workspace.get", #"{"mayUseDesktop":["env_box","pc","mac"],"voice":false}"#)
-        await wire.answer("work.files.across", #"{"host":"pc","name":"Purdue PC","places":[{"id":"pc1","kind":"folder","name":"J:\\Esports","host":"Purdue PC","env":"pc","shared":false,"can":[],"state":{"state":"ok"},"root":{"at":"file","host":"pc","path":"J:\\Esports"}}],"rev":1}"#)
-        await wire.refuse("work.files.across", "MacBook is not reachable now.")
+        // Both computers are asked at once: each answer goes to the one that was asked.
+        await wire.answer("work.files.across", to: #""host":"pc""#, #"{"host":"pc","name":"Purdue PC","places":[{"id":"pc1","kind":"folder","name":"J:\\Esports","host":"Purdue PC","env":"pc","shared":false,"can":[],"state":{"state":"ok"},"root":{"at":"file","host":"pc","path":"J:\\Esports"}}],"rev":1}"#)
+        await wire.refuse("work.files.across", to: #""host":"mac""#, "MacBook is not reachable now.")
         await host.loadFar("w1")
         let far = host.far["w1"]?.value ?? []
         #expect(far.map(\.name) == ["Purdue PC", "mac"])

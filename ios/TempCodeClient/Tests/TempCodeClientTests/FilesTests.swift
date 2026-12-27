@@ -260,28 +260,32 @@ struct OriginalFilesTests {
 }
 
 /// A stand-in connection: each method answers from its queue of JSON (or an error), in order, and every
-/// request is kept with its params as JSON.
+/// request is kept with its params as JSON. An answer with `to` is for the first request whose params hold
+/// those words: requests made at once arrive in any order.
 actor StubFilesWire: FilesWire {
     struct Refused: Error, CustomStringConvertible {
         let description: String
     }
 
-    private var answers: [String: [Result<String, Refused>]] = [:]
+    private var answers: [String: [(to: String?, result: Result<String, Refused>)]] = [:]
     private(set) var sent: [(method: String, params: String)] = []
 
-    func answer(_ method: String, _ json: String) { answers[method, default: []].append(.success(json)) }
-    func refuse(_ method: String, _ words: String) { answers[method, default: []].append(.failure(Refused(description: words))) }
+    func answer(_ method: String, to: String? = nil, _ json: String) { answers[method, default: []].append((to, .success(json))) }
+    func refuse(_ method: String, to: String? = nil, _ words: String) { answers[method, default: []].append((to, .failure(Refused(description: words)))) }
     func methods() -> [String] { sent.map(\.method) }
     func params(_ method: String) -> [String] { sent.filter { $0.method == method }.map(\.params) }
 
     func request<M: ContractMethod>(_ method: M.Type, _ params: M.Params) async throws -> M.Output {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        sent.append((M.name, String(decoding: try encoder.encode(params), as: UTF8.self)))
-        guard var queue = answers[M.name], !queue.isEmpty else { throw Refused(description: "no answer for \(M.name)") }
-        let next = queue.removeFirst()
+        let asked = String(decoding: try encoder.encode(params), as: UTF8.self)
+        sent.append((M.name, asked))
+        guard var queue = answers[M.name], let at = queue.firstIndex(where: { one in one.to.map { asked.contains($0) } ?? true }) else {
+            throw Refused(description: "no answer for \(M.name)")
+        }
+        let next = queue.remove(at: at)
         answers[M.name] = queue
-        switch next {
+        switch next.result {
         case .success(let json): return try JSONDecoder().decode(M.Output.self, from: Data(json.utf8))
         case .failure(let error): throw error
         }

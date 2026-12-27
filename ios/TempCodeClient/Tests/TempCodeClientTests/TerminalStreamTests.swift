@@ -64,7 +64,9 @@ private final class Service {
 }
 
 private extension TerminalStream.Pace {
-    static let quick = Self(again: [.zero, .milliseconds(20)], beat: .seconds(9), hiddenBeat: .seconds(9), prompt: .milliseconds(60), ack: .milliseconds(10), typed: .seconds(5))
+    /// `typed` is far past any run: no test here is about a key's age, and a crowded suite can hold the main actor for
+    /// longer than the app's five seconds between two keys.
+    static let quick = Self(again: [.zero, .milliseconds(20)], beat: .seconds(9), hiddenBeat: .seconds(9), prompt: .milliseconds(60), ack: .milliseconds(10), typed: .seconds(3600))
 }
 
 @MainActor

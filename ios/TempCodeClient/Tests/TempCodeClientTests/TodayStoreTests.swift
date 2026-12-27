@@ -215,6 +215,8 @@ struct TodayStoreTests {
         var relisted = 0
         func todayRelist() async { relisted += 1 }
         private var waiting: [CheckedContinuation<Void, Never>] = []
+        /// Reads asked and held out.
+        var out: Int { waiting.count }
         init(chats: [TodaySources.Chat] = []) { self.chats = chats }
         func release() {
             held = false
@@ -508,17 +510,20 @@ struct TodayStoreTests {
         let mac = HostReads()
         mac.held = true
         let store = store(cache, by: ["box": HostReads(), "mac": mac])
+        // The held read is no test of the six seconds: past them its answer would be dropped.
+        store.deadline = .seconds(3600)
         // The Mac links and lists its Outbox (empty), but its Messages read is still out.
         store.update(hosts: [Self.on("box"), Self.on("mac")])
+        // Held answered (empty): its kept row is not written back; Messages has not, so its kept row is carried.
+        #expect(await eventually { mac.out == 1 && cache.book.today([macKey], day: Self.day).map(\.key) == ["chat:c-mac:1"] })
+        // What the other reads answered is in the page too.
         await settle()
         let keys = Set(TodayStore.rows(store.page).map(\.key))
         #expect(!keys.contains("held:mac:host:h9"))
         #expect(keys.contains("chat:c-mac:1"))
-        // Held answered (empty): its kept row is not written back; Messages has not, so its kept row is carried.
-        #expect(cache.book.today([macKey], day: Self.day).map(\.key).sorted() == ["chat:c-mac:1"])
+        #expect(cache.book.today([macKey], day: Self.day).map(\.key) == ["chat:c-mac:1"])
         mac.release()
-        await settle()
-        #expect(!TodayStore.rows(store.page).contains { $0.key == "chat:c-mac:1" })
+        #expect(await eventually { !TodayStore.rows(store.page).contains { $0.key == "chat:c-mac:1" } })
     }
 
 
