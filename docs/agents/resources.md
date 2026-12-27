@@ -285,7 +285,13 @@ Private files have no search words or saved thumbnails.
 `resource_file` takes at most 50 files, 25 MB each and 100 MB total. An HTML input is at most 2 MB.
 The host checks all open descriptors before streaming bytes and verifies each picture as it reads it.
 The folder scan skips new files over 25 MB. The `resourceWorker` entry handles page parsing and archive
-packing off the server loop. Existing transcript pages keep the publisher’s size limit.
+packing off the server loop, on one worker thread a lane (pages and picture sets, boards, run records), started at the
+first job and kept (`archiveJobs.ts`). Never a thread for each job: one that ends with work queued for the engine's
+four helper threads waits for them, and once those are stuck it never ends, keeps its memory, and `terminate()` does
+not help. Threads then pile up at about 30 MB each, and the host's memory is collected without the helpers until a
+restart. A worker that fails or passes 15 s is given up and the next job starts another; with three given up and not
+gone (`LEAVING_MAX`) no more are made, and a run record is zipped on the loop.
+Existing transcript pages keep the publisher’s size limit.
 `resource_daily` records up to 500 MB per thread per UTC day, counting repeated inputs, refused writes and picture notes.
 The allowance covers thread filing, automatic publish and updates to pinned looks. Owner Keep, archive
 and backfill can recover older material independently.
