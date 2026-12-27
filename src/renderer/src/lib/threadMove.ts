@@ -118,7 +118,8 @@ function farTargets(
   });
 }
 
-/** This window's own hosts: a Mac thread to each saved host, a host's thread back to the Mac. */
+/** This window's own hosts: a Mac thread to each saved host, a host's thread back to the Mac, and one on a computer
+ *  reached through the box (a worker, another Mac) to the box too, which carries it. */
 function windowTargets(
   t: MovableThread,
   environments: readonly Environment[],
@@ -126,8 +127,8 @@ function windowTargets(
   moving: boolean,
   heldOf: (id: string) => string | null,
 ): MoveTarget[] {
-  const candidates = t.environmentId === LOCAL_ENVIRONMENT_ID ? environments.filter((e) => e.id !== LOCAL_ENVIRONMENT_ID) : environments.filter((e) => e.id === LOCAL_ENVIRONMENT_ID);
   const remote = t.environmentId === LOCAL_ENVIRONMENT_ID ? null : environments.find((e) => e.id === t.environmentId);
+  const candidates = environments.filter((e) => (remote ? e.id === LOCAL_ENVIRONMENT_ID || e.id === remote.via : e.id !== LOCAL_ENVIRONMENT_ID && !e.via));
   const local = statusOf(LOCAL_ENVIRONMENT_ID);
   const blocker = moving ? "a move is already running" : threadBlocker(t);
   return candidates.flatMap((e): MoveTarget[] => {
