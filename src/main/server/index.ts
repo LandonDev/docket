@@ -9686,6 +9686,11 @@ export async function startServer(
   } catch (error) {
     console.error('[resume] looking for threads an earlier boot failed:', error)
   }
+  // On a computer that runs on given accounts nothing is signed in but those rows, and a thread is given one from the
+  // first read of the vault: resumed before it, its turn went out with no account and failed (a worker's restart,
+  // scripts/e2e-workers.ts). The read asks no provider; a vault that does not answer holds the resume 10 s at most.
+  if (givenHost.current())
+    await Promise.race([accounts.routeNow(), new Promise<void>((resolve) => setTimeout(resolve, 10_000).unref())]).catch((error) => console.error('[resume] the accounts were not read first:', error))
   const bootResume = bootResumer.run().catch((error) => console.error('[resume] boot resume failed:', error))
   // The limit resumer starts once the boot resumer has claimed its threads (`run` fills `resumePending` before its
   // first wait), so a thread both could bring back has one owner. Proof seams (scripts/e2e-limit-resume.ts): how

@@ -123,7 +123,7 @@ try {
       rig.git(join(i.work, 'proj'), 'push', '-q', 'origin', 'HEAD:main')
     }
   }
-  const caller = await rig.rpc<{ id: string }>(X, 'session.create', { provider: 'claude', cwd: join(X.work, 'proj'), title: 'on the box', threadType: 'chat', permission: 'full' })
+  const caller = await rig.rpc<{ id: string }>(X, 'session.create', { provider: 'claude', cwd: join(X.work, 'proj'), title: 'on the box', threadType: 'chat', permission: 'auto' })
   const startOn = async (w: Inst, message: string): Promise<string> => {
     const r = await rig.rpc<{ threadId: string; host: string; cwd: string } | string>(X, 'app.startThread', { sessionId: caller.id, environmentId: w.env, threadType: 'chat', provider: 'claude', firstMessage: message, title: `on ${w.name}` })
     if (typeof r === 'string') throw new Error(r)
