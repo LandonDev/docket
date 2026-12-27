@@ -61,13 +61,15 @@ function readLink() {
   })
 }
 
+// `state.done` is the whole checklist's, projects and sign-ins too, which goes on in Computers on the Mac.
+const linked = (state) => state.steps.length > 0 && state.steps.every((r) => r.state === 'done')
 const stepsWords = (state) => state.steps.map((r) => `${NAMES[r.step] ?? r.step}: ${r.state}${r.reason ? ` (${r.reason})` : ''}`).join(', ')
 
 if (args.includes('--status')) {
   const state = await call('devices.setup.state').catch((err) => fail(err.message))
   if (!state) fail('Not linked yet: run docket-join.')
-  console.log(`${state.done ? 'Linked' : 'Being linked'} with ${state.giver}. ${stepsWords(state)}`)
-  process.exit(state.done ? 0 : 3)
+  console.log(`${linked(state) ? 'Linked' : 'Being linked'} with ${state.giver}. ${stepsWords(state)}`)
+  process.exit(linked(state) ? 0 : 3)
 }
 
 const link = await readLink()
@@ -89,7 +91,7 @@ for (;;) {
     const now = stepsWords(state)
     if (now !== said) console.log(now)
     said = now
-    if (state.done) {
+    if (linked(state)) {
       console.log('Linked.')
       process.exit(0)
     }

@@ -201,7 +201,7 @@ describe('docket-join', () => {
       p.once('close', (code) => resolve({ code, out }))
       p.stdin.end(input)
     })
-  const state = (allow: string, done: boolean) => ({ origin: 'https://box.example', giver: 'MacBook Pro', words: ['amber', 'canoe', 'violet'], steps: [{ step: 'link', state: 'done' }, { step: 'allow', state: allow }, { step: 'accounts', state: done ? 'done' : 'waiting' }], done })
+  const state = (allow: string, done: boolean) => ({ origin: 'https://box.example', giver: 'MacBook Pro', words: ['amber', 'canoe', 'violet'], steps: [{ step: 'link', state: 'done' }, { step: 'allow', state: allow }, { step: 'accounts', state: done ? 'done' : 'waiting' }], done: false })
 
   it('takes the link from stdin, says the three words, and ends once the accounts are in', async () => {
     let started = ''
