@@ -1669,7 +1669,9 @@ threads (a run by hand on the box).
   signed by the Work home when the phone knows it, else the first open host that holds a
   job and whose key may sign; a host whose whole-session call fails goes in `refused` and
   the places read per job, each on its own host's token, with no All Jobs; with no host
-  that can sign, one line says why. `WorkLifeHost.every(client)` is the one every-job host
+  that can sign, one line says why (`PlaceUnreachable`). While no computer is linked the places stay on the reach they last
+  had (`last`; the session needs its host for the token alone), and a session is asked for only on a live link
+  (`.preparing(host)`: again when the link comes). `WorkLifeHost.every(client)` is the one every-job host
   per signing host: one `LifeClient`, a `LifeStore` and `LifeScene` kept per filter pick
   (`narrow(to:)`), the store it leaves paused (`setAuthenticated(false)`); Start Thread, Ask and Nudge on an item go to
   the computer that holds its sector's job (`LifeReach.seats`: the signing host first, then an open one; a sector

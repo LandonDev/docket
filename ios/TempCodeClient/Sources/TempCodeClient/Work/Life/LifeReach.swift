@@ -72,11 +72,16 @@ public enum LifeReach {
     /// would not sign the whole session; `down` the hosts whose whole session is known down (LifeOS signed out
     /// there, or out of reach): one gives way to the next host that can sign, as the desktop's Today passes a down
     /// reader over, and only when every one is down does the first stand, to say why.
-    public static func reach(jobs: [Job], hosts: [Host], home: String? = nil, refused: Set<String> = [], down: Set<String> = []) -> Reach {
+    ///
+    /// `last` is where the places last read. LifeOS's own session needs the host for its token alone, so while no
+    /// computer is linked (a return from the background, a tunnel) they stay there rather than blank.
+    public static func reach(jobs: [Job], hosts: [Host], home: String? = nil, refused: Set<String> = [], down: Set<String> = [], last: Reach? = nil) -> Reach {
         guard !jobs.isEmpty else { return .unavailable("No job is linked to LifeOS.") }
         let holding = Set(jobs.map(\.environmentId))
         let open = hosts.filter { $0.open && holding.contains($0.environmentId) }
-        guard !open.isEmpty else { return .unavailable("No computer that holds a job is online.") }
+        guard !open.isEmpty else {
+            return staying(last, jobs: jobs, hosts: hosts, refused: refused) ?? .unavailable("No computer that holds a job is online.")
+        }
         let signers = open.filter(\.mayToken)
         guard !signers.isEmpty else {
             if let name = open.lazy.compactMap(\.locked).first { return .unavailable("\(name) is locked.") }
@@ -90,6 +95,18 @@ public enum LifeReach {
         }
         let able = Set(signers.map(\.environmentId))
         return .perJob(jobs.filter { able.contains($0.environmentId) })
+    }
+
+    /// `last` while its hosts are still here with a key that may read; nil once they are not.
+    private static func staying(_ last: Reach?, jobs: [Job], hosts: [Host], refused: Set<String>) -> Reach? {
+        let able = Set(hosts.filter(\.mayToken).map(\.environmentId))
+        switch last {
+        case .whole(let environmentId): return able.contains(environmentId) && !refused.contains(environmentId) ? last : nil
+        case .perJob(let was):
+            let left = was.filter { jobs.contains($0) && able.contains($0.environmentId) }
+            return left.isEmpty ? nil : .perJob(left)
+        case .unavailable, nil: return nil
+        }
     }
 
     /// The hosts Today passed over (the desktop's `tried`, today/env.ts), forgotten when the hosts that can sign

@@ -209,6 +209,30 @@ final class WorkLifeHost: LifeActions {
         if makeStore != nil { install() }
     }
 
+    /// Where the every-job places last read (`LifeReach.reach`'s `last`).
+    private static var stood: LifeReach.Reach?
+
+    /// Where the every-job places read now: where they last did while no computer is linked.
+    static func reach(jobs: [LifeReach.Job], hosts: [LifeReach.Host], refused: Set<String>) -> LifeReach.Reach {
+        let reach = LifeReach.reach(jobs: jobs, hosts: hosts, refused: refused, last: stood)
+        if case .unavailable = reach {} else { stood = reach }
+        return reach
+    }
+
+    /// Until the host's link is up, no longer than a page waits for one (`HostReads.patience`).
+    private func linkComes() async {
+        let end = ContinuousClock.now + HostReads.patience
+        while HostReads.turn(client.status.transport, holds: false) == .afterPatience, ContinuousClock.now < end, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    /// The link came back over a session that could not be made without it.
+    func linkedAgain() async {
+        guard case .unavailable = phase else { return }
+        await prepare()
+    }
+
     /// Builds the store once the host has signed a token; again after a refusal (Retry).
     func prepare() async {
         // One at a time: the screen's task and Try Again may both ask.
@@ -232,6 +256,8 @@ final class WorkLifeHost: LifeActions {
         }
         #endif
         let asked = session
+        await linkComes()
+        if Task.isCancelled { return }
         do {
             let token = try await tokens.token(force: false)
             // The host signed LifeOS out while the token was out: that session never opens.
@@ -261,7 +287,8 @@ final class WorkLifeHost: LifeActions {
             phase = .unavailable(words(refusal))
         } catch {
             // The every-job host's call itself refused (an older host, a key the host turns away): the places go per job.
-            if workspaceId == nil { refusedWhole = true }
+            // A link that dropped refused nothing.
+            if workspaceId == nil, client.work.linked { refusedWhole = true }
             phase = .unavailable(TodayDown.unanswered.words(host: client.environment.name))
         }
     }

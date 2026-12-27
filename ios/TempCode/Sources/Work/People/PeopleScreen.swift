@@ -23,7 +23,7 @@ struct PeopleScreen: View {
         let clients = model.registry.ordered.filter(\.work.isOn)
         let jobs = clients.flatMap { LifeReach.jobs(environmentId: $0.environment.id, workspaces: $0.workspaces) }
         let hosts = clients.map { LifeReach.Host(environmentId: $0.environment.id, name: $0.environment.name, open: $0.work.linked, key: $0.work.key) }
-        let reach = LifeReach.reach(jobs: jobs, hosts: hosts, refused: refused)
+        let reach = WorkLifeHost.reach(jobs: jobs, hosts: hosts, refused: refused)
         let offered = LifeReach.offered(reach, jobs: jobs)
         let all = LifeReach.offersAll(reach)
         let shown = LifeReach.pick(pick, jobs: jobs, offered: offered, all: all)
@@ -32,10 +32,7 @@ struct PeopleScreen: View {
         Group {
             switch reach {
             case .unavailable(let why):
-                EmptyState(WorkPlace.people.title, icon: WorkPlace.people.icon, detail: why)
-                    .tcGround()
-                    .navigationTitle(WorkPlace.people.title)
-                    .tcTitle(WorkPlace.people.title)
+                PlaceUnreachable(title: WorkPlace.people.title, icon: WorkPlace.people.icon, why: why)
             case .whole(let environmentId):
                 if let client = model.registry.client(environmentId) {
                     PeopleList(host: WorkLifeHost.every(client), sectors: LifeReach.sectors(pick: shown, offered: offered), jobs: offered,
@@ -105,7 +102,7 @@ private struct PeopleList: View {
             }
         }
         .holdingChats(store, keys: pages.map(\.query.key))
-        .task(id: ObjectIdentifier(host)) { await host.prepare() } // a fresh session from a parent redraw is asked for too
+        .preparing(host)
         .task(id: query) {
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
             if !Task.isCancelled, searched != query { searched = query }

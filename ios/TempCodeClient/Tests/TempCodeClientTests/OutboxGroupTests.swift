@@ -287,7 +287,7 @@ import TempCodeContract
             WorkCache.WaitingRow(environmentId: "mac", ref: "host:\(id)", kind: "addon.call", act: "Send \(id)", about: nil, place: place, at: at)
         }
         let bands = WorkCache.keptBands([row("b", place: "Unify", at: 5), row("a", place: "Purdue", at: 1), row("c", place: "Purdue", at: 9), row("d", place: nil, at: 7)])
-        #expect(bands.map(\.place) == ["Purdue", "Unify", "Work"])
+        #expect(bands.map(\.place) == ["Purdue", "Unify", "Chats"])
         #expect(bands[0].rows.map(\.ref) == ["host:a", "host:c"])
     }
 

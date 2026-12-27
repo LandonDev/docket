@@ -24,6 +24,34 @@ struct PageBones: View {
     }
 }
 
+/// A place for every job that no computer here can read, and why. A computer whose link is still coming is given
+/// `HostReads.patience` first, its rows' bones on screen: a launch never says one is offline before it has tried.
+struct PlaceUnreachable: View {
+    @Environment(AppModel.self) private var model
+    let title: String
+    let icon: Icon
+    let why: String
+    @State private var waited = false
+
+    var body: some View {
+        let coming = model.registry.ordered.contains { HostReads.turn($0.status.transport, holds: false) == .afterPatience }
+        Group {
+            if coming, !waited {
+                PageBones(label: "Loading \(title)")
+            } else {
+                EmptyState(title, icon: icon, detail: why)
+            }
+        }
+        .tcGround()
+        .navigationTitle(title)
+        .tcTitle(title)
+        .task {
+            try? await Task.sleep(for: HostReads.patience)
+            if !Task.isCancelled { waited = true }
+        }
+    }
+}
+
 /// The job a row is of, at its trailing edge while rows of several jobs stand together: its dot, then its name in the
 /// stamp step. The row's label says it first to VoiceOver.
 struct JobMark: View {
