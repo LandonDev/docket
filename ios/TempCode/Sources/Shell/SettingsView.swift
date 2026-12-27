@@ -161,7 +161,8 @@ struct SettingsView: View {
         .pageMeasure(.page)
         .navigationTitle("Settings")
         .tcTitle("Settings")
-        .task { for client in clients { await client.loadAccounts() } }
+        // Again as each link opens: a read made before it fails at once, and the row would stay without its value.
+        .task(id: clients.filter { $0.status.transport == .open }.map(\.environment.id)) { for client in clients { await client.loadAccounts() } }
         .task(id: SharedSettings.reader(clients)?.environment.id) { await readShared() }
         .navigationDestination(isPresented: $showsDiagnostics) { DiagnosticsScreen().sidebarButtonPage() }
         #if DEBUG

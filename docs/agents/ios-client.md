@@ -2958,8 +2958,8 @@ box's wire carries. Tests: HostStateTests.swift, and the presentation, relay, se
 
 The desktop's Computers place in the phone's shape (docs/IOS-DESIGN.md "The fleet on the phone"): no table, the same
 four things. The list says each computer's sentence and "Update ready"; its bar's secondary actions are Update All…
-and Sync All where the box's key may manage it; a computer's page gains Updates, Sync and Load after its Activity, a
-relayed computer's page too. The iPad's desk shows the same list and pages in its columns; nothing of it is the
+and Sync All where the box's key may manage it; a computer's page gains Load and Running above its Activity's
+other rows, Updates and Sync after them, a relayed computer's page all four. The iPad's desk shows the same list and pages in its columns; nothing of it is the
 iPad's alone.
 
 - Reads: the box answers for the fleet (`fleetSource` in Shell/Hosts/FleetSections.swift, the paired host that is
