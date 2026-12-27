@@ -46,7 +46,7 @@ import TempCodeContract
         await #expect(throws: ActionError.refused(message: "It is another thread's", forbidden: false)) { try await stopping.value }
         let task = Task { try await client.stop(.task("k1"), in: "s1") }
         let old = try await request(fake, "session.stopTask")
-        #expect(withoutOrderId(old.params) == .object(["sessionId": .string("s1"), "taskId": .string("k1")]))
+        #expect(old.params == .object(["sessionId": .string("s1"), "taskId": .string("k1")]))
         fake.answer(id: old.id, result: "null")
         try await task.value
         await client.stop()

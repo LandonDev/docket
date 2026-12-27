@@ -133,7 +133,9 @@ private func need(_ key: String, _ kind: Page.PageNeed.Kind, _ title: String, de
         let working = rows(box(brief(status: "running", line: nil, lineAt: nil))).first
         #expect(working?.line == "Working")
         #expect(working?.at == nil)
-        let waiting = rows(box(brief(status: "idle", line: nil, lineAt: nil, threads: running))).first
+        // at rest over a batch at work it is at work (`masterRunning`)
+        #expect(rows(box(brief(status: "idle", line: nil, lineAt: nil, threads: running))).first?.line == "Working")
+        let waiting = rows(box(brief(status: "idle", line: nil, lineAt: nil, threads: [thread("c", "A", "paused")]))).first
         #expect(waiting?.line == "Waiting on its batch")
         #expect(waiting?.at == nil)
     }
