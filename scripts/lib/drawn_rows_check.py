@@ -8,9 +8,9 @@ glass (phase active or inactive):
 
   - no cell's bottom passes the next one's top, every cell has the height its row asks for now, and no cell the list has let go of
     is still drawn, each for no longer than one look (two looks in a row are a person's to see);
-  - nothing a cell draws reaches past the cell (a table still fading in a cell that has shrunk to one line);
+  - nothing a cell at rest draws reaches past the cell (while a group folds, its shrinking cell cuts the table: the glide);
   - the rows run down the screen in the list's order;
-  - no reply stands in the window twice;
+  - no reply stands twice in one turn;
   - a reader at the bottom (`bottom`) is there at the first look after a return and stays;
   - a reader up reading (`up`) has the row they left at the top edge, where they left it, at every look after a return.
 
@@ -37,7 +37,7 @@ def rows_over(sample):
 
 def content_past(sample):
     """How far the tallest content passes its cell: as laid out, or as the row would be if the list asked it again."""
-    return max([max(c['content'], c.get('want', c['height'])) - c['height'] for c in sample['cells']] or [0.0])
+    return max([max(0.0 if c.get('gliding') else c['content'], c.get('want', c['height'])) - c['height'] for c in sample['cells']] or [0.0])
 
 
 def content_short(sample):
@@ -45,7 +45,8 @@ def content_short(sample):
 
 
 def held(name, seen, words):
-    """A fault seen at two looks in a row (or one that lasted 80 ms) is on the glass long enough to see."""
+    """A fault seen at two looks in a row is on the glass long enough to see: two lines, or one the app looked at twice
+    (`looks`: the app writes a line only when something moved)."""
     run = []
     for sample, value in seen + [(None, 0)]:
         if value and value > (SLACK if isinstance(value, float) else 0):
@@ -53,8 +54,9 @@ def held(name, seen, words):
             continue
         if run:
             worst[name] = max(worst[name], max(v for _, v in run))
-            if len(run) > 1:
-                failures.append(f"{words} by {max(v for _, v in run)} from {run[0][0]['t']} to {run[-1][0]['t']} ms ({len(run)} looks)")
+            looks = sum(s.get('looks', 1) for s, _ in run)
+            if looks > 1:
+                failures.append(f"{words} by {round(max(v for _, v in run), 1)} from {run[0][0]['t']} to {run[-1][0]['t']} ms ({looks} looks)")
         run = []
 
 
@@ -64,7 +66,7 @@ if len(glass) < 5:
 held('over', [(s, rows_over(s)) for s in glass], 'a row was over the next')
 held('past', [(s, content_past(s)) for s in glass], "a row's content was taller than its cell")
 held('short', [(s, content_short(s)) for s in glass], "a cell was taller than its row's content")
-held('spill', [(s, max([c.get('spill', 0.0) for c in s['cells']] or [0.0])) for s in glass], 'a row drew over the ones round it')
+held('spill', [(s, max([c.get('spill', 0.0) for c in s['cells'] if not c.get('gliding')] or [0.0])) for s in glass], 'a row drew over the ones round it')
 held('left', [(s, sum(1 for c in s['cells'] if c['item'] < 0)) for s in glass], 'cells the list let go of were still drawn,')
 held('again', [(s, s['again']) for s in glass], 'replies stood twice')
 for s in glass:

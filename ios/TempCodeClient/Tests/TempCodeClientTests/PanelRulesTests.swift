@@ -288,30 +288,21 @@ import Testing
         #expect(PanelRoot.root(of: "self") { _ in "self" } == "self")
     }
 
-    // MARK: - a chat's rows in the desk
+    // MARK: - a chat's rows in a wide column
 
-    @Test func `outside the desk the rows keep their 16 pt edges at every width, measured or not`() {
-        for frame in [ShellFrame.stack, .split] {
-            for width: CGFloat in [393, 475, 951, 1376] {
-                #expect(TranscriptMeasure.rowExtra(measured: true, frame: frame, width: width) == 0)
-                #expect(TranscriptMeasure.rowExtra(measured: false, frame: frame, width: width) == 0)
-            }
+    @Test func `a column no wider than the measure is a no-op to the point, and an unmeasured one too`() {
+        for width: CGFloat in [393, 420, 480, 736, 800] {
+            #expect(TranscriptMeasure.rowExtra(measured: true, width: width) == 0)
         }
-    }
-
-    @Test func `in the desk a column no wider than the measure is a no-op to the point, and an unmeasured one too`() {
-        for width: CGFloat in [420, 480, 736, 800] {
-            #expect(TranscriptMeasure.rowExtra(measured: true, frame: .desk, width: width) == 0)
-        }
-        #expect(TranscriptMeasure.rowExtra(measured: false, frame: .desk, width: 1376) == 0)
+        #expect(TranscriptMeasure.rowExtra(measured: false, width: 1376) == 0)
         // Before the list's width is known nothing is added.
-        #expect(TranscriptMeasure.rowExtra(measured: true, frame: .desk, width: 0) == 0)
+        #expect(TranscriptMeasure.rowExtra(measured: true, width: 0) == 0)
     }
 
-    @Test func `in a wide desk column the rows sit in the 768 pt column the dock spans`() {
-        // A lone chat at 1,056, an orchestration's log alone, a chat page of 1,056 beside a board fitted to 320.
-        for width: CGFloat in [1056, 1376, 1000] {
-            let edge = PageMeasure.edge + TranscriptMeasure.rowExtra(measured: true, frame: .desk, width: width)
+    @Test func `in a wide column the rows sit in the 768 pt column the dock spans, on the Duo as in the desk`() {
+        // The Duo unfolded, a lone chat at 1,056, an orchestration's log alone, a chat page of 1,056 beside a board fitted to 320.
+        for width: CGFloat in [867, 951, 1056, 1376, 1000] {
+            let edge = PageMeasure.edge + TranscriptMeasure.rowExtra(measured: true, width: width)
             // The rows' text column, and the dock's box (the column and its edges), centred alike.
             #expect(width - 2 * edge == 768)
             #expect((width - PageMeasure.chat.columnFrame(width: width, frame: .desk)) / 2 + PageMeasure.edge == edge)

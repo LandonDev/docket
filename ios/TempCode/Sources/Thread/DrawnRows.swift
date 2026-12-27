@@ -23,9 +23,9 @@ extension View {
 /// The drawn-rows proof (`TC_TEST_DRAWN_ROWS=1`, scripts/ios-sim-proof.sh `replies_set`): what the list has on the glass,
 /// read from the layers twenty times a second, so rows over each other are a number of points. Documents/drawn-rows.json
 /// holds one line per change:
-/// `t` ms since the launch, `phase` (active, inactive, background), `offset`, `end` (points from the list's bottom
-/// edge to its content's end), `bottom` (the reader is at the bottom), `count` rows in the window, `again` how many
-/// replies stand in it twice, and `cells`: item, row key, top on the screen, height, the height of its content, and
+/// `t` ms since the launch, `looks` how many looks in a row saw it, `phase` (active, inactive, background), `offset`, `end` (points from the list's bottom
+/// edge to the end of its last row), `bottom` (the reader is at the bottom), `count` rows in the window, `again` how many
+/// replies stand twice in one turn, and `cells`: item, row key, top on the screen, height, the height of its content, and
 /// `want`, the height the list would give the row if it asked again now: a cell that kept an old height differs from
 /// it, whether its words hang over or were cut short. `spill` is how far what the cell draws reaches past it. Both are
 /// read under the cell's own clip, which would hide the fault they look for.
@@ -43,6 +43,8 @@ final class DrawnRows {
         var want: Double
         /// How far what the cell draws reaches past it, above or below.
         var spill: Double
+        /// The cell is on its way to another height (a group folding or opening): its clip is what folds its table away.
+        var gliding: Bool
     }
 
     struct Sample: Codable, Equatable {
@@ -54,6 +56,8 @@ final class DrawnRows {
         var count: Int
         var again: Int
         var cells: [Cell]
+        /// How many looks in a row saw the same: a fault that stands still is one line here and seconds on the glass.
+        var looks = 1
     }
 
     var content: [TranscriptRowID: CGFloat] = [:]
@@ -75,7 +79,8 @@ final class DrawnRows {
     private func note(_ next: Sample) {
         var last = samples.last
         last?.t = next.t
-        guard last != next else { return }
+        last?.looks = 1
+        guard last != next else { samples[samples.count - 1].looks += 1; return }
         samples.append(next)
         if samples.count > 6_000 { samples.removeFirst(samples.count - 6_000) }
         guard Date().timeIntervalSince(written) > 0.5 else { return }
@@ -101,13 +106,17 @@ final class DrawnRows {
             cells.append(Cell(item: item, key: row?.id.key ?? -1, top: tenths(frame.minY - offset), height: tenths(frame.height),
                               content: tenths(row.flatMap { content[$0.id] } ?? 0),
                               want: tenths(Self.want(cell, in: list) ?? frame.height),
-                              spill: tenths(Self.spill(cell.layer.presentation() ?? cell.layer))))
+                              spill: tenths(Self.spill(cell.layer.presentation() ?? cell.layer)),
+                              gliding: abs(frame.height - cell.bounds.height) > 0.5))
         }
         cells.sort { ($0.top, $0.item) < ($1.top, $1.item) }
         var said: Set<String> = []
         var again = 0
         for row in rows {
-            guard case .item(let entry) = row, case .assistant(let block) = entry.item, block.text.count > 40 else { continue }
+            guard case .item(let entry) = row else { continue }
+            // Two turns may say the same: only one turn's replies are held against each other.
+            if case .user = entry.item { said = [] }
+            guard case .assistant(let block) = entry.item, block.text.count > 40 else { continue }
             if !said.insert(block.text).inserted { again += 1 }
         }
         let phase = switch UIApplication.shared.applicationState {
@@ -116,10 +125,18 @@ final class DrawnRows {
         case .background: "background"
         @unknown default: "unknown"
         }
-        let inset = list.adjustedContentInset
         return Sample(t: Int(Date().timeIntervalSince(launched) * 1000), phase: phase, offset: tenths(offset),
-                      end: tenths(max(-inset.top, list.contentSize.height + inset.bottom - list.bounds.height) - offset),
+                      end: tenths(end(of: list, cells: cells, offset: offset)),
                       bottom: atBottom, count: rows.count, again: again, cells: cells)
+    }
+
+    /// Points from the list's bottom edge to the end of its last row as drawn. The content's own size is where a glide
+    /// ends, so it is read only while the last row is off the screen. Content shorter than the screen is at its end.
+    private func end(of list: UICollectionView, cells: [Cell], offset: CGFloat) -> CGFloat {
+        let inset = list.adjustedContentInset, room = list.bounds.height - inset.bottom
+        guard list.contentSize.height + inset.top > room, list.numberOfSections > 0 else { return 0 }
+        if let last = cells.last(where: { $0.item == list.numberOfItems(inSection: 0) - 1 }) { return last.top + last.height - room }
+        return max(-inset.top, list.contentSize.height - room) - offset
     }
 
     /// What the list's own sizing answers for the cell as it is now; nil for a cell the list has let go of.

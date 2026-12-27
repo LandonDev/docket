@@ -92,4 +92,23 @@ import Testing
         #expect(FollowRule.bottomOffset(contentHeight: 300, viewHeight: 844, insetTop: 100, insetBottom: 90, offset: -40) == -100)
         #expect(FollowRule.bottomOffset(contentHeight: 300, viewHeight: 844, insetTop: 100, insetBottom: 90, offset: -100) == nil)
     }
+
+    private func pass(_ height: Double, from offset: Double, reflowing: Bool = false) -> Double? {
+        FollowRule.passOffset(contentHeight: height, viewHeight: 844, insetTop: 100, insetBottom: 90, offset: offset, reflowing: reflowing)
+    }
+
+    @Test func `the list's own pass follows growth, and no guess that some rows shrank`() {
+        #expect(pass(5_000, from: 4_200) == 4_246)
+        #expect(pass(4_600, from: 4_246) == nil, "rows still stand on the screen: the list settles by itself")
+    }
+
+    @Test func `content that ended above the screen brings the reader back in the same pass, so nothing is blank`() {
+        // The thread came back as one long reply the list had not measured: 700 pt of rows, the screen at 1,727.
+        #expect(pass(700, from: 1_727) == -54)
+    }
+
+    @Test func `a width change at the end keeps the end whichever way it moves`() {
+        #expect(pass(4_600, from: 4_246, reflowing: true) == 3_846)
+        #expect(pass(5_000, from: 4_200, reflowing: true) == 4_246)
+    }
 }

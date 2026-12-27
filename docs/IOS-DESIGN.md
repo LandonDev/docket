@@ -1000,7 +1000,11 @@ agent detail) reads at most 768 pt wide, the desktop's column, centred
 (`ReadingMeasure.cap`); the composer's box, its row and the slot take the
 same column and its 16 pt edges (`ReadingMeasure.columnFrame`), so the
 box's edges are the text's; the scroll indicators stay at the screen's
-edge. The plan page, the research report and Notes read at 640
+edge. The rows carry the measure in their own insets on every device
+(`TranscriptMeasure.rowExtra`), never as the list's `contentMargins`: a row
+with insets of its own loses the list's margins on one side, and a margin
+that moved after a fold left each cell at the height of the old column, its
+last lines cut. The plan page, the research report and Notes read at 640
 (`ReadingMeasure.documentCap`; `ReadingMeasure.cap(for:)` is the rule by
 segment); the board, fleet, sources and master lists are rows and
 take the column. An agent page in the transcript is 640 wide in a lone
@@ -1018,7 +1022,11 @@ scrolls them, so the top row is the earliest row on screen in list order
 frame. The anchor is captured once, `atBottom` is
 held while the geometry flickers, and the anchor is restored with no
 animation at 0, 250 and 600 ms after each width step, each new step
-restarting the run. A size change is not an open: `TranscriptLanding` is
+restarting the run. While it is open the list's own pass keeps a reader at
+the end there whichever way the content moves (`FollowRule.passOffset`),
+and no cell slides (`ListGlide.still`): the system lays the list out inside
+its own turn, where a row that had grown stood over the ones still on their
+way down. A size change is not an open: `TranscriptLanding` is
 untouched. A reader inside a long reply keeps their place inside it: at
 the capture the view reads the top row's frame from the list's own
 layout (the `UICollectionView` under the `List`, the row's item found by
@@ -1710,7 +1718,9 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   sees, which slid the rows under it. Every cell of the transcript clips
   (`ListScroll.clipRows`) as a second guard, not the cure: a cell holds the
   height its row asks for, and the replies proof measures that under the
-  clip. A new row draws nothing past its own bounds. A steer (a message sent
+  clip. No animation from above the list reaches it in an update that moves
+  its rows (`RowsMoved`): a bar or the composer's strip animating as a new
+  row landed slid the old rows over the new one. A new row draws nothing past its own bounds. A steer (a message sent
   into a running turn) carries one word under the bubble at its trailing
   edge in the detail type (12 on 16, its row 16 pt) in muted: Sent,
   Received, Queued for the next turn, or Not delivered in red; a change
@@ -1925,8 +1935,11 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   each row clips to its cell while it runs, so an opening table never draws
   over the rows sliding down; the content fades on its transitions' own
   animations and the chevron turns on its own. While it glides
-  (`HandGlide`: the spring's 0.37 s and a frame) no pin runs and the
-  bottom's verdict holds, and its end asks for one pin. Reduced motion
+  (`HandGlide`: the spring's 0.37 s and a frame) no `scrollTo` runs and the
+  bottom's verdict holds, and its end asks for one pin; a reply that grows
+  meanwhile is followed inside the list's own pass. Rows that join or leave
+  under a glide end it at once (`ListGlide.cut`), each row where the list
+  has it. Reduced motion
   changes it at once.
 - **Steps**: every row sits on one grid (`ActionLine`, the package's
   `ActionRow`, the desktop's actionModel.ts): the 14 pt glyph slot, 8 pt to
@@ -6195,8 +6208,9 @@ keyboard action. Every animated change has a static cue as well.
   notes what the list draws twenty times a second (`TC_TEST_DRAWN_ROWS`,
   `Thread/DrawnRows.swift`), and scripts/lib/drawn_rows_check.py fails on a
   row over the next, a cell whose height is not the one its row asks for now
-  (read under the cell's clip), a cell left behind, a reply that stands twice
-  or a reader whose row moved. Two of its runs play whole turns with tool
+  (read under the cell's clip; a group's table folding away in its shrinking
+  cell is the glide, and is let be), a cell left behind, a reply that stands
+  twice in a turn or a reader whose row moved. Two of its runs play whole turns with tool
   groups, one of them while the app is away.
 - **The transcript proof** (`TC_PROOF_SET=transcript`, `stream` and
   `scroll` in scripts/ios-sim-proof.sh, run through
@@ -7445,7 +7459,7 @@ there is none; the Inbox's pull request measures its own `ScrollView`.
 `tcSheet` is a boundary (`measureBoundary()`): a sheet never inherits a
 page's measure. A chat and a document hold their measure at every width, as
 before; a page and a mail only in the desk. A chat's rows set their own
-insets and so lose a `List`'s margins: in the desk they carry the extra
+insets and so lose a `List`'s margins: they carry the extra
 themselves (`TranscriptMeasure.rowExtra`), read once per pass from the
 list's width, so a lone transcript's rows, an orchestration's log and a chat
 page beside its hero all sit on the composer's edges.
