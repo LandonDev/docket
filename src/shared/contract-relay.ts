@@ -204,6 +204,9 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'session.alsoSend': 'link',
   'session.forwardFiles': 'link',
   'session.interrupt': 'link',
+  // Stop on one background task, for a computer without `running.stop`; and Compact on the composer's meter
+  'session.stopTask': 'link',
+  'session.compact': 'link',
   'session.approve': 'link',
   'session.answer': 'link',
   'session.permission': 'link',
@@ -260,6 +263,9 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'resources.pictures.edit': 'link',
   'resources.pictures.new': 'link',
   'checkpoint.status': 'link',
+  // his Undo and Keep of a thread's files, on the computer the files are on
+  'checkpoint.undo': 'link',
+  'checkpoint.keep': 'link',
   // attachments land in the Mac thread's own dir; the Mac fences the paths
   'attachment.begin': 'link',
   'attachment.chunk': 'link',
@@ -418,8 +424,10 @@ export const RELAY_NOT_CARRIED: readonly ClientRequest['method'][] = [
   'askList.set',
   'askList.press',
   // The one set of thread defaults lives on the box and every computer follows it (RulesSync): the phone writes the
-  // report's master on a host it is paired with itself, never through another's relay.
+  // report's master on a host it is paired with itself, never through another's relay. The models agents may run on are
+  // written the same way (SharedSettings.writer).
   'defaults.set',
+  'rules.set',
   'video.open',
   'video.close',
   'video.paste',
