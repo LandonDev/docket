@@ -67,7 +67,7 @@ column is what a client key needs for the call (`src/shared/capabilities.ts`
 `forbidden` on the rest, so a screen shows the control disabled instead of
 sending. A method whose capability is `local` (the renderer's loopback
 socket only: `mac.*`, `macBridge.policy.*`, `macBridge.decide`,
-`host.publish*`, `session.move`, `app.*`, `remote.environments.*`,
+`host.publish*`, `app.*`, `remote.environments.*`,
 `deploy.master`) is refused by the generator: `jsonSchemas()` throws
 `<method> is local-only (capabilities.ts); a phone can never call it`.
 
@@ -91,6 +91,7 @@ socket only: `mac.*`, `macBridge.policy.*`, `macBridge.decide`,
 | `session.start` | `{ started }` (a queued root past its `after`) | operate |
 | `session.batch` | `SessionBatchResult` (the fleet switches) | operate |
 | `session.setMaster` | none | operate (a read key shows the control disabled) |
+| `session.move.preview`, `session.move` | branch, detached and dirty count for the preview, session id for the move | admin on the box |
 | `session.markRead`, `session.markUnread` | none (the host's read mark, `SessionMeta.readAt`) | operate (a read key keeps its marks on the phone) |
 | `session.notes.get`, `session.notes.set` | `ThreadNotesDoc` | read, operate |
 | `queue.list`, `queue.add`, `queue.remove`, `queue.update`, `queue.reorder`, `queue.steer`, `queue.compactNext` | `[QueuedMessage]`, none | read, operate |

@@ -12,6 +12,7 @@ import { ServersStateSchema } from './contract-servers'
 import { HostFactsSchema, type HostsAnswer } from './hostFacts'
 import { HostMarkSchema } from './hostOrder'
 import { SyncStatusSchema, type SyncAnswer } from './syncStatus'
+import type { SessionMovePreview, SessionMoveResult } from './contract-session-move'
 import type { FleetWants } from './fleetWant'
 import { TellGroupSchema, type TellHow, type TellOpen, type TellRow } from './work/tell'
 import { DigestLevelsSchema, type DigestDay, type DigestList, type DigestSettings } from './contract-work-digest'
@@ -720,6 +721,9 @@ export const SessionBatchResultSchema = z.object({
    *  alone, whether they started there unknown */
   unknown: z.array(z.string()).optional()
 })
+// The phone reads only the branch note and the acknowledgement. The move push handles routing.
+export const SessionMovePreviewPhoneSchema = z.object({ branch: z.string().nullable(), detached: z.boolean(), dirty: z.int() })
+export const SessionMovePhoneSchema = z.object({ sessionId: z.string() })
 export const SessionStartedSchema = z.object({ started: z.boolean() })
 export const BatchChildrenSchema = z.object({ children: z.array(SessionMetaSchema) })
 export const BatchStoppedSchema = z.object({ stopped: z.boolean() })
@@ -2648,6 +2652,8 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof BuildsPushSchema, PushOf<'builds'>>>,
   Expect<Mirror<typeof QueuePushSchema, PushOf<'queue'>>>,
   Expect<Mirror<typeof SessionRemovedPushSchema, PushOf<'session-removed'>>>,
+  Expect<Reads<typeof SessionMovePreviewPhoneSchema, SessionMovePreview>>,
+  Expect<Reads<typeof SessionMovePhoneSchema, SessionMoveResult>>,
   Expect<Mirror<typeof SessionMovedPushSchema, PushOf<'session-moved'>>>,
   // the 2026-10-21/22 features
   Expect<Equal<z.infer<typeof NoticeKindSchema>, NoticeKind>>,

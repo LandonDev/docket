@@ -3632,8 +3632,9 @@ text's cap-height centre, not the line box's. A tap opens a compact popover
 anchored to the chip (`presentationCompactAdaptation(.popover)`, the system's
 own scale from the trigger): the host's name, its state line (the same
 `StatusText` as Home's host row, ticking while a retry is pending), and
-Retry when it helps (reconnecting, offline, refused). The phone offers no
-move: `session.move` is the Mac's own local RPC, which no remote key can call.
+Retry when it helps (reconnecting, offline, refused). The thread menu's
+Move to lists the other computers. A disabled row says why on its second
+line. The confirm shows what travels and keeps a refusal under it.
 
 One dot rule for every dot that means a computer's state, the desktop's
 (docs/DESIGN.md "A computer's state"; `HostTone`, `HostDot`). The green dot

@@ -120,6 +120,60 @@ private final class Flag {
 
 @MainActor
 @Suite struct HostExtrasTests {
+    @Test func moveTargets() throws {
+        let box = try ExtrasRig(caps: [.admin]).client.environment
+        func host(_ id: String, _ kind: HostEntry.Kind?, up: Bool = true, features: [String]? = ["threads.move"]) -> HostEntry {
+            HostEntry(environmentId: id, name: id, platform: "test", link: up ? .up : .down, since: 0,
+                      screen: .unlocked, power: .awake, lastSeenAt: nil, build: nil, features: features, kind: kind, facts: .init())
+        }
+        var fleet = HostExtras.FleetState()
+        #expect(ThreadMove.targets(from: box.id, box: box, fleet: fleet).isEmpty)
+        let hosts = [host(box.id, .own), host("a", .own), host("b", .giver), host("c", .given),
+                     host("d", .managed), host("e", .own, up: false), host("f", .own, features: nil),
+                     host("g", .giver, features: ["threads.projectMove"]), host("h", nil)]
+        fleet.hosts = Dictionary(uniqueKeysWithValues: hosts.map { ($0.environmentId, $0) })
+        fleet.order = ["b", "a"]
+        #expect(ThreadMove.targets(from: box.id, box: box, fleet: fleet).map(\.id) == ["b", "a"])
+        #expect(ThreadMove.targets(from: "a", box: box, fleet: fleet).map(\.id) == [box.id, "b"])
+        let read = try ExtrasRig(caps: [.read]).client.environment
+        #expect(ThreadMove.targets(from: "a", box: read, fleet: fleet).isEmpty)
+    }
+
+    @Test func moveBetweenPeersUsesBoxAndKeepsRefusal() async throws {
+        let rig = try ExtrasRig(caps: [.admin])
+        let fake = await rig.open(caps: ["admin"])
+        let watch = Task { await rig.extras.run(.moveTargets) }
+        defer { watch.cancel() }
+        let facts = try #require(await rig.request(fake, "hosts.facts"))
+        fake.answer(id: facts.id, result: fleetFacts(threads: 1))
+        #expect(await rig.wait { rig.extras.fleet.hosts != nil })
+        #expect(rig.sentCount(fake, "sync.status") == 0)
+        let preview = Task { await rig.client.previewMove("s", from: "a") }
+        let ask = try #require(await rig.request(fake, "session.move.preview"))
+        #expect(ask.params == .object(["sessionId": .string("s"), "from": .string("a")]))
+        fake.answer(id: ask.id, result: #"{"branch":"topic","dirty":0,"detached":false,"worktree":true,"origin":true}"#)
+        #expect(await preview.value == ["Branch topic travels too"])
+        let move = Task { try await rig.client.moveThread("s", from: "a", to: "b") }
+        let request = try #require(await rig.request(fake, "session.move"))
+        #expect(request.params == .object(["sessionId": .string("s"), "from": .string("a"), "to": .string("b")]))
+        let reason = "forbidden: a managed computer neither gives nor takes threads"
+        fake.refuse(id: request.id, error: reason)
+        do {
+            try await move.value
+            Issue.record("Expected the box to refuse the move")
+        } catch {
+            #expect(ActionError.wrap(error).message == reason)
+        }
+        #expect(rig.client.moved(of: "s") == nil)
+
+        let retry = Task { try await rig.client.moveThread("s", from: "a", to: "b") }
+        let second = try #require(await rig.request(fake, "session.move", count: 2))
+        fake.answer(id: second.id, result: #"{"sessionId":"s","from":"a","to":"b"}"#)
+        try await retry.value
+        // Only the source's session-moved push changes the thread.
+        #expect(rig.client.moved(of: "s") == nil)
+    }
+
     @Test func `the devices watch names the Mac, lands its report and the pushes, and unwatches on cancel`() async throws {
         let rig = try ExtrasRig(caps: [.read])
         let fake = await rig.open(caps: ["read"])

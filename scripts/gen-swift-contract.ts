@@ -451,6 +451,8 @@ export const SUBSET: SubsetEntry[] = [
   method('reviewPins.list', ReviewPinsSchema.nullable()),
   method('session.markRead', z.null()),
   method('session.markUnread', z.null()),
+  method('session.move.preview', W.SessionMovePreviewPhoneSchema),
+  method('session.move', W.SessionMovePhoneSchema),
   method('session.start', W.SessionStartedSchema),
   method('session.batch', W.SessionBatchResultSchema),
   method('resources.list', z.object({ resources: z.array(W.ThreadResourceSchema) })),
