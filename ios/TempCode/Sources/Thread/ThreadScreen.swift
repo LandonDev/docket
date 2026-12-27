@@ -1507,16 +1507,20 @@ private struct DockHost: View {
     let seed: String?
 
     var body: some View {
-        let session = client.session(sessionId)
+        let (session, dock) = hold.draws((client.session(sessionId), client.thread(sessionId)?.dock ?? DockState()), phase: ReturnPhase(scenePhase), hasRows: true)
         let work = client.serverWork(of: sessionId)
         VStack(spacing: 0) {
             if !work.threads.isEmpty || session?.serverAsks == true {
                 ThreadServers(client: client, sessionId: sessionId, work: work, asks: session?.serverAsks == true)
             }
-            BottomDock(client: client, sessionId: sessionId, chrome: ComposerChrome(session, pausedBatch: session?.isMaster == true && session?.status == .paused ? client.pausedBatch(of: sessionId) : 0), dock: client.thread(sessionId)?.dock ?? DockState(), focused: $focused, regularWidth: regularWidth, seed: seed)
+            BottomDock(client: client, sessionId: sessionId, chrome: ComposerChrome(session, pausedBatch: session?.isMaster == true && session?.status == .paused ? client.pausedBatch(of: sessionId) : 0), dock: dock, focused: $focused, regularWidth: regularWidth, seed: seed)
                 .equatable()
         }
     }
+
+    /// The dock stands still under iOS's picture of the app, as the rows over it do.
+    @State private var hold = ReturnHold<(session: SessionMeta?, dock: DockState)>()
+    @Environment(\.scenePhase) private var scenePhase
 }
 
 /// Watches the session's meta from a view of its own and hands on what the screen reads of it (`SessionFacts`)

@@ -39,6 +39,8 @@ struct ActionGroup: View {
     @State private var fold: GroupFold
     /// The hold ran its time with the reader scrolled up: the fold waits for the bottom.
     @State private var awaitingBottom = false
+    /// Moves when the group folds at once: a line in place of the old one, so no table is left to fade.
+    @State private var folds = 0
     /// The person's choices on this thread's groups (plain storage, outside the row).
     private let hands: GroupHands
     /// Rows a person has seen: shown at mount, or when a hand opened the group. Any other row rises in.
@@ -92,18 +94,31 @@ struct ActionGroup: View {
                     .transition(.asymmetric(insertion: .opacity.animation(Motion.expandContent), removal: .opacity.animation(Motion.collapse)))
             }
         }
+        .id(folds)
         // The spawn names only its rows read: none while the group is closed.
         .environment(\.spawnedNames, open ? FoldedStep.spawnedNames(group.entries) : [:])
         .onChange(of: group.working) { _, working in
-            fold.set(working: working, at: Self.now)
             if working { awaitingBottom = false }
+            // Work that ended while the app was away ended long ago: the group is folded as its rows land.
+            if !working, follow?.arriving == true, scroll?.atBottom != false {
+                fold.set(working: false, at: Self.now - GroupFold.hold)
+                foldAtOnce()
+            } else {
+                fold.set(working: working, at: Self.now)
+            }
         }
         // One wait per hold: work coming back (a new hold, or none) cancels it.
         .task(id: fold.holding ? fold.heldUntil : nil) {
             guard fold.holding, let until = fold.heldUntil else { return }
             try? await Task.sleep(for: .seconds(max(0, until - Self.now)))
+            // Nothing moves under iOS's picture of the app: a hold that ran out meanwhile is let go once it is gone.
+            var away = false
+            while !Task.isCancelled, follow?.away == true {
+                away = true
+                try? await Task.sleep(for: .milliseconds(50))
+            }
             guard !Task.isCancelled else { return }
-            letGo()
+            letGo(late: away)
         }
         // Read only while a fold waits on the reader: no other group follows the bottom.
         .onChange(of: awaitingBottom ? scroll?.atBottom : nil) { _, atBottom in
@@ -157,16 +172,24 @@ struct ActionGroup: View {
     /// they are back. The cell and the table in it shrink as one motion
     /// (`ListGlide`, as for a hand): with a SwiftUI animation the cell had one
     /// line's height at once and the table stood over the rows under it. A
-    /// hold that ran out long ago (the app was away) is folded, with no motion.
-    private func letGo() {
+    /// hold that ran out while the app was away (`late`) is folded, with no motion.
+    private func letGo(late: Bool = false) {
         guard fold.holding else { awaitingBottom = false; return }
         guard scroll?.atBottom != false else { awaitingBottom = true; return }
         awaitingBottom = false
-        let late = fold.heldUntil.map { Self.now - $0 > GroupFold.hold } ?? false
         if late {
-            Motion.withoutAnimation { _ = fold.release(at: Self.now) }
+            foldAtOnce()
         } else {
             TranscriptFollow.resize(follow) { _ = fold.release(at: Self.now) }
+        }
+    }
+
+    /// Folded, with no motion and no table fading: a table's fade carries its own animation, and in a cell already at
+    /// one line's height it stood over the group's own line.
+    private func foldAtOnce() {
+        Motion.withoutAnimation {
+            _ = fold.release(at: Self.now)
+            folds += 1
         }
     }
 

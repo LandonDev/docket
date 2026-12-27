@@ -951,6 +951,43 @@ extension ToolItem {
     }
 }
 
+/// Where the app is, as `ReturnHold` asks it (SwiftUI's scene phase).
+public enum ReturnPhase: Sendable { case active, inactive, background }
+
+/// What a transcript draws of its thread while the app comes and goes. iOS photographs the app as it leaves, and on the
+/// way back lays that picture over the live screen and fades it out: rows that had moved by then stood under the old
+/// ones for a fifth of a second, one reply over another. So from the moment the app is off the screen until it is
+/// active again the transcript stands as it was photographed, and then what came since lands in one step.
+/// `Marks` is what the view reads of the thread. The dock under the rows holds what it draws the same way: its strip
+/// coming or going moves the reader's rows.
+public final class ReturnHold<Marks> {
+    private var kept: Marks?
+    /// How many times the held rows gave way: each is a landing of missed rows, like a page of them.
+    public private(set) var releases = 0
+
+    public init() {}
+
+    public var holding: Bool { kept != nil }
+
+    /// The marks to draw in this pass. A transcript with no rows yet has nothing to stand still for. `inactive` alone
+    /// (Control Center, a call's banner) holds nothing: only an app that was off the screen has a picture over it.
+    public func draws(_ live: Marks, phase: ReturnPhase, hasRows: Bool) -> Marks {
+        switch phase {
+        case .background: if kept == nil, hasRows { kept = live }
+        case .active: giveWay()
+        case .inactive: break
+        }
+        return kept ?? live
+    }
+
+    /// The rows go on: the app is active, or stayed half way (a system question over it) past the picture's fade.
+    public func giveWay() {
+        guard kept != nil else { return }
+        kept = nil
+        releases += 1
+    }
+}
+
 /// Tracks rows born after the transcript opened. Reading eligibility never
 /// consumes it: SwiftUI may prepare a row several times before it appears.
 /// The view claims it on appearance; a later mount then shows it whole.

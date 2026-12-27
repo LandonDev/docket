@@ -70,6 +70,8 @@ private struct LiveTurnLine: View {
     let client: EnvironmentClient
     let sessionId: String
     @Environment(\.revealDrain) private var drain
+    /// The rows stand as iOS photographed them: so does this line, which reads the thread's status live.
+    @Environment(\.transcriptHeld) private var held
     @Environment(\.transcriptCwd) private var cwd
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -82,7 +84,7 @@ private struct LiveTurnLine: View {
 
     var body: some View {
         let _ = wake
-        let meta = client.session(sessionId)
+        let meta = box.meta(client.session(sessionId), held: held)
         let now = Date().timeIntervalSinceReferenceDate
         let (look, due) = box.update(end: end, meta: meta, revealing: drain?.revealing(turn: end.userKey) ?? false, phase: phase(meta), at: now)
         // Slides only for a line that was live in this row; one that mounts settled stands still.
@@ -192,6 +194,13 @@ final class TurnLineBox {
     private var memo = LinePhaseMemo()
 
     var everLive: Bool { tracker.everLive }
+    private var drawnMeta: SessionMeta?
+
+    /// The thread's status now, or as it was last drawn while the rows are held.
+    func meta(_ live: SessionMeta?, held: Bool) -> SessionMeta? {
+        if !held || drawnMeta == nil { drawnMeta = live }
+        return drawnMeta
+    }
 
     func phase(_ end: TurnEnd, statusDetail: String?, activity: String?, waitOn: String?, cwd: String?) -> LinePhase {
         memo.phase(end, statusDetail: statusDetail, activity: activity, waitOn: waitOn, cwd: cwd)

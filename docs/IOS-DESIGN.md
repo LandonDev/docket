@@ -5847,7 +5847,7 @@ left in a view.
 | The slot above the composer | between states `fast` opacity only, the row never changes height; at compact width it rises in on the layout spring (opacity and 4 pt) and leaves inert on a `fast` fade, the box gliding down after it; regular width keeps its 28 pt; reduced motion: a fade in, gone at once | `Motion.fast`, `Motion.layout`, `Motion.travel` (BottomDock, WorkingStripView) |
 | Attachment chip | appears 200 ms ease-out, opacity and 8 pt translateY; removal 150 ms opacity only | `Motion.appear(reduced:)` |
 | Upload bar | width on the 150 ms numeric curve; hidden once the host has the file | `Motion.numeric` |
-| Card decided | buttons fade, card settles 200 ms ease-out; a refusal's quiet line cross-fades in 150 ms | `Motion.collapse`, `Motion.crossFade` |
+| Card decided | the card takes its decided words at once and its cell and the rows under it glide on the layout spring, as for a hand's resize, never the words inside it; a refusal's quiet line cross-fades in 150 ms | `TranscriptFollow.settle` (`ListGlide`), `Motion.crossFade` |
 | Haptics | light impact on send and on a decision; nothing on keyboard input | `.sensoryFeedback(.impact(weight: .light), trigger:)` |
 | Jump-to-latest pill | `fast` opacity and 4 pt translateY, both directions | `.jumpTransition()` (`Motion.jump(reduced:)`) |
 | Diff hunk sideways | follows the finger through an interactive spring, momentum from the release velocity, rubber band at both ends, settles with spring `duration min(0.6, 0.35 + travel × 0.0004), bounce 0`; next and previous hunk scroll 250 ms on `timingCurve(0.23, 1, 0.32, 1)` to the header's exact offset | `DiffMotion.track`, `DiffMotion.settle(travel:)`, `DiffMotion.jump` (Thread/DiffStyles.swift); `DiffLayout.hunkStarts` for the offsets |
@@ -5902,7 +5902,13 @@ keyboard action. Every animated change has a static cue as well.
   screen the person left is still there, painted from what the app already
   held, and a thread's transcript is where the reader left it: at its bottom
   with the newest rows under them, or on the row they were reading, with
-  what came since below. The app coming and going writes no offset. A thread
+  what came since below. The rows and the dock under them stand as iOS
+  photographed them until the app is active again (`ReturnHold`), and then
+  what was missed lands in one step: iOS fades its picture of the app out
+  over the live screen for a fifth of a second, and rows that had moved
+  by then stood under the old ones, one reply over another. A group whose
+  work ended meanwhile is folded as its rows land, with no motion.
+  The app coming and going writes no offset. A thread
   closed and opened again lands on its newest row (`TranscriptLanding`).
   Home, Search, the board, the
   plan page and the other lists keep their positions. Within the
@@ -5984,8 +5990,10 @@ keyboard action. Every animated change has a static cue as well.
   notes what the list draws twenty times a second (`TC_TEST_DRAWN_ROWS`,
   `Thread/DrawnRows.swift`), and scripts/lib/drawn_rows_check.py fails on a
   row over the next, a cell whose height is not the one its row asks for now
-  (read under the cell's clip; a group's table folding away in its shrinking
-  cell is the glide, and is let be), a cell left behind, a reply that stands
+  (read under the cell's clip), anything drawn past its cell after that clip,
+  a row at rest whose cell still cuts away more than a line (a group's table
+  folding away in its shrinking cell is the glide, and is let be), a row that
+  moves under iOS's picture of the app, a cell left behind, a reply that stands
   twice in a turn or a reader whose row moved. Two of its runs play whole turns with tool
   groups, one of them while the app is away.
 - **The transcript proof** (`TC_PROOF_SET=transcript`, `stream` and

@@ -525,7 +525,10 @@ struct ApprovalCard: View {
     let approval: ApprovalItem
     let client: EnvironmentClient
     let sessionId: String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.transcriptFollow) private var follow
+    /// The decision as drawn: the card takes its new height and its words in one motion (`TranscriptFollow.settle`).
+    @State private var drawn: Drawn?
+    private struct Drawn { var decided: Bool? }
 
     /// The host's decision, else this device's until the host confirms.
     private var decided: Bool? {
@@ -533,7 +536,7 @@ struct ApprovalCard: View {
     }
 
     var body: some View {
-        let decided = decided
+        let decided = drawn.map(\.decided) ?? self.decided
         let detail = ApprovalDetail.of(approval.request)
         ThreadCard {
             VStack(alignment: .leading, spacing: 10) {
@@ -599,7 +602,10 @@ struct ApprovalCard: View {
                 .padding(.leading, TranscriptStyle.cardTextEdge)
             }
         }
-        .animation(reduceMotion ? nil : Motion.collapse, value: decided == nil)
+        .onChange(of: self.decided, initial: true) { _, now in
+            guard drawn != nil else { drawn = Drawn(decided: now); return }
+            Task { @MainActor in TranscriptFollow.settle(follow) { drawn = Drawn(decided: now) } }
+        }
         .accessibilityElement(children: .contain)
     }
 
@@ -643,7 +649,11 @@ struct QuestionCard: View {
     let sessionId: String
     @State private var picks: [Int: [String]] = [:]
     @State private var typed: [Int: String] = [:]
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.transcriptFollow) private var follow
+    /// The answers as drawn: the card takes its new height and its words in one motion (`TranscriptFollow.settle`). With
+    /// an animation of its own the cell was short at once while the old options slid over each other in it.
+    @State private var drawn: Drawn?
+    private struct Drawn: Equatable { var resolved: Bool; var answers: [[String]]? }
 
     /// The host's answers, else this device's until the host confirms.
     private var answers: [[String]]? {
@@ -661,8 +671,8 @@ struct QuestionCard: View {
     }
 
     private var card: some View {
-        let answers = answers
-        let resolved = resolved
+        let answers = drawn.map(\.answers) ?? self.answers
+        let resolved = drawn?.resolved ?? self.resolved
         let block = client.operateBlock
         let readOnly = resolved || block != nil
         let specs = question.request.questions
@@ -731,7 +741,10 @@ struct QuestionCard: View {
                 .padding(.leading, TranscriptStyle.cardTextEdge)
             }
         }
-        .animation(reduceMotion ? nil : Motion.collapse, value: resolved)
+        .onChange(of: Drawn(resolved: self.resolved, answers: self.answers), initial: true) { _, now in
+            guard let was = drawn, was.resolved != now.resolved else { drawn = now; return }
+            Task { @MainActor in TranscriptFollow.settle(follow) { drawn = now } }
+        }
     }
 
     /// Every question's answer as the card has it: the chosen labels, else the typed text.
