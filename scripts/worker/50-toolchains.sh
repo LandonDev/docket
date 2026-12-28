@@ -7,6 +7,13 @@ JDK=21.0.12.1 JDK_BUILD=1
 JDK_SHA=ce79869e1307ed8ee1e2baa86a412b1eb5b75d10a01006d788a6f968bcfaee94
 if ((!DRY_RUN)); then apt-get update -q; fi
 packages "${AGENT_PACKAGES[@]}" "${ELECTRON_PACKAGES[@]}" git-lfs pkg-config zstd plocate smartmontools
+# What a game or desktop crate links and builds with (sound, input, graphics, windows).
+packages libasound2-dev libudev-dev libssl-dev libvulkan-dev libx11-dev libxkbcommon-dev libwayland-dev clang mold cmake ffmpeg
+# A clone or push that receives nothing for 90 s ends with an error a thread can answer, not a wait with no end.
+for want in 'http.lowSpeedLimit 1' 'http.lowSpeedTime 90'; do
+  read -r key value <<<"$want"
+  if [[ $(git config --system "$key" 2>/dev/null) == "$value" ]]; then skip "git $want"; else run git config --system "$key" "$value"; fi
+done
 REPOS_CHANGED=0
 node_repo
 if ((REPOS_CHANGED && !DRY_RUN)); then apt-get update -q; fi
@@ -62,6 +69,11 @@ else
     as_agents env UV_NO_MODIFY_PATH=1 sh "$STATE/uv-install.sh"; changed "uv $UV"
   fi
 fi
+
+# A thread's shell is no login shell and does not read profile.d: these it finds by name, as it finds java.
+for tool in rustup cargo rustc rustdoc rustfmt cargo-fmt cargo-clippy clippy-driver cargo-xwin wasm-pack; do
+  [[ $(readlink "/usr/local/bin/$tool") == "$AGENTS_HOME/.cargo/bin/$tool" ]] || run ln -sfn "$AGENTS_HOME/.cargo/bin/$tool" "/usr/local/bin/$tool"
+done
 
 # Gradle and Maven come by each project's own wrapper; these are their caches.
 run install -d -o agents -g agents "$AGENTS_HOME/.gradle" "$AGENTS_HOME/.m2"

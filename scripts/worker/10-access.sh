@@ -34,5 +34,14 @@ if [[ ! -f /etc/ssh/sshd_config.d/00-box-baseline.conf ]] || ! ufw status 2>/dev
 fi
 # A provider's image has cloud-init, which puts the provider's name back at every boot.
 if [[ -d /etc/cloud/cloud.cfg.d ]]; then printf 'preserve_hostname: true\n' | put /etc/cloud/cloud.cfg.d/99-docket-worker.cfg; fi
+# Ubuntu's own 6.8 kernel, as on the box, before the upgrade below could bring a newer HWE one: under 7.0.0-56 Docket's
+# AppArmor profile does not attach (profile-attaches.sh). One already installed still boots first: the runbook says how to leave it.
+mapfile -t hwe < <(dpkg-query -W -f '${db:Status-Status} ${Package}\n' 'linux-*-hwe-24.04*' 2>/dev/null | awk '$1 == "installed" {print $2}')
+if ((${#hwe[@]})); then
+  [[ -f $STATE/hwe-held ]] || apt-get update
+  packages linux-generic
+  apt-mark hold "${hwe[@]}" > "$STATE/hwe-held"
+  echo "NOTICE: kept off newer HWE kernels: ${hwe[*]}"
+fi
 cp "$auth" "$WORKER_DIR/../box/root-key.pub"
 BOX_KEY_VERIFIED=1 bash "$WORKER_DIR/../box/10-access.sh"

@@ -39,6 +39,8 @@ describe("the sentence under a computer's name", () => {
     expect(overviewFacts({ own: false, state: state(), load: "ok", behind: 0 })).toEqual([]);
     // a computer being set up says how far, before what it runs
     expect(overviewFacts({ own: false, state: state({ threads }), load: "ok", setup: "Setting up, 7 of 12" })).toEqual(["Setting up, 7 of 12", "3 of 8 threads running, 2 waiting"]);
+    // held back from new starts, and its disk
+    expect(overviewFacts({ own: false, state: state({ threads }), load: "ok", held: true, disk: "812 GB free" })).toEqual(["No new threads", "3 of 8 threads running, 2 waiting", "812 GB free"]);
     // a read that failed on an open link stays its own state
     expect(overviewFacts({ own: false, state: state(), load: "silent" })).toEqual(["Did not answer"]);
     expect(overviewFacts({ own: false, state: state(), load: "old" })).toEqual(["Update Docket here to see its load"]);

@@ -47,7 +47,7 @@ import { flushLaunchFacts } from './launchFacts'
 import { finishSavesNow } from './saveFile'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { createServer } from 'node:http'
-import { CATALOG, modelInfo, offeredProviders, visibleCatalog } from '@shared/catalog'
+import { CATALOG, modelInfo, offeredProviders, visibleCatalog, type ProviderId } from '@shared/catalog'
 import { actingKind, hostKind, mayAct, type Caller, type ComputerKind, type HostKind, type ManagedBy } from '@shared/computerKind'
 import { bindingsStatus } from '@shared/syncStatus'
 import type { CheckoutsList } from '@shared/checkouts'
@@ -79,7 +79,7 @@ import {
 import { loadEnvironmentId } from './remote/environment'
 import { dropOwnBridge, takeOwnBridge, ownerLinkKey, workerBridge } from './remote/linkDefaults'
 import { handleRemote, type RemoteContext } from './remote/handlers'
-import { buildFacts, hostPlatform } from '../buildInfo'
+import { buildFacts, hostHeadless, hostPlatform } from '../buildInfo'
 import { HOST_NAME_KEY, hostLabel, loadSystemName, onHostLabel, setChosenHostName } from '../hostLabel'
 import { doctorDataMove } from '../dataMoveBoot'
 import { doctorStartFresh } from '../startFresh'
@@ -93,7 +93,7 @@ import { Peers, openKeyProbe, type WorkspaceSnapshot } from './remote/peers'
 import { peerWakeLine } from './remote/peerWake'
 import { Givers, claimsGiver, giverMoveBytes } from './devices/giver'
 import { signBytes } from '@shared/devices/keys'
-import { fenceOpen, givenHost, givenHostRefusal, hereTarget, manageRule, ownFenceRefusal, relayedRefusal, actsAsGiven } from './devices/hostRules'
+import { fenceOpen, givenHost, givenHostRefusal, hereTarget, manageRule, ownCaller, ownFenceRefusal, relayedRefusal, actsAsGiven } from './devices/hostRules'
 import { FarAskBook, type FarWho } from './remote/farAskBook'
 import type { FarAskReport } from '@shared/farAsks'
 import { WORK_SETTING_KEY } from '@shared/work/scope'
@@ -210,7 +210,7 @@ import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { ThreadForwardRelay } from './remote/threadForward'
 import { BridgeForwardRelay, BridgeReach } from './remote/bridgeForward'
 import { BRIDGE_FORWARD_FEATURE, FORWARD_FEATURE, forwardTerms } from '@shared/forwarding'
-import { CROSS_HOST_CALL_MS, CROSS_HOST_MAX_THREADS_CAP, CROSS_HOST_OFFER, MAC_HOST_ALIAS, TRIAL_OFFER, type CrossHostCaller, type FleetAnswer, type TrialArgs } from '@shared/contract-crosshost'
+import { CROSS_HOST_CALL_MS, decodeAgentId, CROSS_HOST_OFFER, MAC_HOST_ALIAS, TRIAL_OFFER, type CrossHostCaller, type FleetAnswer, type TrialArgs } from '@shared/contract-crosshost'
 import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, holdsBridgeCap, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
@@ -457,6 +457,8 @@ import {
   rulesFor,
   suppressSettleReports,
   farCatalogView,
+  hostCatalogView,
+  type CatalogView,
 } from './orchestration'
 import { PeerCatalogs } from './peerCatalogs'
 import {
@@ -630,7 +632,8 @@ import { PARTS_HELLO, readAck } from '@shared/answerParts'
 import { readOwner, readWindow } from '@shared/windowProof'
 import { FocusSet } from './focus'
 import { diskOf, HostFactsCollector, pressureSeam } from './hostFacts'
-import { LoadMover, setLoadMover, workFolderOf } from './loadMover'
+import { LoadMover, setLoadMover } from './loadMover'
+import { askedFolder, keptFolder, loadFolder, type MoveWork } from './moveFolder'
 import { defaultOrder } from './placement'
 import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
 import { SyncBook } from './remote/syncBook'
@@ -1492,6 +1495,7 @@ export async function startServer(
     linked: (id) => peers.get(id)?.state().connected === true,
     log: (line) => console.log(`[peers] ${line}`)
   })
+  let wipLinked: (() => void) | null = null
   // Everything a link starts once the host took this computer's registration.
   function linkOpened(id: string, workspaces: WorkspaceSnapshot): void {
     linkRefusals.clear(id)
@@ -1521,6 +1525,9 @@ export async function startServer(
     mastersWatchRef?.linkUp(id)
     // A settle that host sent while the link was down is lost: its batches here read it again (batch.ts linkUp).
     batchRunsRef?.linkUp(id)
+    // Owed drops go, and a thread started again elsewhere meanwhile stops (startAgain.ts). The box takes neither before
+    // the registration.
+    wipLinked?.()
     // What a thread here owes that host (a settle, a give-up it was away for) goes now (crossHostThreads.ts linkUp).
     crossHostThreadsRef?.linkUp(id)
     accounts.nudge()
@@ -1990,6 +1997,14 @@ export async function startServer(
     deviceBindings.byKey(key)?.envId === id && deviceBindings.ownKey(key),
     peers.get(id), () => givenHost.current() ? !!given?.isBox(id) : givesOn(id) && !!peers.get(id)?.build?.headless)
   registry.projectMovePeer = id => ({ name: hostNameOf(id) ?? id, allowed: projectMoves(id), relay: hostLinks.via(id) === 'relay' })
+  /** A thread's folders as a move reads them (moveFolder.ts). */
+  const moveWork = (s: SessionMeta): MoveWork => ({
+    cwd: s.cwd,
+    projectCwd: (s.projectId ? registry.getProject(s.projectId)?.cwd : null) ?? null,
+    resources: resources.list(s.id),
+    self: environmentId,
+    exists: existsSync
+  })
   const sessionMover = new SessionMover({
     host: {
       db,
@@ -2010,6 +2025,16 @@ export async function startServer(
       projectMoves,
       peerName: id => hostNameOf(id) ?? id,
       plainFolder: (rootId) => registry.plainFolderOf(rootId),
+      moveFolder: async (rootId, forLoad) => {
+        const s = registry.get(rootId)
+        if (!s) return null
+        if (!forLoad) return askedFolder(moveWork(s))
+        // Asked by the app, here or on the master's computer, which sees less of it than this one does.
+        if (s.landing || engineReviewing(s.id) || (s.background?.agents.length ?? 0) > 0) throw new Error('the thread is landing, in review or waiting on a helper')
+        const work = loadFolder(moveWork(s))
+        if ('why' in work) throw new Error(`the thread stays: ${work.why}`)
+        return work.folder
+      },
       // Each computer's `checkouts` fact lists the projects it has a folder for, one that is no repo too.
       holdsProject: async (peer, links) => {
         const rows = (await crossHostAgents.fleet())?.hosts.find((h) => h.environmentId === peer)?.facts.checkouts?.rows
@@ -2034,7 +2059,8 @@ export async function startServer(
       }
     },
     hub: () => {
-      if (isHomeBox()) return null
+      // The home box carries moves itself (`hostHeadless`: a proof's Mac is none, though it has no window).
+      if (hostHeadless()) return null
       const box = peers.all().find((l) => l.connected && l.features?.includes(MOVE_FEATURE))
       return box ?? null
     },
@@ -2153,7 +2179,13 @@ export async function startServer(
   signingWatch.start()
   // The Mac bridge (docs/box.md): this host as the Mac, answering the hosts it
   // links to under its own policy; and as the box, asking a registered Mac.
+  // Whether this computer and `envId` are both his own (docs/agents/several-computers.md "Threads from another computer"):
+  // then its threads here count against this computer's running cap alone.
+  const hisOwn = (envId: string): boolean =>
+    ownCaller({ here: isWorker() ? 'own' : hereTarget(), kind: kindOfRef?.(envId) ?? null, registered: peerCalls.registrantOf(envId) !== undefined })
   const macBridge = new MacBridge({
+    ownCaller: hisOwn,
+    runningCap: () => admission.state().cap,
     environmentId,
     onLimits: (envId) => relayServer.limitsMoved(envId),
     store,
@@ -2204,8 +2236,8 @@ export async function startServer(
   })
   // Threads another host starts here (docs/box.md "Threads across hosts"):
   // served over the Mac's link as peer.call pushes, and on this listener as
-  // thread.* requests from a registered peer. Past the Mac bridge's thread cap on a Mac, the box's own
-  // (crossHost.maxThreads.<envId>) elsewhere, a start waits in line (scheduler.ts `callerCap`).
+  // thread.* requests from a registered peer. One of his own computers has no cap here but this computer's own; a given or
+  // managed one's start past its cap waits in line (scheduler.ts `callerCap`).
   // One project across hosts: this host's copy of a caller's linked project,
   // found or made (projectLinks.ts), for a far start and project.ensureLinked.
   const linkedCopies: EnsureLinkedDeps = {
@@ -2323,8 +2355,7 @@ export async function startServer(
     home: () => homedir(),
     // Every Mac and PC holds a cap per caller (a PC's default for the box: 2, as a Mac's); a managed one 0, fixed.
     ...(holdsBridgeCap() ? { maxThreads: (envId: string) => macBridge.maxThreadsOf(envId) } : {}),
-    // A worker is there for the box's threads: its own cap, by its memory, is the limit, not the four a guest gets.
-    ...(isWorker() ? { defaultMaxThreads: CROSS_HOST_MAX_THREADS_CAP } : {}),
+    ownCaller: hisOwn,
     managed: () => managedHere.current(),
     // thread.read: a reference from another host gets the digest a local one would.
     digest: (meta) => ({
@@ -3954,7 +3985,7 @@ export async function startServer(
     // A fix ran (a tool installed, gh signed in, the keeper on, checkouts cloned): the setup checklist shows it now.
     onForget: () => void setupThisPc.publish(),
     // The box reads its own rows and its Windows VM's; a managed computer says who administers it (G5).
-    platform: process.platform === 'linux' && isHomeBox() ? 'box' : process.platform,
+    platform: process.platform !== 'linux' ? process.platform : isHomeBox() ? 'box' : isWorker() ? 'worker' : 'linux',
     managed: () => storedManaged(store),
     deploy: () => ({ installed: hostJobs.deploy.installed(), unbound: enforcesCommit() }),
     vm: () => import('./work/winvm/ready').then((m) => m.liveVmFacts()),
@@ -4821,6 +4852,7 @@ export async function startServer(
       return p ? (p.linkId ?? (wipMirror ? p.id : null)) : null
     },
     get: (id) => registry.get(id),
+    folderOf: (m) => keptFolder(moveWork(m)),
     getSetting: (key) => store.getSetting(key),
     setSetting: (key, value) => store.setSetting(key, value),
     settingsWithPrefix: (prefix) => store.settingsWithPrefix(prefix),
@@ -4831,6 +4863,7 @@ export async function startServer(
       void retire(
         {
           get: (x) => registry.get(x),
+          folderOf: (m) => keptFolder(moveWork(m)),
           stop: (x) => registry.interrupt(x),
           append: (x, event) => registry.append(x, event),
           notesPath: (x) => registry.notes.pathOf(x),
@@ -4848,8 +4881,7 @@ export async function startServer(
   })
   const wipFromDeps = (): StartFromWipDeps => ({ environmentId, box: () => (wipMirror ? null : wipRefs.boxNow()), mirror: wipMirror })
   registry.onMeta((m) => wipRefs.onMeta(m))
-  // Back on the link to the box: owed drops go, and a thread started again elsewhere meanwhile stops (startAgain.ts).
-  peers.onLinkUp(() => void wipRefs.flush().then(() => wipRefs.checkReplaced()))
+  wipLinked = () => void wipRefs.flush().then(() => wipRefs.checkReplaced())
   const startAgain = new StartAgain({
     environmentId,
     floorHeld: (provider, model, asked) => registry.floorHeld(provider, model, asked),
@@ -4882,11 +4914,10 @@ export async function startServer(
           title: args.title,
           parentId: null,
           startedBy: master.id,
-          masterId: master.id,
-          cwd: from.cwd
+          masterId: master.id
         },
         args.firstMessage,
-        { by: { kind: 'thread', sessionId: master.id } }
+        { by: { kind: 'thread', sessionId: master.id }, cwd: from.cwd }
       )
       if (from.notes?.trim()) registry.notes.write(thread.id, from.notes, Date.now(), 'file')
       return { threadId: thread.id }
@@ -4902,12 +4933,11 @@ export async function startServer(
     on: () => balanceOn(registry.getHostSettings()),
     fleet: () => crossHostAgents.fleet(),
     arrived: (host) => crossHostAgents.tookOne(host),
-    // A move that names its folder goes straight to the other end: one reached only through the box is no target.
-    reachable: (host) => ['registered', 'link'].includes(hostLinks.via(host) ?? '') && hostLinks.refusal(host) === null,
-    serves: (host, threadId) => {
-      const thread = registry.get(threadId)
-      const info = thread?.model ? farCatalogView(host)?.info(thread.provider, thread.model) : undefined
-      return !!info && (!thread?.reasoning || !info.reasoning.length || info.reasoning.includes(thread.reasoning))
+    reachable: (host) => hostLinks.refusal(host) === null,
+    serves: (host, threadId, masterId) => {
+      const thread = registry.get(threadId) ?? crossHostAgents.recordOf(masterId, decodeAgentId(threadId)?.sessionId ?? threadId)
+      const info = thread?.model ? (host === environmentId ? hostCatalogView('', undefined) as CatalogView : farCatalogView(host))?.info(thread.provider as ProviderId, thread.model) : undefined
+      return !!info && (!thread?.reasoning || !info.reasoning.length || info.reasoning.some((r) => r === thread.reasoning))
     },
     masters: () => registry.list().filter((s) => s.isMaster && !s.parentId && !s.archived && !fencedSession(s) && !protectedBatchThread(s)),
     members: (masterId) =>
@@ -4925,17 +4955,13 @@ export async function startServer(
             // a message waiting, a last turn still settling.
             registry.moveBlocker(m.local.id) !== null
           : !!m.remote?.pending || !!m.remote?.placing || batchRuns.settledMember(masterId, m.id),
-        // Its own worktree by this computer's ledger; null for a far thread and for one that holds a server, an
-        // instance, a simulator or a computer session, or whose work is in the shared checkout.
         // Its own project's link: a target must hold that project, which is not always its master's.
-        project: m.local?.projectId ? (registry.getProject(m.local.projectId)?.linkId ?? null) : null,
-        cwd: m.local
-          ? workFolderOf(m.local, (m.local.projectId ? registry.getProject(m.local.projectId)?.cwd : null) ?? null, resources.list(m.local.id), environmentId, existsSync)
-          : null
+        project: m.local ? (m.local.projectId ? (registry.getProject(m.local.projectId)?.linkId ?? null) : null) : crossHostAgents.movableProject(m.id),
+        carries: !m.local || 'folder' in loadFolder(moveWork(m.local))
       })),
     movable: (id) => crossHostAgents.movable(id),
-    markMovable: (id) => crossHostAgents.markMovable(id),
-    move: (masterId, id, to, cwd) => batchRuns.moveForLoad(masterId, id, to, cwd),
+    markMovable: (id, project) => crossHostAgents.markMovable(id, project),
+    move: (masterId, id, to, why) => batchRuns.moveForLoad(masterId, id, to, why),
     note: (masterId, id, why) => crossHostAgents.notePlaced(masterId, id, why),
     tell: (masterId, line) => registry.whisper(masterId, line),
     getSetting: (key) => store.getSetting(key),

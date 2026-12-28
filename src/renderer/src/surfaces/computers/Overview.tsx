@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from "react";
+import { useStore } from "zustand";
 import { threadsWords } from "@shared/hostFacts";
 import { tightFacts, type HostLoad } from "@shared/hostLoad";
 import { hostWords, ownWord, type HostState } from "@shared/hostState";
@@ -10,7 +11,8 @@ import { cn } from "../../lib/cn";
 import { useEnvironmentStatuses, useSlowEnvironments } from "../../lib/connection/status";
 import { driftOf, useDeployMaster } from "../../lib/deployDrift";
 import { clockTime } from "../../lib/duration";
-import { useHostFactsFeed, useInHisOrder } from "../../lib/hostFacts";
+import { hostFactsStore, useHostFactsFeed, useInHisOrder } from "../../lib/hostFacts";
+import { diskWords, heldBackNow } from "../../lib/holdBack";
 import { hostKind } from "../../lib/hostPlatform";
 import { useHostStates } from "../../lib/hostState";
 import { useSetupLines } from "../../lib/setupRuns";
@@ -70,6 +72,10 @@ export function overviewFacts(input: {
   slow?: boolean;
   /** Its setup checklist while one runs (src/shared/setupRun.ts `runLine`). */
   setup?: string | null;
+  /** He holds it back from new starts. */
+  held?: boolean;
+  /** Free space on its disk (`diskWords`), while its link is up. */
+  disk?: string | null;
   time?: (at: number) => string;
 }): string[] {
   const { state } = input;
@@ -84,7 +90,9 @@ export function overviewFacts(input: {
     if (state?.at && !input.own) facts.push("In use");
   }
   if (input.setup) facts.push(input.setup);
+  if (input.held) facts.push("No new threads");
   if (state?.threads) facts.push(threadsWords(state.threads));
+  if (input.disk && input.load === "ok") facts.push(input.disk);
   if (input.behind && input.behind > 0) facts.push(behindWords(input.behind));
   if (input.load === "silent") facts.push("Did not answer");
   if (input.load === "old") facts.push("Update Docket here to see its load");
@@ -195,6 +203,7 @@ export function useOverview(): OverviewHost[] {
   useHostFactsFeed();
   const loads = useInHisOrder(useHostLoads());
   const states = useHostStates();
+  const facts = useStore(hostFactsStore);
   const statuses = useEnvironmentStatuses();
   const slow = useSlowEnvironments();
   const master = useDeployMaster();
@@ -217,10 +226,11 @@ export function useOverview(): OverviewHost[] {
         ...(state?.platform ? { platform: state.platform } : {}),
         state: host.state,
         ...(host.load ? { load: host.load } : {}),
-        facts: overviewFacts({ own: host.name.own, platform: state?.platform, state, load: host.state, behind: drift.kind === "box" ? drift.behind : null, slow: slow.has(host.id), setup: setups.get(host.id), time: clockTime }),
+        facts: overviewFacts({ own: host.name.own, platform: state?.platform, state, load: host.state, behind: drift.kind === "box" ? drift.behind : null, slow: slow.has(host.id), setup: setups.get(host.id), held: heldBackNow(host.id) === true, disk: diskWords(host.id), time: clockTime }),
         end: ready ? "Update ready" : null,
         ...(vm ? { vm: { facts: vmFacts(vm) } } : {}),
       };
     });
-  }, [loads, states, statuses, slow, master, update.phase, vms, web, setups]);
+    // The feed's own state is what `heldBackNow` and `diskWords` read.
+  }, [loads, facts, states, statuses, slow, master, update.phase, vms, web, setups]);
 }

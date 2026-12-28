@@ -23,8 +23,8 @@ What a worker does differently from another computer of his:
 
 - It takes his accounts from the link and nothing of LifeOS: Work's sign-in code is never kept on it (useLink.ts).
 - Its terms for the box are its own, not his Mac's (`workerBridge`, remote/linkDefaults.ts): read and run, 32 commands
-  at once; and 32 threads from the box, not the four a guest gets (`defaultMaxThreads`, crossHostThreads.ts). Its
-  own running cap, by its memory, comes first.
+  at once. Its threads from the box have no count of their own, as between any two of his computers
+  (several-computers.md "Threads from another computer"): its own running cap, by its memory, is the one limit.
 - Its updater is the box's: `box-update` behind the deploy trigger. Update all… brings it to master (`hostFacts` says
   `deploys`), and one that does not start goes back (docs/box.md "Updating"). A worker on another version than the
   box's keeps working: the wire is read with defaults both ways, and a method one side lacks refuses in words.
@@ -49,8 +49,8 @@ tempcode-box, a machine with production sites, and a Docket that is no worker (`
 |---|---|
 | 05 | x86_64, systemd, cgroup v2, ssh on 22, room on the disk, a way out |
 | 10, 20 | keys alone, the name, New York time as on the box, daily security updates; ufw with 22 alone, fail2ban |
-| 30, 40 | the whole disk for `/`, swap; the `agents` user with no sudo and no Docker, `agents.slice`, inotify and file limits |
-| 50 | the toolchains |
+| 30, 40 | the whole disk for `/`, swap; the `agents` user with no sudo and no Docker, `agents.slice`, inotify and file limits, in `zz-docket-worker.conf` so a provider's `/etc/sysctl.conf` does not lower them at boot |
+| 50 | the toolchains, by name in `/usr/local/bin` (a thread's shell reads no profile.d); the libraries crates link; git gives up a silent clone after 90 s |
 | 55 | the GitHub sign-in: a code he types |
 | 60 | the agent apps, `temp-code.service`, `box-update` and its trigger, the file index, `docket-join`, the first build |
 | 70 | the hourly cleanup |
@@ -64,12 +64,29 @@ tempcode-box, a machine with production sites, and a Docket that is no worker (`
 - **The hardware check** comes before Docket: `hardware-check.sh short` (10 minutes) or `long` (8 hours): every core and 80% of
   memory worked and checked for wrong answers, the disks' own health, hardware errors in the kernel log. A restart on
   the way is a failure. `--long-check` marks a machine that must pass the long one: it gets no Docket, so no thread, until then.
+- **The kernel** is Ubuntu 24.04's 6.8. Under the HWE kernel 7.0.0-56 the `temp-code` AppArmor profile loads and never
+  attaches, and Electron dies for want of a sandbox (seen on two servers, 2026-12-27). Stage 10 holds the HWE packages;
+  stage 60 runs a copy of `cat` at Docket's path before the build and stops if its label is not `temp-code`
+  (profile-attaches.sh), and 90 asks the same. What 7.0 wants is not known.
 - **The cleanup** (worker-clean.py) removes Cargo, Gradle, Maven and Next output nobody touched for 7 days, 1 day once the
   disk is 85% full, and only where git ignores it, tracks nothing in it, and nothing has it open. It never
   removes a worktree, a branch or a file git does not ignore.
 
 Left out on purpose: production sites, Coolify, the tunnel, LifeOS, backups, the Servers service, the Windows VM.
 What a worker keeps is a copy: work is pushed, or kept on the box at each settle ("When one dies").
+
+## Taking one out, and when one dies
+
+**Taking one out** (any computer, not only a worker). Start new threads here, on its page and in its menu on Overview, writes
+`hosts.held` on the box beside his order (lib/holdBack.ts). While it is off, placement picks it for nothing, a thread
+that names it is refused, the mover never sends anything there, and a batch's threads at rest leave it as they leave a tight one. His
+own window still starts what he picks it for. Move… under it (lib/moveOff.ts) moves every thread at rest there, batch or not, one at a
+time by his own move, each to the box or a worker that holds its project and has the most room; each that stays is named with why.
+Neither row is drawn while the box is older.
+
+**When one dies.** A batch thread's work is on the box at each settle (`refs/docket/wip/<thread>`). After ten minutes offline it may
+start again elsewhere from there (several-computers.md "A computer that drops mid-batch"), and the old copy stops when its
+computer is back. A thread outside every batch waits for its computer: what it pushed is on GitHub, the rest is on that disk.
 
 ## Toolchains
 
@@ -93,6 +110,8 @@ image, slices and users that its own setup script makes for one named machine. A
 
 ## Proofs
 
+- `bun scripts/e2e-worker-moves.ts`: a thread with a commit and uncommitted files moved box, worker, worker, box, worker, Mac;
+  refused moves; moved by load; held back; a full disk's numbers; a worker dead for good (it waits the ten minutes).
 - `bun scripts/e2e-workers.ts`: a home box, a Mac's stand-in and two workers from the built tree (scripts/lib/workerRig.ts).
   `TC_OTHERS_APP=<a built checkout>` runs the box and the Mac's stand-in on that Docket: on 2026-12-27 workers on this
   code passed every stage beside 1.0.574, so a worker joins before the box or the Mac is updated.

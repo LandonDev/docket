@@ -127,10 +127,10 @@ private struct VerticalBarKey: ViewModifier {
 /// The ellipsis menu, its items in `ThreadMenuItem.items`' order: the
 /// reason a lesser key cannot act (first, when there is one), Rename, then
 /// in a project's shell "Account…" (the account chip's sheet, since the shell
-/// has no subtitle for the chip), Pin, the master pin (with New master from
+/// has no subtitle for the chip), Move to, Pin, the master pin (with New master from
 /// this… under it on a pinned master), slot (d) for the
 /// fleet switches and Resources (thread 20), then a divider and Archive
-/// (roots). A subagent's menu has the block line and Rename only. Failures
+/// (roots). A subagent moves with its parent. Failures
 /// go to `onFailure` and the screen's "Couldn't do that" alert.
 struct ThreadMenu: View {
     let client: EnvironmentClient
@@ -146,6 +146,8 @@ struct ThreadMenu: View {
     /// The iPad proof's `sheet` notes are written in the desk alone.
     @Environment(\.shellFrame) private var frame
     /// Slot (d), thread 20: the Resources sheet and the archive prompt the menu opens.
+    @Environment(AppModel.self) private var app
+    @State private var moving: MoveThreadSheet.Pick?
     @State private var showResources = false
     @State private var archiving: MasterArchiveConfirmationSheet.Target?
     @State private var showAccount = false
@@ -167,6 +169,7 @@ struct ThreadMenu: View {
                 case .rename: renameItem
                 case .account:
                     Button { showAccount = true } label: { Label("Account…", icon: .personCropCircle) }
+                case .move: moveMenu
                 case .pin: pinItem
                 case .master:
                     MasterPinButton(client: client, session: session, onFailure: onFailure)
@@ -197,6 +200,10 @@ struct ThreadMenu: View {
         .buttonStyle(.pressableStatic)
         .accessibilityLabel("More")
         .accessibilityIdentifier("thread-menu")
+        .sheet(item: $moving) { MoveThreadSheet(pick: $0) }
+        .task(id: moveBox?.environment.id) {
+            await moveBox?.extras.run(.moveTargets)
+        }
         .sheet(isPresented: $showResources) { ResourcesSheet(client: client, sessionId: session.id) }
         .sheet(isPresented: $showAccount) { AccountMenu(client: client, session: session) }
         .sheet(isPresented: $showResults) { ResultsSheet(client: client, sessionId: session.id) }
@@ -257,6 +264,40 @@ struct ThreadMenu: View {
         .disabled(block != nil)
     }
 
+    private var moveBox: EnvironmentClient? {
+        let registry = app.registry
+        let box = registry.carrier(of: client.environment.id) ?? registry.ordered.first {
+            !$0.environment.isRelayed && registry.platform($0.environment.id) == "linux"
+        }
+        guard let box, box.environment.allows(.admin) else { return nil }
+        return box
+    }
+
+    @ViewBuilder private var moveMenu: some View {
+        if let box = moveBox {
+            let from = client.environment.id
+            let targets = ThreadMove.targets(from: from, box: box.environment, fleet: box.extras.fleet)
+            if !targets.isEmpty {
+                let reason = ThreadMove.blocker(session, sending: client.thread(session.id)?.dock.sending == true,
+                                                looksPinned: client.looks(of: session.id)?.doc?.looks.isEmpty == false)
+                    ?? (box.status.transport == .open ? nil : "the box is not connected")
+                Menu {
+                    ForEach(targets) { target in
+                        Button {
+                            moving = .init(box: box, sessionId: session.id, from: from, target: target, work: session.scope == .work)
+                        } label: {
+                            Text(target.name)
+                            if let reason { Text(reason) }
+                        }
+                        .disabled(reason != nil)
+                    }
+                } label: {
+                    Label("Move to", icon: .arrowshapeTurnUpRight)
+                }
+            }
+        }
+    }
+
     @ViewBuilder private var pinItem: some View {
         Button {
             act { try await client.setPinned(session.id, !session.pinned) }
@@ -288,6 +329,77 @@ struct ThreadMenu: View {
                 try await body()
             } catch {
                 onFailure(ActionError.wrap(error).message)
+            }
+        }
+    }
+}
+
+private struct MoveThreadSheet: View {
+    struct Pick: Identifiable {
+        let box: EnvironmentClient
+        let sessionId: String
+        let from: String
+        let target: ThreadMove.Target
+        let work: Bool
+        var id: String { target.id }
+    }
+
+    let pick: Pick
+    @Environment(\.dismiss) private var dismiss
+    @State private var parts = [ThreadMove.checking]
+    @State private var failure: String?
+    @State private var busy = false
+    @State private var contentHeight: CGFloat = 220
+    @ScaledMetric(relativeTo: .body) private var chrome: CGFloat = 60
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Move this thread to \(nameInLine(pick.target.name))?")
+                    .textStep(.screen)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !pick.work {
+                    ForEach(parts, id: \.self) { part in
+                        Text(part).textStep(.meta).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if let failure {
+                    Text(failure).textStep(.meta, tint: Tint.destructiveText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                WideButton("Move", prominent: true, busy: busy) { move() }
+                    .disabled(busy)
+                    .padding(.top, 16)
+            }
+            .padding(Layout.textEdge)
+            .frame(maxWidth: .infinity, alignment: .top)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(busy)
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+        }
+        .tcSheet(.confirm, fitted: contentHeight + chrome)
+        .interactiveDismissDisabled(busy)
+        .task {
+            if !pick.work { parts = await pick.box.previewMove(pick.sessionId, from: pick.from) }
+        }
+    }
+
+    private func move() {
+        guard !busy else { return }
+        busy = true
+        failure = nil
+        Task {
+            defer { busy = false }
+            do {
+                try await pick.box.moveThread(pick.sessionId, from: pick.from, to: pick.target.id)
+                dismiss()
+            } catch {
+                failure = ActionError.wrap(error).message
             }
         }
     }

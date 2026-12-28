@@ -306,7 +306,9 @@ export const ThreadStartArgsSchema = z
   placeAccess: z.literal(true).optional(),
   /** Start again (startAgain.ts): the thread starts in a worktree of the work the box keeps for `thread`
    *  (`refs/docket/wip/<thread>` in the mirror of `project`), with that thread's notes. */
-  wip: z.object({ project: z.string().min(1).max(200), thread: z.string().regex(/^[A-Za-z0-9_-]{1,120}$/) }).optional()
+  wip: z.object({ project: z.string().min(1).max(200), thread: z.string().regex(/^[A-Za-z0-9_-]{1,120}$/) }).optional(),
+  /** Why placement by load chose this computer, for the thread's own transcript (hostRoom.ts `PLACED`). A host from before it drops the word. */
+  placed: z.string().max(400).optional()
   })
   .superRefine((args, ctx) => {
     if (args.work && args.firstMessage !== '') ctx.addIssue({ code: 'custom', path: ['firstMessage'], message: 'a call for a job leaves firstMessage empty' })
@@ -949,7 +951,8 @@ export const BOX_HOST_ALIAS = 'box'
 /** Any of his computers, this one too, by `needs`, his order and what is open (placement.ts, lane G6). */
 export const ANY_HOST_ALIAS = 'any'
 
-/** Threads another host may have live here at once, when this host has no Mac bridge cap (the box): `crossHost.maxThreads.<envId>`. */
+/** Threads a given or managed computer may have live here at once, when this host has no Mac bridge cap (the box): `crossHost.maxThreads.<envId>`.
+ *  One of his own computers has no such cap: its threads count against this computer's own running cap alone, and only a 0 here is read ("takes no threads"). */
 export const CROSS_HOST_MAX_THREADS_PREFIX = 'crossHost.maxThreads.'
 export const CROSS_HOST_DEFAULT_MAX_THREADS = 4
 export const CROSS_HOST_MAX_THREADS_CAP = 32

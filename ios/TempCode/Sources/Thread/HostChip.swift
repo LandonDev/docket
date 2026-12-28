@@ -4,8 +4,7 @@ import TempCodeClient
 /// The host a thread runs on, in the header's subtitle: a dot in the host's
 /// tone, the host's glyph and its name, on `muted` with row corners. Shown only with more
 /// than one host paired (the header's rule). Tap shows the host's state line.
-/// The phone offers no move: `session.move` is the Mac's own local RPC, which
-/// no remote key can call.
+/// The thread menu asks the box to move a thread with the phone's admin key.
 struct HostChip: View {
     let environmentId: String
     @Environment(AppModel.self) private var app

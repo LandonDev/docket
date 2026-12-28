@@ -82,7 +82,9 @@ export class Rig {
   }
   note = (line: string): void => console.log(`      ${line}`)
 
+  /** One stage; with STAGES=56 only those whose number is in it. */
   async stage(name: string, fn: () => Promise<void>): Promise<void> {
+    if (process.env.STAGES && !process.env.STAGES.includes(name[0])) return
     const at = Date.now()
     console.log(`\n── ${name}`)
     try {

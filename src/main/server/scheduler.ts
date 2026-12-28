@@ -13,8 +13,8 @@ import { currentLag, DEFAULT_IDLE_THRESHOLD_MS, untilLoopIdle } from './stalls'
  * (admission.ts): every live harness process counts, roots and subagents,
  * in starting, running, waiting or watching, plus idle rows still holding
  * a handle (`liveIds`); warm processes and queued rows never do. Or, for
- * a thread another host started or spawned here, that host is at its own
- * cap on this one (`callerCap`: the Mac bridge's `macBridge.maxThreads.<id>`,
+ * a thread a given or managed computer started or spawned here, that computer is at its own
+ * cap on this one (`callerCap`, no limit for his own computers: the Mac bridge's `macBridge.maxThreads.<id>`,
  * else `crossHost.maxThreads.<id>`): its first start waits in line, held as
  * a paused tree's rows are (`heldBack`), with the line "Waiting for a free
  * slot", until one of that host's threads here frees a slot.

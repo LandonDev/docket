@@ -235,7 +235,15 @@ function LimitRows({ host, name, mac, policy, now }: { host: MacBridgeHostPolicy
         </SettingRow>
       ) : null}
       <SettingRow id="sharing.threads" saved={threads} description={nowWords(host.threads)}>
-        <CommitField kind="int" aria-label={`Threads ${name} starts here at once`} value={host.maxThreads} min={0} max={MAC_BRIDGE_MAX_THREADS_CAP} onCommit={limit(threads, "maxThreads")} />
+        {host.threadLimit === false ? (
+          <SettingSwitch
+            label={`Let ${name} start threads here`}
+            on={host.maxThreads > 0}
+            onChange={(on) => threads.run(() => setMacBridgeLimits(host.environmentId, { maxThreads: on ? null : 0 }))}
+          />
+        ) : (
+          <CommitField kind="int" aria-label={`Threads ${name} starts here at once`} value={host.maxThreads} min={0} max={MAC_BRIDGE_MAX_THREADS_CAP} onCommit={limit(threads, "maxThreads")} />
+        )}
       </SettingRow>
       {host.computer ? (
         <SettingRow id="sharing.driven" saved={driven} description={nowWords(now.apps)}>

@@ -45,7 +45,9 @@ slice "/etc/systemd/system/user@$uid.service.d/box.conf" <<'EOT'
 Slice=agents.slice
 LimitNOFILE=1048576
 EOT
-put /etc/sysctl.d/60-box-fleet.conf <<'EOT'
+# Last by name: a provider's /etc/sysctl.conf is read as 99-sysctl.conf and lowered these at each boot.
+run rm -f /etc/sysctl.d/60-box-fleet.conf
+put /etc/sysctl.d/zz-docket-worker.conf <<'EOT'
 fs.inotify.max_user_watches=1048576
 fs.inotify.max_user_instances=8192
 fs.file-max=4194304
@@ -62,7 +64,7 @@ Storage=persistent
 SystemMaxUse=2G
 EOT
 ((FILE_CHANGED == 0)) || run systemctl restart systemd-journald
-run sysctl -q -p /etc/sysctl.d/60-box-fleet.conf
+run sysctl -q -p /etc/sysctl.d/zz-docket-worker.conf
 if ((reload)); then
   run systemctl daemon-reload
   run systemctl start agents.slice

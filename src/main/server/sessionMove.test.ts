@@ -52,6 +52,10 @@ let mac: Host
 let box: Host
 const faults: Faults = {}
 
+/** The thread's own worktree, as the computer that holds it has it (moveFolder.ts); null: the folder it is recorded in. */
+let named: string | null = null
+afterEach(() => (named = null))
+
 function makeHost(env: string, name: string, work: (home: string) => string, peer: () => Host): Host {
   const dir = join(T, name)
   const home = join(dir, 'home')
@@ -75,6 +79,7 @@ function makeHost(env: string, name: string, work: (home: string) => string, pee
     claudeDir: () => join(home, '.claude'),
     codexDir: () => join(home, '.codex'),
     gitDirty: async () => (env === MAC ? ['src/dirty.ts', 'notes.md'] : []),
+    moveFolder: async () => named,
     forget: (ids) => store.forgetSessions(ids),
     recordResource: (sessionId, r) => resources.push({ sessionId, path: r.path, branch: r.branch })
   }
@@ -623,7 +628,7 @@ describe('the branch travels', { timeout: 20_000 }, () => {
     expect(git(boxProject(), 'rev-parse', 'HEAD')).toBe(head)
   })
 
-  it("a move that names the thread's own worktree carries that worktree, though the thread is recorded in the shared checkout: its branch and changes land, and nothing of the shared checkout crosses", async () => {
+  it("a move carries the thread's own worktree, though the thread is recorded in the shared checkout: its branch and changes land, and nothing of the shared checkout crosses", async () => {
     repos()
     seedBox()
     // A build thread as the batch starts it: recorded in the project's shared checkout, its work in a worktree it made.
@@ -645,12 +650,15 @@ describe('the branch travels', { timeout: 20_000 }, () => {
     put(join(other, 'secret.txt'), 'another project\n')
     git(other, 'add', '.')
     git(other, 'commit', '-q', '-m', 'init')
-    await expect(mac.mover.move({ sessionId: ROOT, to: BOX, cwd: other })).rejects.toThrow(/no worktree of the thread's own project/)
-    await expect(mac.mover.move({ sessionId: ROOT, to: BOX, cwd: join(dirname(macProject()), 'not-a-repo') })).rejects.toThrow(/no worktree of the thread's own project/)
+    for (const folder of [other, join(dirname(macProject()), 'not-a-repo')]) {
+      named = folder
+      await expect(mac.mover.move({ sessionId: ROOT, to: BOX })).rejects.toThrow(/no worktree of its own project/)
+    }
     expect(box.store.getSession(ROOT)).toBeFalsy()
     expect(mac.store.getSession(ROOT)?.archived).toBeFalsy()
 
-    const out = await mac.mover.move({ sessionId: ROOT, to: BOX, cwd: wt })
+    named = wt
+    const out = await mac.mover.move({ sessionId: ROOT, to: BOX, byTool: 'load' })
     const boxWt = join(boxProject(), '.claude', 'worktrees', 'ios-home')
     expect(out.branch).toMatchObject({ branch: 'ios/home', head, worktree: true, transport: 'bundle', dirty: ['src/a.ts', 'notes.md'] })
     // Origin gained no ref: the commits crossed over the link.

@@ -31,6 +31,16 @@ export BOX_UPDATE_ASSET_BASE BOX_UPDATE_FRESH_MODULES=${BOX_UPDATE_FRESH_MODULES
 # The service's file is root's alone: read here, once.
 host=box; if on_worker; then host=worker; fi
 lib_as_agents() { as_agents bash -c 'source "$0" && "$@"' "$lib" "$@"; }
+# git_source <git args…>: a clone or fetch as the agents, given up after 90 s with nothing received and tried once more.
+# A connection to GitHub that went silent held an update for 8 minutes (2026-12-27).
+git_source() {
+  local try
+  for try in 1 2; do
+    if as_agents git -c http.lowSpeedLimit=1 -c http.lowSpeedTime=90 "$@"; then return 0; fi
+    ((try == 2)) || echo 'RETRY: the source did not come; asking once more' >&2
+  done
+  return 1
+}
 link_to() {
   # A build in this folder is linked by its name, so the link holds through the
   # folder's rename either way (docket-move.sh and its --undo).
@@ -168,7 +178,7 @@ if [[ $ref =~ ^v1\.0\.[0-9]+$ ]]; then
   fi
 fi
 if [[ $source_kind == source ]]; then
-  as_agents git clone --quiet --no-checkout "$repo" "$candidate"
+  git_source clone --quiet --no-checkout "$repo" "$candidate"
   # A Mac may have green master commits not yet published to GitHub. A root-
   # supplied bundle transfers that exact ref without pushing a branch or keys.
   source=origin
@@ -176,7 +186,7 @@ if [[ $source_kind == source ]]; then
     [[ -f $BOX_UPDATE_BUNDLE && $(stat -c %U "$BOX_UPDATE_BUNDLE") == root ]] || { echo 'ERROR: source bundle must be root-owned' >&2; exit 1; }
     source=$BOX_UPDATE_BUNDLE
   fi
-  as_agents git -C "$candidate" fetch --quiet "$source" "$ref"
+  git_source -C "$candidate" fetch --quiet "$source" "$ref"
   sha=$(as_agents git -C "$candidate" rev-parse --verify 'FETCH_HEAD^{commit}')
   as_agents git -C "$candidate" -c advice.detachedHead=false checkout --quiet --detach "$sha"
   echo "SOURCE: clone of $ref at $sha"

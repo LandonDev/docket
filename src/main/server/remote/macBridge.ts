@@ -129,8 +129,9 @@ import { PermissionPolicySchema, type PermissionPolicy } from '@shared/events'
  *    its turn in order within the call's own deadline, shows its place on
  *    the Mac ("Waiting for the Mac, load 12.3 of 8, 3rd in line") and can
  *    be stopped there. Reads, listings, fetches and writes are never held.
- *    `macBridge.maxThreads.<envId>` (default 2) caps the Mac-local threads
- *    a host starts here; past it a start waits in line (crossHostThreads.ts `callerCap`).
+ *    `macBridge.maxThreads.<envId>` is no cap between his own computers, only a
+ *    0 that takes no threads; where one is given or managed it (default 2) caps the
+ *    threads a host starts here, and past it a start waits in line (crossHostThreads.ts `callerCap`).
  *
  *  - A thread that pauses or stops on its box sends `mac.cancel` naming the
  *    calls it had out here: each gets what the Stop button sends (a waiting
@@ -191,6 +192,10 @@ export interface MacBridgeDeps {
   load?: { sample?: () => LoadSample; intervalMs?: number }
   /** Mac-local threads a host started here that are live now (crossHostThreads.ts); counts toward `macBridge.maxThreads.<envId>`. */
   liveThreads?: (envId: string) => number
+  /** Whether this computer and the host are both his own (server/index.ts `hisOwn`): then no cap per host. */
+  ownCaller?: (envId: string) => boolean
+  /** This computer's own running cap (admission.ts), said as the host's where it has none of its own. */
+  runningCap?: () => number
   /** The person is away from the computer for the calling thread's workspace (away.ts `forCaller`; null: a call that names no thread): a call that would ask them is allowed at once, quiet and remembered nowhere, and its reply marked (`ctx.markAway`). */
   away?: (caller: MacAwayCaller | null) => boolean
   /** The host details sent with peer.register: RelayServer.registration, and the machine this install runs on (peerIdentity.ts `machineSaid`). */
@@ -610,14 +615,25 @@ export class MacBridge {
     )
   }
 
-  /** Concurrent Mac-local threads this host may have started here. */
+  /** Concurrent Mac-local threads this host may have started here: no limit for one of his own but a 0. */
   maxThreadsOf(envId: string): number {
+    const own = !!this.deps.ownCaller?.(envId)
+    if (own) return this.deps.store.getSetting(`${MAX_THREADS_PREFIX}${envId}`) === '0' ? 0 : Infinity
     return this.intSetting(
       `${MAX_THREADS_PREFIX}${envId}`,
       MAC_BRIDGE_DEFAULT_MAX_THREADS,
       0,
       MAC_BRIDGE_MAX_THREADS_CAP
     )
+  }
+
+  /** The cap as a row says it: a number, this computer's own running cap where the host has none. */
+  private threadCap(envId: string): Pick<MacBridgeHostPolicy, 'maxThreads' | 'threadLimit'> {
+    const max = this.maxThreadsOf(envId)
+    return {
+      maxThreads: Number.isFinite(max) ? max : (this.deps.runningCap?.() ?? MAC_BRIDGE_MAX_THREADS_CAP),
+      ...(this.deps.ownCaller?.(envId) ? { threadLimit: false as const } : {})
+    }
   }
 
   /** A host's caps; null puts one back to its default. A raised cap releases held calls at once. */
@@ -645,7 +661,7 @@ export class MacBridge {
       this.deps.store.setSetting(`${MAX_COMPUTER_PREFIX}${envId}`, n === null ? null : String(n))
     }
     this.log(
-      `${this.nameOf(envId)} (${envId}): caps running ${this.maxRunningOf(envId)}, threads ${this.maxThreadsOf(envId)}, computer sessions ${this.maxComputerOf(envId)}`
+      `${this.nameOf(envId)} (${envId}): caps running ${this.maxRunningOf(envId)}, threads ${this.threadCap(envId).maxThreads}, computer sessions ${this.maxComputerOf(envId)}`
     )
     this.guard.reconsider()
     this.deps.onLimits?.(envId)
@@ -681,14 +697,14 @@ export class MacBridge {
   admitThread(envId: string): MacBridgeThreadAdmission {
     const live = this.deps.liveThreads?.(envId) ?? 0
     const max = this.maxThreadsOf(envId)
-    if (live < max) return { ok: true, live, max }
+    if (live < max) return { ok: true, live, max: this.threadCap(envId).maxThreads }
     return {
       ok: false,
       live,
       max,
       reason:
         max === 0
-          ? `the Mac takes no threads from this host (Threads at once is 0 in the host's Mac bridge settings, the Mac's Settings → Hosts)`
+          ? `the Mac takes no threads from this host ("Its threads here" is off for it in the Mac's Settings → Sharing)`
           : `the Mac already runs ${live} ${live === 1 ? 'thread' : 'threads'} from this host, its cap of ${max}: a start from it waits in line for one to end, or the person raises "Threads at once" in the host's Mac bridge settings (the Mac's Settings → Hosts)`
     }
   }
@@ -703,7 +719,7 @@ export class MacBridge {
       showRunning: this.showRunningOf(e.id),
       registered: this.registered.has(e.id),
       maxRunning: this.maxRunningOf(e.id),
-      maxThreads: this.maxThreadsOf(e.id),
+      ...this.threadCap(e.id),
       running: this.guard.runningCount(e.id),
       held: this.guard.heldCount(e.id),
       threads: this.deps.liveThreads?.(e.id) ?? 0,
@@ -725,7 +741,7 @@ export class MacBridge {
         showRunning: this.showRunningOf(a.id),
         registered: a.up,
         maxRunning: this.maxRunningOf(a.id),
-        maxThreads: this.maxThreadsOf(a.id),
+        ...this.threadCap(a.id),
         running: this.guard.runningCount(a.id),
         held: this.guard.heldCount(a.id),
         threads: this.deps.liveThreads?.(a.id) ?? 0,
@@ -994,7 +1010,7 @@ export class MacBridge {
       if (p.request.status === 'pending')
         pendingCount.set(p.request.environmentId, (pendingCount.get(p.request.environmentId) ?? 0) + 1)
     const hosts = this.hosts().map(
-      ({ shared: _shared, showRunning: _show, computer: _c, computerUnavailable: _u, maxComputer: _m, computerLive: _l, ...host }) => ({
+      ({ shared: _shared, showRunning: _show, computer: _c, computerUnavailable: _u, maxComputer: _m, computerLive: _l, threadLimit: _t, ...host }) => ({
         ...host,
         pending: pendingCount.get(host.environmentId) ?? 0
       })

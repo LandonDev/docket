@@ -53,6 +53,16 @@ describe("moveTargets: every computer of his the box lists (lane N5)", () => {
     expect(moveTargets({ ...idle, environmentId: "env_box" }, TWO, () => open(), false, () => null, list).map((t) => t.name)).toEqual(["This Mac", "Gaming PC", "MacBook Pro"]);
   });
 
+  it("a thread on a worker goes back to the box, to the Mac and to another worker, each once; a Mac's goes to each worker once", () => {
+    const worker = (id: string): Environment => ({ ...env(id, id), via: "env_box" });
+    const envs = [...TWO, worker("w1"), worker("w2")];
+    const list = [far({ environmentId: "w1", name: "w1" }), far({ environmentId: "w2", name: "w2" })];
+    const names = (environmentId: string) => moveTargets({ ...idle, environmentId }, envs, () => open(), false, () => null, list.filter((c) => c.environmentId !== environmentId)).map((t) => [t.name, t.ok]);
+    expect(names("w1")).toEqual([["This Mac", true], ["box", true], ["w2", true]]);
+    expect(names("env_box")).toEqual([["This Mac", true], ["w1", true], ["w2", true]]);
+    expect(names("local")).toEqual([["box", true], ["w1", true], ["w2", true]]);
+  });
+
   it("holds one with why: offline, an older Docket, the box's link down, the thread at work", () => {
     const list = [far({ environmentId: "mini", name: "Mac mini", up: false }), far({ environmentId: "pc", name: "Gaming PC", features: [] })];
     expect(moveTargets(idle, TWO, () => open(), false, () => null, list).slice(1)).toEqual([

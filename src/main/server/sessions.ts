@@ -628,6 +628,8 @@ export type StartWithOpts = RunSettings & {
   by?: UserTextBy
   /** A model-test attempt (modelTests/runner.ts): the trial mark and the scratch folder it runs in. The host's word alone, never a client's. */
   trial?: { attemptId: string; cwd: string; /** Its test's "Fence attempts": the walls apply. Fenced unless the runner says not. */ fenced?: boolean }
+  /** The folder it works in though its project names another: a start from the work the box kept (startAgain.ts `startFromWip`). The host's word alone, never a client's. */
+  cwd?: string
   /** Run once the thread exists and before its message (a window's folded steps, createSteps.ts). A failure stops the
    *  message and keeps the thread, as the window's own step between its create and its send left it. */
   before?: (created: SessionMeta) => Promise<void>
@@ -6275,11 +6277,11 @@ export class SessionRegistry {
    *  handoff (link, handoff row, archive) waits for that row too. */
   async startWith(raw: CreateSessionInput, text: string, opts: StartWithOpts = {}): Promise<SessionMeta> {
     if (this.closed) throw new BootStopped()
-    const { routineRunId, farWork, farStarter, projectPress, ceiling, before, linkFrom, plainFar, lateJob, kept, trial, ...sendOpts } = opts
+    const { routineRunId, farWork, farStarter, projectPress, ceiling, before, linkFrom, plainFar, lateJob, kept, trial, cwd, ...sendOpts } = opts
     // The promise holds across a restart: the thread is owed its brief from its row's write until the brief is stored
     // (`create`'s `owesBrief`), so a host that exits in between removes it at its next boot (`dropUnbriefed`) rather
     // than keep an empty thread a batch waits on.
-    const created = await this.create(raw, { handoff: false, routineRunId, farWork, farStarter, projectPress, writer: sendOpts.by, ceiling, eager: !before, owesBrief: !kept, ...(linkFrom ? { linkFrom } : {}), ...(plainFar ? { plainFar } : {}), ...(lateJob ? { lateJob } : {}), ...(trial ? { trial: trial.attemptId, trialFenced: trial.fenced !== false, cwd: trial.cwd } : {}) })
+    const created = await this.create(raw, { handoff: false, routineRunId, farWork, farStarter, projectPress, writer: sendOpts.by, ceiling, eager: !before, owesBrief: !kept, ...(linkFrom ? { linkFrom } : {}), ...(plainFar ? { plainFar } : {}), ...(lateJob ? { lateJob } : {}), ...(cwd ? { cwd } : {}), ...(trial ? { trial: trial.attemptId, trialFenced: trial.fenced !== false, cwd: trial.cwd } : {}) })
     if (this.closed) throw new BootStopped()
     if (before) {
       try {

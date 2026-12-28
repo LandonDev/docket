@@ -621,7 +621,9 @@ key, the giver's key or the phone's pairing (`moveAskerOf`, server/index.ts), as
 (`moveRefusal`), and passes the asker to each end, which judges it of itself (`moveTermsHere`): the giver is an end for
 an `own` caller only once he turned that caller on, and a managed computer is never an end. A PC's paths land through
 the home and work root its manifest names (`matchForm`, sessionMove.ts). The account: docs/box.md "Moving a thread
-between hosts". Tests: `sessionMoveAnywhere.test.ts`, `batch.test.ts` ("move_thread"), `lib/threadMove.test.ts`.
+between hosts". His move carries the thread's own worktree, not the shared checkout it is recorded in
+(`askedFolder`, moveFolder.ts): with unsaved work in two folders it refuses and names both. Proof with real instances, in every direction:
+`bun scripts/e2e-worker-moves.ts`. Tests: `moveFolder.test.ts`, `sessionMoveAnywhere.test.ts`, `batch.test.ts` ("move_thread"), `lib/threadMove.test.ts`.
 
 ## Managing another computer
 
@@ -913,17 +915,22 @@ The proof is `bun scripts/e2e-managed-computer.ts --swap` (after `electron-vite 
 makes a key with it, G's press swaps it, then every fence row above runs on the swapped computer (53 checks, all
 passing on 2026-12-10, on this box; not yet run with `--win`, which G2a's proof still holds back).
 
-## Threads at once from another computer
+## Threads from another computer
 
-Every Mac and PC holds the Mac bridge's cap per caller, "Threads at once" (`macBridge.maxThreads.<envId>`, default
-2; `holdsBridgeCap` in devices/hostDevices.ts). A start past it is made and waits in line (lane E1); only a cap of 0
-refuses. A PC's cap for the box was the box-style `crossHost.maxThreads.<envId>` (4) until G2a; it is now 2, as a
-Mac's, and he can raise it in that computer's Settings → Sharing ("What the box may do on this Mac", Threads at
-once). The box keeps its own `crossHost.maxThreads`.
+Between two of his own computers there is no cap: a thread one starts on another counts against that computer's own
+"Threads at once" (admission.ts) and its memory, and nothing else (his words, 2026-12-27: "the only limit should be how
+many threads can run on a machine"). `ownCaller` (devices/hostRules.ts) says who is his: this computer is not given or managed,
+and the caller is `giver`, `own` or on an old full key, or is the box this one links to; one that is away keeps what
+it was let in with. `capOf` is then no limit, whatever number an older Docket stored; only a 0 is read, and refuses
+("Its threads here", a switch in Settings → Sharing on a Mac or a PC: `threadLimit: false` on the row; a settings row
+on the box and a worker). Where this computer or the caller is given, the count of before stands: on a Mac and a PC
+`macBridge.maxThreads.<envId>` (default 2; `holdsBridgeCap` in devices/hostDevices.ts), elsewhere
+`crossHost.maxThreads.<envId>` (default 4, at most 32), and a start past it is made and waits in line (lane E1). A managed
+computer takes none.
 
 **Tests.** `devices/managedFence.test.ts` (each refusal on both sides, a lane's rule, each grant and its sector
 check, the kind heard and kept, the purge owed until it runs whole), `remote/relay.test.ts` (a lane to a managed
-computer), `remote/crossHostThreads.test.ts` (a PC at its cap, a managed one, Work's probe), `remote/peerCalls.test.ts`
+computer), `devices/hostRules.test.ts` (`ownCaller`), `remote/crossHostThreads.test.ts` (no cap between his own, a given PC at its cap, a managed one, Work's probe), `remote/peerCalls.test.ts`
 (a fenced call is never sent), `remote/storeSync.test.ts`, `remote/harnessSync.test.ts`, `remote/memorySync.test.ts`,
 `devices/giverDevices.test.ts` (the empty manifest, the kind heard), `devices/mailbox.test.ts`, `rulesSync.test.ts`,
 `projectSettingsSync.test.ts`, `lib/everywhere.test.ts`. The proof is `bun scripts/e2e-managed-computer.ts`
@@ -1189,15 +1196,13 @@ can take it at that time." No project belongs to a computer. A batch's build or 
   table; a desktop asks the one box it links to (`fleetTable`, one ask for ten seconds of starts, 2.5 s at most) and
   stays on itself when the box does not answer.
 - **The pick.** `pickHost` with `balance`: of the computers that are open (a free slot and nothing tight, host-load.md
-  "Tight, measured") and run fewer threads than they have cores (`coresTaken`), the one with the most free room
-  (`roomiest`, src/shared/hostRoom.ts). How full a computer is (`fullness`) is the fullest of its memory, its CPU (cores busy
+  "Tight, measured"), the one with the most free room (`roomiest`, src/shared/hostRoom.ts). How full a computer is (`fullness`) is the fullest of its memory, its CPU (cores busy
   or the load a core), its threads a core and its disk, each a share of its own size; the disk counts free bytes under
   200 GB, or under a quarter of a smaller disk. Two within a tenth (`NEAR`) are as good as each other, and his order says
   which: where he set none, `defaultOrder` (a computer with no screen first; then those he is not at; then the one he
   is at; no name is written anywhere). The computer he sits at counts a quarter fuller (`HIS_SHARE`) while he set no
   order; in an order of his own he has said where it stands. A `mac` start keeps his order: the first Mac that is open.
-  Every open one past a thread a core: the first that was given no start within the minute, so none is filled on a load
-  read before the burst; with none left the start stays where it was asked. Tight is read here from the numbers of the newest report
+  How many threads it runs for its cores fills a computer and never shuts it. Tight is read here from the numbers of the newest report
   alone (`openNow`), though a computer calls itself tight only once two reads agree. A computer not heard from in 90 s
   (`HEARD_WITHIN_MS`: each says it is alive once a minute) reads as down, by the clock of the host that wrote the
   table: one that fell off the network keeps its link "up" until its socket ends. Each pick counts as a
@@ -1216,14 +1221,11 @@ can take it at that time." No project belongs to a computer. A batch's build or 
   who did not take it ("this computer: Mac mini did not take the start"; the host's log keeps the refusal). A
   thread taken out of the batch while its answer was on the way stays out. All this holds for a refusal at the call:
   a computer that answered `starting` and refuses later reports that to the starter as any far start does, and the
-  thread is not started again elsewhere by itself. A starter that already holds its 64 threads on other
-  computers (`CROSS_HOST_MAX_PER_THREAD`) is not placed at all. A start sent there by name is refused, and told how
-  many it holds and that archiving finished ones makes room.
-- **What the 64 count.** What a thread holds now (`held`), never what it ever started: every far thread it may still
-  message, a finished one and a subagent too. One that left its batch goes to `crossHost.past.<id>`, read by id alone
-  (`recordOf`: a run plan's wait for what landed); one he archived there by hand keeps its record and does not count.
-  At the cap the hosts are asked first (`hasRoom`), so one archived or deleted there frees its place. A held record is
-  never cut to keep a list short. `archive_threads` takes a master's far subagents by id too (`archiveHeld`).
+  thread is not started again elsewhere by itself.
+- **What a starter holds.** Any number of threads on other computers (64 until 2026-12-27): every far thread it may
+  still message, a finished one and a subagent too (`held`). One that left its batch goes to `crossHost.past.<id>`, read
+  by id alone (`recordOf`: a run plan's wait for what landed); one he archived there by hand keeps its record. A held
+  record is never cut to keep a list short. `archive_threads` takes a master's far subagents by id too (`archiveHeld`).
 - **Held back.** `hosts.held` (`HostSettings.held`, kept by the box beside his order): computers that take no new
   starts. Placement never picks one, the mover moves nothing onto it, and a thread's start that names it is refused in
   words; a start he makes there himself goes through. What runs there goes on.
@@ -1250,7 +1252,7 @@ is the box and his switch is on. A computer he picks wins; so does his Mac when 
 draft with unsent words opens where it is. His Macs are not in this pool: a chat he starts may need nothing from them,
 and "New threads start on" already names them. The phone still starts by its own rule.
 
-Tests: `startBalance.test.ts` (his own starts), `placement.test.ts` ("a batch start placed by load": the night of 2026-12-21, a thread a core, a need beats load, none open,
+Tests: `startBalance.test.ts` (his own starts), `placement.test.ts` ("a batch start placed by load": the night of 2026-12-21, past a thread a core, a need beats load, none open,
 kinds), `crossHostAgents.test.ts` ("placement by load"), `placeBatchStart.test.ts` (which starts, the switch, the
 master's line), `work/links/across.test.ts` (a job's), `rulesSync.test.ts` (the switch kept), `ThreadDefaults.dom.test.tsx`. 
 
@@ -1263,31 +1265,31 @@ is moved to one of his computers with room, by the app, and its master's model i
 - **The rule** (`movesFor`, pure, over every open batch's threads at once: two masters share one computer's
   slots). For each computer that is still tight (tight by its own word for 30 s without a break, `STILL_TIGHT_MS`:
   two of its own reads, never one reading seen twice): its threads at rest that the app may place, has not moved
-  in the last 15 minutes (`MOVE_EVERY_MS`) and was not refused a moment ago, until two have left it within the
+  in the last 15 minutes (`MOVE_EVERY_MS`; no bar on a computer he holds back) and was not refused a moment ago, until two have left it within the
   minute (`MOVES_PER_PASS`, `MOVE_WINDOW_MS`: the time a load average takes to move); each to the computer with the
   most free room, by placement's own measure and tie rule, that is his own, reachable, holds the thread's own project (not always its master's), is not tight
   at this read, has room by the table's second column (`hasRoom`: memory under 75%, a load under 1 a core, cores
   under 70% busy, the loop under 100 ms behind, the disk under 85% of its spare gone), has a slot left after the moves already chosen, has taken
   fewer than two within the minute, and serves the thread as it runs (its catalog holds the thread's provider,
   model and effort: a Gemini thread never goes where Gemini is not). A computer that says no numbers is never a
-  target, nor one reached only through the box (a move that names its folder goes straight to the other end).
-- **Whose threads.** Only the threads on the mover's own computer: what a thread holds and which folder its work
-  is in are read in this computer's resources ledger. A thread on another tight computer is moved by that
-  computer's own mover, where its master is; one whose master is elsewhere stays (a limit, named under Not built).
+  target.
+- **Whose threads.** Every batch thread of a master on this computer, wherever it runs, and to any of his computers,
+  one reached through the box too. A thread on another computer is judged there: that computer reads its own ledger
+  when the move asks for it (`byTool: 'load'`) and refuses what it cannot carry whole. A Docket from before the word
+  refuses it, so nothing moves.
+- **A computer held back** (`hosts.held`, [linux-workers.md](linux-workers.md) "Taking one out") loses its threads at
+  rest the same way a tight one does, and is never a target.
 - **At rest** is `idle` with no helper at work under it, no landing under way or held, no review of it open (its
   seats run beside it on this computer and report to it here), no start still out, and nothing the registry itself
   refuses a move for (`moveBlocker`: an approval or a message waiting, a last turn still settling, and now a
   command still running after its turn, which a move would kill; that refusal holds for every move, his too). A
   running thread never moves; nor one that asks him something, is paused, stopped, errored or done.
-- **What it carries** (`workFolderOf`). A build thread starts in the project's shared checkout and makes a worktree
-  of its own; a move by default carries the folder a thread started in. So the app's move names the folder: the
-  thread's one live worktree on this computer (`session.move`'s `cwd`, honoured only for a move this computer
-  itself asks of a thread it holds, straight to the other end), which lands as a worktree there with its branch
-  and uncommitted changes. The folder named must be a worktree of the very repository the thread is recorded in
-  (its git common dir is that checkout's; anything else is refused and the thread stays), and such a move never
-  pushes: its commits cross over the link as a bundle, since nobody asked for them to be on origin. It carries the
-  work whole or not at all: uncommitted changes that cannot be read or are too large to carry refuse the move. A thread with no worktree of its own whose folder is the shared checkout stays, and so
-  does one with several, or one whose own folder is a third place: nothing of the shared checkout, his or a sibling's, is ever pushed or patched across.
+- **What it carries** (`loadFolder`, src/main/server/moveFolder.ts). A build thread starts in the project's shared
+  checkout and makes a worktree of its own. The computer that holds it finds that one live worktree in its ledger, and
+  the move lands it as a worktree there with its branch and uncommitted changes. The folder must be a worktree of
+  the repository the thread is recorded in, and nothing is pushed: the commits cross over the link as a bundle. It
+  carries the work whole or not at all: changes that cannot be read or are too large, no worktree of its own, several, or a folder in a
+  third place keep the thread where it is. Nothing of the shared checkout ever crosses.
 - **What it holds.** A thread with a live dev server on a port, an isolated instance, a simulator or a computer
   session in the ledger, on this computer or on his Mac through the bridge, stays: those would be left behind.
 - **Which threads.** Only a build, never a job's thread or a research thread, whose report is a file of its computer, and only one the app could have placed: marked at its start (`markMovable`, by the same
@@ -1318,13 +1320,14 @@ is moved to one of his computers with room, by the app, and its master's model i
   computer has room is moved within moments, before its next turn in nearly every case, and one that starts in
   that gap runs where it is; with nowhere to go it always runs.
 
-Tests: `loadMover.test.ts` (the rule as a table: a resting thread moves once, a running or unmarked one never, no
-flap, two a minute, two masters sharing slots; `workFolderOf`; the engine over fake computers), `batch.test.ts`
-("the app's own move for load": the folder passed, landed but not adopted), `sessionMoveAnywhere.test.ts` (who may
-name a move's folder), `placeBatchStart.test.ts` ("marks a start the app may place").
+- **Why it is there.** The moved thread's transcript says it in one row ("Moved here to balance the load: … was at 96%
+  memory", the manifest's `why`), as a start the app placed says "Started on …" (`placedNotice`).
 
-**Not built.** A thread on a tight computer whose master runs on another computer (its ledger is not read from
-the master's). The board's line
+Tests: `loadMover.test.ts` (the rule as a table: a resting thread moves once, a running or unmarked one never, no
+flap, two a minute, two masters sharing slots; the engine over fake computers), `moveFolder.test.ts`, `batch.test.ts`
+("the app's own move for load": landed but not adopted), `placeBatchStart.test.ts` ("marks a start the app may place").
+
+**Not built.** The board's line
 for where a batch's threads run and which computer is tight (the board is one
 surface shared with Classic, and its wait kinds are the phone's contract); a new helper held while its computer is
 tight by the table (it reads its parent's worktree and has nowhere else to go; the running cap still holds it on

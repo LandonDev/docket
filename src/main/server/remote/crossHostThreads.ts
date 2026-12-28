@@ -120,6 +120,7 @@ import { LINE_PREFIX, type KeptLine } from '../fleet/keptJobs'
 import { homeOnly, writerNeedsPress, workspaceOfSession, workHomeOf, LINK_PULL_WAIT_MS, checkLinked, opensNow, readAnswer, readRefusal, linksOf, linkedWorkspaceName, reachConfirmed, scopeFactsOf, sideOf, WORK_OFF, workEnabled, wireJobOf, type Reach, type Reader } from '../work/scope'
 import { briefAllowed, jobLaterWords, LOST_JOB, noJobWords, taskChip, notItsProjectWords, notLinkedWords, unaskedWords, whyOf, type LinkSide } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
+import { placedNotice } from '../placement'
 import { CHECK_WORDS_MAX, cutWords, REPORT_WORDS_MAX } from '../replyCut'
 
 /**
@@ -247,7 +248,7 @@ export interface CrossHostThreadsDeps {
     | 'lastTurnStopped'
     | 'turnStartedBy'
   > &
-    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'masterArchive' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks' | 'admitThreadWrite' | 'projectSites' | 'projectMovePeer' | 'plainBlockOf' | 'lateJobOf'>>
+    Partial<Pick<SessionRegistry, 'listRaw' | 'pauseRun' | 'resumePausedRun' | 'masterArchive' | 'setArchived' | 'setBatchMembership' | 'leaveBatch' | 'titleFromTask' | 'stopSubtree' | 'listWorkspaces' | 'delete' | 'resumesItself' | 'onResumeEnded' | 'limitStopId' | 'masterRules' | 'batchChildren' | 'queueAdd' | 'queueSteer' | 'queueList' | 'steerOutcome' | 'setLinkPull' | 'withJobLinks' | 'admitThreadWrite' | 'projectSites' | 'projectMovePeer' | 'plainBlockOf' | 'lateJobOf' | 'append'>>
   /** The saved hosts (remote.environments), by id and name. */
   environments: () => { id: string; name: string }[]
   /** This computer's own name, for words read on another one. */
@@ -273,8 +274,8 @@ export interface CrossHostThreadsDeps {
    * own: a start past it waits in line here (`callerCap`); a cap of 0 refuses it.
    */
   maxThreads?: (envId: string) => number
-  /** The cap where `crossHost.maxThreads.<envId>` is not set; CROSS_HOST_DEFAULT_MAX_THREADS unless a worker says more. */
-  defaultMaxThreads?: number
+  /** Whether this computer and the caller are both his own (server/index.ts `hisOwn`): then no cap but this computer's own running cap. */
+  ownCaller?: (envId: string) => boolean
   /** Who manages this computer, when the box marks it managed (devices/managedFence.ts): a cap of 0 for every caller. */
   managed?: () => ManagedBy | null
   /** The directories a thread's attachments may sit in (attachmentDir.ts); tests pass their own. */
@@ -671,11 +672,13 @@ export class CrossHostThreads {
     return new Set(rows.filter((m) => LIVE_STATUSES.has(m.status) && this.ownerOf(m.id) === envId).map((m) => m.id))
   }
 
-  /** Threads a host may have live here at once when this host has no Mac bridge cap: `crossHost.maxThreads.<envId>`, default 4. */
+  /** Threads a host may have live here at once when this host has no Mac bridge cap: no limit for one of his own but a 0;
+   *  else `crossHost.maxThreads.<envId>`, default 4. */
   maxThreadsOf(envId: string): number {
     const raw = this.deps.store.getSetting(`${CROSS_HOST_MAX_THREADS_PREFIX}${envId}`)
     const n = raw === null ? NaN : Number(raw)
-    if (!Number.isInteger(n) || n < 0) return this.deps.defaultMaxThreads ?? CROSS_HOST_DEFAULT_MAX_THREADS
+    if (this.deps.ownCaller?.(envId)) return n === 0 ? 0 : Infinity
+    if (!Number.isInteger(n) || n < 0) return CROSS_HOST_DEFAULT_MAX_THREADS
     return Math.min(n, CROSS_HOST_MAX_THREADS_CAP)
   }
 
@@ -695,7 +698,7 @@ export class CrossHostThreads {
     return {
       ok: false,
       reason: this.deps.maxThreads
-        ? `this computer takes no threads from ${name} ("Threads at once" is 0 in its bridge settings, its Settings → Hosts)`
+        ? `this computer takes no threads from ${name} ("Its threads here" is off for it there, in Settings → Sharing)`
         : `this host takes no threads from ${name} (crossHost.maxThreads.${envId} is 0)`
     }
   }
@@ -1341,10 +1344,16 @@ export class CrossHostThreads {
   }
 
   /** The start path a start takes: a code start, a code start across a link, or a Work start. */
-  private dispatchStart(caller: CrossHostCaller, start: ThreadStartArgs, id?: string, from = caller.environmentId): Promise<ThreadStartResult> {
+  private async dispatchStart(caller: CrossHostCaller, start: ThreadStartArgs, id?: string, from = caller.environmentId): Promise<ThreadStartResult> {
     const { link, work } = start
-    if (link && link.kind !== 'work') return this.startLinkedCode(caller, start, link, id, from)
-    return work?.kind === 'start' ? this.startWork(caller, start, work, id, from) : this.start(caller, start, id)
+    const started =
+      link && link.kind !== 'work'
+        ? await this.startLinkedCode(caller, start, link, id, from)
+        : work?.kind === 'start'
+          ? await this.startWork(caller, start, work, id, from)
+          : await this.start(caller, start, id)
+    if (start.placed) this.deps.registry.append?.(started.sessionId, placedNotice(start.placed))
+    return started
   }
 
   /**
@@ -1588,6 +1597,8 @@ export class CrossHostThreads {
       {
         by: farBy(caller), projectPress: caller.projectPress, plainFar: { jobHome: args.project?.jobHome ?? null },
         ...(caller.carried ? { ceiling: caller.permission } : {}),
+        // The project names the shared checkout; this thread works in the worktree made for it.
+        ...(args.wip ? { cwd: placed.cwd } : {}),
         ...this.keptBy(id)
       }
     ))

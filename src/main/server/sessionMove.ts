@@ -86,6 +86,9 @@ export interface MoveHost {
   /** Direct hello or registered peer offer for the other end, never just the carrier. */
   projectMoves?(id: string): boolean
   peerName?(id: string): string
+  /** The folder whose branch and changes a move of a thread here carries, by this host's ledger (moveFolder.ts): null
+   *  for the one it is recorded in. Throws in words when the thread stays. */
+  moveFolder?(rootId: string, forLoad: boolean): Promise<string | null>
   /** The folder a job's thread works in with no checkout between (plainFolder.ts); null for any other thread. */
   plainFolder?(rootId: string): string | null
   /** Whether another computer has one of these projects (their link ids), by the facts it sent (shared/checkouts.ts); null when it sent none. */
@@ -748,7 +751,7 @@ export const protectedMove = (row: Row) => !!row.opened_repo || !!row.project_pr
 export function checkToolMove(rows: readonly Row[], byTool: ByTool, sectorOf?: (row: Row) => string | null): void {
   const held = (row: Row): boolean => {
     const mark = markOf(row)
-    if (byTool === true) return protectedMove(row) || mark?.by === 'thread'
+    if (byTool !== 'job') return protectedMove(row) || mark?.by === 'thread'
     if (row.scope !== 'work' && !projectThread({ linkFrom: mark })) return true
     const sector = row.scope === 'work' ? (sectorOf ? sectorOf(row) : undefined) : (mark.projectSector as string)
     return sector === null || (!!sector && ONE_KIND_WITHHELD.includes(sector))
@@ -887,6 +890,8 @@ export class MoveImports {
       return c.find((x) => this.exists(x)) ?? c[0]
     }
     const root = manifest.sessions[0]
+    // The app's own move says why on the thread, unless the branch step has something he must know.
+    if (manifest.why) this.notes.set(manifest.rootId, `Moved here to balance the load: ${manifest.why}`)
     // The branch: planned now, so the rows land at the path the thread will run in (a worktree may not exist yet).
     let branch: BranchState | null = null
     const carried = manifest.modules?.project?.[0] as PreparedBranch['project']

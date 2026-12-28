@@ -29,6 +29,7 @@ const NEEDS = {
   "git.stageFile": "operate",
   "git.stash": "operate",
   "host.drainNow": "admin",
+  "hosts.set": "admin",
   "looks.build": "operate",
   "looks.note": "operate",
   "macBridge.thread.set": "approve",

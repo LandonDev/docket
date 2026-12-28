@@ -49,12 +49,27 @@ its prompt (nothing shows), and press Allow on the Mac when both show the same t
 
 After step 7 threads run there: placement takes it from then on, and Computers shows it. No restart anywhere.
 
+## The kernel
+
+Docket's Electron needs AppArmor to put a profile on it. Under Ubuntu's HWE kernel 7.0.0-56 the profile loads and never
+attaches; under 6.8, the box's own, it does. Setup installs 6.8, keeps newer HWE kernels off, and stops before it builds
+Docket if the profile does not attach. If it stops there, a newer kernel is already installed and boots first. As root:
+
+```bash
+awk -F"'" '/^submenu/ {s=$4} /menuentry .*6\.8\.0-.*-generic/ && !/recovery/ {print s">"$4}' /boot/grub/grub.cfg | head -1
+```
+
+Put what it prints in `/etc/default/grub` as `GRUB_DEFAULT="…"`, run `update-grub`, have the provider's console at hand,
+`reboot`, see `uname -r` say 6.8, then run step 4's command again. That line names one kernel: after a later 6.8 update,
+print it and set it again, or remove the 7.0 packages once 6.8 runs and put `GRUB_DEFAULT=0` back.
+
 ## Later
 
 - **Update:** Computers › Updates › Update all… brings workers with it. By hand, on the worker as root: `box-update master`.
   One that does not start goes back to the version before.
 - **Check:** step 4's command ends in the check, and skips what is done. PASS, or the name of what is missing.
-- **Take one out:** move its threads off it (each thread's menu, Move to…), then Computers › the worker › Remove.
+- **Take one out:** Computers › the worker: turn off Start new threads here, then Move…. What stays is named with why;
+  a thread at work goes once it rests: press Move… again. Then Remove.
 - **It died:** its threads start again elsewhere from the board ("Start again…"), from what they pushed and what the box
   keeps for them. Then Remove.
 
@@ -68,5 +83,9 @@ bash /opt/docket-kit/scripts/worker/hardware-check.sh short        # then: … s
 bash /opt/docket-kit/scripts/worker/setup.sh --name cosmic-worker-1 --dry-run
 bash /opt/docket-kit/scripts/worker/setup.sh --name cosmic-worker-1  # exits 10 once: run it again in a new call
 ```
+
+`server_run` keeps one connection open between calls, and `server_setup` test makes no new one, so setup never sees the
+fresh login it waits for. Before the second run, end that connection's own `sshd` process on the server: the next call logs in anew.
+An open session is no proof, since it began before the new login rules.
 
 The join stays his: he makes the link and pastes it himself, so it is never in a thread.

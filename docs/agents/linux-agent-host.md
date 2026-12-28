@@ -223,8 +223,8 @@ This is the home box. A Linux server that only runs its threads is a worker: [li
   (reason, position, load, limit), a row with Stop in the host's running
   list and the thread's Mac approvals dialog ("Waiting for the Mac to be
   free, 3rd in line"; the load figure is on Load and in the Mac's log), never a card, and waits only within the call's
-  own deadline. `macBridge.maxThreads.<envId>` (default 2) caps the
-  Mac-local threads a host starts here: `MacBridge.admitThread(envId)`
+  own deadline. `macBridge.maxThreads.<envId>` (0 takes none; a cap, default 2, only
+  where a computer is given) is read for the threads a host starts here: `MacBridge.admitThread(envId)`
   (also `macBridge.admitThread`, local) is asked by crossHostThreads.ts
   before every `thread.start` and `thread.spawn`. A
   computer's "What <computer> may do on this Mac" sheet (opened from Settings → Sharing, one row per linked computer;
@@ -415,9 +415,9 @@ This is the home box. A Linux server that only runs its threads is a worker: [li
   methods as admin requests on its listener (the Mac → the box; the caller
   is the socket's registration); the reports back (`crossHost.settled`,
   `crossHost.landing`) take the same road the other way. Path translation
-  runs the map in both directions (`hostPathFor`). Admission on a Mac is the
-  Mac bridge's thread cap, on the box `crossHost.maxThreads.<envId>`
-  (default 4). A dropped link answers `linkDown` with the last state, never
+  runs the map in both directions (`hostPathFor`). Between his own computers a start
+  counts against the running cap of the computer it runs on alone; a given one's cap is
+  several-computers.md "Threads from another computer". A dropped link answers `linkDown` with the last state, never
   a hang. docs/box.md "Threads across hosts"; proof
   `bun run script:e2e-cross-host-threads`.
 - The relay: a phone or bot paired with the box reaches the Mac's threads

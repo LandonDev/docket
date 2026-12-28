@@ -1,5 +1,6 @@
 import type { MethodCapability, Principal } from '@shared/capabilities'
-import { mayAct, type Caller, type Target } from '@shared/computerKind'
+import { mayAct, type Caller, type HostKind, type Target } from '@shared/computerKind'
+import { ownComputer } from '@shared/hostOrderRules'
 import { RELAY_METHODS } from '@shared/contract-relay'
 import { isManageMethod, manageRefusal } from '@shared/manage'
 
@@ -46,6 +47,13 @@ export const givenHost: { current: () => boolean; own: () => boolean; managed: (
 
 /** This host as the target of a relayed request: the giver, one of his own, a given or a managed computer. The box serves no relayed lane. */
 export const hereTarget = (): Target => (givenHost.managed() ? 'managed' : givenHost.current() ? (givenHost.own() ? 'own' : 'given') : 'giver')
+/**
+ * Whether this computer and one that starts threads here are both his own, so neither caps the other. A caller with a
+ * kind is judged by it. One with none is his box as this computer links to it, or a computer of his that is away; a key
+ * registered now with no kind is neither.
+ */
+export const ownCaller = (p: { here: Target; kind: HostKind | null; registered: boolean }): boolean =>
+  p.here !== 'given' && p.here !== 'managed' && (p.kind ? ownComputer(p.kind) : !p.registered)
 
 /**
  * Plan one's manage table on this host (D1b, shared/manage.ts), asked again here whatever the box let through: a
