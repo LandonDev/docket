@@ -249,8 +249,12 @@ that read. See [the box guide](../box.md#work-in-progress-on-the-box).
 ### On a worker
 
 A worker ([linux-workers.md](linux-workers.md)) takes a job's **code** threads without their job, whatever its Work
-switch says, because other people may hold root there: no sector key, nothing of LifeOS, no Work tools and no workspace
-of the job. It keeps no LifeOS sign-in either (`NOT_ON_A_WORKER`, lifeos/ctx.ts), so no key is made there.
+switch says, because other people may hold root there: no sector key, nothing of LifeOS and no workspace of the job. With Work on
+it has three of the job's reads by way of the job's home, `WORKER_JOB_READS` (links/reach.ts): they answer names of files.
+What a tool answers is kept in the thread's log on the worker, so no tool that answers mail, messages, LifeOS or a
+document's words is there, and the home refuses one that asks (`linkCall`). The home keeps which computers are workers
+from their first word of it, and one that has not said counts as one. A marked thread there reads its own job alone.
+It keeps no LifeOS sign-in either (`NOT_ON_A_WORKER`, lifeos/ctx.ts), so no key is made there.
 The job's home stays the box, and its board shows the thread.
 
 - **A start** runs `linkedDestination` as any start across the link; `jobBlock` answers `ON_WORKER`, so the thread is
@@ -265,7 +269,7 @@ The job's home stays the box, and its board shows the thread.
   that used a tool which may have read the job's own things, read a thread that did, opened a repo, or keeps a job's rows
   (his plain threads too). Pictures of a screen count for
   the thread that took them alone (`OWN_LOG`), and what the thread it read had from a third does not count. An app tool
-  not on its list counts as one that read. The way through is a new thread there.
+  not on its list counts as one that read; `WORKER_JOB_READS` are on it. The way through is a new thread there.
   A brief or a message is the starter's own text and does go there.
 - **Coming back**, the thread is a late job (`keepLateJob`): a computer with Work on asks the home and gives it its job.
 

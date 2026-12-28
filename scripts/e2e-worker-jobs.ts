@@ -11,9 +11,12 @@
  *  5. a folder of repos, copied to the workers by hand: a start finds it by its name, a start in the job itself runs
  *     there too, and a thread in it moves out, on and back; one with unsaved work in a worktree it made stays
  *  6. a worker takes no LifeOS sign-in
+ *  7. a job's thread on a worker lists the job's files by way of the box, and has no tool that reads mail, messages,
+ *     LifeOS or a document
  * Run: bun scripts/e2e-worker-jobs.ts   (build first: electron-vite build). TC_KEEP=1 keeps the run's folder.
  */
 import './lib/asOwner'
+import { createHmac, randomBytes } from 'node:crypto'
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -28,6 +31,10 @@ const X = await rig.inst('box')
 const W1 = await rig.inst('worker1', { TEMP_CODE_WORKER: '1' })
 const W2 = await rig.inst('worker2', { TEMP_CODE_WORKER: '1' })
 const all = [X, G, W1, W2]
+/** The key of the workers' tool tokens, so this script calls a thread's job tools as its harness does (work/ctx.ts). */
+const seed = randomBytes(32).toString('hex')
+const token = (id: string): string => createHmac('sha256', Buffer.from(seed, 'hex')).update(id).digest('base64url')
+for (const w of [W1, W2]) w.extra.TEMP_CODE_WORK_TOKEN_SEED = seed
 rig.vault(G, { account: 'proof@example.test' })
 const origin = join(rig.root, 'proj.git')
 const gh = join(rig.root, 'bin')
@@ -220,6 +227,29 @@ try {
       const why = await rig.refused(rig.rpc(W1, method, params))
       check(`${method} is refused with Work on`, why.includes('is a worker'), why)
     }
+  })
+
+  await rig.stage("7. the job's file names, and nothing else of it", async () => {
+    const folder = sql<{ path: string }>(X, 'SELECT path FROM workspaces WHERE id = ?', job.id)!.path
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, 'boss-list.txt'), 'the words inside\n')
+    const id = bare(await start('reads the job', 'RUN[true]', W1))
+    await rig.until('it ran', 60_000, () => !!sql(W1, "SELECT 1 FROM sessions WHERE status = 'idle' AND id = ?", id))
+    const listed = await rig.rpc<{ tools: { name: string }[] }>(W1, 'app.workTools', { sessionId: id, token: token(id) })
+    check('it has three tools of the job', listed.tools.map((t) => t.name).sort().join() === 'files_list,files_places,files_search', JSON.stringify(listed.tools.map((t) => t.name)))
+    let calls = 0
+    const call = (tool: string, args: object): Promise<string> => rig.rpc(W1, 'app.workCall', { sessionId: id, token: token(id), call: ++calls, tool, args }, 60_000).then((r) => JSON.stringify(r), (e: Error) => e.message)
+    const places = await call('files_places', {})
+    const names = await call('files_list', { place: 'folder' })
+    check("the box answers the job's file names", names.includes('boss-list.txt') && names.includes('Material from Cosmic'), `${places} ${names}`)
+    const found = await call('files_search', { query: 'inside' })
+    check('a search by words answers names alone', !found.includes('the words inside'), found)
+    for (const tool of ['mail_waiting', 'messages_read', 'doc_read', 'work_search']) {
+      const why = await call(tool, {})
+      check(`${tool} is not there`, /unknown|no tool|not a tool|refused/i.test(why), why)
+    }
+    check('the worker keeps no workspace of the job', !sql(W1, "SELECT 1 AS n FROM workspaces WHERE kind = 'work'"))
+    check('the box knows both as workers', [W1, W2].every((w) => sql<{ value: string }>(X, "SELECT value FROM settings WHERE key = 'work.links.workers'")?.value.includes(w.env)))
   })
 } catch (err) {
   check('the proof ran to its end', false, (err as Error).stack ?? String(err))

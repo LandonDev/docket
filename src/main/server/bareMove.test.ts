@@ -39,8 +39,8 @@ afterEach(async () => {
 
 describe('what stays off a worker', () => {
   it("lets a repo's own tools through, and counts any app tool it does not know as one that read the job", () => {
-    for (const name of ['Bash', 'Read', 'mcp__app__post_status', 'mcp__orchestrator__spawn_agent', 'mcp__mac__mac_run', 'mcp__cosmic-admin__servers_list', 'app.repo_list', 'mcp__work__repo_open', 'view_image']) expect(privateTool(name)).toBeNull()
-    for (const name of ['mcp__app__lifeos__search_mail', 'mcp__work__messages_read', 'app.files_places', 'app.work_search', 'mcp__app__slack__slack_read_channel', 'mcp__app__computer_observe', 'mcp__lifeos__list_tasks', 'mcp__claude_ai_Gmail__search', 'app.a_new_tool']) expect(privateTool(name)).not.toBeNull()
+    for (const name of ['Bash', 'Read', 'mcp__app__post_status', 'mcp__orchestrator__spawn_agent', 'mcp__mac__mac_run', 'mcp__cosmic-admin__servers_list', 'app.repo_list', 'app.files_places', 'mcp__work__files_search', 'mcp__work__repo_open', 'view_image']) expect(privateTool(name)).toBeNull()
+    for (const name of ['mcp__app__lifeos__search_mail', 'mcp__work__messages_read', 'app.files_open', 'app.doc_read', 'app.work_search', 'mcp__app__slack__slack_read_channel', 'mcp__app__computer_observe', 'mcp__lifeos__list_tasks', 'mcp__claude_ai_Gmail__search', 'app.a_new_tool']) expect(privateTool(name)).not.toBeNull()
   })
 
   it('reads the whole tree, and the threads it read', () => {
@@ -54,8 +54,8 @@ describe('what stays off a worker', () => {
     expect(off('root', 'child')).toBeNull()
     call('other', 'mcp__work__mail_attachment')
     expect(off('root', 'child')).toMatch(/read the thread "other", which used the job's things/)
-    call('child', 'app.files_places')
-    expect(off('child')).toMatch(/it used files_places.*Start a new thread there/)
+    call('child', 'app.files_open')
+    expect(off('child')).toMatch(/it used files_open.*Start a new thread there/)
     // A picture of a screen is in the log of the thread that took it, and in no thread that read that one.
     thread('looked')
     thread('reader')

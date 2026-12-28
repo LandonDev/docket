@@ -1,9 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { WORKER_JOB_READS } from './work/links/reach'
 import { EVENTS_UNION, moduleRowsOf, type MoveHost } from './sessionMove'
 
 /**
  * What keeps a thread off a worker (docs/agents/workspace-links.md "On a worker"). A move carries the whole log, and
- * other people may hold root on a worker, so a thread that read the job's LifeOS, mail, messages or files, or his
+ * other people may hold root on a worker, so a thread that read the job's LifeOS, mail, messages or documents, or his
  * screen, stays. The app's own tools are named here one by one: a tool that is not on the list counts as one that read.
  */
 const PLAIN_TOOLS = new Set([
@@ -13,16 +14,16 @@ const PLAIN_TOOLS = new Set([
   'list_limits', 'merge_branch', 'move_thread', 'needs_you', 'note_asks', 'note_decision', 'page_guide', 'pin_look', 'plan_complete', 'plan_threads',
   'playbook', 'post_status', 'report_findings', 'report_review', 'restart_elsewhere', 'review_read', 'review_request', 'send_to_agent', 'skill_list',
   'skill_remove', 'skill_write', 'spawn_agent', 'update_notes', 'update_plan', 'wait_for_agent',
-  'repo_list', 'repo_open', 'work_connections',
+  ...WORKER_JOB_READS, 'repo_list', 'repo_open', 'work_connections',
   'server_files', 'server_key', 'server_link', 'server_list', 'server_run', 'server_run_read', 'server_setup', 'server_terminal', 'server_transfer', 'server_web'
 ])
 const MAC_TOOL = /^mac_[a-z_]+$/
 /** An add-on or connector of its own that holds his mail, messages, calendar or lists. */
 const PRIVATE_SERVER = /lifeos|mail|slack|outlook|calendar|teams|drive|docs|notion|messages/i
 const READ_THREAD = 'app_read_thread'
-/** Pictures of a screen and names of places: they stay in the log of the thread that asked. Another thread that reads it
+/** Pictures of a screen: they stay in the log of the thread that asked. Another thread that reads it
  *  gets its words, so these alone hold only their own thread. */
-const OWN_LOG = /^(?:computer|windows|browser)_|^files_places$/
+const OWN_LOG = /^(?:computer|windows|browser)_/
 /** The move modules (sessionMove.ts) whose rows say nothing of a job. */
 const PLAIN_MODULES = new Set(['usage-limit', 'first-rules', 'fable-return', 'review-pins', 'reviews', 'review-rounds', 'review-seats', 'review-findings'])
 

@@ -6,7 +6,7 @@ import type { Caller, WorkCtx, WorkModule } from '../modules'
 import { mustBePerson } from '../outbox/person'
 import { hostReadOf } from '../peer'
 import { linkRunnerOf, linksHostOf, type LinksHost } from './host'
-import { LINK_READ_TOOLS, linkJobsOf } from './reach'
+import { LINK_READ_TOOLS, linkJobsOf, notOnAWorker, WORKER_JOB_READS } from './reach'
 import { codeSideIs, linksLiveElsewhere, notLinkedWords, ONLY_HE_LINKS, WORK_OFF } from './rule'
 import { addLink, allLinks, dropLink, dropWorkspace, ensureLinksRows, onLinksChange, receipts, replaceCopies } from './store'
 
@@ -176,6 +176,7 @@ export async function linkCall(
   if (!by.peer) throw new Error("refused: work.links.call is a repo thread's read from another computer")
   if (params.host !== undefined && params.host !== by.peer) throw new Error('refused: the call names another host as its own')
   if (!LINK_READ_TOOLS.has(params.tool)) throw new Error(`refused: ${params.tool} is not a tool a repo's thread reads across a link`)
+  if (!WORKER_JOB_READS.has(params.tool) && (linksHostOf(ctx)?.worker(by.peer) ?? true)) throw new Error(notOnAWorker(params.tool))
   const code = { host: by.peer, workspaceId: params.code.workspaceId, linkId: params.code.linkId ?? null }
   const row = linksHostOf(ctx)?.workspaces().find(w => w.kind === 'work' && w.home && w.id === params.job)
   let rows: readonly WorkspaceLink[]

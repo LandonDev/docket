@@ -14,8 +14,10 @@ import { appLinkedWorkspaces, setAppToolsRegistry } from '../../apptools'
 import { startWork, type Work } from '../ctx'
 import type { Caller, WorkCtx, WorkModule } from '../modules'
 import { setLinkSource } from '../scope'
+import { setWorkerForTest } from '../../../worker'
+import { linksHostPart } from './host'
 import { linkCall, links } from './index'
-import { LINK_READ_TOOLS, pickJob } from './reach'
+import { LINK_READ_TOOLS, pickJob, WORKER_JOB_READS } from './reach'
 import { addLink, allLinks } from './store'
 
 /**
@@ -45,7 +47,7 @@ const docs: WorkModule = {
   id: 'docs',
   ensure() {},
   tools: () =>
-    ['doc_read', 'outbox_list', 'outbox_request', 'sheet_read', 'office_mail_read'].map((name) => ({
+    ['doc_read', 'files_list', 'outbox_list', 'outbox_request', 'sheet_read', 'office_mail_read'].map((name) => ({
       name,
       description: `the ${name} tool`,
       input: z.object({ q: z.string().optional() }),
@@ -72,6 +74,7 @@ beforeEach(() => {
   ran.length = 0
 })
 afterEach(async () => {
+  setWorkerForTest(false)
   vi.unstubAllEnvs()
   work.close()
   setLinkSource({ host: '', rows: () => [] })
@@ -102,7 +105,7 @@ describe('a linked code thread reads its job', () => {
   it('is listed the read list exactly, each tool taking the job, and nothing off it', async () => {
     const { thread } = await linkedCode()
     const names = work.tools.listing(thread).map((t) => t.name)
-    expect(names.sort()).toEqual(['doc_read', 'outbox_list'])
+    expect(names.sort()).toEqual(['doc_read', 'files_list', 'outbox_list'])
     for (const name of names) expect(LINK_READ_TOOLS.has(name)).toBe(true)
     expect(JSON.stringify(work.tools.listing(thread)[0]!.inputSchema)).toContain('"job"')
     // off the list: never run, whichever name it is called by
@@ -132,6 +135,20 @@ describe('a linked code thread reads its job', () => {
     expect(work.tools.listing(other)).toEqual([])
     const cursor = await registry.create({ threadType: 'chat', workspaceId: code.id, provider: 'cursor', model: 'auto' })
     expect(work.tools.listing(cursor)).toEqual([])
+  })
+
+  it("on a worker is listed the file names of its own job alone, though the repo has two", async () => {
+    const { code, thread } = await linkedCode([])
+    for (const [id, name] of [['j1', 'Cosmic'], ['j2', 'Purdue']] as const)
+      addLink(db, { workHost: 'box', workWorkspaceId: id, workName: name, workSector: name.toLowerCase(), codeHost: HERE, codeWorkspaceId: code.id, codeLinkId: null, codeName: code.name })
+    store.updateSession(thread.id, { linkFrom: { host: 'box', workspaceId: 'j1', by: 'thread' } } as never)
+    setWorkerForTest(true)
+    const row = registry.get(thread.id)!
+    const listed = work.tools.listing(row)
+    expect(listed.map((t) => t.name)).toEqual(['files_list'])
+    expect(JSON.stringify(listed[0]!.inputSchema)).toContain('Cosmic')
+    expect(JSON.stringify(listed[0]!.inputSchema)).not.toContain('Purdue')
+    expect((await work.tools.call(row, 'doc_read', {}, new AbortController().signal)).isError).toBe(true)
   })
 
   it('app_linked_workspaces names the jobs to a code thread and the code workspaces, with folder and projects, to a Work thread', async () => {
@@ -171,6 +188,36 @@ describe('a code workspace kept on two hosts', () => {
 
 describe('link.call from another host', () => {
   const ctxOf = (): WorkCtx => work.ctx
+  const builds = new Map<string, { worker?: boolean }>()
+  const registered = new Set<(id: string) => void>()
+  /** The peers this host hears, as they register. */
+  const hear = (id: string, build?: { worker?: boolean }): void => {
+    if (build) builds.set(id, build)
+    else builds.delete(id)
+    for (const l of registered) l(id)
+  }
+  beforeEach(() => {
+    builds.clear()
+    registered.clear()
+    linksHostPart(work.ctx, { registry, store, environmentId: HERE, peerCalls: { info: (id: string) => (builds.has(id) ? { build: builds.get(id) } : null), onRegister: (l: (id: string) => void) => registered.add(l) } } as never)
+    hear('mac', {})
+    hear('pc', {})
+  })
+
+  it('a worker reads the names of files and nothing else, whatever it says of itself later', async () => {
+    const job = await registry.createWorkspace(folder('Work/Cosmic'), 'Cosmic', { kind: 'work', sector: 'cosmic' })
+    for (const host of ['w1', 'old']) addLink(db, { workHost: HERE, workWorkspaceId: job.id, workName: 'Cosmic', workSector: 'cosmic', codeHost: host, codeWorkspaceId: 'site', codeLinkId: null, codeName: 'Site' })
+    const read = (peer: string, tool: string) => linkCall(ctxOf(), { tool, args: {}, job: job.id, code: { workspaceId: 'site' }, sessionId: 's1' }, { kind: 'remote', caps: ['read'], peer }, new AbortController().signal)
+    hear('w1', { worker: true })
+    expect((await read('w1', 'files_list')).isError).toBeFalsy()
+    for (const tool of LINK_READ_TOOLS) if (!WORKER_JOB_READS.has(tool)) await expect(read('w1', tool)).rejects.toThrow(/not for a thread on a worker/)
+    hear('w1', {})
+    await expect(read('w1', 'doc_read')).rejects.toThrow(/not for a thread on a worker/)
+    // One that has not said what it is counts as one.
+    await expect(read('old', 'doc_read')).rejects.toThrow(/not for a thread on a worker/)
+    expect(ran.map((r) => r.tool)).toEqual(['files_list'])
+  })
+
   it("takes the caller's host from the peer, never the arguments, and runs only the read list", async () => {
     const job = await registry.createWorkspace(folder('Work/Purdue'), 'Purdue', { kind: 'work', sector: 'purdue' })
     addLink(db, { workHost: HERE, workWorkspaceId: job.id, workName: 'Purdue', workSector: 'purdue', codeHost: 'mac', codeWorkspaceId: 'mac-site', codeLinkId: null, codeName: 'Site' })
