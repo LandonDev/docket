@@ -1645,6 +1645,11 @@ export class CrossHostAgents {
     this.deps.store.setSetting(`${BRIEF_PREFIX}${encodedId}`, null)
   }
 
+  /** A computer's name as he knows it, for a sentence (startAgain.ts); null when nothing here names it. */
+  hostName(host: string): string | null {
+    return this.deps.hostName?.(host) ?? null
+  }
+
   /** Whether a host says it takes `what` (its registration's offers, its hello's features). */
   offers(host: string, what: string): boolean {
     return this.deps.links.offers(host, what)

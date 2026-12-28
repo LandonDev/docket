@@ -2052,12 +2052,14 @@ public enum Methods {
             public let to: String
             public let from: String?
             public let byTool: ByTool?
+            public let why: String?
 
-            public init(sessionId: String, to: String, from: String? = nil, byTool: ByTool? = nil) {
+            public init(sessionId: String, to: String, from: String? = nil, byTool: ByTool? = nil, why: String? = nil) {
                 self.sessionId = sessionId
                 self.to = to
                 self.from = from
                 self.byTool = byTool
+                self.why = why
             }
         }
 

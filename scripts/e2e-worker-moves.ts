@@ -128,21 +128,23 @@ try {
   await rig.rpc(X, 'session.setMaster', { sessionId: master.id, master: true })
   const start = (title: string, message: string, over: object = {}): Promise<{ threadId: string; host?: string; placed?: string } | string> =>
     rig.rpc(X, 'app.startThread', { sessionId: master.id, provider: 'claude', threadType: 'implementation', firstMessage: message, title, ...over })
+  const dead = new Set<Inst>()
   const hostOf = async (id: string): Promise<Inst | undefined> => {
-    for (const i of all) if (await rig.thread(i, id)) return i
+    for (const i of all) if (!dead.has(i) && (await rig.thread(i, id))) return i
     return undefined
   }
+
+  // A computer says which projects it holds in a round every ten minutes: asked for here, as Clone all does.
+  for (const w of [W1, W2]) await rig.rpc(w, 'sync.now', { kind: 'checkouts' })
+  const link = await linkOf(X)
+  await rig.until('the box hears that both workers hold the project', 120_000, async () => {
+    const { hosts } = await rig.rpc<{ hosts: { environmentId: string; facts: { checkouts?: { rows: { project: string | null }[] } } }[] }>(X, 'hosts.facts')
+    return [W1, W2].every((w) => hosts.find((h) => h.environmentId === w.env)?.facts.checkouts?.rows.some((r) => r.project === link))
+  })
 
   await rig.stage('3. moved by load, from one worker to the other', async () => {
     say(X, FULLER)
     say(G, FULLER)
-    // A computer says which projects it holds in a round every ten minutes: asked for here, as Clone all does.
-    for (const w of [W1, W2]) await rig.rpc(w, 'sync.now', { kind: 'checkouts' })
-    const link = await linkOf(X)
-    await rig.until('the box hears that both workers hold the project', 120_000, async () => {
-      const { hosts } = await rig.rpc<{ hosts: { environmentId: string; facts: { checkouts?: { rows: { project: string | null }[] } } }[] }>(X, 'hosts.facts')
-      return [W1, W2].every((w) => hosts.find((h) => h.environmentId === w.env)?.facts.checkouts?.rows.some((r) => r.project === link))
-    })
     await sleep(35_000)
     const git = 'git -c user.name=Proof -c user.email=proof@example.test'
     const r = await start('By load', `RUN[git worktree add ../by-load -b by-load] RUN[cd ../by-load && echo two > b.txt && git add . && ${git} commit -qm two && echo changed >> a.txt && echo new > c.txt]`)
@@ -199,6 +201,7 @@ try {
     const head = rig.git(join(W1.work, 'outlive'), 'rev-parse', 'HEAD')
     await rig.until('the box keeps its work', 120_000, () => readdirSync(join(X.data, 'wip')).some((m) => rig.git(X.work, `--git-dir=${join(X.data, 'wip', m)}`, 'for-each-ref', '--format=%(refname)').includes(`refs/docket/wip/${bare(r.threadId)}`)))
     await rig.stop(W1, 'kill')
+    dead.add(W1)
     const again = (): Promise<string> => rig.rpc<string>(X, 'app.restartElsewhere', { sessionId: master.id, threadId: `${W1.env}:${bare(r.threadId)}` })
     await sleep(20_000)
     const early = await again()
@@ -218,6 +221,7 @@ try {
     check('both uncommitted files came back', readFileSync(join(t.cwd, 'a.txt'), 'utf8').includes('changed') && existsSync(join(t.cwd, 'c.txt')))
     const askedOnce = rig.asked.filter((c) => c.includes('worktree add ../outlive')).length
     await rig.start(W1)
+    dead.delete(W1)
     await rig.until('the old copy stops when its computer is back', 180_000, async () => JSON.stringify(await rig.rows(W1, r.threadId)).includes('Started again on'))
     check('it ran once', askedOnce >= 1 && rig.asked.filter((c) => c.includes('worktree add ../outlive')).length === askedOnce, `${askedOnce}`)
   })
