@@ -9704,14 +9704,12 @@ export class SessionRegistry {
    * Work's say on a move (work/peer.ts sets it). A Work thread keeps its
    * scope across a move, so it goes only to a host that will keep it one:
    * `refusal` asks the destination, which a build from before Work cannot
-   * answer, and `thaw` lifts the freeze of a move this registry refused.
-   * Unset (Work's part did not start), no Work thread moves.
+   * answer. Unset (Work's part did not start), no Work thread moves.
    */
   workMove: {
     refusal(to: string, root: SessionMeta): Promise<string | null>
     /** Whether `to` is a worker, which takes a job's code thread without its job and nothing the thread read of one. */
     codeOnly?(to: string): Promise<boolean>
-    thaw(ids: string[]): void
   } | null = null
 
   /** The frozen threads that leave for a worker, by root: how each goes there without its job. */
@@ -9732,8 +9730,6 @@ export class SessionRegistry {
     const name = peer?.name ?? to
     const project = projectThread(root)
     const work = tree.some((s) => sessionScopeOf(s) === 'work')
-    const strays = tree.some((s) => marked(s) && (!marked(root) || s.linkFrom!.host !== root.linkFrom!.host || s.linkFrom!.workspaceId !== root.linkFrom!.workspaceId || projectThread(s) !== project))
-    if (strays) return { refusal: "a thread a job's thread started is among its helpers and stays on its host." }
     let sector = root.linkFrom?.projectSector ?? markedWireJob(this.scopeFacts(), root)?.sector
     // A pull while its repo was still being cloned here kept no row of its job: the job's home is asked for them again.
     if (marked(root) && !project && !sector && root.linkFrom!.host !== hostOf(this.scopeFacts())) {
@@ -9750,11 +9746,10 @@ export class SessionRegistry {
     }
     if (marked(root) && !project) return peer?.code ? {} : { refusal: `Update Docket on ${name} before a job's thread moves there.` }
     if (!work && !project) return {}
-    if (!gate) return { refusal: "this host cannot check that the other host keeps a job's thread in its job." }
     if (peer && !peer.allowed && tree.some((s) => projectPressRequired(s) || s.farStarter === 'project')) return { refusal: `Update Docket on ${name} and use one of your own computers.` }
     // The box checks both ends. Import asks the home before it takes any rows.
     if (peer?.relay && tree.some((s) => projectPressRequired(s) || s.farStarter === 'project')) return {}
-    return { refusal: await gate.refusal(to, root) }
+    return { refusal: await gate!.refusal(to, root) }
   }
 
   /** Check the subtree is at rest and freeze it toward `to` in the same tick,
@@ -9768,6 +9763,11 @@ export class SessionRegistry {
     if (blocker) throw new Error(blocker)
     const tree = this.sessionTree(rootId)
     const ids = tree.map((s) => s.id)
+    const root = tree[0]
+    const strays = tree.some((s) => marked(s) && (!marked(root) || s.linkFrom!.host !== root.linkFrom!.host || s.linkFrom!.workspaceId !== root.linkFrom!.workspaceId || projectThread(s) !== projectThread(root)))
+    if (strays) throw new WorkRefused("refused: this thread stays here: a thread a job's thread started is among its helpers and stays on its host.")
+    if (!this.workMove && tree.some((s) => sessionScopeOf(s) === 'work' || projectThread(s)))
+      throw new WorkRefused("refused: this host cannot check that the other host keeps a job's thread in its job; the thread stays here.")
     this.bareMoves.delete(rootId)
     freeze(ids)
     const to = this.store.movingTo(rootId)

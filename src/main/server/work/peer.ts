@@ -7,7 +7,6 @@ import type { SessionMeta } from '@shared/events'
 import { filesPaneWorkspace, isPillarId, NotBuilt, PILLAR_MILESTONE, projectPressRequired, workspaceKindOf, type HostId, type PillarId, type WorkScope } from '@shared/work'
 import { HostLinks, type HostTransport } from '../remote/hostLinks'
 import type { LinkRequest } from '../remote/peerCalls'
-import { setMovingTo } from '../sessionMove'
 import { workRoot } from '../workRoot'
 import type { CtxPart } from './ctx'
 import { WORK_MODULES, type Caller, type WorkCtx, type WorkModule } from './modules'
@@ -210,8 +209,7 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
     },
     codeOnly: (to) => ask<WorkProbeResult>(to, { environmentId: deps.environmentId, sessionId: 'work', title: 'Work', permission: 'safe' }, { kind: 'probe', ...workHomeOf(null) })
       // A build from before Work, or one out of reach, is no worker by its own word.
-      .then((answer) => answer?.work?.codeOnly === 1, () => false),
-    thaw: (ids) => setMovingTo(deps.db, ids, null, null)
+      .then((answer) => answer?.work?.codeOnly === 1, () => false)
   }
 
   return {

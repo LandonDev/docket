@@ -77,7 +77,7 @@ describe('what stays off a worker', () => {
 describe('a job thread on its way to a worker', () => {
   const to = (peer: object, gate: object): void => {
     registry.projectMovePeer = () => ({ name: 'worker', allowed: true, relay: false, code: true, ...peer })
-    registry.workMove = { refusal: async () => null, codeOnly: async () => true, thaw: () => {}, ...gate } as never
+    registry.workMove = { refusal: async () => null, codeOnly: async () => true, ...gate } as never
     registry.projectSites = { homeOf: async () => ({ host: 'env_home', workspaceId: 'home-job' }) } as never
   }
   const freeze = (id: string, opts = {}): Promise<string[]> =>
