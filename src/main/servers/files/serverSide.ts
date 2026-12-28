@@ -88,9 +88,10 @@ rm -rf -- "$1"`
 
 /** A server's end of a copy, over a connection of its own so no keystroke waits behind it. */
 export class ServerSide implements Side {
-  private readonly channels: Sftp[] = []
+  private readonly channels: (Promise<Sftp> | undefined)[] = []
   private rtt: number | null = null
   private over = false
+  private readonly shares: (() => void)[] = []
 
   private constructor(
     private readonly far: Far,
@@ -100,7 +101,12 @@ export class ServerSide implements Side {
 
   static async open(svc: ServiceCtx, serverId: string, signal: AbortSignal): Promise<ServerSide> {
     const far = await Far.open(svc, serverId, signal)
-    return new ServerSide(far, signal, !!(await far.shell())?.tar)
+    try {
+      return new ServerSide(far, signal, !!(await far.shell())?.tar)
+    } catch (err) {
+      far.close()
+      throw err
+    }
   }
 
   get on(): string {
@@ -117,34 +123,45 @@ export class ServerSide implements Side {
   join = join
   partAt = (to: Spot): string => partOf(to.path, to.tag)
 
+  /** Gives back all it has open, and what is still being opened as soon as it is. */
   close(): void {
     this.over = true
-    for (const c of this.channels.splice(0)) c.raw.end()
+    for (const done of this.shares.splice(0)) done()
+    this.far.close()
   }
 
   // ── bulk channels ───────────────────────────────────────────────────────
 
-  private async bulk(nth = 0): Promise<Sftp> {
-    if (this.channels[nth]) return this.channels[nth]
-    const raw = this.far.conn.bulkSftp ? await this.far.conn.bulkSftp() : await this.far.conn.sftp()
-    if (this.over) {
-      raw.end()
-      throw new ServersError('ended')
-    }
-    if (this.far.conn.bulkSftp) widen(raw, () => PACE_MOST + 1024 * 1024)
-    return (this.channels[nth] = new Sftp(raw, this.on))
+  /** Many files ask at once: the first opens it, and the rest wait for that very one. */
+  private bulk(nth = 0): Promise<Sftp> {
+    return (this.channels[nth] ??= this.far.conn.sftp({ bulk: true, nth }).then(
+      ({ raw, done }) => {
+        if (this.over) {
+          done()
+          throw new ServersError('ended')
+        }
+        this.shares.push(done)
+        widen(raw, () => PACE_MOST + 1024 * 1024)
+        return new Sftp(raw, this.on)
+      },
+      (err) => {
+        this.channels[nth] = undefined
+        throw err
+      }
+    ))
   }
-  private async pace(sftp: Sftp): Promise<Pace> {
+  /** The round trip is taken on the shared session: a bulk one may have another copy's megabytes in front of the answer. */
+  private async pace(): Promise<Pace> {
     if (this.rtt === null) {
       const from = performance.now()
-      await sftp.real('.')
+      await this.far.sftp.real('.')
       this.rtt = performance.now() - from
     }
     return new Pace(this.rtt)
   }
   /** A small file is not worth a connection of its own; with one open already it goes there. */
   private lane(size: number): Promise<Sftp> {
-    return size > SMALL || this.channels.length ? this.bulk() : Promise.resolve(this.far.sftp)
+    return size > SMALL || this.channels[0] ? this.bulk() : Promise.resolve(this.far.sftp)
   }
 
   // ── a source ────────────────────────────────────────────────────────────
@@ -160,7 +177,7 @@ export class ServerSide implements Side {
 
   async *give(path: string, at: number, size: number): AsyncGenerator<Buffer> {
     const sftp = await this.lane(size - at)
-    const pace = await this.pace(sftp)
+    const pace = await this.pace()
     const handle = await sftp.open(path, 'r')
     const asked: { bytes: Promise<Buffer>; length: number }[] = []
     let flight = 0
@@ -218,7 +235,7 @@ export class ServerSide implements Side {
 
   private async *tarOut(path: string, only: readonly FarEntry[] | null, onLeft: (name: string, why: string) => void): AsyncGenerator<Item> {
     const ch = await this.far.start(only ? TAR_SOME : TAR_ALL, [path], { bulk: true, signal: this.signal })
-    const pace = await this.pace(this.far.sftp)
+    const pace = await this.pace()
     widen(ch.stdout, () => pace.bytes)
     let said = ''
     ch.stderr.on('data', (d: Buffer) => (said = (said + d.toString('utf8')).slice(-8000)))
@@ -331,7 +348,7 @@ export class ServerSide implements Side {
 
   async takeFile(to: Spot, at: number, bytes: AsyncIterable<Buffer>, o: { size: number; kept(upTo: number): void }): Promise<void> {
     const first = await this.lane(o.size - at)
-    const pace = await this.pace(first)
+    const pace = await this.pace()
     const path = this.partAt(to)
     const lanes: { sftp: Sftp; handle: Buffer }[] = [{ sftp: first, handle: await first.open(path, at ? 'r+' : 'w', at ? undefined : 0o600).catch(async (err) => Promise.reject(await whyRefused(this.far, err, parentOf(path), 0))) }]
     let growing: Promise<void> | null = null
@@ -378,7 +395,7 @@ export class ServerSide implements Side {
           await settle(pace.bytes)
         }
         // one channel holds no more than the server's own window; a long link wants several
-        if (!growing && lanes.length < UP_CHANNELS && o.size - next > PACE_MOST && this.rtt! > 5 && first === this.channels[0])
+        if (!growing && lanes.length < UP_CHANNELS && o.size - next > PACE_MOST && this.rtt! > 5 && first !== this.far.sftp)
           growing = this.bulk(lanes.length)
             .then(async (sftp) => void lanes.push({ sftp, handle: await sftp.open(path, 'r+') }))
             .catch(() => {})
@@ -458,41 +475,45 @@ export class ServerSide implements Side {
         await sftp.close(handle)
       }
     }
-    for await (const { entry, body } of items) {
-      this.signal.throwIfAborted()
-      if (failed) break
-      const path = join(root, entry.path)
-      if (entry.kind === 'folder') {
-        await folder(path)
-        made.push({ path, entry })
-      } else if (entry.kind === 'file' && entry.size > SMALL) {
-        await this.big(sftp, path, body, entry.size)
-        await sftp.setstat(path, { mode: entry.mode, ...times(entry) })
-      } else {
-        // what a link or a second name points to must be there first
-        if (entry.kind !== 'file') await Promise.all(going)
-        const held: Buffer[] = []
-        for await (const b of body) held.push(b)
-        const one: Promise<void> = (
-          entry.kind === 'link'
-            ? sftp.unlink(path).catch(() => {}).then(() => sftp.symlink(entry.target!, path))
-            : entry.kind === 'hard'
-              ? this.again(sftp, join(root, entry.target!), path, entry)
-              : write(path, entry, Buffer.concat(held))
-        )
-          .catch((err) => void (failed ??= { err }))
-          .finally(() => going.delete(one))
-        going.add(one)
-        if (going.size >= SMALL_AT_ONCE) await Promise.race(going)
+    try {
+      for await (const { entry, body } of items) {
+        this.signal.throwIfAborted()
+        if (failed) break
+        const path = join(root, entry.path)
+        if (entry.kind === 'folder') {
+          await folder(path)
+          made.push({ path, entry })
+        } else if (entry.kind === 'file' && entry.size > SMALL) {
+          await this.big(sftp, path, body, entry.size)
+          await sftp.setstat(path, { mode: entry.mode, ...times(entry) })
+        } else {
+          // what a link or a second name points to must be there first
+          if (entry.kind !== 'file') await Promise.all(going)
+          const held: Buffer[] = []
+          for await (const b of body) held.push(b)
+          const one: Promise<void> = (
+            entry.kind === 'link'
+              ? sftp.unlink(path).catch(() => {}).then(() => sftp.symlink(entry.target!, path))
+              : entry.kind === 'hard'
+                ? this.again(sftp, join(root, entry.target!), path, entry)
+                : write(path, entry, Buffer.concat(held))
+          )
+            .catch((err) => void (failed ??= { err }))
+            .finally(() => going.delete(one))
+          going.add(one)
+          if (going.size >= SMALL_AT_ONCE) await Promise.race(going)
+        }
       }
+    } finally {
+      // the session goes on without this copy: nothing may be written once its part is taken away
+      await Promise.all(going)
     }
-    await Promise.all(going)
     if (failed) throw await whyRefused(this.far, (failed as { err: unknown }).err, root, 0)
     // last, and the deepest first: a folder may be closed to writing
     for (const f of made.reverse()) await sftp.setstat(f.path, { mode: f.entry.mode, ...times(f.entry) })
   }
   private async big(sftp: Sftp, path: string, body: AsyncIterable<Buffer>, size: number): Promise<void> {
-    const pace = await this.pace(sftp)
+    const pace = await this.pace()
     const handle = await sftp.open(path, 'w', 0o600)
     const pieces = async function* (): AsyncGenerator<{ at: number; bytes: Buffer }> {
       let at = 0

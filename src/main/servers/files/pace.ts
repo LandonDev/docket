@@ -31,6 +31,7 @@ export class Pace {
   }
 }
 
+const wide = new WeakSet<object>()
 interface InnerChannel {
   incoming?: { window: number }
   outgoing?: { id: number; state: string }
@@ -41,9 +42,12 @@ interface InnerChannel {
 /**
  * Lets a server send up to `room()` on this channel before it must wait. ssh2 has no setting for it: its own count of
  * the window is watched, and the server told of more as soon as a quarter of it is used (the package is pinned;
- * pace.test.ts holds this to it). What came and nobody read counts, so a slow reader is never buried.
+ * pace.test.ts holds this to it). What came and nobody read counts, so a slow reader is never buried. A session that
+ * copies share is widened by the first of them.
  */
 export function widen(channel: unknown, room: () => number): void {
+  if (wide.has(channel as object)) return
+  wide.add(channel as object)
   const ch = channel as InnerChannel
   const protocol = ch._client?._protocol
   // the OpenSSH fallback has windows of its own

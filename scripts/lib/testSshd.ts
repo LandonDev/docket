@@ -201,9 +201,10 @@ export async function startTestSshd(options: TestSshdOptions = {}): Promise<Test
         'AllowTcpForwarding yes',
         'PrintMotd no',
         'MaxStartups 100',
-        'MaxSessions 100',
         ...(SFTP && !options.noSftp ? [`Subsystem sftp ${SFTP} -d ${home}`] : []),
         ...config.filter((l) => !SET_ENV.test(l)),
+        // last, for sshd heeds the first it reads
+        'MaxSessions 100',
         ''
       ].join('\n')
     )

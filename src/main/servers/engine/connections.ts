@@ -58,6 +58,8 @@ export interface ConnectionsNeeds {
   /** rows another computer's list sent: a server it reaches from here is this one's to connect */
   mirrored(): boolean
   idleMs?: number
+  /** how long an SFTP session stands unused */
+  filesIdleMs?: number
   openMost?: number
   keepaliveMs?: number
   tripsMs?: number
@@ -247,6 +249,7 @@ export class Connections {
           return (await this.signIn(this.server(serverId), { lent, ask: !!lent })).client
         },
         onLatency: (ms) => this.latency(serverId, ms),
+        filesIdleMs: this.needs.filesIdleMs,
         keepaliveMs: this.needs.keepaliveMs
       })
       Object.assign(seat, { conn, fails: 0, error: null, asked, trips: [] })

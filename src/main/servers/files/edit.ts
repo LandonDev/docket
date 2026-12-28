@@ -185,47 +185,49 @@ async function swapIn(far: Far, path: string, bytes: Buffer, was: Seen | null): 
 
 export const editHandlers = (openedOf: (svc: ServiceCtx) => Opened): PartHandlers => ({
   'servers.files.read': async ({ serverId, file, offset, length, now }, { signal }, svc): Promise<FilePiece> => {
-    const far = await Far.open(svc, serverId, signal)
-    const path = await far.path(file)
-    const key = `${serverId}\0${path}`
-    const from = offset ?? 0
-    const most = length ?? SERVERS_PIECE_BYTES
-    if (now) return readPiece(far, path, from, most)
-    // the first piece reads it anew; the rest are of that same reading
-    let held = from > 0 ? openedOf(svc).get(key) : null
-    if (!held) {
-      const whole = await readWhole(far, path)
-      if (whole === 'too-large') {
-        if (offset === undefined) throw new ServersError('too-large', { what: path })
-        return readPiece(far, path, from, most)
+    return Far.use(svc, serverId, signal, async (far) => {
+      const path = await far.path(file)
+      const key = `${serverId}\0${path}`
+      const from = offset ?? 0
+      const most = length ?? SERVERS_PIECE_BYTES
+      if (now) return readPiece(far, path, from, most)
+      // the first piece reads it anew; the rest are of that same reading
+      let held = from > 0 ? openedOf(svc).get(key) : null
+      if (!held) {
+        const whole = await readWhole(far, path)
+        if (whole === 'too-large') {
+          if (offset === undefined) throw new ServersError('too-large', { what: path })
+          return readPiece(far, path, from, most)
+        }
+        held = { bytes: whole.bytes, version: versionOf(whole.bytes), modifiedAt: whole.seen.modifiedAt, until: 0 }
+        if (from + most < whole.bytes.length) openedOf(svc).put(key, held)
       }
-      held = { bytes: whole.bytes, version: versionOf(whole.bytes), modifiedAt: whole.seen.modifiedAt, until: 0 }
-      if (from + most < whole.bytes.length) openedOf(svc).put(key, held)
-    }
-    return { data: held.bytes.subarray(from, from + most).toString('base64'), offset: from, size: held.bytes.length, modifiedAt: held.modifiedAt, version: held.version }
+      return { data: held.bytes.subarray(from, from + most).toString('base64'), offset: from, size: held.bytes.length, modifiedAt: held.modifiedAt, version: held.version }
+    })
   },
 
   'servers.files.write': async ({ serverId, file, data, base }, { signal }, svc): Promise<FileWritten> => {
     const bytes = Buffer.from(data, 'base64')
-    const far = await Far.open(svc, serverId, signal)
-    let path = await far.entry(file)
-    if (bytes.length > SERVERS_EDIT_MAX_BYTES) throw new ServersError('too-large', { what: path })
-    const there = await far.sftp.look(path)
-    if (base === null) {
-      if (there) throw new ServersError('exists', { what: path })
-      await far.mayName(path)
-      await swapIn(far, path, bytes, null)
+    return Far.use(svc, serverId, signal, async (far) => {
+      let path = await far.entry(file)
+      if (bytes.length > SERVERS_EDIT_MAX_BYTES) throw new ServersError('too-large', { what: path })
+      const there = await far.sftp.look(path)
+      if (base === null) {
+        if (there) throw new ServersError('exists', { what: path })
+        await far.mayName(path)
+        await swapIn(far, path, bytes, null)
+        return { size: bytes.length, version: versionOf(bytes) }
+      }
+      if (!there) throw new ServersError('changed-since', { what: path, on: far.on })
+      // a link stays one: what it leads to is what he opened
+      if (there.kind === 'link') path = await far.sftp.real(path)
+      const now = await readWhole(far, path)
+      const version = now === 'too-large' ? looseVersion(await far.sftp.stat(path)) : base.startsWith('s:') ? looseVersion(now.seen) : versionOf(now.bytes)
+      if (version !== base) throw new ServersError('changed-since', { what: path, on: far.on })
+      signal.throwIfAborted()
+      if (now === 'too-large' || !now.bytes.equals(bytes)) await swapIn(far, path, bytes, now === 'too-large' ? await far.sftp.stat(path) : now.seen)
+      openedOf(svc).drop(`${serverId}\0${path}`)
       return { size: bytes.length, version: versionOf(bytes) }
-    }
-    if (!there) throw new ServersError('changed-since', { what: path, on: far.on })
-    // a link stays one: what it leads to is what he opened
-    if (there.kind === 'link') path = await far.sftp.real(path)
-    const now = await readWhole(far, path)
-    const version = now === 'too-large' ? looseVersion(await far.sftp.stat(path)) : base.startsWith('s:') ? looseVersion(now.seen) : versionOf(now.bytes)
-    if (version !== base) throw new ServersError('changed-since', { what: path, on: far.on })
-    signal.throwIfAborted()
-    if (now === 'too-large' || !now.bytes.equals(bytes)) await swapIn(far, path, bytes, now === 'too-large' ? await far.sftp.stat(path) : now.seen)
-    openedOf(svc).drop(`${serverId}\0${path}`)
-    return { size: bytes.length, version: versionOf(bytes) }
+    })
   }
 })

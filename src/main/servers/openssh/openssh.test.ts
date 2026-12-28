@@ -66,12 +66,13 @@ async function walk(c: ServerConnection, s: TestSshd): Promise<void> {
   pty.close()
   await pty.ended
   // files
-  const sftp = await c.sftp()
+  const { raw: sftp, done } = await c.sftp()
   const file = `${s.home}/note ${Math.random()}.txt`
   await new Promise<void>((resolve, reject) => sftp.writeFile(file, sent, (e) => (e ? reject(e) : resolve())))
   expect(readFileSync(file).equals(sent)).toBe(true)
   const back = await new Promise<Buffer>((resolve, reject) => sftp.readFile(file, (e, d) => (e ? reject(e) : resolve(d))))
   expect(back.equals(sent)).toBe(true)
+  done()
   // a connection made from the server
   const echo = createServer((x) => x.pipe(x))
   await new Promise<void>((resolve) => echo.listen(0, '127.0.0.1', resolve))
@@ -334,8 +335,7 @@ describe.skipIf(!hasSshd)('a sign-in that needs him', () => {
     expect(live(r, web.id)?.asks).toBeUndefined()
     await walk(await connect(r, web.id), s)
     // bytes in bulk have no connection of their own here: that would ask again
-    const bulk = await (await connect(r, web.id)).bulkSftp!()
-    bulk.end()
+    ;(await (await connect(r, web.id)).sftp({ bulk: true })).done()
     expect(processes(s.port)).toHaveLength(1)
     expect(r.said.map((p) => JSON.stringify(p)).join()).not.toContain('open sesame')
   })
