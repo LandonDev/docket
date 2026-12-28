@@ -1,5 +1,5 @@
 import { forwardTerms } from '@shared/forwarding'
-import { CROSS_HOST_REACH, CrossHostLandingSchema } from '@shared/contract-crosshost'
+import { CROSS_HOST_REACH, CrossHostLandingSchema, WORKER_MAX_THREADS } from '@shared/contract-crosshost'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NO_MERGE_PREFIX, landsNothing } from '../landsNothing'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
@@ -1103,10 +1103,15 @@ describe('CrossHostThreads: the box serving the Mac', () => {
     expect(svc.handleRequest('session.list', {}, BOX)).toBeNull()
   })
   it("a worker's default is its own (docs/agents/linux-workers.md), and a settings row still stands over it", () => {
-    const { svc, settings } = service({ defaultMaxThreads: 32 })
-    expect(svc.capOf(BOX)).toBe(32)
+    const { svc, settings } = service({ defaultMaxThreads: WORKER_MAX_THREADS })
+    expect(svc.capOf(BOX)).toBe(96)
     settings.set(`crossHost.maxThreads.${BOX}`, '3')
     expect(svc.capOf(BOX)).toBe(3)
+    settings.set(`crossHost.maxThreads.${BOX}`, '500')
+    expect(svc.capOf(BOX)).toBe(96)
+    const other = service()
+    other.settings.set(`crossHost.maxThreads.${BOX}`, '500')
+    expect(other.svc.capOf(BOX)).toBe(32)
   })
   it("without a Mac bridge cap this host's own crossHost.maxThreads.<env> is the line's cap (default 4), and a settings row changes it", async () => {
     const { svc, settings } = service()

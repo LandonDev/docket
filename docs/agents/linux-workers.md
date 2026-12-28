@@ -23,7 +23,7 @@ What a worker does differently from another computer of his:
 
 - It takes his accounts from the link and nothing of LifeOS: Work's sign-in code is never kept on it (useLink.ts).
 - Its terms for the box are its own, not his Mac's (`workerBridge`, remote/linkDefaults.ts): read and run, 32 commands
-  at once; and 32 threads from the box, not the four a guest gets (`defaultMaxThreads`, crossHostThreads.ts). Its
+  at once; and 96 threads from the box, not the four a guest gets (`WORKER_MAX_THREADS`, contract-crosshost.ts). Its
   own running cap, by its memory, comes first.
 - Its updater is the box's: `box-update` behind the deploy trigger. Update all… brings it to master (`hostFacts` says
   `deploys`), and one that does not start goes back (docs/box.md "Updating"). A worker on another version than the

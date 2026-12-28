@@ -955,6 +955,8 @@ export const ANY_HOST_ALIAS = 'any'
 export const CROSS_HOST_MAX_THREADS_PREFIX = 'crossHost.maxThreads.'
 export const CROSS_HOST_DEFAULT_MAX_THREADS = 4
 export const CROSS_HOST_MAX_THREADS_CAP = 32
+/** The same on a worker (docs/agents/linux-workers.md), both its default and its cap: it is there for the box's threads. */
+export const WORKER_MAX_THREADS = 96
 
 // ── reports back to the host that asked (admin) ──────────────────────
 // From the host running the thread to the host that started it: an RPC on
