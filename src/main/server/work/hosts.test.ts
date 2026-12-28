@@ -206,7 +206,7 @@ function makeHost(id: string, modules: WorkModule[], opts: { work?: boolean; old
         onDrop: () => () => {},
         online: (env: string) => hosts.has(env) && env !== id,
         registeredIds: () => [...hosts.keys()].filter((e) => e !== id),
-        info: (env: string) => (hosts.has(env) && env !== id ? { name: `registered ${env}` } : null),
+        info: (env: string) => (hosts.has(env) && env !== id ? { name: `registered ${env}`, build: { platform: 'darwin' } } : null),
         call: (env: string, method: string, params: unknown) => linkFrom(id).call(env, method, params, 60_000)
       } as never,
       log: () => {}

@@ -34,7 +34,7 @@ const call = async <T>(method: string, params?: unknown): Promise<T> => {
 }
 
 let lenders: string[] = []
-let registered: (() => void)[] = []
+let registered: ((id: string) => void)[] = []
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'tc-work-new-'))
   db = openDb(join(root, 'test.db'))
@@ -50,7 +50,7 @@ beforeEach(() => {
     registeredIds: (offer?: string) => (offer === MAC_BRIDGE_OFFER ? lenders : []),
     info: (id: string) => (id.startsWith('env_pc') ? { name: 'PURDUE-LT.purdue.edu', build: { platform: 'win32' }, presence: null, at: 0, lastSeenAt: 0 } : null),
     nameOf: () => null,
-    onRegister: (fn: () => void) => (registered.push(fn), () => {})
+    onRegister: (fn: (id: string) => void) => (registered.push(fn), () => {})
   } as unknown as PeerCalls
   work = startWork({ db, store, registry, homeRoute: { box: true }, environmentId: 'env_box', dataDir: root, peers, peerCalls, log: () => {} }, [office])
   store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: true }))
@@ -84,11 +84,11 @@ describe('the desktops a host knows', () => {
     const made = await work.createWorkspace({ name: 'Purdue', sector: 'purdue' }, by)
     await call('work.workspace.set', { workspaceId: made.id, patch: { mayUseDesktop: ['env_mac'] } })
     lenders = ['env_pc', 'env_pc2']
-    for (const fn of registered) fn()
+    for (const fn of registered) fn('env_pc2')
     expect(work.settings.workspace(made.id).mayUseDesktop).toEqual(['env_mac', 'env_pc2'])
     // seen once: turned off by hand, it stays off at its next registration
     await call('work.workspace.set', { workspaceId: made.id, patch: { mayUseDesktop: ['env_mac'] } })
-    for (const fn of registered) fn()
+    for (const fn of registered) fn('env_pc2')
     expect(work.settings.workspace(made.id).mayUseDesktop).toEqual(['env_mac'])
   })
 
