@@ -36,7 +36,7 @@ export const aliaxInstalled = (): boolean => existsSync(join(ALIAX_DATA_DIR, 'pr
 export function gatewayRole(): Role {
   if (process.env.TEMP_CODE_USER_DATA && process.env.TEMP_CODE_GATEWAY_ROLE === 'owner') return 'owner'
   const m = readMarker()
-  return isLive(m) && m.owner === 'temp-code' && m.pid === process.pid ? 'owner' : 'standby'
+  return m?.pid === process.pid && m.owner === 'temp-code' && isLive(m) ? 'owner' : 'standby'
 }
 
 /**
