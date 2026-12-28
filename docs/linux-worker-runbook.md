@@ -70,4 +70,8 @@ bash /opt/docket-kit/scripts/worker/setup.sh --name cosmic-worker-1 --dry-run
 bash /opt/docket-kit/scripts/worker/setup.sh --name cosmic-worker-1  # exits 10 once: run it again in a new call
 ```
 
+`server_run` keeps one connection open between calls, and `server_setup` test makes no new one, so setup never sees the
+fresh login it waits for. Before the second run, end that connection's own `sshd` process on the server: the next call logs in anew.
+An open session is no proof, since it began before the new login rules.
+
 The join stays his: he makes the link and pastes it himself, so it is never in a thread.
