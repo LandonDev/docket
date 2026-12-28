@@ -145,6 +145,7 @@ export const HELD_ALREADY: Record<string, Record<string, readonly string[]>> = {
     "lib/dockBadge.ts": ["movesCount: metaOf"],
     "lib/limitPress.ts": ["limitHostOf: metaOf (door)"],
     "lib/limitShown.ts": ["limitHeldOf: Map(metas)"],
+    "lib/moveOff.ts": ["placeFor: metaOf (door)"],
     "lib/nativeMenuState.ts": ["workThreadInFront: get metaOf", "readFacts: get metaOf"],
     "lib/projectLanding.ts": ["landingOf: Map(metas)"],
     "lib/readMarks.ts": ["createReadMarks.read: metaOf", "createReadMarks: metaOf", "createReadMarks.updatedAtOf: metaOf"],

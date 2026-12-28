@@ -142,10 +142,10 @@ try {
     return [W1, W2].every((w) => hosts.find((h) => h.environmentId === w.env)?.facts.checkouts?.rows.some((r) => r.project === link))
   })
 
+  say(X, FULLER)
+  say(G, FULLER)
+  await sleep(35_000)
   await rig.stage('3. moved by load, from one worker to the other', async () => {
-    say(X, FULLER)
-    say(G, FULLER)
-    await sleep(35_000)
     const git = 'git -c user.name=Proof -c user.email=proof@example.test'
     const r = await start('By load', `RUN[git worktree add ../by-load -b by-load] RUN[cd ../by-load && echo two > b.txt && git add . && ${git} commit -qm two && echo changed >> a.txt && echo new > c.txt]`)
     if (typeof r === 'string') throw new Error(r)
