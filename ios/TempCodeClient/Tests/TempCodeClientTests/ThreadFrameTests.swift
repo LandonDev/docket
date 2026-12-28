@@ -386,7 +386,7 @@ private let pendingApproval: [AgentEvent] = [
     }
 
     @Test func `where the thread's things have a sheet of their own the menu leaves Resources to it`() {
-        #expect(ThreadMenuItem.items(root: true, inShell: true, routed: true, sheeted: true) == [.rename, .account, .pin, .master, .fleet, .archive])
+        #expect(ThreadMenuItem.items(root: true, inShell: true, routed: true, sheeted: true) == [.rename, .account, .move, .pin, .master, .fleet, .archive])
     }
 }
 
