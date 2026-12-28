@@ -177,11 +177,15 @@ try {
       if (typeof r === 'string') throw new Error(r)
       return r.threadId
     }
+    // One starts threads and one moves: with no LifeOS sign-in at this box, a pinned thread runs no turn for the reports it is sent.
     const here = await run(chat.id, { projectId: row.id })
-    await rest(X, here)
+    const goes = await run(chat.id, { projectId: row.id })
+    for (const id of [here, goes]) await rest(X, id)
     await rig.stop(X)
-    sql(X, 'UPDATE sessions SET link_from = ?, project_press = 1 WHERE id = ? RETURNING id', JSON.stringify({ ...mark(X, here), projectSector: 'cosmic' }), here)
-    sql(X, 'DELETE FROM settings WHERE key = ? RETURNING key', `job.late.${here}`)
+    for (const id of [here, goes]) {
+      sql(X, 'UPDATE sessions SET link_from = ?, project_press = 1 WHERE id = ? RETURNING id', JSON.stringify({ ...mark(X, id), projectSector: 'cosmic' }), id)
+      sql(X, 'DELETE FROM settings WHERE key = ? RETURNING key', `job.late.${id}`)
+    }
     await rig.start(X)
     await back()
     const lands = async (name: string, on: Inst, start: () => Promise<string>): Promise<void> => {
@@ -198,24 +202,15 @@ try {
     await lands('a start in the job itself on worker 1, with the folder known there', W1, () => run(here, { workspaceId: job.id, environmentId: W1.env }))
     const chatty = await rig.rpc<{ threadId: string } | string>(X, 'app.startThread', { sessionId: chat.id, threadType: 'implementation', provider: 'claude', firstMessage: 'RUN[pwd]', environmentId: W1.env })
     check('a thread of the job in no repo is refused in words', typeof chatty === 'string' && chatty.includes('is a worker'), JSON.stringify(chatty))
-    // The threads it started report back to it, each a turn of its own: the move waits for those to settle.
-    const settled = async (i: Inst, to: Inst): Promise<{ cwd: string } | Error> => {
-      let last: { cwd: string } | Error = new Error('never asked')
-      await rig.until(`the folder's thread is at rest on ${i.name}`, 90_000, async () => {
-        last = await move(here, i, to).catch((e: Error) => e)
-        return !(last instanceof Error && /settling|is working|queued/.test(last.message))
-      }).catch(() => undefined)
-      return last
-    }
     let from = X
     for (const to of [W1, W2, X]) {
       const name = `the folder's thread, ${from.name} → ${to.name}`
-      const moved = await settled(from, to)
+      const moved = await move(goes, from, to).catch((e: Error) => e)
       if (moved instanceof Error) return check(name, false, moved.message)
-      const t = await rig.thread(to, here)
-      await rig.rpc(to, 'session.send', { sessionId: here, text: `RUN[echo at-${to.name}-$PWD]` })
-      const ran = await rig.until(`${name}: a turn runs`, 60_000, async () => (await words(to, here)).includes(`at-${to.name}-`) && (await rig.thread(to, here))?.status === 'idle').then(() => true, () => false)
-      check(name, ran && t?.cwd === join(to.work, 'shop') && !!mark(to, here).workspaceId && !mark(to, here).projectSector, `${t?.cwd} ${JSON.stringify(mark(to, here))}`)
+      const t = await rig.thread(to, goes)
+      await rig.rpc(to, 'session.send', { sessionId: goes, text: `RUN[echo at-${to.name}-$PWD]` })
+      const ran = await rig.until(`${name}: a turn runs`, 60_000, async () => (await words(to, goes)).includes(`at-${to.name}-`) && (await rig.thread(to, goes))?.status === 'idle').then(() => true, () => false)
+      check(name, ran && t?.cwd === join(to.work, 'shop') && !!mark(to, goes).workspaceId && !mark(to, goes).projectSector, `${t?.cwd} ${JSON.stringify(mark(to, goes))}`)
       from = to
     }
   })
