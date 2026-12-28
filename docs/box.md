@@ -7682,7 +7682,10 @@ mirror setup so only one writes its Git config. A thread on the box writes
 its mirror directly; a Mac
 or PC sends over the peer link with `wip.put`, which the box takes only
 from the socket the sender registered on (src/main/server/remote/wipRefs.ts,
-src/shared/contract-wip.ts). Nothing goes to origin. A thread whose
+src/shared/contract-wip.ts). Nothing goes to origin. The folder copied is
+the worktree the thread made, where it made one, though it is recorded in
+the shared checkout (`keptFolder`, moveFolder.ts); work in a second folder
+is not copied, and the notes sent with the copy name it. A thread whose
 computer has dropped is started again on another from that ref ("Starting
 the work again", below).
 

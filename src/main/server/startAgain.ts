@@ -135,6 +135,8 @@ export async function startFromWip(deps: StartFromWipDeps, wip: { project: strin
 
 export interface RetireDeps {
   get: (id: string) => SessionMeta | null | undefined
+  /** The folder the thread works in, as the copy the box keeps reads it (wipRefs.ts `folderOf`); absent: its cwd. */
+  folderOf?: (meta: SessionMeta) => Promise<{ folder: string; left: string[] }>
   /** Stops the thread's turn, if one runs (sessions.ts `interrupt`). */
   stop: (id: string) => Promise<void>
   append: (id: string, event: AgentEvent) => void
@@ -167,12 +169,16 @@ export async function retire(deps: RetireDeps, id: string, replaced: WipReplaced
   const git = deps.git ?? wipGit
   await deps.stop(id).catch((err: Error) => deps.log?.(`${id}: not stopped (${err.message})`))
   let patch: string | null = null
+  let left: string[] = []
   try {
-    const snap = existsSync(meta.cwd) ? await snapshot(meta.cwd, git) : null
+    const work = (await deps.folderOf?.(meta)) ?? { folder: meta.cwd, left: [] }
+    const cwd = work.folder
+    left = work.left
+    const snap = existsSync(cwd) ? await snapshot(cwd, git) : null
     if (snap) {
       const sent = deps.lastSent(id)?.commit
-      const base = sent && (await ok(git, meta.cwd, ['cat-file', '-e', `${sent}^{commit}`])) ? sent : snap.head
-      const diff = await git(meta.cwd, ['diff', '--binary', '--no-color', '--no-ext-diff', base, snap.commit])
+      const base = sent && (await ok(git, cwd, ['cat-file', '-e', `${sent}^{commit}`])) ? sent : snap.head
+      const diff = await git(cwd, ['diff', '--binary', '--no-color', '--no-ext-diff', base, snap.commit])
       if (diff.length) {
         const notes = deps.notesPath(id)
         const dir = notes ? dirname(notes) : join(deps.fallbackDir, id)
@@ -185,7 +191,7 @@ export async function retire(deps: RetireDeps, id: string, replaced: WipReplaced
     deps.log?.(`${id}: the unsent work was not saved (${(err as Error).message})`)
   }
   const where = deps.hostName?.(replaced.by.host) ?? replaced.by.host
-  const kept = patch ? ` What it had not sent to the box is saved at ${patch}.` : ' It had sent the box everything.'
+  const kept = `${patch ? ` What it had not sent to the box is saved at ${patch}.` : left.length ? '' : ' It had sent the box everything.'}${left.length ? ` Its work in ${left.join(', ')} is here alone.` : ''}`
   deps.append(id, { type: 'notice', kind: 'batch', message: `Started again on ${where} as ${replaced.by.thread} while this computer was offline, so this thread stops here and leaves its batch.${kept}` })
   deps.log?.(`${id}: replaced by ${replaced.by.thread} on ${replaced.by.host}; stopped${patch ? `, patch at ${patch}` : ''}`)
   return patch
@@ -304,7 +310,7 @@ export class StartAgain {
     try {
       return await this.restartNow(master, threadId, to, afterMs)
     } catch (err) {
-      return `refused: ${err instanceof Error ? err.message : String(err)}`
+      return `refused: ${(err instanceof Error ? err.message : String(err)).replace(/^refused: /, '')}`
     } finally {
       this.busy.delete(threadId)
     }

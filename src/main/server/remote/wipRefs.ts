@@ -455,6 +455,8 @@ export interface WipRefsDeps {
   /** The project key the box knows a thread's project by: its link id, or on the box its id; null to skip. */
   projectOf: (meta: SessionMeta) => string | null
   get: (id: string) => SessionMeta | null | undefined
+  /** The folder the thread works in, a worktree it made among them (moveFolder.ts `keptFolder`), and those whose work stays behind; absent: its cwd. */
+  folderOf?: (meta: SessionMeta) => Promise<{ folder: string; left: string[] }>
   getSetting: (key: string) => string | null
   setSetting: (key: string, value: string | null) => void
   /** Every setting under a prefix: the threads sent, which a host back on its link asks about. */
@@ -571,10 +573,14 @@ export class WipRefs {
     if (!project) return
     const box = this.deps.box()
     if (!box) return
-    const snap = await snapshot(meta.cwd, this.git)
+    const { folder, left } = (await this.deps.folderOf?.(meta)) ?? { folder: meta.cwd, left: [] }
+    const snap = await snapshot(folder, this.git)
     if (!snap || !eligible()) return
     const sent = this.sentOf(id)
-    const notes = this.deps.notesOf?.(id)?.slice(0, WIP_NOTES_MAX) ?? null
+    // Work the copy does not hold is named in the notes that go with it: whoever takes over reads them.
+    const behind = left.length ? `\n\n## Not copied\n\nWork in ${left.join(', ')} is on its first computer alone.\n` : ''
+    const own = this.deps.notesOf?.(id) ?? null
+    const notes = own === null && !behind ? null : (own ?? '').slice(0, WIP_NOTES_MAX - behind.length) + behind
     // Nothing changed since the last send: nothing goes.
     if (sent && sent.project === project && sent.head === snap.head && sent.tree === snap.tree && (sent.notes ?? null) === notes) return
     if (snap.leftOut.length) this.log(`${id}: left out ${snap.leftOut.length} secret file${snap.leftOut.length === 1 ? '' : 's'}`)
@@ -584,7 +590,7 @@ export class WipRefs {
     // borrows from (a worktree of it): asked first, it is set with no pack, no candidates walked.
     let have = box.local ? await ask([snap.commit]) : []
     if (!have.includes(snap.commit)) {
-      const candidates = [...new Set([snap.commit, ...(await candidatesOf(meta.cwd, snap.head, sent?.project === project ? sent.commit : null, this.git))])].slice(0, WIP_CANDIDATES_MAX)
+      const candidates = [...new Set([snap.commit, ...(await candidatesOf(folder, snap.head, sent?.project === project ? sent.commit : null, this.git))])].slice(0, WIP_CANDIDATES_MAX)
       if (!eligible()) return
       have = await ask(candidates)
     }
@@ -595,7 +601,7 @@ export class WipRefs {
     if (have.includes(snap.commit)) {
       answer = (await box.request({ ask: 'put', from, project, thread: id, commit: snap.commit, base: [], sendId, part: 0, parts: 0, data: '', ...side })) as typeof answer
     } else {
-      const pack = await packOf(meta.cwd, snap.commit, have, this.git)
+      const pack = await packOf(folder, snap.commit, have, this.git)
       if (pack.length > WIP_PACK_CAP) return this.log(`${id}: ${Math.round(pack.length / 1048576)} MiB is over what a snapshot carries; not sent`)
       const parts = Math.max(1, Math.ceil(pack.length / WIP_CHUNK_BYTES))
       for (let part = 0; part < parts; part++) {

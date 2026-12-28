@@ -14,7 +14,7 @@
  * Run: bun scripts/e2e-worker-moves.ts   (build first: electron-vite build). TC_KEEP=1 keeps the run's folder.
  */
 import './lib/asOwner'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { bare, Rig, sleep, type Inst } from './lib/workerRig'
 
@@ -172,7 +172,7 @@ try {
       const next = await start('Another', 'RUN[true]')
       check('no start is placed there', typeof next !== 'string' && next.host !== other.env, JSON.stringify(next))
       const named = await start('By name', 'RUN[true]', { environmentId: other.env })
-      check('a start that names it is refused in words', typeof named === 'string' && /new (starts|work)|held/i.test(named), JSON.stringify(named))
+      check('a start that names it is refused in words', typeof named === 'string' && /takes no new threads/.test(named), JSON.stringify(named))
     })
   })
   await rig.rpc(X, 'hosts.set', { settings: { ...(await rig.rpc<{ settings: object }>(X, 'hosts.get')).settings, held: [] } })
@@ -197,8 +197,7 @@ try {
     await rig.until('it worked', 90_000, () => existsSync(join(W1.work, 'outlive', 'c.txt')))
     await rest(W1, r.threadId)
     const head = rig.git(join(W1.work, 'outlive'), 'rev-parse', 'HEAD')
-    await rig.until('the box keeps its work', 120_000, () => rig.git(proj(X), 'for-each-ref', '--format=%(refname)').includes(`refs/docket/wip/${bare(r.threadId)}`) || rig.logText(X).includes(bare(r.threadId)))
-    await sleep(10_000)
+    await rig.until('the box keeps its work', 120_000, () => readdirSync(join(X.data, 'wip')).some((m) => rig.git(X.work, `--git-dir=${join(X.data, 'wip', m)}`, 'for-each-ref', '--format=%(refname)').includes(`refs/docket/wip/${bare(r.threadId)}`)))
     await rig.stop(W1, 'kill')
     const again = (): Promise<string> => rig.rpc<string>(X, 'app.restartElsewhere', { sessionId: master.id, threadId: `${W1.env}:${bare(r.threadId)}` })
     await sleep(20_000)

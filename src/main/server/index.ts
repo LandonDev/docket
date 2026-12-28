@@ -633,7 +633,7 @@ import { readOwner, readWindow } from '@shared/windowProof'
 import { FocusSet } from './focus'
 import { diskOf, HostFactsCollector, pressureSeam } from './hostFacts'
 import { LoadMover, setLoadMover } from './loadMover'
-import { askedFolder, loadFolder, type MoveWork } from './moveFolder'
+import { askedFolder, keptFolder, loadFolder, type MoveWork } from './moveFolder'
 import { defaultOrder } from './placement'
 import { HOSTS_ORDER_KEY, HostsTable } from './remote/hostsTable'
 import { SyncBook } from './remote/syncBook'
@@ -4843,6 +4843,7 @@ export async function startServer(
       return p ? (p.linkId ?? (wipMirror ? p.id : null)) : null
     },
     get: (id) => registry.get(id),
+    folderOf: (m) => keptFolder(moveWork(m)),
     getSetting: (key) => store.getSetting(key),
     setSetting: (key, value) => store.setSetting(key, value),
     settingsWithPrefix: (prefix) => store.settingsWithPrefix(prefix),
@@ -4853,6 +4854,7 @@ export async function startServer(
       void retire(
         {
           get: (x) => registry.get(x),
+          folderOf: (m) => keptFolder(moveWork(m)),
           stop: (x) => registry.interrupt(x),
           append: (x, event) => registry.append(x, event),
           notesPath: (x) => registry.notes.pathOf(x),

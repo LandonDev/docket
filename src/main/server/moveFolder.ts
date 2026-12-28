@@ -74,15 +74,40 @@ async function unsaved(git: GitRunner, folder: string, projectCwd: string | null
   }
 }
 
+/** The thread's folders here: the worktrees it made, newest first, then its own folder when that is not the shared checkout. */
+function foldersOf({ cwd, projectCwd, resources, self, exists }: MoveWork): { made: string[]; folders: string[] } {
+  const made = resources.filter((r) => r.removedAt === null && r.kind === 'worktree' && r.environmentId === self && isAbsolute(r.identifier) && exists(r.identifier)).map((r) => r.identifier)
+  return { made, folders: [...new Set([...made, ...(cwd !== projectCwd ? [cwd] : [])])] }
+}
+
+/**
+ * The folder whose work the box keeps a copy of (remote/wipRefs.ts), by the same reading: the newest that holds work
+ * saved nowhere else, else the folder the thread is recorded in, else its newest worktree. The copy is of one folder,
+ * so `left` names the others that hold such work.
+ */
+export async function keptFolder(work: MoveWork, git: GitRunner = runGit): Promise<{ folder: string; left: string[] }> {
+  const { made, folders } = foldersOf(work)
+  if (!made.length) return { folder: work.cwd, left: [] }
+  const own: string[] = []
+  const held: string[] = []
+  for (const folder of folders) {
+    const same = await sameRepo(folder, work.cwd, git)
+    if (same) own.push(folder)
+    if (await unsaved(git, folder, work.projectCwd)) held.push(folder)
+  }
+  const folder = held.find((f) => own.includes(f)) ?? (work.cwd !== work.projectCwd ? work.cwd : own[0]) ?? work.cwd
+  return { folder, left: held.filter((f) => f !== folder) }
+}
+
 /**
  * The folder for a move he or a master asks: the thread's own worktree where it has one, else the folder it is recorded
  * in (null). Of several, the one that holds work saved nowhere else; with all of them saved, the newest. Two that hold
  * such work refuse the move, since it carries one: the words name them.
  */
-export async function askedFolder({ cwd, projectCwd, resources, self, exists }: MoveWork, git: GitRunner = runGit): Promise<string | null> {
-  const made = resources.filter((r) => r.removedAt === null && r.kind === 'worktree' && r.environmentId === self && isAbsolute(r.identifier) && exists(r.identifier)).map((r) => r.identifier)
+export async function askedFolder(work: MoveWork, git: GitRunner = runGit): Promise<string | null> {
+  const { cwd, projectCwd } = work
+  const { made, folders } = foldersOf(work)
   if (!made.length) return null
-  const folders = [...new Set([...made, ...(cwd !== projectCwd ? [cwd] : [])])]
   const own = new Set<string>()
   const held: string[] = []
   for (const folder of folders) {

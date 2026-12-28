@@ -271,6 +271,29 @@ describe('WipRefs', () => {
     expect(h.calls).toEqual([])
   })
 
+  it('a thread recorded in the shared checkout is sent from the worktree it made, and its notes name work left behind', async () => {
+    git(work, 'checkout', '-q', 'main')
+    const tree = join(root, 'own-tree')
+    git(work, 'worktree', 'add', '-q', '-b', 'own-branch', tree)
+    write(join(tree, 'a.txt'), 'mine\n')
+    const mirror = new WipMirror({ root: join(root, 'data', 'wip'), checkoutOf: (key) => (key === 'proj' ? box : null) })
+    const settings = new Map<string, string>()
+    const refs = new WipRefs({
+      environmentId: 'mac',
+      box: () => ({ request: (p) => mirror.handle(p) }),
+      projectOf: () => 'proj',
+      get: () => meta(),
+      folderOf: async () => ({ folder: tree, left: ['/work/second'] }),
+      notesOf: () => '## Goal',
+      getSetting: (k) => settings.get(k) ?? null,
+      setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)),
+      debounceMs: 0
+    })
+    await refs.send('t1')
+    expect(inMirror('show', `${WIP_REF_PREFIX}t1:a.txt`)).toBe('mine')
+    expect(JSON.parse(settings.get('wip.sent.t1')!).notes).toMatch(/^## Goal[^]*\/work\/second/)
+  })
+
   it('on the box, a thread in a worktree of the checkout the mirror borrows from is set with no pack', async () => {
     // The thread works in a worktree of the box's own checkout: its snapshot's objects are the mirror's already.
     const tree = join(root, 'box-thread')

@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { askedFolder, loadFolder, type HeldRow, type MoveWork } from './moveFolder'
+import { askedFolder, keptFolder, loadFolder, type HeldRow, type MoveWork } from './moveFolder'
 
 const HERE = 'env_box'
 const FAR = 'env_mini'
@@ -69,6 +69,17 @@ describe('askedFolder: a move he asks carries the work, and never leaves some be
     git(shared, 'push', '-q', 'origin', 'master')
   })
   afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+  it('the copy the box keeps is of the worktree it works in, and names another that holds work', async () => {
+    const kept = (made: string[], cwd = shared) => keptFolder({ cwd, projectCwd: shared, resources: made.map((identifier) => ({ kind: 'worktree', identifier, environmentId: HERE, removedAt: null })), self: HERE, exists: () => true })
+    expect(await kept([])).toEqual({ folder: shared, left: [] })
+    const [newer, older] = [tree('newer'), tree('older')]
+    expect(await kept([newer, older])).toEqual({ folder: newer, left: [] })
+    commit(older, 'work')
+    expect(await kept([newer, older])).toEqual({ folder: older, left: [] })
+    writeFileSync(join(newer, 'draft'), 'x')
+    expect(await kept([newer, older])).toEqual({ folder: newer, left: [older] })
+  })
 
   it('with no worktree of its own, the folder it is recorded in', async () => {
     expect(await ask([])).toBeNull()
