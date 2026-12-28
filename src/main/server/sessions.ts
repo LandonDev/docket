@@ -9734,7 +9734,12 @@ export class SessionRegistry {
     const work = tree.some((s) => sessionScopeOf(s) === 'work')
     const strays = tree.some((s) => marked(s) && (!marked(root) || s.linkFrom!.host !== root.linkFrom!.host || s.linkFrom!.workspaceId !== root.linkFrom!.workspaceId || projectThread(s) !== project))
     if (strays) return { refusal: "a thread a job's thread started is among its helpers and stays on its host." }
-    const sector = root.linkFrom?.projectSector ?? markedWireJob(this.scopeFacts(), root)?.sector
+    let sector = root.linkFrom?.projectSector ?? markedWireJob(this.scopeFacts(), root)?.sector
+    // A pull while its repo was still being cloned here kept no row of its job: the job's home is asked for them again.
+    if (marked(root) && !project && !sector && root.linkFrom!.host !== hostOf(this.scopeFacts())) {
+      await this.linkPull?.(root.linkFrom!.host).catch(() => null)
+      sector = markedWireJob(this.scopeFacts(), root)?.sector
+    }
     if (marked(root) && !project && (!sector || ONE_KIND_WITHHELD.includes(sector))) return { refusal: sector ? 'the threads of its job stay on their computer.' : 'this computer cannot name its job.' }
     if (opts.bare || (!peer?.relay && (await gate?.codeOnly?.(to)))) {
       if (work) return { refusal: `${name} is a worker, and a job's threads go there only from its repos.` }

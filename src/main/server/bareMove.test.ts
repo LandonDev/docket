@@ -110,6 +110,15 @@ describe('a job thread on its way to a worker', () => {
     expect(registry.leavesBare('t')).toBeUndefined()
   })
 
+  it("asks the job's home for its links when this computer kept none, before it says it cannot name the job", async () => {
+    thread('t', { linkFrom: { by: 'thread', host: 'env_home', workspaceId: 'home-job' } })
+    to({}, { codeOnly: async () => false })
+    const asked: string[] = []
+    registry.setLinkPull(async (host: string) => (asked.push(host), []))
+    await expect(freeze('t')).rejects.toThrow(/cannot name its job/)
+    expect(asked).toEqual(['env_home'])
+  })
+
   it('a watching thread goes only where the ask ends its jobs, and is told which when the move fails', async () => {
     thread('t', { status: 'watching' })
     ;(registry as unknown as { watching: Map<string, unknown[]> }).watching.set('t', [{ id: '1', label: 'build', kind: 'shell', startedAt: 1, command: 'gradle build' }])

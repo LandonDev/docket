@@ -198,10 +198,19 @@ try {
     await lands('a start in the job itself on worker 1, with the folder known there', W1, () => run(here, { workspaceId: job.id, environmentId: W1.env }))
     const chatty = await rig.rpc<{ threadId: string } | string>(X, 'app.startThread', { sessionId: chat.id, threadType: 'implementation', provider: 'claude', firstMessage: 'RUN[pwd]', environmentId: W1.env })
     check('a thread of the job in no repo is refused in words', typeof chatty === 'string' && chatty.includes('is a worker'), JSON.stringify(chatty))
+    // The threads it started report back to it, each a turn of its own: the move waits for those to settle.
+    const settled = async (i: Inst, to: Inst): Promise<{ cwd: string } | Error> => {
+      let last: { cwd: string } | Error = new Error('never asked')
+      await rig.until(`the folder's thread is at rest on ${i.name}`, 90_000, async () => {
+        last = await move(here, i, to).catch((e: Error) => e)
+        return !(last instanceof Error && /settling|is working|queued/.test(last.message))
+      }).catch(() => undefined)
+      return last
+    }
     let from = X
     for (const to of [W1, W2, X]) {
       const name = `the folder's thread, ${from.name} → ${to.name}`
-      const moved = await move(here, from, to).catch((e: Error) => e)
+      const moved = await settled(from, to)
       if (moved instanceof Error) return check(name, false, moved.message)
       const t = await rig.thread(to, here)
       await rig.rpc(to, 'session.send', { sessionId: here, text: `RUN[echo at-${to.name}-$PWD]` })
