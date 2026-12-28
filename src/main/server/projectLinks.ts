@@ -205,7 +205,8 @@ export async function ensureLinked(deps: EnsureLinkedDeps, args: EnsureLinkedArg
 
   // The linker's own rule: an unlinked project of the same name in this workspace is this copy.
   const key = projectMatchKey(args.name)
-  const same = ws.row ? oldest(projects.filter((p) => p.workspaceId === ws.row!.id && !p.linkId && projectMatchKey(p.name) === key)) : null
+  // A caller that could not name its project gives no id to stamp (crossHostThreads.ts `starterRepo`).
+  const same = ws.row && args.projectLinkId ? oldest(projects.filter((p) => p.workspaceId === ws.row!.id && !p.linkId && projectMatchKey(p.name) === key)) : null
   const stampWorkspace = ws.row && !ws.row.linkId ? [{ id: ws.row.id, linkId: args.workspaceLinkId }] : []
   if (same) {
     if (!args.dryRun) deps.linkCatalog({ workspaces: stampWorkspace, projects: [{ id: same.id, linkId: args.projectLinkId }] })

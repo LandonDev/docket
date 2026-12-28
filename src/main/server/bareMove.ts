@@ -20,6 +20,9 @@ const MAC_TOOL = /^mac_[a-z_]+$/
 /** An add-on or connector of its own that holds his mail, messages, calendar or lists. */
 const PRIVATE_SERVER = /lifeos|mail|slack|outlook|calendar|teams|drive|docs|notion|messages/i
 const READ_THREAD = 'app_read_thread'
+/** Pictures of a screen and names of places: they stay in the log of the thread that asked. Another thread that reads it
+ *  gets its words, so these alone hold only their own thread. */
+const OWN_LOG = /^(?:computer|windows|browser)_|^files_places$/
 /** The move modules (sessionMove.ts) whose rows say nothing of a job. */
 const PLAIN_MODULES = new Set(['usage-limit', 'first-rules', 'fable-return', 'review-pins', 'reviews', 'review-rounds', 'review-seats', 'review-findings'])
 
@@ -37,45 +40,58 @@ const threadRead = (name: string): boolean => name === `mcp__app__${READ_THREAD}
 /** Why this tree may not go to a worker, in words, or null. `ids`: the root and every descendant. */
 export function staysOffWorkers(host: Pick<MoveHost, 'db'> & Partial<MoveHost>, ids: readonly string[]): string | null {
   const { db } = host
-  const seen = new Map<string, string | null>()
+  const kept = new Map<string, Reads>()
   for (const id of ids) {
     const row = db.prepare('SELECT scope, opened_repo FROM sessions WHERE id = ?').get(id) as { scope: string | null; opened_repo: string | null } | undefined
-    if (row?.scope === 'work') return "it is a thread of the job itself, and only the job's code threads run on a worker"
+    if (row?.scope === 'work') return "it is a thread of the job itself, and a worker runs only its threads in a repo"
     if (row?.opened_repo || db.prepare('SELECT 1 FROM session_repos WHERE session_id = ?').get(id)) return 'it opened a repo of the job in a checkout of its own'
-    const read = readsOf(db, id, seen)
+    const read = readsOf(db, id, kept)
     if (read) return `${read}, and a move would carry that to a worker, where other people may read it. Start a new thread there with a short brief instead`
   }
-  const kept = moduleRowsOf(host as MoveHost, ids).find((id) => !PLAIN_MODULES.has(id))
-  return kept ? `it keeps ${kept} of the job. Start a new thread there with a short brief instead` : null
+  const rows = moduleRowsOf(host as MoveHost, ids).find((id) => !PLAIN_MODULES.has(id))
+  return rows ? `it keeps ${rows} of the job. Start a new thread there with a short brief instead` : null
 }
 
-/** What a thread read of the job's, by its log: a tool of its own, or a thread it read that used one. */
-function readsOf(db: DatabaseSync, id: string, seen: Map<string, string | null>): string | null {
-  const known = seen.get(id)
-  if (known !== undefined) return known
-  // Two threads that read each other: the one being read answers for itself.
-  seen.set(id, null)
-  const answer = ((): string | null => {
-    const threads = new Set<string>()
-    for (const { payload } of db.prepare(`SELECT payload FROM (${EVENTS_UNION}) WHERE payload LIKE '%"tool-call"%' OR payload LIKE '%"at":"lifeos"%'`).iterate(id) as Iterable<{ payload: string }>) {
-      const event = JSON.parse(payload) as { type?: string; name?: string; input?: unknown }
-      if (event.type === 'user-text' && payload.includes('"at":"lifeos"')) return 'a message to it carried something from LifeOS'
-      if (event.type !== 'tool-call' || !event.name) continue
-      const tool = privateTool(event.name)
-      if (tool) return `it used ${tool}`
-      const other = threadRead(event.name) ? (event.input as { threadId?: unknown } | null)?.threadId : undefined
-      if (typeof other === 'string') threads.add(other)
-    }
-    for (const other of threads) {
-      if (other === id) continue
-      const row = db.prepare('SELECT title, scope, moved_to FROM sessions WHERE id = ?').get(other) as { title: string; scope: string | null; moved_to: string | null } | undefined
-      // Its log is not here to look at.
-      if (!row || row.moved_to) return `it read the thread ${row ? `"${row.title}"` : other}, which this computer cannot check`
-      const read = readsOf(db, other, seen)
-      if (read) return `it read the thread "${row.title}", which used the job's things`
-    }
-    return null
-  })()
-  seen.set(id, answer)
-  return answer
+/** What a thread read of the job's with tools of its own, by its log. */
+interface Reads {
+  /** a tool whose answer another thread that reads this one may be told of */
+  text: string | null
+  /** what only its own log holds (`OWN_LOG`) */
+  own: string | null
+  /** the threads it read */
+  threads: ReadonlySet<string>
+}
+
+function ownReads(db: DatabaseSync, id: string): Reads {
+  const threads = new Set<string>()
+  const reads: Reads = { text: null, own: null, threads }
+  for (const { payload } of db.prepare(`SELECT payload FROM (${EVENTS_UNION}) WHERE payload LIKE '%"tool-call"%' OR payload LIKE '%"at":"lifeos"%'`).iterate(id) as Iterable<{ payload: string }>) {
+    const event = JSON.parse(payload) as { type?: string; name?: string; input?: unknown }
+    if (event.type === 'user-text' && payload.includes('"at":"lifeos"')) reads.text = 'a message to it carried something from LifeOS'
+    const tool = event.type === 'tool-call' && event.name ? privateTool(event.name) : null
+    if (tool) reads[OWN_LOG.test(tool) ? 'own' : 'text'] ??= `it used ${tool}`
+    if (reads.text) return reads
+    const other = event.type === 'tool-call' && event.name && threadRead(event.name) ? (event.input as { threadId?: unknown } | null)?.threadId : undefined
+    if (typeof other === 'string' && other !== id) threads.add(other)
+  }
+  return reads
+}
+
+/** Why what a thread read keeps it here, or null: a tool of its own, or a thread it read that used one. What that thread
+ *  had in turn from others is its own words by then, as a message or a brief is. `kept`: the threads read so far. */
+function readsOf(db: DatabaseSync, id: string, kept: Map<string, Reads>): string | null {
+  const of = (key: string): Reads => {
+    const reads = kept.get(key) ?? ownReads(db, key)
+    kept.set(key, reads)
+    return reads
+  }
+  const mine = of(id)
+  if (mine.text ?? mine.own) return mine.text ?? mine.own
+  for (const other of mine.threads) {
+    const row = db.prepare('SELECT title, moved_to FROM sessions WHERE id = ?').get(other) as { title: string; moved_to: string | null } | undefined
+    // Its log is not here to look at.
+    if (!row || row.moved_to) return `it read the thread ${row ? `"${row.title}"` : other}, which this computer cannot check`
+    if (of(other).text) return `it read the thread "${row.title}", which used the job's things`
+  }
+  return null
 }

@@ -22,7 +22,7 @@ too, treats it as one of his computers and not as a box. An instance that plays 
 What a worker does differently from another computer of his:
 
 - It takes his accounts from the link and nothing of LifeOS: Work's sign-in code is never kept on it (useLink.ts).
-- It takes a job's code threads without their job, has no Work, and no thread of the job itself ([workspace-links.md](workspace-links.md) "On a worker").
+- It takes a job's code threads without their job, whatever its Work switch says, and no thread of the job itself ([workspace-links.md](workspace-links.md) "On a worker").
 - Its terms for the box are its own, not his Mac's (`workerBridge`, remote/linkDefaults.ts): read and run, 32 commands
   at once. Its threads from the box have no count of their own, as between any two of his computers
   (several-computers.md "Threads from another computer"): its own running cap, by its memory, is the one limit.

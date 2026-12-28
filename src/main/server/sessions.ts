@@ -243,7 +243,7 @@ import { OWNER_PREFIX } from './remote/crossHostThreads'
 import { askFarRule, batchMembershipOf, chatPinsItself, farMasterHost, farStarters, joinFarMaster, isMasterSession, isSubMaster, jobWorktree, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets } from './orchestration'
 import { batches } from './batch'
 import { namedRows } from './projectLinks'
-import { configChanged, configChangedWords, configState, folderHead, plainFolder, repoFolder, repoFolderNow, setPlainFolders, type RepoFolder } from './plainFolder'
+import { configChanged, configChangedWords, configState, folderHead, IN_PLAIN_FOLDER, plainFolder, repoFolder, repoFolderNow, setPlainFolders, type RepoFolder } from './plainFolder'
 import type { ArchiveResult } from '@shared/contract'
 import { MasterArchive, type ArchiveOptions } from './masterArchive'
 import { ARCHIVE_PREFIX, HANDED_OVER, HANDOVER_PREFIX, SUCCESSOR_PREFIX, successorArchiveDue, successorAtFirst, successorCreate, successorStored, type SuccessorDeps } from './masterSuccessor'
@@ -1190,8 +1190,9 @@ const recordOf = (pick: PlainPick): string | null => (!pick || pick === 'reviewe
 
 /** The setting that keeps what a thread's own worktree was made from, so a lost folder is made again (`ensureCwd`). */
 const OWN_WORKTREE = 'thread-worktree:'
-/** A job's thread that runs in a folder that is no git checkout, by its id: nothing there to cut a worktree from (`legacySharedMarked`). */
-const IN_PLAIN_FOLDER = 'thread-plain-folder:'
+
+/** Told to a thread that moved in a folder of repos (plainFolder.ts): the folder is another computer's copy. */
+const MOVED_FOLDER = "This thread moved to another computer. The folder is this computer's own copy: worktrees and files made on the other computer stayed there, and its pushed branches are on origin. Fetch in the repo you need and make its worktree here."
 
 /** What a thread says at a Restore when a line the app hands it came while it was archived. */
 export const KEPT_WHILE_ARCHIVED = 'Something came for this thread while it was archived. It goes in with the next turn.'
@@ -9736,7 +9737,7 @@ export class SessionRegistry {
     const sector = root.linkFrom?.projectSector ?? markedWireJob(this.scopeFacts(), root)?.sector
     if (marked(root) && !project && (!sector || ONE_KIND_WITHHELD.includes(sector))) return { refusal: sector ? 'the threads of its job stay on their computer.' : 'this computer cannot name its job.' }
     if (opts.bare || (!peer?.relay && (await gate?.codeOnly?.(to)))) {
-      if (work) return { refusal: `${name} is a worker, and only a job's code threads go there.` }
+      if (work) return { refusal: `${name} is a worker, and a job's threads go there only from its repos.` }
       if (sector && ONE_KIND_WITHHELD.includes(sector)) return { refusal: 'the threads of its job stay on their computer.' }
       const off = opts.staysOff?.(tree.map((s) => s.id))
       if (off) return { refusal: `${off}.` }
@@ -9897,6 +9898,7 @@ export class SessionRegistry {
         const job = isWorker() ? null : markedWireJob(this.scopeFacts(), meta)
         if (job) this.keepLateJob(meta, { sector: job.sector, why: 'it moved here, and its job is asked for again' })
         else if (isWorker()) this.holdNotice(id, `${PLAIN_BLOCK_LEAD}${noJobWords('this computer', ON_WORKER)}`)
+        if (this.plainFolderOf(id)) this.holdNotice(id, MOVED_FOLDER)
       }
       this.notifyMeta(meta)
       this.tellEnded(id, true)

@@ -56,6 +56,16 @@ describe('what stays off a worker', () => {
     expect(off('root', 'child')).toMatch(/read the thread "other", which used the job's things/)
     call('child', 'app.files_places')
     expect(off('child')).toMatch(/it used files_places.*Start a new thread there/)
+    // A picture of a screen is in the log of the thread that took it, and in no thread that read that one.
+    thread('looked')
+    thread('reader')
+    call('looked', 'mcp__app__computer_observe')
+    call('reader', 'mcp__app__app_read_thread', { threadId: 'looked' })
+    expect(off('looked')).toMatch(/it used computer_observe/)
+    expect(off('reader')).toBeNull()
+    // Nor does a thread it read bring what that one had from a third.
+    call('looked', 'mcp__app__app_read_thread', { threadId: 'other' })
+    expect(off('reader')).toBeNull()
     thread('far')
     call('far', 'mcp__app__app_read_thread', { threadId: 'env_x:abc' })
     expect(off('far')).toMatch(/cannot check/)
@@ -91,7 +101,7 @@ describe('a job thread on its way to a worker', () => {
     thread('p', { linkFrom: { ...project, projectSector: 'purdue' } })
     to({}, {})
     await expect(freeze('t', { staysOff: () => 'it used search_mail' })).rejects.toThrow('stays here: it used search_mail')
-    await expect(freeze('w')).rejects.toThrow(/only a job's code threads go there/)
+    await expect(freeze('w')).rejects.toThrow(/go there only from its repos/)
     await expect(freeze('p')).rejects.toThrow(/stay on their computer/)
     for (const id of ['t', 'w', 'p']) expect(store.movingTo(id)).toBeNull()
     // Not a worker: a project thread goes with its job, as before.

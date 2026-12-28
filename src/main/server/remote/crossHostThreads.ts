@@ -1618,7 +1618,7 @@ export class CrossHostThreads {
 
   /** A job crosses by sector only. Never turn an unmatchable job into a Work Chat. */
   private async workHome(home: WorkHome, from: string): Promise<{ chat: true } | { chat: false; workspace: WorkspaceMeta } | null> {
-    if (this.isWorker()) throw new Error(`${this.hereName()} is a worker, and only a job's code threads run there`)
+    if (this.isWorker()) throw new Error(`${this.hereName()} is a worker, which runs no thread of the job itself; start it in a repo of the job (workspaceId)`)
     if (!home.sector) return home.workspaceLinkId || home.workspaceName || home.workspacePath || home.sectorOwner ? null : { chat: true }
     const job = { sector: home.sector, ...(home.sectorOwner ? { sectorOwner: home.sectorOwner } : {}) }
     const workspace = this.ensureStandIn ? await this.ensureStandIn(job, from)
@@ -1649,6 +1649,7 @@ export class CrossHostThreads {
    * that does not reach this line never started anything.
    */
   private async startWork(caller: CrossHostCaller, args: ThreadStartArgs, work: Extract<ThreadWork, { kind: 'start' }>, id: string | undefined, from: string): Promise<ThreadStartResult> {
+    if (this.isWorker()) return this.startInStarterRepo(caller, args, work, id, from)
     if (!workEnabled(this.deps.store)) throw new Error(WORK_OFF)
     // A code thread of another host starts a Work thread here only in a job its workspace is linked to (docs/agents/workspace-links.md).
     const named = args.link?.kind === 'work' ? args.link : null
@@ -1716,6 +1717,41 @@ export class CrossHostThreads {
     this.remember(caller, thread.id)
     this.lastStatus.set(thread.id, thread.status)
     return { sessionId: thread.id, title: created.title, cwd: created.cwd, projectId: null, scope: 'work' }
+  }
+
+  /**
+   * A worker has no job to run a thread in. One started in the job by a thread that works in a repo of it runs here in
+   * this host's copy of that repo, without the job, and its starter is told so (docs/agents/workspace-links.md "On a worker").
+   */
+  private async startInStarterRepo(caller: CrossHostCaller, args: ThreadStartArgs, work: Extract<ThreadWork, { kind: 'start' }>, id: string | undefined, from: string): Promise<ThreadStartResult> {
+    const named = args.link?.kind === 'work' ? args.link : null
+    const repo = caller.workspace
+    if (!named || !repo || named.from.host !== caller.environmentId || named.from.workspaceId !== repo.id || named.jobId === repo.id)
+      throw new Error(`refused: ${this.hereName()} is a worker, which runs no thread of the job itself; start it in a repo of the job (workspaceId)`)
+    const link: Extract<ThreadLink, { kind: 'code' }> = {
+      kind: 'code',
+      message: work.message,
+      from: { host: caller.environmentId, workspaceId: named.jobId },
+      workspaceId: repo.id,
+      codeLinkId: repo.linkId ?? null,
+      projectId: null,
+      ...(caller.fenced ? { starter: { host: caller.environmentId, workspaceId: repo.id, linkId: repo.linkId ?? null } } : {}),
+      ...(caller.fenced && work.sector ? { standIn: { sector: work.sector, ...(work.sectorOwner ? { sectorOwner: work.sectorOwner } : {}) } } : {}),
+      ...(work.sector ? { sector: work.sector } : {})
+    }
+    const project = args.project ?? (await this.starterRepo(repo.linkId ?? null, args.workRoot, from))
+    return this.startLinkedCode(caller, { ...args, ...(project ? { project, cwd: project.cwd } : {}) }, link, id, from)
+  }
+
+  /** The starter's repo for a start that did not name its project: by the folder's name in the job's own link row. */
+  private async starterRepo(linkId: string | null, workRoot: string | undefined, from: string): Promise<ProjectLinkFacts | null> {
+    if (!linkId) return null
+    await this.linkPull(linkId)?.(from).catch(() => null)
+    const name = linksOf(scopeFactsOf(this.linkFacts())).find((l) => l.codeLinkId === linkId)?.codeName
+    if (!name) return null
+    const path = `${stripSlash(workRoot ?? this.deps.workRoot())}/${name}`
+    // No id for its project: the repo's own row stands for it here (`ensureLinked`).
+    return { linkId: '', workspaceLinkId: linkId, name, branch: null, mode: 'worktree', workspacePath: path, cwd: path }
   }
 
   /**

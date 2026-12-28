@@ -304,11 +304,18 @@ export class SessionMover {
     if (byTool) checkToolMove(rows, byTool, (row) => rowSector(host.db, row))
     if (!privateProject(rows[0]) && rows.some(privateProject))
       throw new Error('A child with a private checkout cannot move under an ordinary thread.')
-    await this.folderStays(rootId, to)
-    checkProjectMove(host, to, rows)
-    const staging = join(host.dataDir, 'session-move', `${moveId.replace(/[^A-Za-z0-9_-]/g, '_')}-out`)
     // Without its job: a job's code thread goes as any thread does, and its commits are never pushed.
     const code = !!codeMark(rows[0]) || !!bare?.home
+    const inFolder = !!host.plainFolder?.(rootId)
+    if (inFolder && (!code || byTool === 'load')) await this.folderStays(rootId, to)
+    checkProjectMove(host, to, rows)
+    if (inFolder) {
+      // No branch to carry: it goes on in the other computer's copy of the folder, unless a worktree it made in a repo
+      // here holds work saved nowhere else, which this names.
+      await host.moveFolder?.(rootId, false)
+      return null
+    }
+    const staging = join(host.dataDir, 'session-move', `${moveId.replace(/[^A-Za-z0-9_-]/g, '_')}-out`)
     if (privateProject(rows[0]) && !bare) {
       const source = await host.projectSites?.()?.departure(rootId)
       if (!source) throw new Error('This computer cannot verify the project’s job and private checkout.')

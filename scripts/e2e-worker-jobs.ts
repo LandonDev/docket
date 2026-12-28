@@ -1,6 +1,6 @@
 /**
- * A job's code threads on workers for real (docs/agents/workspace-links.md "On a worker"): a home box with Work on and
- * two Linux workers with Work off, isolated headless instances of the BUILT tree (scripts/lib/workerRig.ts). The job
+ * A job's code threads on workers for real (docs/agents/workspace-links.md "On a worker"): a home box and two
+ * Linux workers, Work on at all three and no LifeOS sign-in at the workers, isolated headless instances of the BUILT tree (scripts/lib/workerRig.ts). The job
  * and its repo are on the box alone; GitHub is a bare repo in the run's folder behind a stand-in `gh`.
  *  1. a thread of the job starts a thread on worker 1: the repo is cloned there by itself, the thread has no Work tools
  *     and its mark names the job at the box, with no sector
@@ -8,10 +8,13 @@
  *     clones the repo, and back to the box, where its job is asked for again
  *  3. one that read the job's LifeOS stays, and says why
  *  4. an unlinked repo is refused; nothing is cloned
+ *  5. a folder of repos, copied to the workers by hand: a start finds it by its name, a start in the job itself runs
+ *     there too, and a thread in it moves out, on and back; one with unsaved work in a worktree it made stays
+ *  6. a worker takes no LifeOS sign-in
  * Run: bun scripts/e2e-worker-jobs.ts   (build first: electron-vite build). TC_KEEP=1 keeps the run's folder.
  */
 import './lib/asOwner'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { bare, Rig, type Inst } from './lib/workerRig'
@@ -71,7 +74,7 @@ try {
   rig.git(proj, 'push', '-q', origin, 'main')
   rig.git(proj, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
 
-  await rig.rpc(X, 'work.set', { enabled: true })
+  for (const i of [X, W1, W2]) await rig.rpc(i, 'work.set', { enabled: true })
   const code = await rig.rpc<{ id: string }>(X, 'workspace.create', { path: proj, name: 'proj' })
   const project = await rig.rpc<{ id: string }>(X, 'project.create', { workspaceId: code.id, name: 'proj', mode: 'local' })
   const job = await rig.rpc<{ id: string }>(X, 'workspace.create', { name: 'Cosmic', kind: 'work', sector: 'cosmic' })
@@ -94,7 +97,7 @@ try {
     return true
   })
 
-  await rig.stage('1. a start on a worker with Work off', async () => {
+  await rig.stage('1. a start on a worker', async () => {
     const id = await start('on worker 1', 'RUN[pwd > ../started]', W1)
     await rig.until('it ran', 120_000, () => !!sql(W1, "SELECT 1 FROM sessions WHERE status = 'idle' AND id = ?", bare(id)))
     await rest(W1, id)
@@ -154,6 +157,65 @@ try {
     const why = await rig.refused(move(id, X, W2))
     check('it stays, in words', why.length > 0 && !!(await rig.thread(X, id)) && !(await rig.thread(W2, id)), why)
     await link(true)
+  })
+  await rig.stage('5. a folder of repos', async () => {
+    const shop = join(X.work, 'shop')
+    for (const name of ['one', 'two']) {
+      mkdirSync(join(shop, name), { recursive: true })
+      rig.git(join(shop, name), 'init', '-q', '-b', 'main')
+      writeFileSync(join(shop, name, 'a.txt'), `${name}\n`)
+      rig.git(join(shop, name), 'add', '.')
+      rig.git(join(shop, name), 'commit', '-qm', 'first')
+    }
+    for (const w of [W1, W2]) cpSync(shop, join(w.work, 'shop'), { recursive: true })
+    const ws = await rig.rpc<{ id: string }>(X, 'workspace.create', { path: shop, name: 'shop' })
+    const row = await rig.rpc<{ id: string }>(X, 'project.create', { workspaceId: ws.id, name: 'shop', mode: 'local' })
+    const id = (await rig.rpc<{ id: string; linkId?: string | null }[]>(X, 'workspace.list')).find((w) => w.id === ws.id)?.linkId ?? null
+    await rig.rpc(X, 'work.links.set', { workWorkspaceId: job.id, code: { host: X.env, workspaceId: ws.id, linkId: id, name: 'shop' }, linked: true })
+    const run = async (by: string, over: object): Promise<string> => {
+      const r = await rig.rpc<{ threadId: string } | string>(X, 'app.startThread', { sessionId: by, threadType: 'implementation', provider: 'claude', title: 'in the shop', firstMessage: 'RUN[pwd]', ...over })
+      if (typeof r === 'string') throw new Error(r)
+      return r.threadId
+    }
+    const here = await run(chat.id, { projectId: row.id })
+    await rest(X, here)
+    await rig.stop(X)
+    sql(X, 'UPDATE sessions SET link_from = ?, project_press = 1 WHERE id = ? RETURNING id', JSON.stringify({ ...mark(X, here), projectSector: 'cosmic' }), here)
+    sql(X, 'DELETE FROM settings WHERE key = ? RETURNING key', `job.late.${here}`)
+    await rig.start(X)
+    await back()
+    const lands = async (name: string, on: Inst, start: () => Promise<string>): Promise<void> => {
+      const id = await start().catch((e: Error) => e)
+      if (id instanceof Error) return check(name, false, id.message)
+      await rig.until(`${name}: it ran`, 60_000, () => !!sql(on, "SELECT 1 FROM sessions WHERE status = 'idle' AND id = ?", bare(id)))
+      const t = await rig.thread(on, id)
+      const m = mark(on, id)
+      check(name, t?.cwd === join(on.work, 'shop') && m.host === X.env && m.workspaceId === job.id && !m.projectSector && !sql(on, "SELECT 1 AS n FROM workspaces WHERE kind = 'work'"), `${t?.cwd} ${JSON.stringify(m)}`)
+    }
+    // The first start in the job itself has no copy of the folder's row there yet: it is found by its name.
+    await lands('a start in the job itself, from the folder, runs in the folder on worker 2', W2, () => run(here, { workspaceId: job.id, environmentId: W2.env }))
+    await lands('a start in the repo finds the folder on worker 1', W1, () => run(here, { environmentId: W1.env }))
+    await lands('a start in the job itself on worker 1, with the folder known there', W1, () => run(here, { workspaceId: job.id, environmentId: W1.env }))
+    const chatty = await rig.rpc<{ threadId: string } | string>(X, 'app.startThread', { sessionId: chat.id, threadType: 'implementation', provider: 'claude', firstMessage: 'RUN[pwd]', environmentId: W1.env })
+    check('a thread of the job in no repo is refused in words', typeof chatty === 'string' && chatty.includes('is a worker'), JSON.stringify(chatty))
+    let from = X
+    for (const to of [W1, W2, X]) {
+      const name = `the folder's thread, ${from.name} → ${to.name}`
+      const moved = await move(here, from, to).catch((e: Error) => e)
+      if (moved instanceof Error) return check(name, false, moved.message)
+      const t = await rig.thread(to, here)
+      await rig.rpc(to, 'session.send', { sessionId: here, text: `RUN[echo at-${to.name}-$PWD]` })
+      const ran = await rig.until(`${name}: a turn runs`, 60_000, async () => (await words(to, here)).includes(`at-${to.name}-`) && (await rig.thread(to, here))?.status === 'idle').then(() => true, () => false)
+      check(name, ran && t?.cwd === join(to.work, 'shop') && !!mark(to, here).workspaceId && !mark(to, here).projectSector, `${t?.cwd} ${JSON.stringify(mark(to, here))}`)
+      from = to
+    }
+  })
+
+  await rig.stage('6. no LifeOS sign-in on a worker', async () => {
+    for (const [method, params] of [['work.lifeos.pairStart', {}], ['work.lifeos.setToken', { token: `lo_${'a'.repeat(43)}` }]] as const) {
+      const why = await rig.refused(rig.rpc(W1, method, params))
+      check(`${method} is refused with Work on`, why.includes('is a worker'), why)
+    }
   })
 } catch (err) {
   check('the proof ran to its end', false, (err as Error).stack ?? String(err))

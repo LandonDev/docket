@@ -1858,6 +1858,8 @@ async function startAcrossNow(
         const jobFacts = named.row ? workHomeOf(named.row) : { sector: named.link?.workSector ?? null, ...(named.link?.sectorOwner ? { sectorOwner: named.link.sectorOwner } : {}) }
         started = await crossHost.startThread(callerNow, far, {
           ...common,
+          // A worker runs it in the starter's own repo, which it finds or clones by its project (crossHostThreads.ts `startInStarterRepo`).
+          ...(fromWork ? {} : { projectId: rootProject(reg, own, callerNow)?.id ?? null }),
           work: { kind: 'start', message: firstMessage, sector: jobFacts.sector, ...(jobFacts.sectorOwner ? { sectorOwner: jobFacts.sectorOwner } : {}), workspaceLinkId: null, workspaceName: null },
           link: { kind: 'work', from: ownSide, jobId: args.workspaceId! }
         })

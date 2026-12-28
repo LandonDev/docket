@@ -93,6 +93,15 @@ describe('ensureLinked: the resolution order', () => {
     expect(calls).toEqual([])
   })
 
+  it('a caller that names no project takes the repo\'s own row, and stamps no project', async () => {
+    const mine = { ...args({ asRepo: true, mode: 'worktree', branch: null }), projectLinkId: '' }
+    const has = catalog({ workspaces: [ws({ id: 'w1', path: '/srv/agents/work/alpha', linkId: 'wl_alpha' })], projects: [proj({ id: 'p1', workspaceId: 'w1', name: 'Alpha', cwd: '/srv/agents/work/alpha' })] })
+    expect(await ensureLinked(has.deps, mine)).toMatchObject({ cwd: '/srv/agents/work/alpha', project: { id: 'p1' } })
+    expect(has.calls).toEqual([])
+    const none = catalog({ dirs: ['/srv/agents/work/alpha'] })
+    expect((await ensureLinked(none.deps, mine)).project?.linkId ?? null).toBeNull()
+  })
+
   it('a workspace by its link id gets the project, created with the caller name, mode and the link id', async () => {
     const { deps, calls } = catalog({ workspaces: [ws({ id: 'w1', path: '/srv/elsewhere/a', linkId: 'wl_alpha' })] })
     const r = await ensureLinked(deps, args())

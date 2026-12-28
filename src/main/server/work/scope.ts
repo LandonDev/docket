@@ -11,7 +11,6 @@ import { WORK_PROVIDERS } from '@shared/work/providers'
 import { configureAddonScope } from '../addons/scope'
 import { configureOpenServers } from '../openServers'
 import { workRoot } from '../workRoot'
-import { isWorker } from '../../worker'
 import type { SectorAuthorization } from './modules'
 import type { ScopePart, WorkDeps } from './ctx'
 import { rowOf } from './sessionRow'
@@ -235,9 +234,8 @@ export const workProviderRefusal = (provider: ProviderId): string | null => {
 /** "a", "a or b", "a, b or c". */
 const orList = (names: readonly string[]): string => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`)
 
-/** The Work switch as the store holds it. A worker has no Work: other people may hold root there, and what a job's
- *  tools read would stay on its disk (docs/agents/workspace-links.md "On a worker"). */
-export const workEnabled = (store: { getSetting(key: string): string | null }): boolean => !isWorker() && parseWorkSettings(store.getSetting(WORK_SETTING_KEY)).enabled
+/** The Work switch as the store holds it. */
+export const workEnabled = (store: { getSetting(key: string): string | null }): boolean => parseWorkSettings(store.getSetting(WORK_SETTING_KEY)).enabled
 
 /** The workspace a thread belongs to: its project's, else its own; null outside every workspace. */
 export function workspaceOfSession(facts: ScopeFacts, session: Pick<SessionMeta, 'projectId' | 'workspaceId'>): WorkspaceMeta | null {

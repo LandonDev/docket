@@ -117,7 +117,7 @@ export async function moveRefusal(ask: (work: Extract<ThreadWork, { kind: 'probe
     return `${hostName} does not answer for Work (${oneLine(err)}): it runs an older build, or is out of reach. The thread would lose its job there.`
   }
   if (!answer?.work || typeof answer.work.enabled !== 'boolean') return `${hostName} runs an older build; the thread would lose its job there.`
-  if (answer.work.codeOnly) return `${hostName} is a worker, and only a job's code threads go there.`
+  if (answer.work.codeOnly) return `${hostName} is a worker, and a job's threads go there only from its repos.`
   if (!answer.work.enabled) return `Work is off on ${hostName}.`
   if (project && answer.work.projectMove !== 1) return `Update Docket on ${hostName} and use one of your own computers.`
   if (!answer.work.home) return answer.work.why ? `${hostName}: ${answer.work.why}.` : `${hostName} has no workspace for this thread's job.`

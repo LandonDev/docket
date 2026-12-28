@@ -45,6 +45,7 @@ import { BlobLanding, landBranch, landProjectBranch, planProjectBranch, planBran
 import { cleanCommand } from './childPriority'
 import { hasAttachments } from './attachmentUploads'
 import { LEFT_HERE } from './db'
+import { IN_PLAIN_FOLDER, plainFolder } from './plainFolder'
 
 /** The background jobs a thread's move ended, by thread, until it is told of them (sessions.ts `tellEnded`). */
 export const ENDED_JOBS = 'move.ended.'
@@ -986,6 +987,7 @@ export class MoveImports {
     let rootCwd = matched?.path ?? (branch ? branch.plan.cwd : land(String(root.cwd)))
     // No branch to carry (an empty thread, or no checkout): a folder missing here is the linked copy's.
     if (!branch && !this.exists(rootCwd) && linked && this.exists(linked.cwd)) rootCwd = linked.cwd
+    const inFolder = !!code && !manifest.branch && (await plainFolder(rootCwd))
     if (!branch && !this.exists(rootCwd)) throw new MoveRefused(`${rootCwd} does not exist on this host${uncopied}`)
 
     // The workspace: the linked copy's, else the one at the remapped workspace path, else the deepest one holding the cwd.
@@ -1093,6 +1095,8 @@ export class MoveImports {
       for (const id of ids) left.run(LEFT_HERE, id)
       dropRows(db, ids)
       db.prepare('DELETE FROM settings WHERE key = ?').run(ENDED_JOBS + manifest.rootId)
+      db.prepare('DELETE FROM settings WHERE key = ?').run(IN_PLAIN_FOLDER + manifest.rootId)
+      if (inFolder) db.prepare("INSERT INTO settings (key, value) VALUES (?, '1')").run(IN_PLAIN_FOLDER + manifest.rootId)
       if (manifest.ended?.length) db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(ENDED_JOBS + manifest.rootId, JSON.stringify(manifest.ended))
       for (const row of rows) {
         // A Work subagent's record keeps only what means the same here (historyImport.ts `landedWorking`).
