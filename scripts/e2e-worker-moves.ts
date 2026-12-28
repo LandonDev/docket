@@ -186,12 +186,12 @@ try {
       const r = await start(`While its disk is full ${n}`, 'RUN[true]')
       check(`start ${n} goes to the other worker`, typeof r !== 'string' && r.host === W2.env, JSON.stringify(r))
     }
-    say(W1, EASY)
-    say(W2, FULLER)
-    await sleep(35_000)
   })
 
   await rig.stage('6. a worker that dies for good', async () => {
+    say(W1, EASY)
+    say(W2, FULLER)
+    await sleep(35_000)
     const git = 'git -c user.name=Proof -c user.email=proof@example.test'
     const r = await start('Outlives its computer', `RUN[git worktree add ../outlive -b outlive] RUN[cd ../outlive && echo two > b.txt && git add . && ${git} commit -qm two && echo changed >> a.txt && echo new > c.txt]`)
     if (typeof r === 'string') throw new Error(r)
