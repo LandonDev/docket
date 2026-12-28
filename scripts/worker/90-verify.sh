@@ -43,6 +43,7 @@ ok 'GitHub is signed in, and its private package reads' own env GIT_TERMINAL_PRO
 ok "git's name and mail" own git config --global user.email
 ok 'Docket says it is a worker' grep -qx TEMP_CODE_WORKER=1 /etc/temp-code.env
 ok "the worker's mark in Docket's data" test -e "$DATA/worker"
+ok "Electron's AppArmor profile attaches" bash "$WORKER_DIR/profile-attaches.sh"
 ok 'Docket runs' systemctl is-active --quiet temp-code.service
 ok 'Docket starts with the machine' systemctl is-enabled --quiet temp-code.service
 ok 'Docket runs in the agents fence' is "$(prop temp-code.service Slice) $(prop temp-code.service User) $(prop temp-code.service OOMPolicy)" 'agents.slice agents continue'

@@ -64,6 +64,10 @@ tempcode-box, a machine with production sites, and a Docket that is no worker (`
 - **The hardware check** comes before Docket: `hardware-check.sh short` (10 minutes) or `long` (8 hours): every core and 80% of
   memory worked and checked for wrong answers, the disks' own health, hardware errors in the kernel log. A restart on
   the way is a failure. `--long-check` marks a machine that must pass the long one: it gets no Docket, so no thread, until then.
+- **The kernel** is Ubuntu 24.04's 6.8. Under the HWE kernel 7.0.0-56 the `temp-code` AppArmor profile loads and never
+  attaches, and Electron dies for want of a sandbox (seen on two servers, 2026-12-27). Stage 10 holds the HWE packages;
+  stage 60 runs a copy of `cat` at Docket's path before the build and stops if its label is not `temp-code`
+  (profile-attaches.sh), and 90 asks the same. What 7.0 wants is not known.
 - **The cleanup** (worker-clean.py) removes Cargo, Gradle, Maven and Next output nobody touched for 7 days, 1 day once the
   disk is 85% full, and only where git ignores it, tracks nothing in it, and nothing has it open. It never
   removes a worktree, a branch or a file git does not ignore.

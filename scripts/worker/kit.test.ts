@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -81,6 +81,21 @@ it('counts a way in only when its key opened a session', () => {
   expect(seen(came('root', mac.print) + came('root', mac.print))).toEqual([mac.print])
   expect(seen(came('root', mac.print) + came('ubuntu', docket.print) + `Failed publickey for root from x: ED25519 ${never.print}\n`)).toEqual([mac.print])
   expect(seen(came('root', mac.print) + came('root', docket.print)).sort()).toEqual([mac.print, docket.print].sort())
+})
+
+it('says whether the AppArmor profile is on a program at the path of Docket, and leaves nothing behind', () => {
+  const builds = temp()
+  const asks = (label: string) => {
+    const cat = join(temp(), 'cat')
+    writeFileSync(cat, `#!/bin/sh\nprintf '${label}\\n'\n`, { mode: 0o755 })
+    return spawnSync('bash', [join(here, 'profile-attaches.sh')], { encoding: 'utf8', env: { ...process.env, BUILDS: builds, CAT: cat } })
+  }
+  expect(asks('temp-code (unconfined)').status).toBe(0)
+  const off = asks('unconfined')
+  expect(off.status).toBe(1)
+  expect(off.stderr).toContain('does not attach under kernel')
+  expect(asks('temp-code-other (enforce)').status).toBe(1)
+  expect(readdirSync(builds)).toEqual([])
 })
 
 it('a dry run writes no file, installs nothing and says what it would do', () => {

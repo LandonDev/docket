@@ -11,6 +11,7 @@ if ((DRY_RUN)); then
   exit 0
 fi
 WORKER=1 bash "$box/85-temp-code.sh"
+bash "$WORKER_DIR/profile-attaches.sh" || die 'Docket is not built here until the profile attaches'
 bash "$box/87-deploy-trigger.sh"
 bash "$box/86-file-index.sh"
 put /usr/local/lib/docket-worker/docket-join.mjs 644 < "$WORKER_DIR/docket-join.mjs"
