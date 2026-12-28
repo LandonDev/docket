@@ -49,8 +49,8 @@ tempcode-box, a machine with production sites, and a Docket that is no worker (`
 |---|---|
 | 05 | x86_64, systemd, cgroup v2, ssh on 22, room on the disk, a way out |
 | 10, 20 | keys alone, the name, New York time as on the box, daily security updates; ufw with 22 alone, fail2ban |
-| 30, 40 | the whole disk for `/`, swap; the `agents` user with no sudo and no Docker, `agents.slice`, inotify and file limits |
-| 50 | the toolchains |
+| 30, 40 | the whole disk for `/`, swap; the `agents` user with no sudo and no Docker, `agents.slice`, inotify and file limits, in `zz-docket-worker.conf` so a provider's `/etc/sysctl.conf` does not lower them at boot |
+| 50 | the toolchains, by name in `/usr/local/bin` (a thread's shell reads no profile.d); the libraries crates link; git gives up a silent clone after 90 s |
 | 55 | the GitHub sign-in: a code he types |
 | 60 | the agent apps, `temp-code.service`, `box-update` and its trigger, the file index, `docket-join`, the first build |
 | 70 | the hourly cleanup |

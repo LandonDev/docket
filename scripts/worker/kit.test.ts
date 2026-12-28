@@ -98,6 +98,19 @@ it('says whether the AppArmor profile is on a program at the path of Docket, and
   expect(readdirSync(builds)).toEqual([])
 })
 
+it("a provider's own sysctl file is read before the kit's", () => {
+  const name = /put \/etc\/sysctl\.d\/(\S+)/.exec(readFileSync(join(here, '40-fences.sh'), 'utf8'))![1]
+  expect(['99-sysctl.conf', name].sort()[1]).toBe(name)
+})
+
+it('box-update asks twice for its source, then says no', () => {
+  const fn = cut(readFileSync(join(here, '../box/box-update.sh'), 'utf8'), 'git_source')
+  const ask = (fails: number) => bash(`n=0; as_agents() { n=$((n + 1)); echo "$*"; ((n > ${fails})); }\n${fn}\ngit_source clone x || exit 7`)
+  expect(ask(0).stdout.trim().split('\n')).toEqual(['git -c http.lowSpeedLimit=1 -c http.lowSpeedTime=90 clone x'])
+  expect(ask(1)).toMatchObject({ status: 0, stderr: expect.stringContaining('RETRY') })
+  expect(ask(2).status).toBe(7)
+})
+
 it('a dry run writes no file, installs nothing and says what it would do', () => {
   const dir = temp()
   writeFileSync(join(dir, 'same'), 'a\n\n')

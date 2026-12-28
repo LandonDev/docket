@@ -33,6 +33,9 @@ ok 'the agents user has no sudo and no Docker' bash -c 'id agents && ! id -nG ag
 ok 'JDK 21.0.12.1' own bash -c 'java -version 2>&1 | grep -q 21.0.12.1 && javac -version'
 ok 'Rust 1.99.1 and stable' own bash -c 'rustc +1.99.1 -V && rustc +stable -V && cargo +stable clippy -V'
 ok 'the Windows and wasm targets' own bash -c 'rustup target list --installed --toolchain stable | grep -c -e x86_64-pc-windows-msvc -e wasm32-unknown-unknown | grep -qx 2'
+# The PATH a thread has, which is the service's and no login shell's.
+ok 'a thread finds cargo by name' runuser -u agents -- env -C / HOME="$AGENTS_HOME" PATH="$AGENTS_HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" bash -c 'cargo -V && cargo clippy -V'
+ok 'the libraries crates link' pkg-config --exists alsa libudev openssl vulkan x11 xkbcommon wayland-client
 ok 'cargo-xwin and wasm-pack' own bash -c 'cargo xwin --version && wasm-pack --version'
 ok 'Node 22' own node -e 'process.exit(process.versions.node.startsWith("22.") ? 0 : 1)'
 ok 'Bun' own bun --version
