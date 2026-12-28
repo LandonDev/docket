@@ -356,7 +356,7 @@ export class MacDevices {
 /** Whether this process runs on a Mac with Xcode's tools in reach. */
 export const isMacHost = (platform: NodeJS.Platform = process.platform): boolean => platform === 'darwin'
 
-/** A Mac or a PC: it holds the Mac bridge's per-caller thread cap ("Threads at once"), where the box has its own. */
+/** A Mac or a PC: it holds the Mac bridge's per-caller thread setting ("Its threads here"), where the box has its own. */
 export const holdsBridgeCap = (platform: NodeJS.Platform = process.platform): boolean => platform === 'darwin' || platform === 'win32'
 
 /** The offer a Mac adds to its peer.register. */

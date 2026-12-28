@@ -1209,6 +1209,32 @@ describe('MacBridge load guard', () => {
     expect(b.mb.hosts()[0]).toMatchObject({ running: 0, held: 0 })
   })
 
+  it('one of his own computers has no cap: its row says the running cap here, and only a 0 takes no threads', () => {
+    const live = 90
+    const settings = new Map<string, string>()
+    const mb = new MacBridge({
+      environmentId: 'env_mac',
+      store: { getSetting: (k) => settings.get(k) ?? null, setSetting: (k, v) => (v === null ? settings.delete(k) : settings.set(k, v)) },
+      managedRoots: () => [],
+      environments: () => [{ id: 'env_box', name: 'box' }],
+      link: () => null,
+      home,
+      log: () => {},
+      load: { sample: () => ({ load: 0, cores: 8 }), intervalMs: 0 },
+      liveThreads: () => live,
+      ownCaller: () => true,
+      runningCap: () => 120
+    })
+    settings.set('macBridge.maxThreads.env_box', '2')
+    expect(mb.admitThread('env_box')).toEqual({ ok: true, live: 90, max: 120 })
+    expect(mb.hosts()[0]).toMatchObject({ maxThreads: 120, threadLimit: false })
+    expect(mb.activity().hosts[0]).toMatchObject({ maxThreads: 120 })
+    expect(mb.setLimits('env_box', { maxThreads: 0 })[0]).toMatchObject({ maxThreads: 0, threadLimit: false })
+    expect(mb.admitThread('env_box')).toMatchObject({ ok: false, reason: expect.stringContaining('takes no threads') })
+    expect(mb.setLimits('env_box', { maxThreads: null })[0]).toMatchObject({ maxThreads: 120 })
+    mb.close()
+  })
+
   it('admitThread counts the live threads a host started here against macBridge.maxThreads', () => {
     let live = 0
     const settings = new Map<string, string>()

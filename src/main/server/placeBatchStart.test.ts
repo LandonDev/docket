@@ -247,19 +247,7 @@ describe('app_start_thread, placed by load', () => {
     }
   })
 
-  it('a start the app placed is never refused for the placing: a starter at its count of far threads, or a computer that will not take it, starts it here', async () => {
-    // 64 threads on other computers already: the next unnamed start stays here, and nothing is asked.
-    const full = world()
-    // The count a start by name is held to, not how many records it has.
-    const hasRoom = vi.fn(async () => true)
-    Object.assign(full.far, { hasRoom, children: () => new Array(64) })
-    expect(await placeBatchStart(full.reg, master, build)).toMatchObject({ environmentId: MINI })
-    expect(hasRoom).toHaveBeenCalledWith(master)
-    full.far.placeBalanced.mockClear()
-    hasRoom.mockResolvedValue(false)
-    expect(await placeBatchStart(full.reg, master, build)).toBeNull()
-    expect(await appStartThread(full.reg, master, build)).toMatchObject({ threadId: 'here-1' })
-    expect(full.far.placeBalanced).not.toHaveBeenCalled()
+  it('a start the app placed is never refused for the placing: a computer that will not take it leaves it here', async () => {
     // The computer picked refuses the start (its cap, its fence, a link that fell): the call is not refused.
     const refuses = world()
     refuses.far.startThread = async () => {

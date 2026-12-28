@@ -706,7 +706,7 @@ this is the short one.
   `admission.set { cap | null }` (admin); Threads at once on Settings →
   Threads and on each other computer's page shows it
   (surfaces/settings/computers/ThreadsRows.tsx).
-  Or, for a thread another host started here, that host is at its cap here
+  Or, for a thread a given computer started here (his own have no such cap), that computer is at its cap here
   (`callerCap`, wired from crossHostThreads.ts; docs/box.md "Threads across
   hosts"): `app_start_thread` and `spawn_agent` to a host past it are never
   refused, the thread waits in line there with "Waiting for a free slot"

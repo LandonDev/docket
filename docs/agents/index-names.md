@@ -199,7 +199,7 @@ Read the file a task touches before changing that subject.
   docs/agents/antigravity.md (`docs/agents/antigravity.md`)
 - **Linux workers** — `isWorker`, `isHomeBox`, `readWorker` (src/main/worker.ts), `TEMP_CODE_WORKER`, the marker
   `<dataDir>/worker`, `build.worker`; `WORKER_JOIN` and `WORKER_READS` (localCaller.ts), `workerBridge`
-  (remote/linkDefaults.ts), `WORKER_MAX_THREADS` (contract-crosshost.ts), `defaultMaxThreads` (remote/crossHostThreads.ts); the kit `scripts/worker/` (`apply.sh`,
+  (remote/linkDefaults.ts), `ownCaller` (devices/hostRules.ts; `hisOwn` in server/index.ts); the kit `scripts/worker/` (`apply.sh`,
   `setup.sh`, `hardware-check.sh`, `docket-join.mjs`, `worker-clean.py`) on `scripts/box/lib.sh`; proofs
   `scripts/e2e-workers.ts`, `scripts/e2e-worker-moves.ts`, `scripts/lib/workerRig.ts`. Moves: `loadFolder`,
   `askedFolder` (src/main/server/moveFolder.ts), `moveForLoad`, `byTool: 'load'`; held back: `hosts.held`,

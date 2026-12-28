@@ -232,14 +232,12 @@ describe('pickHost, a batch start placed by load', () => {
       return { ...h, facts: { ...h.facts, threads: { at: 1, running: n, waiting: 0, cap, free: Math.max(0, cap - n) } } }
     })
 
-  it('a computer running a thread for each of its cores is passed while another is under that line, whatever its load says', () => {
+  it('a computer running a thread for each of its cores is still open: the one with the most room for its size is picked', () => {
     // Nine of its ten cores taken is still less room than none of the box's 32.
     expect(pickHost(need, running(12, 9, 11), [], 'env_box').host).toBe('env_box')
-    expect(pickHost(need, running(32, 0, 0), [], 'env_box')).toEqual({ host: 'env_mini', why: 'Mac mini: tempcode-box runs a thread for each of its 32 cores' })
-    expect(pickHost(need, running(33, 10, 0), [], 'env_box').host).toBe('env_book')
-    expect(pickHost(need, running(33, 9, 12), [], 'env_box').host).toBe('env_mini')
-    // His order is kept: his first computer is passed the same way, and the box is next.
-    expect(pickHost(need, running(0, 10, 0), ['env_mini', 'env_box'], 'env_box').host).toBe('env_box')
+    expect(pickHost(need, running(32, 0, 0), [], 'env_box')).toEqual({ host: 'env_mini', why: 'Mac mini: tempcode-box has less room (32 threads on 32 cores)' })
+    // Past its cores and still the roomiest: it takes the next one too.
+    expect(pickHost(need, running(40, 20, 24), [], 'env_box').host).toBe('env_box')
   })
 
   it('every open computer past a thread a core: the least full one, so no start is held for the count', () => {
@@ -253,7 +251,6 @@ describe('pickHost, a batch start placed by load', () => {
   it('a tight computer with nothing running is never the pick, though every other one is past a thread a core or full', () => {
     const others = running(32, 0, 12).filter((h) => h.environmentId !== 'env_mini')
     const mini = (o: Numbers): HostEntry => fleet({ mini: o }).find((h) => h.environmentId === 'env_mini')!
-    const all = new Set(['env_box', 'env_book'])
     const short: [string, Numbers][] = [
       ['load', { load1: 60, tight: ['cpu'], pressure: ['load'] }],
       ['memory', { memUsed: 31 * GIB, tight: ['memory'], pressure: ['memory'] }],
@@ -266,16 +263,8 @@ describe('pickHost, a batch start placed by load', () => {
     for (const [what, numbers] of short) {
       const hosts = [...others, mini(numbers)]
       expect(pickHost(need, hosts, ['env_mini'], 'env_box').host, what).toBe('env_book')
-      // Both others were given a start within the minute: no pick, and the start stays where it was asked.
-      expect(pickHost({ ...need, recent: all }, hosts, ['env_mini'], 'env_box'), what).toMatchObject({ host: null })
     }
     expect(pickHost(need, [...others, mini({ load1: 109 })], ['env_mini', 'env_book'], 'env_box').why).toBe('MacBook Pro: Mac mini is at load 109 on 10 cores')
-  })
-
-  it('past a thread a core, a computer given a start within the minute is passed; under it, it still takes them', () => {
-    expect(pickHost({ ...need, recent: new Set(['env_box']) }, running(40, 10, 12), [], 'env_box').host).toBe('env_mini')
-    expect(pickHost({ ...need, recent: new Set(['env_box', 'env_mini', 'env_book']) }, running(40, 10, 12), [], 'env_box').host).toBeNull()
-    expect(pickHost({ ...need, recent: new Set(['env_box']) }, running(12, 0, 0), [], 'env_box').host).toBe('env_box')
   })
 
   it('a computer that says no threads or no cores is never past the line, and a start sent by a need reads slots and load alone', () => {

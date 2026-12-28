@@ -93,7 +93,7 @@ import { Peers, openKeyProbe, type WorkspaceSnapshot } from './remote/peers'
 import { peerWakeLine } from './remote/peerWake'
 import { Givers, claimsGiver, giverMoveBytes } from './devices/giver'
 import { signBytes } from '@shared/devices/keys'
-import { fenceOpen, givenHost, givenHostRefusal, hereTarget, manageRule, ownFenceRefusal, relayedRefusal, actsAsGiven } from './devices/hostRules'
+import { fenceOpen, givenHost, givenHostRefusal, hereTarget, manageRule, ownCaller, ownFenceRefusal, relayedRefusal, actsAsGiven } from './devices/hostRules'
 import { FarAskBook, type FarWho } from './remote/farAskBook'
 import type { FarAskReport } from '@shared/farAsks'
 import { WORK_SETTING_KEY } from '@shared/work/scope'
@@ -210,7 +210,7 @@ import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { ThreadForwardRelay } from './remote/threadForward'
 import { BridgeForwardRelay, BridgeReach } from './remote/bridgeForward'
 import { BRIDGE_FORWARD_FEATURE, FORWARD_FEATURE, forwardTerms } from '@shared/forwarding'
-import { CROSS_HOST_CALL_MS, decodeAgentId, CROSS_HOST_OFFER, MAC_HOST_ALIAS, TRIAL_OFFER, WORKER_MAX_THREADS, type CrossHostCaller, type FleetAnswer, type TrialArgs } from '@shared/contract-crosshost'
+import { CROSS_HOST_CALL_MS, decodeAgentId, CROSS_HOST_OFFER, MAC_HOST_ALIAS, TRIAL_OFFER, type CrossHostCaller, type FleetAnswer, type TrialArgs } from '@shared/contract-crosshost'
 import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, holdsBridgeCap, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
@@ -2179,7 +2179,13 @@ export async function startServer(
   signingWatch.start()
   // The Mac bridge (docs/box.md): this host as the Mac, answering the hosts it
   // links to under its own policy; and as the box, asking a registered Mac.
+  // Whether this computer and `envId` are both his own (docs/agents/several-computers.md "Threads from another computer"):
+  // then its threads here count against this computer's running cap alone.
+  const hisOwn = (envId: string): boolean =>
+    ownCaller({ here: isWorker() ? 'own' : hereTarget(), kind: kindOfRef?.(envId) ?? null, registered: peerCalls.registrantOf(envId) !== undefined })
   const macBridge = new MacBridge({
+    ownCaller: hisOwn,
+    runningCap: () => admission.state().cap,
     environmentId,
     onLimits: (envId) => relayServer.limitsMoved(envId),
     store,
@@ -2230,8 +2236,8 @@ export async function startServer(
   })
   // Threads another host starts here (docs/box.md "Threads across hosts"):
   // served over the Mac's link as peer.call pushes, and on this listener as
-  // thread.* requests from a registered peer. Past the Mac bridge's thread cap on a Mac, the box's own
-  // (crossHost.maxThreads.<envId>) elsewhere, a start waits in line (scheduler.ts `callerCap`).
+  // thread.* requests from a registered peer. One of his own computers has no cap here but this computer's own; a given or
+  // managed one's start past its cap waits in line (scheduler.ts `callerCap`).
   // One project across hosts: this host's copy of a caller's linked project,
   // found or made (projectLinks.ts), for a far start and project.ensureLinked.
   const linkedCopies: EnsureLinkedDeps = {
@@ -2349,8 +2355,7 @@ export async function startServer(
     home: () => homedir(),
     // Every Mac and PC holds a cap per caller (a PC's default for the box: 2, as a Mac's); a managed one 0, fixed.
     ...(holdsBridgeCap() ? { maxThreads: (envId: string) => macBridge.maxThreadsOf(envId) } : {}),
-    // A worker is there for the box's threads: its own cap, by its memory, is the limit, not the four a guest gets.
-    ...(isWorker() ? { defaultMaxThreads: WORKER_MAX_THREADS } : {}),
+    ownCaller: hisOwn,
     managed: () => managedHere.current(),
     // thread.read: a reference from another host gets the digest a local one would.
     digest: (meta) => ({

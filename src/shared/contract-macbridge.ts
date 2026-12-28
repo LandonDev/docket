@@ -59,7 +59,8 @@ export const MAC_APPROVAL_WAIT_MS = 10 * 60_000
 // ── the load guard (remote/macLoadGuard.ts) ───────────────────────────
 /** Concurrent commands and jobs one host may run on the Mac, unless `macBridge.maxRunning.<envId>` says otherwise. */
 export const MAC_BRIDGE_DEFAULT_MAX_RUNNING = 4
-/** Concurrent Mac-local threads one host may have started here, unless `macBridge.maxThreads.<envId>` says otherwise. */
+/** Concurrent Mac-local threads one host may have started here, unless `macBridge.maxThreads.<envId>` says otherwise. Read only where
+ *  this computer or the caller is given or managed: his own computers have no cap on each other but a 0, which takes no threads. */
 export const MAC_BRIDGE_DEFAULT_MAX_THREADS = 2
 /** Held calls resume once the load is under this fraction of the limit (`macBridge.loadLimit`, set by hand; unset, nothing is held for load). */
 export const MAC_LOAD_RESUME_FRACTION = 0.75
@@ -451,7 +452,10 @@ export interface MacBridgeHostPolicy {
   registered: boolean
   /** The load guard's caps for this host (`macBridge.maxRunning.<envId>`, `macBridge.maxThreads.<envId>`, else the defaults)… */
   maxRunning: number
+  /** Between his own computers: 0 where it takes no threads, else this computer's own running cap. */
   maxThreads: number
+  /** False between his own computers: `maxThreads` is no count he sets, only on or off. */
+  threadLimit?: false
   /** …and what it runs now: commands and jobs running, commands and jobs held, Mac-local threads live. */
   running: number
   held: number

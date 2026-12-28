@@ -274,8 +274,8 @@ export interface CrossHostThreadsDeps {
    * own: a start past it waits in line here (`callerCap`); a cap of 0 refuses it.
    */
   maxThreads?: (envId: string) => number
-  /** The cap where `crossHost.maxThreads.<envId>` is not set; CROSS_HOST_DEFAULT_MAX_THREADS unless a worker says more, and then its cap too. */
-  defaultMaxThreads?: number
+  /** Whether this computer and the caller are both his own (server/index.ts `hisOwn`): then no cap but this computer's own running cap. */
+  ownCaller?: (envId: string) => boolean
   /** Who manages this computer, when the box marks it managed (devices/managedFence.ts): a cap of 0 for every caller. */
   managed?: () => ManagedBy | null
   /** The directories a thread's attachments may sit in (attachmentDir.ts); tests pass their own. */
@@ -672,12 +672,14 @@ export class CrossHostThreads {
     return new Set(rows.filter((m) => LIVE_STATUSES.has(m.status) && this.ownerOf(m.id) === envId).map((m) => m.id))
   }
 
-  /** Threads a host may have live here at once when this host has no Mac bridge cap: `crossHost.maxThreads.<envId>`, default 4. */
+  /** Threads a host may have live here at once when this host has no Mac bridge cap: no limit for one of his own but a 0;
+   *  else `crossHost.maxThreads.<envId>`, default 4. */
   maxThreadsOf(envId: string): number {
     const raw = this.deps.store.getSetting(`${CROSS_HOST_MAX_THREADS_PREFIX}${envId}`)
     const n = raw === null ? NaN : Number(raw)
-    if (!Number.isInteger(n) || n < 0) return this.deps.defaultMaxThreads ?? CROSS_HOST_DEFAULT_MAX_THREADS
-    return Math.min(n, Math.max(CROSS_HOST_MAX_THREADS_CAP, this.deps.defaultMaxThreads ?? 0))
+    if (this.deps.ownCaller?.(envId)) return n === 0 ? 0 : Infinity
+    if (!Number.isInteger(n) || n < 0) return CROSS_HOST_DEFAULT_MAX_THREADS
+    return Math.min(n, CROSS_HOST_MAX_THREADS_CAP)
   }
 
   /** A host's thread cap here: the Mac bridge's when given, else this host's own. */
@@ -696,7 +698,7 @@ export class CrossHostThreads {
     return {
       ok: false,
       reason: this.deps.maxThreads
-        ? `this computer takes no threads from ${name} ("Threads at once" is 0 in its bridge settings, its Settings → Hosts)`
+        ? `this computer takes no threads from ${name} ("Its threads here" is off for it there, in Settings → Sharing)`
         : `this host takes no threads from ${name} (crossHost.maxThreads.${envId} is 0)`
     }
   }

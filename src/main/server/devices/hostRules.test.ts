@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { capabilityRefusal, type Principal } from '@shared/capabilities'
-import { fenceOpen, givenHost, givenHostRefusal, manageRule, ownFenceRefusal, relayedRefusal, actsAsGiven } from './hostRules'
+import { fenceOpen, givenHost, givenHostRefusal, manageRule, ownCaller, ownFenceRefusal, relayedRefusal, actsAsGiven } from './hostRules'
 import { videoRemoteOn } from '@shared/video/settings'
 
 const remote = (via?: string): Principal => ({ kind: 'remote', keyId: 'k', name: 'phone', audience: 'client', caps: ['admin', 'read'], ...(via ? { via } : {}) })
@@ -137,4 +137,18 @@ describe("plan one's manage table on the computer (D1b)", () => {
     expect(manageRule(ownLane(), 'host.name.set', { name: 'PC' })).toEqual({ refused: 'forbidden: host.name.set is not for one of his own computers there' })
   })
 
+})
+
+describe('ownCaller: his own computers put no cap on each other', () => {
+  it('is his giver, his own and an old full key; his box, which has no kind here; and one of his that is away', () => {
+    for (const here of ['giver', 'own'] as const) {
+      for (const kind of ['giver', 'own', 'admin'] as const) expect(ownCaller({ here, kind, registered: true }), `${here} ${kind}`).toBe(true)
+      expect(ownCaller({ here, kind: null, registered: false })).toBe(true)
+    }
+  })
+  it('is never a given or managed computer, on either end, nor a key with no kind', () => {
+    for (const kind of ['given', 'managed'] as const) expect(ownCaller({ here: 'giver', kind, registered: true })).toBe(false)
+    for (const here of ['given', 'managed'] as const) expect(ownCaller({ here, kind: null, registered: false })).toBe(false)
+    expect(ownCaller({ here: 'giver', kind: null, registered: true })).toBe(false)
+  })
 })

@@ -6,7 +6,7 @@ import type { MacBridgePush } from '@shared/contract-macbridge'
 import { CROSS_HOST_OFFER, CROSS_HOST_REACH, THREAD_LIST_MAX, encodeAgentId, type CrossHostCallParams } from '@shared/contract-crosshost'
 import type { SessionMeta } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
-import { BATCH_PREFIX, CROSS_HOST_MAX_PER_THREAD, HEARD_WITHIN_MS, LEFT_PREFIX, PAST_PREFIX, PICKED_KEPT_MS, CHILDREN_PREFIX, CrossHostAgents, type RemoteChildRecord, type RemoteLanding } from './crossHostAgents'
+import { BATCH_PREFIX, HEARD_WITHIN_MS, LEFT_PREFIX, PAST_PREFIX, PICKED_KEPT_MS, CHILDREN_PREFIX, CrossHostAgents, type RemoteChildRecord, type RemoteLanding } from './crossHostAgents'
 import { CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS, placeStart, setBatchOwnerLookup } from './orchestration'
 import { HostLinks, RelayRoster } from './remote/hostLinks'
 import { BatchTimeline } from './batchTimeline'
@@ -513,16 +513,20 @@ describe('CrossHostAgents: placement (E2)', () => {
         return landed
       }
 
-      it('fills each computer to a thread a core, its own picks counted on every one, then keeps the rest where they were asked', async () => {
-        expect(await burst(idle(64), 60)).toEqual([32, 10, 18])
-        // Past a thread a core everywhere, with no load said since: the rest run where they were asked. No Mac is filled on.
-        expect(await burst(idle(64), 74)).toEqual([46, 10, 18])
+      it('spreads by size, its own picks counted on every one, and goes on past a thread a core', async () => {
+        const by = await burst(idle(64), 60)
+        expect(by[0]).toBeGreaterThan(by[2])
+        expect(by[2]).toBeGreaterThan(by[1])
+        const past = await burst(idle(200), 150)
+        expect(past.reduce((a, b) => a + b)).toBe(150)
+        expect(past[0]).toBeGreaterThan(64)
+        expect(past[1]).toBeGreaterThan(10)
       })
 
-      it('works with any running cap: one under the cores is met first, one over them is used last', async () => {
-        expect(await burst(idle(16), 44)).toEqual([16, 10, 18])
-        expect(await burst(idle(36), 60)).toEqual([32, 10, 18])
-        expect(await burst(idle(36), 66)).toEqual([38, 10, 18])
+      it('its own running cap is the one count that shuts a computer', async () => {
+        const by = await burst(idle(16), 90)
+        expect(by[0]).toBe(16)
+        expect(by[1] + by[2]).toBe(74)
       })
 
       it('a computer that goes offline, or holds no copy of the project, takes none of it', async () => {
@@ -531,23 +535,6 @@ describe('CrossHostAgents: placement (E2)', () => {
         const lacks = idle(64)
         lacks[1].facts.checkouts!.rows = []
         expect(await burst(lacks, 60)).toEqual([42, 0, 18])
-      })
-
-      it('past a thread a core, a computer takes one start a minute, so its load can show the last one', async () => {
-        vi.useFakeTimers({ toFake: ['Date'] })
-        try {
-          vi.setSystemTime(1_000_000)
-          // The two Macs run a thread a core by their own word; the box, which asks, is tight.
-          const full = (h: HostEntry): HostEntry => ({ ...h, facts: { ...h.facts, threads: { ...h.facts.threads!, running: h.facts.load!.cores } } })
-          const [, small, large] = idle(64)
-          const { agents } = balanced([box(NIGHT), full(small), full(large)])
-          const pick = async (): Promise<string | undefined> => (await agents.placeBalanced({ project: P, serves: all }))?.host
-          expect([await pick(), await pick(), await pick(), await pick()]).toEqual([MINI, MAC, BOX, BOX])
-          vi.setSystemTime(1_000_000 + PICKED_KEPT_MS + 1)
-          expect([await pick(), await pick(), await pick()]).toEqual([MINI, MAC, BOX])
-        } finally {
-          vi.useRealTimers()
-        }
       })
 
       it('reads a computer by its own count once it says it again', async () => {
@@ -2089,53 +2076,20 @@ describe('the cap on threads held on other hosts', () => {
     expect(agents.held('plan-child')).toBe(0)
   })
 
-  it('64 held, finished ones too: a start and a spawn are refused, saying how many and what makes room, and nothing is dropped', async () => {
-    const { agents, box } = full([...many(40, 'live', { masterId: 'master-1' }), ...many(24, 'sub', { kind: 'spawned' })])
-    const words = 'this thread holds 64 threads on other computers, and 64 is the most it may. Archive finished ones to make room: archive_threads with their ids (list_agents shows them).'
-    await expect(agents.startThread(master, 'box', go)).rejects.toThrow(words)
-    await expect(agents.spawn(master, 'box', [spec])).rejects.toThrow(words)
-    expect(await agents.hasRoom(master)).toBe(false)
-    expect(asked(box, 'thread.start')).toHaveLength(0)
-    expect(agents.children('master-1')).toHaveLength(64)
-  })
-
-  it('63 held: one more goes, two at once are refused; one that is no master hears who can archive', async () => {
-    const { agents } = full(many(63, 'live', { masterId: 'master-1' }))
-    expect(await agents.hasRoom(master)).toBe(true)
-    expect(await agents.hasRoom(master, 2)).toBe(false)
-    const plain = linkedBox()
-    const subs = many(64, 'sub', { kind: 'spawned' })
-    for (const r of subs) plain.states.set(r.sessionId, { status: 'idle', title: '' })
-    const b = setup({ linked: { [BOX2]: plain.request }, settings: new Map([[`${CHILDREN_PREFIX}box-thread`, JSON.stringify(subs)]]) })
-    await expect(b.agents.startThread(parent, 'box', go)).rejects.toThrow('the master of their batch can, or the person on the computer they run on')
-  })
-
-  it('at the cap the hosts are asked first: one he archived there by hand keeps its record and holds no room, one deleted there or archived by a batch is let go of', async () => {
-    const { agents, box } = full([...many(61, 'live', { masterId: 'master-1' }), ...['hand', 'gone', 'batch'].map((id) => rec(id, { kind: 'spawned' }))])
-    box.states.set('hand', { status: 'idle', title: 'hand', archivedByHand: true } as never)
-    box.states.set('batch', { status: 'idle', title: 'batch', archivedByBatch: true } as never)
-    box.states.delete('gone')
+  it('no count holds a start or a spawn: a thread that holds 300 on other computers starts more, and nothing is dropped', async () => {
+    const { agents, box } = full([...many(200, 'live', { masterId: 'master-1' }), ...many(100, 'sub', { kind: 'spawned' })])
     await agents.startThread(master, 'box', go)
+    // This stand-in answers no spawn: that it was asked is the point.
+    await expect(agents.spawn(master, 'box', [spec])).rejects.toThrow('unexpected thread.spawn')
     expect(asked(box, 'thread.start')).toHaveLength(1)
-    const now = agents.children('master-1').map((r) => r.sessionId)
-    expect(now).toContain('hand')
-    expect(now).not.toContain('gone')
-    expect(now).not.toContain('batch')
-    expect(agents.held('master-1')).toBe(62)
+    expect(agents.children('master-1')).toHaveLength(301)
   })
 
-  it('a host out of reach frees nothing: what it holds still counts', async () => {
-    const a = full(many(64, 'sub', { kind: 'spawned' }))
-    a.linked[BOX2] = null
-    expect(await a.agents.hasRoom(master)).toBe(false)
-    expect(a.agents.children('master-1')).toHaveLength(64)
-  })
-
-  it('a live thread is never dropped to keep the list short: adoptions past the cap keep every record and every pointer', async () => {
-    const { agents } = full(many(CROSS_HOST_MAX_PER_THREAD * 4, 'live', { masterId: 'master-1' }))
+  it('a live thread is never dropped to keep the list short: adoptions keep every record and every pointer', async () => {
+    const { agents } = full(many(256, 'live', { masterId: 'master-1' }))
     await agents.adopt(master, [encodeAgentId(BOX2, 'loose')])
-    expect(agents.children('master-1')).toHaveLength(CROSS_HOST_MAX_PER_THREAD * 4 + 1)
-    expect(agents.batchChildren('master-1')).toHaveLength(CROSS_HOST_MAX_PER_THREAD * 4 + 1)
+    expect(agents.children('master-1')).toHaveLength(256 + 1)
+    expect(agents.batchChildren('master-1')).toHaveLength(256 + 1)
     // One read may name 200 at most: more are asked in parts, so the host still answers.
     expect((await agents.refreshBatch('master-1')).unreachable).toEqual([])
     expect((await agents.list(master)).every((r) => !r.linkDown)).toBe(true)
@@ -2198,17 +2152,11 @@ describe('the cap on threads held on other hosts', () => {
     expect(agents.spawnedTotal('master-1')).toBe(1)
   })
 
-  it('a start and a spawn that waited for room go out as their caller is then, not as it was', async () => {
+  it('a start goes out as its caller is now, not as the copy it was asked with', async () => {
     const box = linkedBox()
-    const row = { ...parent, permission: 'full' } as unknown as SessionMeta
-    const subs = many(64, 'sub', { kind: 'spawned' })
-    for (const r of subs.slice(2)) box.states.set(r.sessionId, { status: 'idle', title: '' })
-    const slow: LinkRequest = async (method, params, o) => {
-      if (method === 'thread.list') (row as { permission: string }).permission = 'safe'
-      return box.request(method, params, o)
-    }
-    const { agents } = setup({ linked: { [BOX2]: slow }, parent: row, settings: new Map([[`${CHILDREN_PREFIX}box-thread`, JSON.stringify(subs)]]) })
-    await agents.startThread({ ...row }, 'box', go)
+    const row = { ...parent, permission: 'safe' } as unknown as SessionMeta
+    const { agents } = setup({ linked: { [BOX2]: box.request }, parent: row })
+    await agents.startThread({ ...row, permission: 'full' } as unknown as SessionMeta, 'box', go)
     expect(asked(box, 'thread.start')[0].params.caller).toMatchObject({ permission: 'safe' })
   })
 
@@ -2238,7 +2186,7 @@ describe('the cap on threads held on other hosts', () => {
     expect(agents.recordOf('master-1', 'done')).toMatchObject({ landedSha: 'abc', status: 'done' })
   })
 
-  it('a subagent it spawned there is archived by name and frees its place; an id it does not hold is in neither list', async () => {
+  it('a subagent it spawned there is archived by name; an id it does not hold is in neither list', async () => {
     const { agents, box, linked } = full(many(64, 'sub', { kind: 'spawned' }))
     const id = encodeAgentId(BOX2, 'sub0')
     linked[BOX2] = null
@@ -2246,6 +2194,6 @@ describe('the cap on threads held on other hosts', () => {
     linked[BOX2] = box.request
     expect(await agents.archiveHeld('master-1', [id, encodeAgentId(BOX2, 'other')])).toEqual({ succeeded: [id], failed: [] })
     expect(asked(box, 'thread.archive').map((c) => c.params.args)).toEqual([{ sessionId: 'sub0' }])
-    expect(await agents.hasRoom(master)).toBe(true)
+    expect(agents.held('master-1')).toBe(63)
   })
 })

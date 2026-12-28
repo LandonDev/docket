@@ -177,7 +177,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("sharing.devSites", "sharing", "What {computer} may do on {mac}", "Its dev sites open here", "here", "host", ["Hosts › Mac bridge › Settings… › Dev server forwarding", "Hosts › Mac bridge › Settings…"]),
   e("sharing.folders", "sharing", "What {computer} may do on {mac}", "Folders it reads without asking", "here", "host", ["Hosts › Mac bridge › Settings… › Shared folders"], "list"),
   e("sharing.commands", "sharing", "What {computer} may do on {mac}", "Its commands here at once", "here", "host", ["Hosts › Mac bridge › Settings… › Commands at once"]),
-  e("sharing.threads", "sharing", "What {computer} may do on {mac}", "Its threads here at once", "here", "host", ["Hosts › Mac bridge › Settings… › Threads at once"]),
+  e("sharing.threads", "sharing", "What {computer} may do on {mac}", "Its threads here", "here", "host", ["Hosts › Mac bridge › Settings… › Threads at once"]),
   e("sharing.driven", "sharing", "What {computer} may do on {mac}", "Apps it drives at once", "here", "host", ["Hosts › Mac bridge › Settings… › Computer sessions at once"]),
   e("sharing.running", "sharing", "What {computer} may do on {mac}", "Commands and apps running now", "here", "none", ["Hosts › Mac bridge › Running"], "list"),
   e("sharing.allowed", "sharing", "What {computer} may do on {mac}", "Allowed until Docket quits", "here", "none", ["Hosts › Remembered approvals"], "list"),

@@ -33,12 +33,6 @@ export function roomiest(inOrder: readonly HostEntry[], ordered: boolean): HostE
   return inOrder.find((h) => weightOf(h, ordered) <= best + NEAR)
 }
 
-/** A thread runs here for each core: load and memory are read after a burst has landed, this count before it. A computer
- *  that does not say its threads or its cores is never past the line. */
-export function coresTaken({ threads, load }: HostFacts): boolean {
-  return !!threads && !!load && load.cores > 0 && threads.running >= load.cores
-}
-
 /** Open for a start placed by load: also nothing past its line in the numbers of this one report. A computer calls itself
  *  tight only once two reads agree, and a burst does not wait for the second. */
 export function openNow(facts: HostFacts): boolean {

@@ -951,12 +951,11 @@ export const BOX_HOST_ALIAS = 'box'
 /** Any of his computers, this one too, by `needs`, his order and what is open (placement.ts, lane G6). */
 export const ANY_HOST_ALIAS = 'any'
 
-/** Threads another host may have live here at once, when this host has no Mac bridge cap (the box): `crossHost.maxThreads.<envId>`. */
+/** Threads a given or managed computer may have live here at once, when this host has no Mac bridge cap (the box): `crossHost.maxThreads.<envId>`.
+ *  One of his own computers has no such cap: its threads count against this computer's own running cap alone, and only a 0 here is read ("takes no threads"). */
 export const CROSS_HOST_MAX_THREADS_PREFIX = 'crossHost.maxThreads.'
 export const CROSS_HOST_DEFAULT_MAX_THREADS = 4
 export const CROSS_HOST_MAX_THREADS_CAP = 32
-/** The same on a worker (docs/agents/linux-workers.md), both its default and its cap: it is there for the box's threads. */
-export const WORKER_MAX_THREADS = 96
 
 // ── reports back to the host that asked (admin) ──────────────────────
 // From the host running the thread to the host that started it: an RPC on

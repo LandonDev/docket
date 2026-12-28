@@ -199,6 +199,26 @@ describe("the rest", () => {
     expect(screen.getByText("What PURDUE-LT may do on this Mac")).toBeTruthy();
   });
 
+  it("lets his own computer's threads start here or not, with no count to set; a computer with a limit keeps its number", async () => {
+    draw({ maxThreads: 120, threadLimit: false, threads: 3 });
+    const row = document.querySelector("[data-setting='sharing.threads']")!;
+    expect(row.textContent).toContain("Its threads here");
+    expect(row.textContent).toContain("3 running now");
+    expect(row.querySelector("input")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Let the box start threads here"));
+    await flush();
+    expect(calls).toEqual([["limits", "env_box", { maxThreads: 0 }]]);
+    cleanup();
+    calls.length = 0;
+    draw({ maxThreads: 0, threadLimit: false });
+    fireEvent.click(screen.getByLabelText("Let the box start threads here"));
+    await flush();
+    expect(calls).toEqual([["limits", "env_box", { maxThreads: null }]]);
+    cleanup();
+    draw({ maxThreads: 2 });
+    expect((screen.getByLabelText("Threads the box starts here at once") as HTMLInputElement).value).toBe("2");
+  });
+
   it("counts what runs from the one list it draws, in one form", () => {
     running = [{ kind: "run", status: "running" }, { kind: "run", status: "held" }];
     draw();

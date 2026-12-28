@@ -1,5 +1,5 @@
 import { forwardTerms } from '@shared/forwarding'
-import { CROSS_HOST_REACH, CrossHostLandingSchema, WORKER_MAX_THREADS } from '@shared/contract-crosshost'
+import { CROSS_HOST_REACH, CrossHostLandingSchema } from '@shared/contract-crosshost'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NO_MERGE_PREFIX, landsNothing } from '../landsNothing'
 import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
@@ -214,7 +214,7 @@ function service(
     exists?: (p: string) => boolean
     link?: (m: string, p: unknown) => Promise<unknown>
     maxThreads?: (envId: string) => number
-    defaultMaxThreads?: number
+    ownCaller?: (envId: string) => boolean
     managed?: () => { by: string; sector: string } | null
     ensureLinked?: ConstructorParameters<typeof CrossHostThreads>[0]['ensureLinked']
     startFromWip?: ConstructorParameters<typeof CrossHostThreads>[0]['startFromWip']
@@ -237,7 +237,7 @@ function service(
   const pushed: string[] = []
   const svc = new CrossHostThreads({
     ...(opts.maxThreads ? { maxThreads: opts.maxThreads } : {}),
-    ...(opts.defaultMaxThreads ? { defaultMaxThreads: opts.defaultMaxThreads } : {}),
+    ...(opts.ownCaller ? { ownCaller: opts.ownCaller } : {}),
     ...(opts.managed ? { managed: opts.managed } : {}),
     ...(opts.ensureLinked ? { ensureLinked: opts.ensureLinked } : {}),
     ...(opts.startFromWip ? { startFromWip: opts.startFromWip } : {}),
@@ -419,7 +419,7 @@ describe('CrossHostThreads', () => {
     expect(svc.callerCap('own-thread')).toBeNull()
     max = 0
     await expect(svc.handle('thread.start', { caller, args: startArgs }, ctx)).rejects.toThrow(/this computer takes no threads from box/)
-    await expect(svc.handle('thread.spawn', { caller, args: spawnArgs }, ctx)).rejects.toThrow(/Threads at once/)
+    await expect(svc.handle('thread.spawn', { caller, args: spawnArgs }, ctx)).rejects.toThrow(/Its threads here/)
     expect(registry.list()).toHaveLength(3)
     // A start whose row is never made takes its owner mark back.
     max = 2
@@ -1102,16 +1102,19 @@ describe('CrossHostThreads: the box serving the Mac', () => {
     await expect(svc.handleRequest('thread.check', { caller, args: { sessionId: r.sessionId } }, null)).rejects.toThrow('peer.register')
     expect(svc.handleRequest('session.list', {}, BOX)).toBeNull()
   })
-  it("a worker's default is its own (docs/agents/linux-workers.md), and a settings row still stands over it", () => {
-    const { svc, settings } = service({ defaultMaxThreads: WORKER_MAX_THREADS })
-    expect(svc.capOf(BOX)).toBe(96)
+  it('one of his own computers has no cap here, whatever number is stored; a 0 takes no threads, and a given computer keeps its cap', async () => {
+    let own = true
+    const { svc, settings } = service({ ownCaller: () => own })
     settings.set(`crossHost.maxThreads.${BOX}`, '3')
-    expect(svc.capOf(BOX)).toBe(3)
+    const ids: string[] = []
+    for (let i = 0; i < 100; i++) ids.push(((await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }).sessionId)
+    expect(svc.liveThreadsOf(BOX)).toBe(100)
+    expect(svc.callerCap(ids[99]!)).toMatchObject({ key: BOX, max: Infinity })
+    settings.set(`crossHost.maxThreads.${BOX}`, '0')
+    expect(svc.admitThread(BOX).ok).toBe(false)
     settings.set(`crossHost.maxThreads.${BOX}`, '500')
-    expect(svc.capOf(BOX)).toBe(96)
-    const other = service()
-    other.settings.set(`crossHost.maxThreads.${BOX}`, '500')
-    expect(other.svc.capOf(BOX)).toBe(32)
+    own = false
+    expect(svc.capOf(BOX)).toBe(32)
   })
   it("without a Mac bridge cap this host's own crossHost.maxThreads.<env> is the line's cap (default 4), and a settings row changes it", async () => {
     const { svc, settings } = service()

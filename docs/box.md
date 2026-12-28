@@ -2362,8 +2362,9 @@ commands, the folders Folders it reads without asking.
     would eat into its timeout (so a command that starts still gets its
     whole `timeoutMs`), a job until the call's deadline; past that the call
     fails "the Mac stayed too busy" and the box thread may try again.
-  - `macBridge.maxThreads.<envId>` (default 2) caps the Mac-local threads a
-    host starts here ("Threads across hosts" below).
+  - `macBridge.maxThreads.<envId>` is a switch between his own computers (0
+    takes no threads) and a cap, default 2, where one is given ("Threads
+    across hosts" below).
   - The pane shows it all on the host's row: "n running · m waiting · k
     threads" with the two caps as small fields (At once: running, threads),
     and once for the Mac, "Load 3.2 · 8 cores" with the limit field (empty
@@ -3480,11 +3481,12 @@ the thread it shows over the link (the spawn is recorded on the caller's
 side, as `agent-spawned` with the host's environment id). A writing agent
 gets a worktree there as it would locally. Such a child is not archived
 with its parent (the parent is not here); archive it from here, or through
-the batch. Admission: each caller host has a cap here. On a Mac it is the
-Mac bridge's thread cap (`macBridge.maxThreads.<envId>`, default 2, the
-"Its threads here at once" in the host's sheet on Settings → Sharing); on the
-box or a PC, its own `crossHost.maxThreads.<envId>` (default 4, cap 32, a
-settings row, no pane). It counts the threads that host started here that are
+the batch. Admission: between his own computers this computer's running cap is the one
+limit (docs/agents/several-computers.md "Threads from another computer"). A
+given computer has a cap here: on a Mac or a PC
+`macBridge.maxThreads.<envId>` (default 2, "Its threads here" in the host's
+sheet on Settings → Sharing), elsewhere `crossHost.maxThreads.<envId>`
+(default 4, cap 32, a settings row, no pane). It counts the threads that host started here that are
 live now, by status (`liveThreadsOf`), so an idle one frees its slot. At the
 cap the start is not refused: the thread is made `queued` here, its owner mark
 (`crossHost.owner.<id>`) written before the row, and the scheduler holds it per
@@ -3542,14 +3544,14 @@ computer on (Settings → Computers, B1's switch); then the Mac bridge policy
 it stored for the asker, never the box's: `off` refuses, `read` cuts the
 thread's permission to `safe`, `read+run` to `edits`, `full` or none set
 leaves the asker's. The thread is the asker's there: its owner mark, its
-cap (`macBridge.maxThreads.<asker>`, default 2) and its settle all name the
+switch (`macBridge.maxThreads.<asker>`, 0 for none) and its settle all name the
 asker, and its reports reach the asker through the box by the same relay.
 
 What a thread started, spawned or adopted elsewhere is kept on the asking
 side in `crossHost.children.<sessionId>` with the last state seen, so
 `list_agents` still names it, marked `linkDown`, while the host is away. One
-that left its batch moves to `crossHost.past.<sessionId>` and no longer counts
-against the 64 a thread may hold on other computers.
+that left its batch moves to `crossHost.past.<sessionId>`. A thread may hold any
+number on other computers.
 `TEMP_CODE_WORK_ROOT` sets an isolated instance's work root (the proof's two
 hosts). Proof: `bun run script:e2e-cross-host-threads`
 (scripts/e2e-cross-host-threads.ts): two headless instances paired over the

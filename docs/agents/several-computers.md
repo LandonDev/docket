@@ -915,17 +915,22 @@ The proof is `bun scripts/e2e-managed-computer.ts --swap` (after `electron-vite 
 makes a key with it, G's press swaps it, then every fence row above runs on the swapped computer (53 checks, all
 passing on 2026-12-10, on this box; not yet run with `--win`, which G2a's proof still holds back).
 
-## Threads at once from another computer
+## Threads from another computer
 
-Every Mac and PC holds the Mac bridge's cap per caller, "Threads at once" (`macBridge.maxThreads.<envId>`, default
-2; `holdsBridgeCap` in devices/hostDevices.ts). A start past it is made and waits in line (lane E1); only a cap of 0
-refuses. A PC's cap for the box was the box-style `crossHost.maxThreads.<envId>` (4) until G2a; it is now 2, as a
-Mac's, and he can raise it in that computer's Settings → Sharing ("What the box may do on this Mac", Threads at
-once). The box keeps its own `crossHost.maxThreads`.
+Between two of his own computers there is no cap: a thread one starts on another counts against that computer's own
+"Threads at once" (admission.ts) and its memory, and nothing else (his words, 2026-12-27: "the only limit should be how
+many threads can run on a machine"). `ownCaller` (devices/hostRules.ts) says who is his: this computer is not given or managed,
+and the caller is `giver`, `own` or on an old full key, or is the box this one links to; one that is away keeps what
+it was let in with. `capOf` is then no limit, whatever number an older Docket stored; only a 0 is read, and refuses
+("Its threads here", a switch in Settings → Sharing on a Mac or a PC: `threadLimit: false` on the row; a settings row
+on the box and a worker). Where this computer or the caller is given, the count of before stands: on a Mac and a PC
+`macBridge.maxThreads.<envId>` (default 2; `holdsBridgeCap` in devices/hostDevices.ts), elsewhere
+`crossHost.maxThreads.<envId>` (default 4, at most 32), and a start past it is made and waits in line (lane E1). A managed
+computer takes none.
 
 **Tests.** `devices/managedFence.test.ts` (each refusal on both sides, a lane's rule, each grant and its sector
 check, the kind heard and kept, the purge owed until it runs whole), `remote/relay.test.ts` (a lane to a managed
-computer), `remote/crossHostThreads.test.ts` (a PC at its cap, a managed one, Work's probe), `remote/peerCalls.test.ts`
+computer), `devices/hostRules.test.ts` (`ownCaller`), `remote/crossHostThreads.test.ts` (no cap between his own, a given PC at its cap, a managed one, Work's probe), `remote/peerCalls.test.ts`
 (a fenced call is never sent), `remote/storeSync.test.ts`, `remote/harnessSync.test.ts`, `remote/memorySync.test.ts`,
 `devices/giverDevices.test.ts` (the empty manifest, the kind heard), `devices/mailbox.test.ts`, `rulesSync.test.ts`,
 `projectSettingsSync.test.ts`, `lib/everywhere.test.ts`. The proof is `bun scripts/e2e-managed-computer.ts`
@@ -1191,15 +1196,13 @@ can take it at that time." No project belongs to a computer. A batch's build or 
   table; a desktop asks the one box it links to (`fleetTable`, one ask for ten seconds of starts, 2.5 s at most) and
   stays on itself when the box does not answer.
 - **The pick.** `pickHost` with `balance`: of the computers that are open (a free slot and nothing tight, host-load.md
-  "Tight, measured") and run fewer threads than they have cores (`coresTaken`), the one with the most free room
-  (`roomiest`, src/shared/hostRoom.ts). How full a computer is (`fullness`) is the fullest of its memory, its CPU (cores busy
+  "Tight, measured"), the one with the most free room (`roomiest`, src/shared/hostRoom.ts). How full a computer is (`fullness`) is the fullest of its memory, its CPU (cores busy
   or the load a core), its threads a core and its disk, each a share of its own size; the disk counts free bytes under
   200 GB, or under a quarter of a smaller disk. Two within a tenth (`NEAR`) are as good as each other, and his order says
   which: where he set none, `defaultOrder` (a computer with no screen first; then those he is not at; then the one he
   is at; no name is written anywhere). The computer he sits at counts a quarter fuller (`HIS_SHARE`) while he set no
   order; in an order of his own he has said where it stands. A `mac` start keeps his order: the first Mac that is open.
-  Every open one past a thread a core: the first that was given no start within the minute, so none is filled on a load
-  read before the burst; with none left the start stays where it was asked. Tight is read here from the numbers of the newest report
+  How many threads it runs for its cores fills a computer and never shuts it. Tight is read here from the numbers of the newest report
   alone (`openNow`), though a computer calls itself tight only once two reads agree. A computer not heard from in 90 s
   (`HEARD_WITHIN_MS`: each says it is alive once a minute) reads as down, by the clock of the host that wrote the
   table: one that fell off the network keeps its link "up" until its socket ends. Each pick counts as a
@@ -1218,14 +1221,11 @@ can take it at that time." No project belongs to a computer. A batch's build or 
   who did not take it ("this computer: Mac mini did not take the start"; the host's log keeps the refusal). A
   thread taken out of the batch while its answer was on the way stays out. All this holds for a refusal at the call:
   a computer that answered `starting` and refuses later reports that to the starter as any far start does, and the
-  thread is not started again elsewhere by itself. A starter that already holds its 64 threads on other
-  computers (`CROSS_HOST_MAX_PER_THREAD`) is not placed at all. A start sent there by name is refused, and told how
-  many it holds and that archiving finished ones makes room.
-- **What the 64 count.** What a thread holds now (`held`), never what it ever started: every far thread it may still
-  message, a finished one and a subagent too. One that left its batch goes to `crossHost.past.<id>`, read by id alone
-  (`recordOf`: a run plan's wait for what landed); one he archived there by hand keeps its record and does not count.
-  At the cap the hosts are asked first (`hasRoom`), so one archived or deleted there frees its place. A held record is
-  never cut to keep a list short. `archive_threads` takes a master's far subagents by id too (`archiveHeld`).
+  thread is not started again elsewhere by itself.
+- **What a starter holds.** Any number of threads on other computers (64 until 2026-12-27): every far thread it may
+  still message, a finished one and a subagent too (`held`). One that left its batch goes to `crossHost.past.<id>`, read
+  by id alone (`recordOf`: a run plan's wait for what landed); one he archived there by hand keeps its record. A held
+  record is never cut to keep a list short. `archive_threads` takes a master's far subagents by id too (`archiveHeld`).
 - **Held back.** `hosts.held` (`HostSettings.held`, kept by the box beside his order): computers that take no new
   starts. Placement never picks one, the mover moves nothing onto it, and a thread's start that names it is refused in
   words; a start he makes there himself goes through. What runs there goes on.
@@ -1252,7 +1252,7 @@ is the box and his switch is on. A computer he picks wins; so does his Mac when 
 draft with unsent words opens where it is. His Macs are not in this pool: a chat he starts may need nothing from them,
 and "New threads start on" already names them. The phone still starts by its own rule.
 
-Tests: `startBalance.test.ts` (his own starts), `placement.test.ts` ("a batch start placed by load": the night of 2026-12-21, a thread a core, a need beats load, none open,
+Tests: `startBalance.test.ts` (his own starts), `placement.test.ts` ("a batch start placed by load": the night of 2026-12-21, past a thread a core, a need beats load, none open,
 kinds), `crossHostAgents.test.ts` ("placement by load"), `placeBatchStart.test.ts` (which starts, the switch, the
 master's line), `work/links/across.test.ts` (a job's), `rulesSync.test.ts` (the switch kept), `ThreadDefaults.dom.test.tsx`. 
 

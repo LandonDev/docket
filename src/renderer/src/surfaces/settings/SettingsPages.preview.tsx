@@ -348,7 +348,8 @@ const BRIDGE_HOST = {
   showRunning: true,
   registered: true,
   maxRunning: 4,
-  maxThreads: 2,
+  maxThreads: 120,
+  threadLimit: false,
   running: 1,
   held: 0,
   threads: 1,
@@ -543,7 +544,7 @@ const JOB_ANSWERS: Record<string, unknown> = {
   "work.mail.waiting": { days: 4, routine: false },
   "work.lifeos.status": { lifeos: { state: "connected", ownerId: "owner", since: 0 }, keys: [] },
   "macBridge.policy.get": [
-    { environmentId: "env_box", name: "The box", policy: "off", shared: [], showRunning: false, registered: true, maxRunning: 4, maxThreads: 4, running: 0, held: 0, threads: 0, computer: false, computerUnavailable: null, maxComputer: 1, computerLive: 0 },
+    { environmentId: "env_box", name: "The box", policy: "off", shared: [], showRunning: false, registered: true, maxRunning: 4, maxThreads: 120, threadLimit: false, running: 0, held: 0, threads: 0, computer: false, computerUnavailable: null, maxComputer: 1, computerLive: 0 },
   ],
   "defaults.get": { defaults: { provider: "claude", model: "", reasoning: "high", permission: "auto" }, overridden: true },
   // One code workspace linked to the job (docs/agents/workspace-links.md): the page draws its links, never a red line.

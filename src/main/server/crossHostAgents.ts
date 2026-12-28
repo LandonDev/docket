@@ -121,15 +121,17 @@ export const ARCHIVED_STARTER_PREFIX = 'crossHost.archivedStarter.'
  *  dropped, where one from a thread not yet taken in is asked again (crossHost.status). */
 export const LEFT_PREFIX = 'crossHost.left.'
 const LEFT_MAX = 500
-/** Threads one thread may hold on other hosts at a time (started and spawned together): `holds`, never how many it
- *  ever started. */
-export const CROSS_HOST_MAX_PER_THREAD = 64
+/** Records kept with a thread's own of the far threads he archived there by hand, the newest; the older go to its past ones. */
+export const BY_HAND_KEPT = 64
+/** A batch's pointers past this many are read for ones whose record is gone. */
+const POINTERS_LONG = 256
+/** Archives still owed to hosts that are away, the newest kept. */
+const OWED_MAX = 256
 /** The records of far threads a thread no longer holds (`<sessionId>`: newest last, capped): they left its batch, were
  *  archived or deleted there. Read by id alone (a check, a transcript, a run plan's wait for what landed). */
 export const PAST_PREFIX = 'crossHost.past.'
 const PAST_MAX = 256
 /** How long each host has to say what it still holds before a start at the cap is refused. */
-const ROOM_ASK_MS = 5_000
 
 /** The last state this host saw of a thread on another, kept with the id. */
 export interface RemoteChildRecord {
@@ -234,7 +236,7 @@ export interface RemoteChildRecord {
   again?: string
 }
 
-/** Whether the thread of a record still counts against the cap: every one its starter may message, wait for or hear
+/** Whether a thread still holds the far thread of a record: every one it may message, wait for or hear
  *  from, a finished one too. One he archived there by hand does not; its record stays for his restore. */
 const holds = (r: Pick<RemoteChildRecord, 'byHand'>): boolean => !r.byHand
 
@@ -676,9 +678,7 @@ export class CrossHostAgents {
       const short = (numbers && pressureWords(numbers)) || 'full'
       return { host: self, why: `this computer: it is ${short}, and no other computer of his can take this start`, here: true, stays: true }
     }
-    const now = this.now()
-    const recent = new Set([...this.picked].filter(([, picks]) => picks.some((p) => now - p.at < PICKED_KEPT_MS)).map(([id]) => id))
-    const placed = pickHost({ asker: true, balance: true, recent, held: new Set(table.held) }, this.counted(rows), table.order, self)
+    const placed = pickHost({ asker: true, balance: true, held: new Set(table.held) }, this.counted(rows), table.order, self)
     // None open: the start stays with its starter, and its answer says why it was not spread.
     if (!placed.host) return { host: self, why: `this computer: ${placed.why}`, here: true, stays: true }
     this.tookOne(placed.host, rows)
@@ -782,10 +782,10 @@ export class CrossHostAgents {
   }
   private recordsWritten = 0
 
-  /** A record that is held is never dropped here, however many there are (the cap refuses the next start instead). Of
+  /** A record that is held is never dropped here, however many there are. Of
    *  those he archived by hand the newest stay. */
   private saveChildren(sessionId: string, list: RemoteChildRecord[]): void {
-    const over = list.filter((r) => !holds(r)).slice(0, -CROSS_HOST_MAX_PER_THREAD)
+    const over = list.filter((r) => !holds(r)).slice(0, -BY_HAND_KEPT)
     if (over.length) this.keepPast(sessionId, over)
     const kept = over.length ? list.filter((r) => !over.includes(r)) : list
     this.writeRecords(CHILDREN_PREFIX, sessionId, kept.length ? JSON.stringify(kept) : null)
@@ -861,27 +861,6 @@ export class CrossHostAgents {
       this.retire(sessionId, (r) => !r.masterId && left.has(encodeAgentId(r.environmentId, r.sessionId)))
     }
     return this.children(sessionId).filter(holds).length
-  }
-
-  /** Whether a thread may start `n` more on other hosts. At the cap their hosts are asked first: one archived or
-   *  deleted there since the last read holds no room. */
-  async hasRoom(session: SessionMeta, n = 1): Promise<boolean> {
-    const fits = (): boolean => this.held(session.id) + n <= CROSS_HOST_MAX_PER_THREAD
-    if (fits()) return true
-    await this.list(session, ROOM_ASK_MS)
-    return fits()
-  }
-
-  /** Refuses `n` more at the cap, saying what makes room. Waits only when the count here says there is none; the caller
-   *  reads its session after it. */
-  private async needRoom(caller: SessionMeta, n: number): Promise<void> {
-    const session = this.fresh(caller)
-    if (await this.hasRoom(session, n)) return
-    throw new Error(`this thread holds ${this.held(session.id)} threads on other computers, and ${CROSS_HOST_MAX_PER_THREAD} is the most it may. ${
-      isMasterMeta(session)
-        ? `Archive finished ones to make room: ${ARCHIVE_THREADS_TOOL_NAME} with their ids (list_agents shows them).`
-        : 'Archiving finished ones makes room: the master of their batch can, or the person on the computer they run on.'
-    }`)
   }
 
   /** `thread.list` for any number of threads of one host. */
@@ -1116,7 +1095,7 @@ export class CrossHostAgents {
   private index(masterId: string, p: BatchPointer): void {
     let list = this.pointers(masterId).filter((x) => !(x.environmentId === p.environmentId && x.sessionId === p.sessionId))
     // A long list loses the pointers whose record is gone, never one of a thread still in the batch.
-    if (list.length >= CROSS_HOST_MAX_PER_THREAD * 4)
+    if (list.length >= POINTERS_LONG)
       list = list.filter((x) => this.children(x.parentId).some((r) => r.environmentId === x.environmentId && r.sessionId === x.sessionId && r.masterId === masterId))
     this.deps.store.setSetting(`${BATCH_PREFIX}${masterId}`, JSON.stringify([...list, p]))
   }
@@ -1364,7 +1343,7 @@ export class CrossHostAgents {
   }
 
   private saveOwed(list: OwedArchive[]): void {
-    this.deps.store.setSetting(OWED_ARCHIVES, list.length ? JSON.stringify(list.slice(-CROSS_HOST_MAX_PER_THREAD * 4)) : null)
+    this.deps.store.setSetting(OWED_ARCHIVES, list.length ? JSON.stringify(list.slice(-OWED_MAX)) : null)
   }
 
   private owe(o: OwedArchive): void {
@@ -1801,7 +1780,8 @@ export class CrossHostAgents {
   ): Promise<{ threadId: string; title: string; host: string; cwd: string; projectId: string | null; cwdNote?: string; pending?: string; job?: string }> {
     // A model-test attempt starts no thread on another computer (modelTests/fence.ts): its mark lives on this host.
     if (isTrial(caller.id)) throw new Error(TRIAL_STAYS_HERE)
-    if (this.held(caller.id) >= CROSS_HOST_MAX_PER_THREAD) await this.needRoom(caller, 1)
+    // The records of threads that left its batch are let go of.
+    this.held(caller.id)
     const session = this.fresh(caller)
     // A Work thread starts a thread there only as a Work start, which a host from before Work refuses (contract-crosshost.ts).
     // Or as a start across a workspace link, whose message rides `link` (docs/agents/workspace-links.md).
@@ -1948,7 +1928,8 @@ export class CrossHostAgents {
   ): Promise<{ agentId: string; title: string; cwd: string; host: string; cwdNote?: string; job?: string }[]> {
     // Nor does a model-test attempt's helper run there (orchestration.ts sends none; this is the door itself).
     if (isTrial(caller.id)) throw new Error(TRIAL_STAYS_HERE)
-    if (this.held(caller.id) + specs.length > CROSS_HOST_MAX_PER_THREAD) await this.needRoom(caller, specs.length)
+    // The records of threads that left its batch are let go of.
+    this.held(caller.id)
     const session = this.fresh(caller)
     // A subagent of a thread a job started in a repo runs in that computer's copy of the repo, one of the same job
     // (docs/agents/workspace-links.md): its parent's own repo, never another named here.
