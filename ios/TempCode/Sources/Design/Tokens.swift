@@ -404,6 +404,8 @@ enum Layout {
     static let rowHeight: CGFloat = 44
     /// The least a lone glyph button or a bar's text button takes for a finger: Apple's 44 pt.
     static let hitTarget: CGFloat = 44
+    /// One of a job's places at the head of its page: a mark over a word (`JobPlaces`).
+    static let placeHeight: CGFloat = 60
     /// Between the status mark, the type glyph and the text.
     static let rowGap: CGFloat = 10
     /// The status dot or spinner's column.
@@ -434,6 +436,8 @@ enum Layout {
     /// what a phone's bar leaves beside Back and two trailing buttons, so a long one truncates instead of
     /// pushing them.
     static let barTitleMax: CGFloat = 240
+    /// A usage bar.
+    static let meterHeight: CGFloat = 6
     /// Between a title and the chevron of its menu.
     static let titleChevronGap: CGFloat = 6
     /// A pressed or selected row's wash stands this far in from the screen's edges.
@@ -454,13 +458,6 @@ enum Layout {
     static let emptyPadding: CGFloat = 32
     static let emptyGap: CGFloat = 6
     static let emptyActionGap: CGFloat = 12
-}
-
-/// Home's furniture lengths (Shell/HomeStyles.swift).
-enum HomeMetrics {
-    /// A project's sub-header: this far below what precedes it, at least this tall.
-    static let projectHeaderTop: CGFloat = 10
-    static let projectHeader: CGFloat = 36
 }
 
 /// The button ladder (`tcButton`): 44 pt tall at the field corner, 32 pt at
@@ -491,35 +488,13 @@ enum ButtonMetrics {
     static let toastPadding: CGFloat = 16
 }
 
-/// The project card's lengths (the desktop's `ProjectCardView`): 12 × 8 in,
-/// 4 pt apart, the branch line 2 pt under the name, 24 pt lines in a 12 pt
-/// mark column, a step of 16 for a batch thread, and the fold under the cards
-/// 16 pt below them. Type is `TranscriptType.line` for the name and
-/// `TranscriptType.detail` for the rest.
+/// A bounded row's lengths: a notice's words from its sides, a line under a line, a small mark, and how far a row's
+/// words wrap at accessibility sizes.
 enum CardMetrics {
     static let padding = EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
-    static let gap: CGFloat = 4
     static let branchGap: CGFloat = 2
-    /// Above the first line and above the count line.
-    static let linesGap: CGFloat = 4
-    static let line: CGFloat = 24
-    /// The name line's box.
-    static let nameLine: CGFloat = 20
-    /// A line under a line (the tally, the subagents, a needs-you detail).
-    static let subline: CGFloat = 16
     static let mark: CGFloat = 12
-    static let dot: CGFloat = 6
-    /// Between the mark, the glyph and the words.
-    static let glyphGap: CGFloat = 8
-    /// How far a batch thread steps in under its master.
-    static let step: CGFloat = 16
-    /// Where a line's words begin: the mark, the glyph and the two gaps.
-    static let textEdge: CGFloat = mark + glyphGap + mark + glyphGap
-    /// The fold that follows the cards starts this far below them.
-    static let foldGap: CGFloat = 16
-    /// The ellipsis' hit area grows this far past its glyph on every side: a
-    /// 17 pt glyph reaches 45 pt.
-    static let menuSlop: CGFloat = 14
+    static let wrapLines = 3
 }
 
 /// The project shell's thread strip, the desktop's title-bar strip

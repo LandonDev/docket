@@ -24,7 +24,7 @@ import TempCodeContract
         )
     }
 
-    private func isWork(_ route: Route) -> Bool { ShellPaths.isWork(route, hosts: [host()]) }
+    private func resolve(_ key: String) -> String? { WorkspaceIdentity(hosts: [host()]).resolve(key, hosts: [host()]) }
 
     // MARK: - the tab
 
@@ -39,13 +39,6 @@ import TempCodeContract
     @Test func `a relaunch on the Work tab keeps it until the hosts are read`() {
         #expect(WorkTab.shows(anyOn: false, ready: false, selected: .work))
         #expect(!WorkTab.shows(anyOn: false, ready: false, selected: .home))
-    }
-
-    @Test func `the tab pressed twice goes back to the Work list, and only that tab's press does`() {
-        #expect(WorkTab.popsToList(selected: .work, pressed: .work))
-        #expect(!WorkTab.popsToList(selected: .home, pressed: .work))
-        #expect(!WorkTab.popsToList(selected: .work, pressed: .home))
-        #expect(!WorkTab.popsToList(selected: .home, pressed: .home))
     }
 
     // MARK: - where the tab opens
@@ -81,49 +74,42 @@ import TempCodeContract
         #expect(WorkTab.day(late.addingTimeInterval(3_600), calendar: calendar) == "2026-11-25")
     }
 
-    // MARK: - the Work list
-
-    @Test func `with Work off the Work list is empty`() {
-        let off = HomeSections.home(hosts: [host(workOn: false)])
-        #expect(WorkList.sections(work: off.work, driving: true, broken: true).isEmpty)
+    @Test func `Today is the tab's own page: no route names it there, and an older save's Today is that page`() {
+        let today = Route.place(.today)
+        #expect(WorkTab.isRoot(today, of: .work))
+        // In Home a job's Today, or Today opened from outside, is a page like any other.
+        #expect(!WorkTab.isRoot(today, of: .home))
+        #expect(!WorkTab.isRoot(.place(.today, job: "box:purdue"), of: .work))
+        #expect(WorkTab.column([today], of: .work) == [])
+        #expect(WorkTab.column([today, .place(.outbox)], of: .work) == [.place(.outbox)])
+        #expect(WorkTab.column([today], of: .home) == [today])
+        #expect(WorkTab.landing(.init(top: today), of: .work) == .init(top: nil))
+        #expect(WorkTab.landing(.init(top: .place(.digest)), of: .work) == .init(top: .place(.digest)))
+        #expect(WorkTab.landing(nil, of: .work) == nil)
     }
 
-    @Test func `the Work list is the places, the jobs, Work Chats, then the foot, each place only once it ships`() {
-        let home = HomeSections.home(hosts: [host()])
-        let all = WorkList.sections(work: home.work, shipped: Set(WorkPlace.allCases), driving: true, broken: true)
+    // MARK: - the places
+
+    @Test func `the list is the places, then the foot, each only once it ships, and nothing with Work off`() {
+        #expect(WorkList.sections(workOn: false, driving: true, broken: true).isEmpty)
+        let all = WorkList.sections(workOn: true, shipped: Set(WorkPlace.allCases), driving: true, broken: true)
         #expect(all.places == [.today, .outbox, .mail, .messages, .tasks, .agenda, .files, .people])
-        #expect(all.jobs.map(\.id) == ["box:purdue"])
-        #expect(all.chats?.id == HomeSections.workChatsKey)
         #expect(all.foot == [.review, .digest, .computers, .connections])
         // Computers shows only while something is driven, Connections only while one is broken.
-        let quiet = WorkList.sections(work: home.work, shipped: Set(WorkPlace.allCases), driving: false, broken: false)
-        #expect(quiet.foot == [.review, .digest])
-        // What this build ships.
-        let now = WorkList.sections(work: home.work, driving: false, broken: false)
+        let now = WorkList.sections(workOn: true, driving: false, broken: false)
+        #expect(now.foot == [.review, .digest])
         #expect(Set(now.places + now.foot).isSubset(of: WorkPlace.shipped))
-        // Today leads the list, then the Outbox.
-        #expect(Array(now.places.prefix(2)) == [.today, .outbox])
-        #expect(now.foot.contains(.digest))
     }
 
     // MARK: - where a route from outside lands
 
-    @Test func `Work's places and screens open in the Work tab, a thread and a workspace by what the lists say`() {
+    @Test func `the places open in Today; every thread, job and repo on Home`() {
         for route in [Route.place(.outbox), .place(.mail, job: "box:purdue"), .outboxItem(environmentId: "box", ref: "host:h1"), .workSettings, .houseRules(environmentId: "box", workspaceId: "purdue"), .workView(environmentId: "box", workspaceId: "purdue", view: "mail")] {
-            #expect(ShellPaths.tab(of: route, isWork: isWork) == .work)
+            #expect(ShellPaths.tab(of: route) == .work)
         }
-        #expect(ShellPaths.tab(of: .thread(environmentId: "box", sessionId: "t2", seq: nil), isWork: isWork) == .work)
-        #expect(ShellPaths.tab(of: .thread(environmentId: "box", sessionId: "work-chat", seq: 4), isWork: isWork) == .work)
-        #expect(ShellPaths.tab(of: .thread(environmentId: "box", sessionId: "t1", seq: nil), isWork: isWork) == .home)
-        #expect(ShellPaths.tab(of: .project(key: "p", thread: "box:t2"), isWork: isWork) == .work)
-        #expect(ShellPaths.tab(of: .project(key: "p", thread: "box:t1"), isWork: isWork) == .home)
-        #expect(ShellPaths.tab(of: .workspace(key: HomeSections.workChatsKey), isWork: isWork) == .work)
-        #expect(ShellPaths.tab(of: .workspace(key: "box:purdue"), isWork: isWork) == .work)
-        #expect(ShellPaths.tab(of: .workspace(key: "box:code"), isWork: isWork) == .home)
-        #expect(ShellPaths.tab(of: .workspace(key: HomeSections.chatsKey), isWork: isWork) == .home)
-        #expect(ShellPaths.tab(of: .settings, isWork: isWork) == .home)
-        // A thread no host lists yet is not known to be Work's: Home, as before.
-        #expect(ShellPaths.tab(of: .thread(environmentId: "box", sessionId: "new", seq: nil), isWork: isWork) == .home)
+        for route in [Route.thread(environmentId: "box", sessionId: "t2", seq: nil), .project(key: "job:purdue", thread: "box:t2"), .workspace(key: "job:purdue"), .workspace(key: HomeSections.chatsKey), .masters, .settings] {
+            #expect(ShellPaths.tab(of: route) == .home)
+        }
     }
 
     @Test func `a held item lands over the Outbox, so Back at compact width is the list, then the Work list`() {
@@ -150,65 +136,66 @@ import TempCodeContract
         #expect(try JSONDecoder().decode(Route.self, from: Data(#"{"place":{"_0":"mail"}}"#.utf8)) == .place(.mail))
     }
 
-    @Test func `an old save on the Outbox with a held item open moves whole to the Work tab`() throws {
+    @Test func `a save from before the Work tab moves whole by where it starts, and his tab follows`() throws {
         let saved = try old(#"{"tab":"home","sidebarShown":false,"columns":{"home":{"sidebar":[{"outbox":{}}],"detailRoot":{"outboxItem":{"environmentId":"box","ref":"host:h1"}},"detailStack":"AQID"}}}"#)
-        #expect(saved.hasWorkTab == nil)
-        let moved = saved.movingWork(isWork: isWork)
-        #expect(moved.tab == .work)
-        #expect(moved.hasWorkTab == true)
-        #expect(moved[.work].sidebar == [.place(.outbox)])
-        #expect(moved[.work].detailRoot == .outboxItem(environmentId: "box", ref: "host:h1"))
-        #expect(moved[.work].detailStack == Data([1, 2, 3]))
+        let moved = saved.joining(resolve: resolve).snapshot
+        #expect(moved.tab == .work && moved.oneList == true && moved.hasWorkTab == true)
+        #expect(moved[.work] == ColumnMemory(sidebar: [.place(.outbox)], detailRoot: .outboxItem(environmentId: "box", ref: "host:h1"), detailStack: Data([1, 2, 3])))
         #expect(moved[.home].isRoot)
-        #expect(moved[.home].detailStack == nil)
         // The one toggle of the old save is both tabs'.
-        #expect(!moved.sidebarShown(in: .home))
-        #expect(!moved.sidebarShown(in: .work))
+        #expect(!moved.sidebarShown(in: .home) && !moved.sidebarShown(in: .work))
+        // A job's page with one of its threads open stays Home's, under the names it has now.
+        let job = try old(#"{"tab":"home","sidebarShown":true,"columns":{"home":{"sidebar":[{"workspace":{"key":"box:purdue"}}],"detailRoot":{"project":{"key":"loose:box:purdue","thread":"box:t2"}}}}}"#).joining(resolve: resolve).snapshot
+        #expect(job.tab == .home)
+        #expect(job[.home].sidebar == [.workspace(key: "job:purdue")])
+        #expect(job[.home].detailRoot == .project(key: "job:purdue", thread: "box:t2"))
     }
 
-    @Test func `an old save in a Work workspace on one of its threads moves; a code one stays`() throws {
-        let work = try old(#"{"tab":"home","sidebarShown":true,"columns":{"home":{"sidebar":[{"workspace":{"key":"box:purdue"}}],"detailRoot":{"project":{"key":"loose:box:purdue","thread":"box:t2"}}}}}"#)
-        let moved = work.movingWork(isWork: isWork)
-        #expect(moved.tab == .work)
-        #expect(moved[.work].sidebar == [.workspace(key: "box:purdue")])
-        #expect(moved[.work].detailRoot == .project(key: "loose:box:purdue", thread: "box:t2"))
-        #expect(moved[.home].isRoot)
-
-        let code = try old(#"{"tab":"home","sidebarShown":true,"columns":{"home":{"sidebar":[{"workspace":{"key":"box:code"}}],"detailRoot":{"project":{"key":"loose:box:code","thread":"box:t1"}}}}}"#)
-        let kept = code.movingWork(isWork: isWork)
-        #expect(kept.tab == .home)
-        #expect(kept[.home] == code[.home])
-        #expect(kept.columns[.work] == nil)
-        #expect(kept.hasWorkTab == true)
+    /// A save as the build before one list wrote it: a Work tab, no `oneList`.
+    private func two(_ tab: String, home: String = "{}", work: String) throws -> NavigationSnapshot {
+        try old(#"{"tab":"\#(tab)","sidebarShown":true,"hasWorkTab":true,"columns":{"home":\#(home),"work":\#(work)}}"#)
     }
 
-    @Test func `an old save with a Work list beside a code thread splits: the tab follows the thread he read`() throws {
-        let mixed = try old(#"{"tab":"home","sidebarShown":true,"columns":{"home":{"sidebar":[{"digest":{}}],"detailRoot":{"project":{"key":"loose:box:code","thread":"box:t1"}}}}}"#)
-        let moved = mixed.movingWork(isWork: isWork)
-        #expect(moved.tab == .home)
-        #expect(moved[.work].sidebar == [.place(.digest)])
-        #expect(moved[.work].detailRoot == nil)
-        #expect(moved[.home].sidebar.isEmpty)
-        #expect(moved[.home].detailRoot == .project(key: "loose:box:code", thread: "box:t1"))
+    @Test func `the Work tab's place on a list of every job stays; what it holds of a job moves Home`() throws {
+        let mail = try two("work", work: #"{"sidebar":[{"place":{"_0":"outbox"}}],"detailRoot":{"outboxItem":{"environmentId":"box","ref":"host:h1"}}}"#)
+        #expect(mail.oneList == nil)
+        let stays = mail.joining(resolve: resolve)
+        #expect(stays.snapshot.tab == .work && stays.snapshot[.work] == mail[.work] && stays.left == nil)
+        // A job's page, its Files over it: both come Home, and he with them.
+        let files = try two("work", work: #"{"sidebar":[{"workspace":{"key":"box:purdue"}},{"place":{"_0":"files","job":"box:purdue"}}],"detailRoot":{"project":{"key":"loose:box:purdue","thread":"box:t2","seq":4}}}"#).joining(resolve: resolve)
+        #expect(files.snapshot.tab == .home && files.left == nil)
+        #expect(files.snapshot[.home].sidebar == [.workspace(key: "job:purdue"), .place(.files, job: "box:purdue")])
+        #expect(files.snapshot[.home].detailRoot == .project(key: "job:purdue", thread: "box:t2", seq: 4))
+        #expect(files.snapshot.columns[.work] == nil)
+        // Work Chats is Chats' page now.
+        let chats = try two("work", work: #"{"sidebar":[{"workspace":{"key":"work-chats"}}]}"#).joining(resolve: resolve).snapshot
+        #expect(chats[.home].sidebar == [.workspace(key: HomeSections.chatsKey)])
     }
 
-    @Test func `an old save on another tab keeps its tab, and a save made with the Work tab is never moved`() throws {
-        let search = try old(#"{"tab":"search","sidebarShown":true,"columns":{"home":{"sidebar":[{"computers":{}}]}}}"#)
-        let moved = search.movingWork(isWork: isWork)
-        #expect(moved.tab == .search)
-        #expect(moved[.work].sidebar == [.place(.computers)])
-
-        var current = NavigationSnapshot(tab: .home)
-        current[.home] = ColumnMemory(sidebar: [.workspace(key: "box:purdue")])
-        #expect(current.movingWork(isWork: isWork) == current)
-        #expect(try JSONDecoder().decode(NavigationSnapshot.self, from: JSONEncoder().encode(current)).hasWorkTab == true)
+    @Test func `with a thread open in each tab the one he was on stays, and the other is the last thread`() throws {
+        let home = #"{"sidebar":[{"workspace":{"key":"box:code"}}],"detailRoot":{"project":{"key":"loose:box:code","thread":"box:t1"}}}"#
+        let work = #"{"sidebar":[{"workspace":{"key":"box:purdue"}}],"detailRoot":{"project":{"key":"loose:box:purdue","thread":"box:t2"}}}"#
+        let onWork = try two("work", home: home, work: work).joining(resolve: resolve)
+        #expect(onWork.snapshot.tab == .home)
+        #expect(onWork.snapshot[.home].detailRoot == .project(key: "job:purdue", thread: "box:t2"))
+        #expect(onWork.left == .project(key: "code:box:code", thread: "box:t1"))
+        let onHome = try two("home", home: home, work: work).joining(resolve: resolve)
+        #expect(onHome.snapshot[.home].detailRoot == .project(key: "code:box:code", thread: "box:t1"))
+        #expect(onHome.left == .project(key: "job:purdue", thread: "box:t2"))
+        // On another tab, Home's own place stays and his tab with it.
+        #expect(try two("search", home: home, work: work).joining(resolve: resolve).snapshot.tab == .search)
     }
 
-    @Test func `before the lists know a thread, the move leaves it on Home: the restore waits for them`() throws {
-        let saved = try old(#"{"tab":"home","sidebarShown":true,"columns":{"home":{"sidebar":[{"workspace":{"key":"box:purdue"}}],"detailRoot":{"project":{"key":"loose:box:purdue","thread":"box:t2"}}}}}"#)
-        let early = saved.movingWork { ShellPaths.isWork($0, hosts: []) }
-        #expect(early.tab == .home)
-        #expect(early.columns[.work] == nil)
+    @Test func `a draft keeps the key its words are saved under, Masters stands in the list's column, and a new save is left alone`() throws {
+        let draft = try two("home", home: #"{"sidebar":[],"detailRoot":{"project":{"key":"loose:box:code"}}}"#, work: "{}").joining(resolve: resolve).snapshot
+        #expect(draft[.home].detailRoot == .project(key: "loose:box:code"))
+        let masters = try two("home", home: #"{"sidebar":[],"detailRoot":{"masters":{}}}"#, work: "{}").joining(resolve: resolve).snapshot
+        #expect(masters[.home].sidebar == [.masters] && masters[.home].detailRoot == nil)
+        // A key no computer lists stays as it was: the page says so, as it did.
+        let gone = try two("home", home: #"{"sidebar":[{"workspace":{"key":"mac:gone"}}]}"#, work: "{}").joining(resolve: resolve).snapshot
+        #expect(gone[.home].sidebar == [.workspace(key: "mac:gone")])
+        #expect(gone.joining(resolve: { _ in "other" }).snapshot == gone)
+        #expect(try JSONDecoder().decode(NavigationSnapshot.self, from: JSONEncoder().encode(gone)).oneList == true)
     }
 
     @Test func `each tab keeps its own sidebar toggle`() throws {
@@ -248,7 +235,7 @@ import TempCodeContract
         #expect(first == .place(.today))
         // Today is a place's list: the sidebar column's (pushed over the Work list), in the Work tab.
         #expect(ShellPaths.column(of: first) == .sidebar)
-        #expect(ShellPaths.tab(of: first, isWork: { _ in false }) == .work)
+        #expect(ShellPaths.tab(of: first) == .work)
         // Beside it, the detail: on the tiled open Duo the list picks its first held row for the empty detail; the
         // overlay pose and a stack leave the pick to him.
         let pick = ShellSelection.decide(first: ["held:mac:host:1"], present: ["held:mac:host:1", "task:t1"], detail: .empty, pose: pose, onScreen: true)

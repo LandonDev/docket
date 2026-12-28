@@ -2,14 +2,11 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// Home: the code workspaces, the way the desktop's far-left column lists them.
-/// One row per workspace across every paired host (linked copies are one
-/// row), with the column's one status mark: paused, needs you, unread, or
-/// the working line naming what runs. Chats outside every workspace lead as
-/// their own row. Work has its own tab (Work/Shell/WorkListView.swift). A tap pushes the workspace (WorkspaceScreen.swift). With
-/// two or more hosts, each host is one row at the foot with its menu.
-/// Paints from the cache before any socket; nothing animates on that first
-/// paint. `slots` is what sibling threads plug in (HomeSlots.swift).
+/// Home: every thread there is, by where it lives. Masters, Chats, then the jobs and the repos with no job as one list
+/// (`WorkspaceShape`, the desktop's tabs in the desktop's order); a tap pushes the row's page (WorkspaceScreen.swift).
+/// At the foot, with two or more computers, a row for each with its menu, and his servers.
+/// Paints from the cache before any socket; nothing animates on that first paint. `slots` is what sibling threads plug
+/// in (HomeSlots.swift).
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,11 +17,14 @@ struct HomeView: View {
     /// The proofs' share sheet (`TC_TEST_SHARE`); a release build never sets it.
     @State private var sharing = false
     @State private var pairingAgain: PairedEnvironment?
+    @State private var addingJob = false
     @State private var launched = false
     /// The first body has been on screen: from here on, event rows animate in.
     @State private var painted = false
-    /// The rail as the rows draw it, followed off the body (`follow`) and kept only when a row would draw
-    /// differently (`HomeSections.rendersSame`): a working thread's push moves no row and runs no body here.
+    /// The list, worked out off the main thread and kept only when a row would draw differently: a working thread's push
+    /// moves no row and runs no body here.
+    @State private var feed: HomeFeed?
+    /// The computers' own lines and the limits' one line, followed off the body the same way.
     @State private var shown: Shown?
     #if DEBUG
     /// `TC_TEST_CLICKER`: the clicker on a fake show, over Home.
@@ -33,10 +33,9 @@ struct HomeView: View {
 
     var body: some View {
         let clients = model.registry.ordered
-        // The first body reads the rail itself, so the cache paints in the first frame; from then on the feed holds it.
+        // The first body reads the lists itself, so the cache paints in the first frame; from then on the feeds hold them.
+        let list = feed ?? HomeFeed.now(model.registry)
         let current = shown ?? read()
-        let home = current.home
-        let hints = current.hints
         Group {
             // The stored hosts' clients exist before the first frame (`registry.prepare`), so the cache paints at once;
             // only with none can "not loaded yet" not be told from "no hosts".
@@ -45,37 +44,38 @@ struct HomeView: View {
             } else if clients.isEmpty {
                 NoHostsView()
             } else {
-                // The desktop's rail: the Chats entry first, then one heading over the workspaces and one over
-                // the computers, every row bare (`tcRow`), no rules between them.
-                let chats = home.entries.filter(\.isChats)
-                let workspaces = home.entries.filter { !$0.isChats }
+                // Every row bare (`tcRow`), no rules between them.
+                let marked = DeskDevice.pad ? ListMarks.row(TempCodeClient.ListMark.holder(of: navigator.detailRoot), identity: list.identity, registry: model.registry) : nil
+                let mayAdd = clients.contains { $0.work.isOn && $0.work.may(.workspaceCreate) }
                 List {
-                    hostLines(home.hosts)
-                    HomeLimitStrip(stops: current.limits)
+                    hostLines(current.hosts)
+                    if let limit = current.limit { HomeLimitLine(words: limit) }
                     AwayEndNote()
                     Section {
                         // Masters first: what needs him comes before what he may read (the desktop rail's order).
                         MastersEntryRow()
-                        ServersEntryRow()
-                        ForEach(chats) { entry in
-                            WorkspaceEntryRow(entry: entry, hint: hints[entry.id])
-                                .launchRow(entry, registry: model.registry) // the launch's first and first cached row on screen (Perf/LaunchFrames.swift)
-                        }
+                        WorkspaceEntryRow(row: list.chats, marked: marked == list.chats.id)
+                            .launchRow(list.chats, registry: model.registry) // the launch's first and first cached row on screen (Perf/LaunchFrames.swift)
                     }
                     Section {
-                        ForEach(workspaces) { entry in
-                            WorkspaceEntryRow(entry: entry, hint: hints[entry.id])
-                                .launchRow(entry, registry: model.registry)
+                        ForEach(list.rows) { row in
+                            WorkspaceEntryRow(row: row, hint: list.hints[row.id], marked: marked == row.id)
+                                .launchRow(row, registry: model.registry)
                         }
-                        // A host whose only workspaces are Work's lists nothing here and is not empty.
-                        if home.entries.isEmpty && home.work.isEmpty {
-                            ForEach(home.hosts.filter(\.nothing)) { host in
+                        if list.rows.isEmpty {
+                            ForEach(current.hosts.filter(\.nothing)) { host in
                                 NothingRow(host: host)
                             }
                         }
                     } header: {
-                        if !workspaces.isEmpty {
-                            SectionHeader("Workspaces")
+                        if !list.rows.isEmpty || mayAdd {
+                            SectionHeader("Workspaces") {
+                                // Only where some computer's key may make one (KeyMay): never a press the host refuses.
+                                if mayAdd {
+                                    HeadingPlus(label: "New Job") { addingJob = true }
+                                        .accessibilityIdentifier("new-work-workspace")
+                                }
+                            }
                         }
                     }
                     if clients.count > 1 {
@@ -87,13 +87,21 @@ struct HomeView: View {
                             SectionHeader("Computers")
                         }
                     }
+                    Section { ServersEntryRow() }
                 }
                 .tcList()
                 .listSectionSpacing(10)
+                .placeTop(nil, ids: [list.chats.id] + list.rows.map(\.id))
                 // ↑, ↓ and Return with a keyboard (Desk/ListKeys.swift): the workspaces, in order.
-                .listKeys(home.entries.map(\.id), takesFocus: true) { navigator.open(.workspace(key: $0)) }
-                .animation(painted ? Motion.rowAppear : nil, value: eventKey(home.hosts))
+                .listKeys([list.chats.id] + list.rows.map(\.id), takesFocus: true) { navigator.open(.workspace(key: $0)) }
+                .animation(painted ? Motion.rowAppear : nil, value: eventKey(current.hosts))
                 .task(id: LaunchKey(shell: clients.first?.hasShell == true, workspaces: clients.first?.workspaces.count ?? 0)) { await performLaunch(clients) }
+                .task {
+                    await Shapes.follow(model.registry, from: feed) { HomeFeed($0, $1, order: $2) } keep: { next in
+                        feed = next
+                        WorkspaceOrderStore.shared.save(next.order, settled: next.settled)
+                    }
+                }
                 .task { await follow() }
                 .task {
                     // The cached paint lands in the first frames; whatever lands after this is an event.
@@ -136,6 +144,10 @@ struct HomeView: View {
         .sheet(isPresented: $sharing) { ShareProofSheet(registry: model.registry, state: TestHooks.share ?? "one") }
         #endif
         .sheet(item: $pairingAgain) { AddEnvironmentSheet(replacing: $0) }
+        .sheet(isPresented: $addingJob) { NewWorkWorkspaceSheet() }
+        #if DEBUG
+        .task(id: model.ready) { if model.ready, TestHooks.sheet == "new-work" { try? await Task.sleep(for: .seconds(2)); addingJob = true } }
+        #endif
     }
 
     /// A troubled host's status row and every host's one-off notes, at the top.
@@ -165,28 +177,23 @@ struct HomeView: View {
         }
     }
 
-    /// What Home draws: the rail, the hints that tell same-named workspaces apart, and the limits strip.
-    private struct Shown {
-        let home: HomeSections.Home
-        let hints: [String: String]
-        let limits: LimitStops
+    /// What stands around the list.
+    private struct Shown: Equatable {
+        let hosts: [HomeSections.HostLines]
+        /// The limits he can do nothing about (`LimitStrip.homeLine`).
+        let limit: String?
     }
 
-    /// The rail for the hosts as the list screens hold them now.
     private func read() -> Shown {
-        let home = HomeRows.home(model.registry.ordered, notes: slots.hostNotes)
-        // Same-named workspaces tell themselves apart by their computer or folder.
-        let hints = HomeSections.nameHints(home.entries.compactMap { if case .workspace(let w) = $0.kind { w } else { nil } }) { model.registry.client($0)?.environment.name }
-        return Shown(home: home, hints: hints, limits: LimitStops.read(model.registry.ordered))
+        Shown(hosts: HomeSections.lines(HomeRows.inputs(model.registry.ordered, notes: slots.hostNotes)), limit: LimitStrip.homeLine(LimitStops.read(model.registry.ordered).lines))
     }
 
     private func keep(_ next: Shown) {
-        if let shown, shown.hints == next.hints, shown.limits == next.limits, HomeSections.rendersSame(shown.home, next.home) { return }
-        shown = next
+        if shown != next { shown = next }
     }
 
-    /// The rail, read under Observation off the body and kept only when a row would draw differently: pushes that
-    /// land together are read once.
+    /// The computers' lines, read under Observation off the body and kept only when one would draw differently: pushes
+    /// that land together are read once.
     private func follow() async {
         while !Task.isCancelled {
             await withCheckedContinuation { (moved: CheckedContinuation<Void, Never>) in
@@ -223,10 +230,6 @@ struct HomeView: View {
             // New thread: the workspace's chat draft in its shell.
             launched = true
             presenter.compose(client, workspace, nil)
-        } else if TestHooks.sheet == "new-thread", !launched {
-            // The New thread sheet itself (a prefilled brief opens it): its list of what a thread can be.
-            launched = true
-            presenter.target = NewThreadTarget(client: client, workspace: workspace, project: nil)
         } else if let sheet = TestHooks.sheet, sheet.hasPrefix("fleet:"), let action = TestHooks.batchAction(String(sheet.dropFirst(6))), !launched {
             // The fleet confirm for the shot, host scope (thread iOS 20).
             launched = true
@@ -242,20 +245,42 @@ struct HomeView: View {
     }
 }
 
+/// A limit that is out while he can do nothing about it: one quiet line, whose press opens Usage. One he can press
+/// something for is Needs You's alone.
+private struct HomeLimitLine: View {
+    let words: String
+    @State private var usage = false
+
+    var body: some View {
+        Button { usage = true } label: {
+            QuietNote(text: words)
+                .frame(minHeight: Layout.rowHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .tcRow()
+        .accessibilityIdentifier("home-limit")
+        .sheet(isPresented: $usage) {
+            NavigationStack {
+                UsageScreen()
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { usage = false } } }
+            }
+        }
+    }
+}
+
 /// Home's Masters row (Shell/MastersScreen.swift): the desktop rail's star, its name, and the needs-you mark at the
 /// trailing edge only while some master needs him (`MastersPage.anyNeeds`), with no count. Always there, as the
 /// desktop's rail row is; the page says when no master is at work.
 struct MastersEntryRow: View {
     @Environment(AppModel.self) private var model
     @Environment(ShellNavigator.self) private var navigator
+    @Environment(\.openRoute) private var openRoute
     @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = Layout.glyphWidth
-
-    /// The detail is the Masters page (an iPad's alone; read only there).
-    private var marked: Bool { DeskDevice.pad && navigator.detailRoot == .masters }
 
     var body: some View {
         let needs = MastersPage.anyNeeds(model.registry.mastersForShell, now: Int(Date().timeIntervalSince1970 * 1000))
-        Button { navigator.open(.masters) } label: {
+        Button { (openRoute ?? navigator.open)(.masters) } label: {
             HStack(alignment: .top, spacing: Layout.rowGap) {
                 Glyph(.star)
                     .foregroundStyle(.secondary)
@@ -265,7 +290,7 @@ struct MastersEntryRow: View {
                     .lineLimit(1)
                 Spacer(minLength: Layout.rowGap)
                 if needs {
-                    RailMark(status: .needsYou(count: 1))
+                    RailMark(kind: .needsYou)
                         .frame(height: icon)
                         .accessibilityLabel("A master needs you")
                 }
@@ -275,167 +300,166 @@ struct MastersEntryRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .deskRow("masters", selected: marked)
-        .tcRow(DeskDevice.pad ? .selected(marked) : .plain)
+        .deskRow("masters")
+        .tcRow()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("home-masters")
     }
 }
 
-/// One workspace row, the desktop rail's: the mark in the 20 pt glyph column,
-/// the name (medium while something in it is new to him, muted while every
-/// host of it is away), and its state. A busy workspace says what runs on
-/// the line under its name; any other state is the one quiet mark at the
-/// trailing edge. Bare at rest, no rule under it. The whole row pushes; a
-/// long press offers New Thread. Home's rows and the Work list's jobs and Work Chats.
+/// The one list as Home and the switcher draw it. Off the main actor whole: `Shapes.follow` compares two there.
+nonisolated struct HomeFeed: Equatable, Sendable {
+    let chats: WorkspaceRow
+    let rows: [WorkspaceRow]
+    /// What tells two rows of one name apart (`HomeSections.nameHints`): a computer's name or a folder.
+    let hints: [String: String]
+    /// The order to keep, once every computer in reach has listed.
+    let order: [String]
+    let settled: Bool
+    let identity: WorkspaceIdentity
+
+    init(_ input: Shapes.Input, _ shape: WorkspaceShape, order: [String]) {
+        chats = shape.chats
+        (rows, self.order) = shape.rows(saved: order)
+        let names = Dictionary(input.hosts.map { ($0.environmentId, $0.name) }, uniquingKeysWith: { a, _ in a })
+        hints = HomeSections.nameHints(rows) { names[$0] }
+        settled = shape.settled
+        identity = shape.identity
+    }
+
+    @MainActor static func now(_ registry: ClientRegistry) -> HomeFeed {
+        let input = Shapes.input(registry)
+        return HomeFeed(input, Shapes.shape(input), order: WorkspaceOrderStore.shared.order)
+    }
+}
+
+/// One row of the one list: a job, a repo or Chats. The whole row pushes its page; a long press offers New Thread.
 struct WorkspaceEntryRow: View {
     @Environment(AppModel.self) private var model
     @Environment(NewThreadPresenter.self) private var presenter
     @Environment(ShellNavigator.self) private var navigator
-    let entry: HomeSections.Entry
-    /// What tells this row from a same-named one (`HomeSections.nameHints`): a computer's name or a folder.
-    var hint: String? = nil
-
-    /// The detail belongs to this workspace (an iPad's alone; read only there).
-    private var marked: Bool {
-        DeskDevice.pad && ListMarks.workspaceKey(TempCodeClient.ListMark.holder(of: navigator.detailRoot), registry: model.registry) == entry.id
-    }
+    @Environment(\.openRoute) private var openRoute
+    let row: WorkspaceRow
+    var hint: String?
+    /// The detail belongs to this row (an iPad's alone).
+    var marked = false
 
     var body: some View {
-        // List row traits (`tcRow`, `deskRow`) stay outside `.equatable()` so SwiftUI's List never drops them behind EquatableView.
-        WorkspaceEntryContent(entry: entry, hint: hint, offline: offline)
-            .equatable()
-            // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone.
-            // On an iPad the workspace the detail belongs to stands on the selected step (`ListMarks`); a phone's row is
-            // master's (`.plain`, nothing derived).
-            .deskRow(entry.id, selected: marked)
-            .tcRow(DeskDevice.pad ? .selected(marked) : .plain)
-            .contextMenu {
-                if let lead {
-                    Button("New Thread", icon: .squareAndPencil) { presenter.compose(lead.client, lead.workspace, nil) }
-                }
+        Button { (openRoute ?? navigator.open)(.workspace(key: row.id)) } label: {
+            WorkspaceRowLabel(row: row, hint: hint, offline: row.isAway(model.registry)).equatable()
+        }
+        .buttonStyle(.pressable)
+        // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone;
+        // a phone's row is `.plain`, nothing derived.
+        .deskRow(row.id, selected: marked)
+        .tcRow(DeskDevice.pad ? .selected(marked) : .plain)
+        .contextMenu {
+            Button("New Thread", icon: .squareAndPencil) { presenter.start(tab: row.id, place: nil) }
+            if let lead = row.tab?.group.lead, let client = model.registry.client(lead.environmentId) {
+                AwaySpaceItem(client: client, workspaceId: lead.workspace.id)
             }
-            .accessibilityElement(children: .combine)
-    }
-
-    /// With two or more hosts, a row whose every host is down reads quiet
-    /// (muted words), as the desktop's rail rows do.
-    private var offline: Bool {
-        guard model.registry.ordered.count > 1 else { return false }
-        return entry.environmentIds.allSatisfy { model.registry.client($0)?.status.transport != .open }
-    }
-
-    private var lead: (client: EnvironmentClient, workspace: WorkspaceMeta)? {
-        guard case .workspace(let workspace) = entry.kind, let first = workspace.members.first,
-              let client = model.registry.client(first.environmentId) else { return nil }
-        return (client: client, workspace: first.workspace)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("workspace-\(row.id)")
     }
 }
 
-/// The drawn body of `WorkspaceEntryRow`, diff-skipped via `.equatable()` whenever what the row renders did not move
-/// (`HomeSections.rendersSame`): a working thread's age or activity moving never runs this body.
-private struct WorkspaceEntryContent: View, Equatable {
+extension WorkspaceRow {
+    /// With two or more computers, a row whose every computer is away reads quiet, as the desktop's tabs do.
+    @MainActor func isAway(_ registry: ClientRegistry) -> Bool {
+        registry.ordered.count > 1 && environmentIds.allSatisfy { registry.client($0)?.status.transport != .open }
+    }
+}
+
+/// What a row of the one list says: its mark in the 20 pt glyph column (a job's sector dot, a repo's icon), its name
+/// (medium while something in it is new to him or waits on him, muted while every computer of it is away), and at the
+/// end its count. Diff-skipped, so a push that changes none of it draws nothing.
+struct WorkspaceRowLabel: View, Equatable {
     @Environment(AppModel.self) private var model
-    @Environment(ShellNavigator.self) private var navigator
-    let entry: HomeSections.Entry
+    let row: WorkspaceRow
     let hint: String?
     let offline: Bool
     @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = Layout.glyphWidth
     /// At accessibility sizes the name and its hint wrap rather than lose words.
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.hint == rhs.hint && lhs.offline == rhs.offline && HomeSections.rendersSame(lhs.entry, rhs.entry)
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.row == rhs.row && lhs.hint == rhs.hint && lhs.offline == rhs.offline
     }
 
     var body: some View {
-        Button { navigator.open(.workspace(key: entry.id)) } label: {
-            // Top-aligned with the mark and the state in a box one line tall: on a two-line row they sit on its
-            // first line, never between the lines.
-            HStack(alignment: .top, spacing: Layout.rowGap) {
-                mark
-                    .frame(width: icon, height: icon)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name)
-                        .textStep(.title, weight: loud ? .medium : .regular, tint: offline ? Ink.muted : nil)
+        // Top-aligned with the mark and the count in a box one line tall: on a two-line row they sit on its first line.
+        HStack(alignment: .top, spacing: Layout.rowGap) {
+            mark
+                .frame(width: icon, height: icon)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(row.label)
+                    .textStep(.title, weight: loud ? .medium : .regular, tint: offline ? Ink.muted : nil)
+                    .lineLimit(typeSize.isAccessibilitySize ? CardMetrics.wrapLines : 1)
+                if let hint {
+                    Text(hint)
+                        .textStep(.meta)
                         .lineLimit(typeSize.isAccessibilitySize ? CardMetrics.wrapLines : 1)
-                    if let hint {
-                        Text(hint)
-                            .textStep(.meta)
-                            .lineLimit(typeSize.isAccessibilitySize ? CardMetrics.wrapLines : 1)
-                            .truncationMode(.head)
-                    }
-                    if case .busy(let running)? = entry.status {
-                        WorkingLine(running: running)
-                    }
-                }
-                Spacer(minLength: Layout.rowGap)
-                if let status = entry.status, !status.isBusy {
-                    RailMark(status: status)
-                        .frame(height: icon)
+                        .truncationMode(.head)
                 }
             }
-            .padding(.vertical, Layout.rowVertical)
-            .frame(minHeight: Layout.rowHeight)
-            .contentShape(Rectangle())
+            Spacer(minLength: Layout.rowGap)
+            WorkspaceRowEnd(counts: row.counts)
+                .frame(height: icon)
         }
-        .buttonStyle(.pressable)
+        .padding(.vertical, Layout.rowVertical)
+        .frame(minHeight: Layout.rowHeight)
+        .contentShape(Rectangle())
     }
 
     /// The desktop's weight rule: medium while unread or waiting on him, regular at rest.
-    private var loud: Bool {
-        switch entry.status {
-        case .unread?, .needsYou?: true
-        default: false
-        }
-    }
-
-    private var name: String {
-        switch entry.kind {
-        case .workspace(let workspace): workspace.name
-        case .chats: "Chats"
-        case .workChats: "Work Chats"
-        }
-    }
-
-    private var lead: (client: EnvironmentClient, workspace: WorkspaceMeta)? {
-        guard case .workspace(let workspace) = entry.kind, let first = workspace.members.first,
-              let client = model.registry.client(first.environmentId) else { return nil }
-        return (client: client, workspace: first.workspace)
-    }
+    private var loud: Bool { row.counts.needs > 0 || row.counts.unread > 0 }
 
     @ViewBuilder
     private var mark: some View {
-        if let lead, lead.workspace.kind == .work {
-            // A Work workspace is led by its sector's dot in the mark slot, never a tile.
-            SectorDot(sector: lead.workspace.sector)
-        } else if let lead {
-            WorkspaceIconView(client: lead.client, workspace: lead.workspace, size: icon)
-        } else {
+        if let group = row.tab?.group, group.isJob {
+            SectorDot(sector: group.lead.workspace.sector)
+        } else if let lead = row.tab?.group.lead, let client = model.registry.client(lead.environmentId) {
+            WorkspaceIconView(client: client, workspace: lead.workspace, size: icon)
+        } else if row.tab == nil {
             Glyph(.bubbleLeftAndBubbleRight)
                 .foregroundStyle(.secondary)
         }
     }
 }
 
-extension HomeSections.Entry {
-    /// The Chats entries, which lead Home above the Workspaces heading.
-    var isChats: Bool {
-        switch kind {
-        case .workspace: false
-        case .chats, .workChats: true
+/// The count that matters at a row's end: the threads that wait on him, alone; else the unread ones, then those at
+/// work. One thread is its mark without a number.
+struct WorkspaceRowEnd: View {
+    let counts: WorkspaceThreads.Counts
+
+    var body: some View {
+        HStack(spacing: Layout.rowGap) {
+            if counts.needs > 0 {
+                count(counts.needs, .needsYou, "needs you", "need you")
+            } else {
+                if counts.unread > 0 { count(counts.unread, .unread, "unread", "unread") }
+                if counts.working > 0 { count(counts.working, .working, "at work", "at work") }
+            }
         }
     }
-}
 
-extension RailStatus {
-    var isBusy: Bool {
-        if case .busy = self { return true }
-        return false
+    private func count(_ n: Int, _ kind: RailMark.Kind, _ one: String, _ many: String) -> some View {
+        HStack(spacing: Layout.tagGap) {
+            if n > 1 {
+                Text(n, format: .number)
+                    .textStep(.stamp)
+                    .contentTransition(.numericText())
+            }
+            RailMark(kind: kind)
+        }
+        .animation(Motion.numeric, value: n)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(n == 1 ? "1 thread \(one)" : "\(n) threads \(many)")
     }
 }
 
-/// A host that lists nothing, while Home has no workspace at all: the
+/// A computer that lists nothing, while Home has no workspace at all: the
 /// system's spinner until it has listed, then the fact and where to fix it.
 private struct NothingRow: View {
     @Environment(ShellNavigator.self) private var navigator

@@ -200,8 +200,6 @@ public enum TodayModel {
         public var rows: [TodayRow]
         /// Rows under the fold: how many.
         public var more: Int
-        /// Every late row, folded or not: what the Work list's line counts.
-        public var late: Int
         public var failed: [TodayFailure]
         public var away: Bool
         public var left: Bool
@@ -219,7 +217,7 @@ public enum TodayModel {
         return ShownSection(
             id: def.id, title: def.title, state: state, pending: section.loading, partial: section.partial && !section.rows.isEmpty,
             bones: def.bones, empty: def.empty, earlier: showEarlier ? 0 : past.count, rows: (showEarlier ? past : []) + ahead.prefix(cap),
-            more: ahead.count - cap, late: section.rows.filter(\.late).count, failed: section.failed, away: section.away, left: section.left, note: section.note)
+            more: ahead.count - cap, failed: section.failed, away: section.away, left: section.left, note: section.note)
     }
 
     // MARK: - the page
@@ -453,30 +451,6 @@ public enum TodayModel {
         }
         let same = rows.count == prev.count && zip(rows, prev).allSatisfy { kept.contains($0.key) && $0.key == $1.key }
         return (same ? prev : rows, kept, same)
-    }
-
-    // MARK: - the Work list's line
-
-    /// The Work list's Today line: what the rows under it do not say. The Outbox's row beside it already counts
-    /// what waits on him, so the line never does. The next meeting not over with its time ("Budget sync at 2:00
-    /// PM", "Budget sync now"); else what is due ("Book the ballroom due at 3:00 PM", "Book the ballroom, late", "3
-    /// due, 1 late"); else nil.
-    public static func workListLine(_ page: Page, now: Double, calendar: Calendar) -> String? {
-        guard case .day(let blocks, _, _) = page else { return nil }
-        let sections = blocks.compactMap { block -> ShownSection? in if case .section(let s) = block { s } else { nil } }
-        if let next = sections.first(where: { $0.id == "meetings" })?.rows.first(where: { !$0.past && $0.when != "All day" }), let when = next.when {
-            return next.whenLine == "Now" ? "\(next.title) now" : "\(next.title) at \(when)"
-        }
-        guard let due = sections.first(where: { $0.id == "due" }), let first = due.rows.first else { return nil }
-        // Every due row, folded or not: the fold hides rows from the page, not from the count.
-        let count = due.rows.count + due.more + due.earlier
-        if count > 1 {
-            let late = due.late
-            return late > 0 ? "\(count) due, \(late) late" : "\(count) due"
-        }
-        if first.late { return "\(first.title), late" }
-        // Not late and due before tomorrow: its time is today's clock. A pinned task has no time.
-        return first.when.map { "\(first.title) due at \($0)" } ?? "\(first.title) due today"
     }
 
     // MARK: - helpers

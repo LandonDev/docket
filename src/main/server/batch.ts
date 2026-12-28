@@ -1,3 +1,4 @@
+import { freshRow } from './batchRow'
 import { needEnds, resolveSteps } from '@shared/needEnds'
 import { isReviewSeat } from './reviews/seats'
 import { canCheck, checkUntil, runNeedCheck, type NeedCheck, type CheckResult } from './needCheck'
@@ -16,7 +17,6 @@ import {
   NEEDS_TITLE_MAX,
   NEEDS_YOU_OPEN_MAX,
   PLAN_NEED_ID,
-  emptyBatch,
   emptyStep,
   rulesLine,
   stepsProblem,
@@ -450,23 +450,8 @@ const AT_WORK = new Set<SessionMeta['status']>(['queued', 'starting', 'running',
 /** Re-exported from @shared/contract-batch for host callers and tests. */
 export { PLAN_NEED_ID }
 
-/** The row nobody has run: every step pending, nothing landed (a proof's seed starts from this). */
-export const freshRow = (masterId: string, rules: BatchRules = DEFAULT_BATCH_RULES): StoredBatch => ({
-  ...emptyBatch(masterId, [], rules),
-  armed: true,
-  ranChildren: [],
-  branches: {},
-  subjects: {},
-  holds: {},
-  version: null,
-  deployRef: null,
-  deployWatch: null,
-  leftOut: 0,
-  stallToldAt: null,
-  needs: [],
-  stated: false,
-  below: {}
-})
+/** Kept in a file of its own, for scripts that bun runs (this one reaches node:sqlite). */
+export { freshRow }
 
 /** The outcome of the Mac's publish job (remote/peerPublish.ts). */
 export interface PublishRun {

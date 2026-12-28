@@ -11,12 +11,11 @@ import TempCodeContract
 struct InboxItemView: View {
     let client: EnvironmentClient
     let item: GithubInboxItem
-    /// The Inbox tab's path: a file row pushes its diff onto it (InboxScreen resolves the route).
-    @Binding var path: [InboxRoute]
     private let store = InboxStore.shared
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
+    @Environment(ShellNavigator.self) private var navigator
     /// The details and conversation load came back (each landed or not); the failed lines wait on it.
     @State private var settled = false
     @State private var diffFailed = false
@@ -230,7 +229,7 @@ struct InboxItemView: View {
         guard TestHooks.open == "item-diff", !proofPushed, store.item(key).diff != nil else { return }
         guard let change = store.item(key).changes.first(where: { $0.patch != nil }), let patch = change.patch else { return }
         proofPushed = true
-        path.append(.diff(PatchDiffRoute(title: change.path, patch: patch)))
+        navigator.detailStack.append(PatchDiffRoute(title: change.path, patch: patch))
     }
 }
 
@@ -467,7 +466,7 @@ private struct InboxChangeRow<Label: View, Trailing: View>: View {
         .frame(minHeight: Layout.rowHeight)
         .contentShape(Rectangle())
         if let route, enabled {
-            NavigationLink(value: InboxRoute.diff(route)) { content }
+            NavigationLink(value: route) { content }
                 .buttonStyle(.pressable)
         } else {
             content

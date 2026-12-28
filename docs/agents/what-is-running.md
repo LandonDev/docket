@@ -157,5 +157,5 @@ Classic is unchanged. The shared panel and computer page read one neutral port, 
 - the `running` host fact;
 - leftovers and the day record (slice 4);
 - the `list_running` tool (slice 5);
-- the phone (slice 6);
+- Stop on the phone (slice 6: its computer page lists what runs, `RunningList.swift`);
 - a cgroup per thread (slice 7).

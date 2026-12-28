@@ -77,11 +77,11 @@ public enum MailRules {
     /// The sectors whose mail gets no Ask (src/shared/work/mailChat.ts `MAIL_CHAT_WITHHELD`; none today).
     public static let withheld: Set<String> = []
 
-    /// The job a mail's chat lives in, when Ask is offered: the key may adopt a chat (`work.mail.chat.adopt`), the
-    /// sector is not withheld, and a job of that sector is on this host (the job's own on a job's page). Nil: no Ask.
-    public static func askIn(sector: String?, mayAdopt: Bool, workspaceId: String?, jobs: [String: String]) -> String? {
-        guard mayAdopt, let sector, !withheld.contains(sector) else { return nil }
-        return workspaceId ?? jobs[sector]
+    /// Whether an open mail offers Ask: the key may adopt a chat on the computer its job is on
+    /// (`work.mail.chat.adopt`), and the sector is not withheld.
+    public static func asks(sector: String?, mayAdopt: Bool) -> Bool {
+        guard mayAdopt, let sector else { return false }
+        return !withheld.contains(sector)
     }
 
     /// What `session.create` adopts before the chat's first message: a mail chat about one mail thread.

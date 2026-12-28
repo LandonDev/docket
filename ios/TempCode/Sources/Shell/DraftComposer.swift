@@ -10,9 +10,9 @@ import TempCodeContract
 /// name, a menu of Chat, Master and Prototype and then the other types, each
 /// with its one-line hint; Master is a chat born pinned, said as a type, and
 /// no menu offers Orchestration: `ThreadChoices`), the thread's name ("Name
-/// this thread", 80 characters, the title the first send gives it) and the host for a project
-/// linked across hosts (every copy, then "New copy on <host>" through
-/// `project.ensureLinked`); a key that cannot send reads why in the box above. Everything is
+/// this thread", 80 characters, the title the first send gives it). Over the box stands
+/// where the thread files and the computer it runs on (`DraftWhereRow`): a pick moves the
+/// draft whole; a key that cannot send reads why in the box. Everything is
 /// kept in `ProjectDraftStore` as it changes (written after 500 ms of
 /// quiet), photos in memory only. Nothing reaches the host until the first
 /// send (`sendDraft`), which waits for the host's catalog (asked again when
@@ -29,6 +29,7 @@ struct DraftComposer: View {
     let scope: StripScope
     @Environment(AppModel.self) private var model
     @Environment(ShellNavigator.self) private var navigator
+    @Environment(NewThreadPresenter.self) private var presenter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var focused = false
@@ -43,6 +44,8 @@ struct DraftComposer: View {
     @State private var sentCount = 0
     /// The host the picker was last seeded for from the draft's saved pick.
     @State private var seededHost: String?
+    /// Chats: the first computer that could take the draft, kept while it is on screen (`ChatSeat`).
+    @State private var settledHost: String?
     /// A focus asked for and not yet given, and when this composer came on screen (`pushSettle`).
     @State private var focusPending = false
     @State private var shownAt: ContinuousClock.Instant?
@@ -57,45 +60,27 @@ struct DraftComposer: View {
 
     private var key: String { scope.key }
 
-    /// One copy of the scope: the host it lives on, its workspace and its project (none for loose chats).
-    struct Copy: Identifiable {
-        let client: EnvironmentClient
-        let workspace: WorkspaceMeta
-        let project: ProjectMeta?
-        var id: String { client.environment.id }
+    /// What the draft's settings are read for: the computer, the workspace there, and its link coming up.
+    private struct Settings: Hashable {
+        var host: String?
+        var workspaceId: String?
+        var open: Bool
     }
 
-    /// Every copy the scope has on a host the app knows, the lead's first.
-    private var copies: [Copy] {
-        switch scope.kind {
-        case .project(let project):
-            return project.members.compactMap { member in
-                guard let client = model.registry.client(member.environmentId),
-                      let workspace = client.workspaces.first(where: { $0.id == member.group.project.workspaceId }) else { return nil }
-                return Copy(client: client, workspace: workspace, project: member.group.project)
-            }
-        case .workspaceChats(let workspace):
-            return workspace.members.compactMap { member in
-                model.registry.client(member.environmentId).map { Copy(client: $0, workspace: member.workspace, project: nil) }
-            }
-        }
+    /// The settings the row follows while he picked no model, and whether the catalog that names them is here.
+    private struct Follows: Hashable {
+        var provider: ProviderId
+        var model: String
+        var reasoning: Reasoning
+        var picked: Bool
+        var landed: Bool
     }
 
-    /// The copy the first send starts on: the draft's host when it has a copy there, else the lead.
-    private var target: Copy? {
-        let copies = copies
-        return copies.first { $0.id == draft.environmentId } ?? copies.first
-    }
+    private var at: DraftWhere { DraftWhere(scope: scope, draft: draft, settled: settledHost, registry: model.registry) }
 
-    /// Connected hosts with no copy of a linked project yet: "New copy" makes one there.
-    private var newCopyHosts: [EnvironmentClient] {
-        guard case .project = scope.kind, let lead = copies.first?.project, lead.linkId != nil else { return [] }
-        let held = Set(copies.map(\.id))
-        return model.registry.ordered.filter { !held.contains($0.environment.id) && $0.status.transport == .open }
-    }
-
-    private var block: String? {
-        target.flatMap { target in target.client.operateBlock.map { $0.sendText(now: Date().timeIntervalSince1970 * 1000, host: target.client.environment.name) } }
+    /// The computers whose key may start a chat outside every workspace; a Work Chat asks Work to be on there.
+    static func chatHosts(work: Bool, _ registry: ClientRegistry) -> [EnvironmentClient] {
+        registry.ordered.filter { work ? $0.work.isOn && $0.work.may(.sessionCreate) : $0.environment.allows(.operate) }
     }
 
     /// The host's catalog has landed (the model is known) and nothing is in flight.
@@ -134,16 +119,23 @@ struct DraftComposer: View {
         }
     }
 
-    private var mode: Binding<PermissionPolicy> {
+    /// The access shown is the one the thread starts with: his pick, else his setting for new threads there.
+    private func mode(_ at: DraftWhere) -> Binding<PermissionPolicy> {
         Binding {
-            draft.permission ?? .edits
+            DraftDefaults.permission(picked: draft.permission, defaults: defaults(at), approves: at.client?.environment.allows(.approve) ?? true)
         } set: { policy in
             draft.permission = policy
             keep()
         }
     }
 
+    private func defaults(_ at: DraftWhere) -> ThreadDefaults? {
+        at.client.flatMap { DraftDefaults.shared.of($0.environment.id, workspaceId: at.workspaceId) }
+    }
+
     var body: some View {
+        let at = at
+        let known = defaults(at)
         VStack(alignment: .leading, spacing: 6) {
             if let failure {
                 QuietLine(icon: .exclamationmarkCircle, text: failure, tint: Tint.destructiveText)
@@ -154,15 +146,16 @@ struct DraftComposer: View {
                     .transition(Motion.appear(reduced: reduceMotion))
             }
             VStack(spacing: ComposerMetrics.rowGap) {
+                DraftWhereRow(at: at, workOn: at.clients.contains { $0.work.isOn && $0.work.may(.sessionCreate) }, file: { file($0, at) }, setHost: setHost)
                 TCGlassContainer {
-                    ComposerBox(placeholder: ComposerRules.placeholder(for: nil), draft: typed, focused: $focused, blocked: block, canAttach: block == nil, attachEnabled: photos.count < ComposerBar.maxPhotos, onAttach: { picking = true }) {
-                        ComposerButton(intent: .send, enabled: canSend, offersQueue: false, holding: .constant(false), reduced: reduceMotion, busy: busy, onTap: send, onQueue: {})
+                    ComposerBox(placeholder: ComposerRules.placeholder(for: nil), draft: typed, focused: $focused, blocked: at.block, canAttach: at.block == nil, attachEnabled: photos.count < ComposerBar.maxPhotos, onAttach: { picking = true }) {
+                        ComposerButton(intent: .send, enabled: canSend && at.block == nil, offersQueue: false, holding: .constant(false), reduced: reduceMotion, busy: busy, onTap: send, onQueue: {})
                     }
                 }
-                if let client = target?.client {
-                    ComposerRowView(client: client, choice: choice, draftMode: mode, waiting: CatalogLoad.waitLine(hostName: client.environment.name, transport: client.status.transport, hasCatalog: choice.catalog != nil))
-                    DraftRow(pick: ThreadChoices.Pick(type: draft.threadType, master: draft.master), environmentId: draft.environmentId, title: title, copies: copies, newCopyHosts: newCopyHosts, setPick: setPick, setHost: setHost, newCopy: newCopy, titleDone: { focused = true })
+                if let client = at.client {
+                    ComposerRowView(client: client, choice: choice, draftMode: mode(at), waiting: CatalogLoad.waitLine(hostName: client.environment.name, transport: client.status.transport, hasCatalog: choice.catalog != nil))
                 }
+                DraftRow(pick: ThreadChoices.Pick(type: draft.threadType, master: draft.master), first: at.outside == .chats ? ThreadChoices.outside : ThreadChoices.first, title: title, setPick: setPick, titleDone: { focused = true })
             }
         }
         // Its parts' height, never what the bottom bar offers (BottomDock's rule).
@@ -182,6 +175,12 @@ struct DraftComposer: View {
         .onChange(of: key, initial: true) {
             show(store.draft(key) ?? ProjectDraft())
             seededHost = nil
+            settledHost = nil
+            if store.moved == key {
+                // The draft was moved here, not opened: there is no push for the keyboard to wait out.
+                store.moved = nil
+                shownAt = ContinuousClock.now - Self.pushSettle
+            }
             // A person's edit is kept under the key shown now, and takes the refusal away.
             typed.onEdit = {
                 if failure != nil { failure = nil }
@@ -190,11 +189,12 @@ struct DraftComposer: View {
         }
         // The drafts wait 500 ms of quiet before they are written; leaving writes them now.
         .onChange(of: scenePhase) { if scenePhase != .active { store.flush() } }
-        .onAppear { shownAt = ContinuousClock.now }
+        .onAppear { if shownAt == nil { shownAt = ContinuousClock.now } }
         .onDisappear {
             store.flush()
             // A composer that left takes no focus when it comes back.
             focusPending = false
+            shownAt = nil
         }
         .onChange(of: store.focusRequest, initial: true) {
             guard store.focusRequest == key else { return }
@@ -214,8 +214,8 @@ struct DraftComposer: View {
         }
         // The model and effort follow the catalog of the host the draft starts on; a pick is kept with the draft.
         // A host whose link was down answered nothing: its coming up runs this again.
-        .task(id: target.map { CatalogChoice.trigger($0.client) }) {
-            guard let client = target?.client else { return }
+        .task(id: at.client.map { CatalogChoice.trigger($0) }) {
+            guard let client = at.client else { return }
             // The saved pick seeds the picker once per host; the link coming and going keeps the picker.
             if seededHost != client.environment.id, let provider = draft.provider, let model = draft.model {
                 choice = CatalogChoice(provider: provider, model: model, reasoning: draft.reasoning)
@@ -223,24 +223,49 @@ struct DraftComposer: View {
             seededHost = client.environment.id
             await choice.load(client)
         }
+        // With no pick the row shows his settings for new threads there, and the send leaves them to the host.
+        .task(id: Settings(host: at.client?.environment.id, workspaceId: at.workspaceId, open: at.client?.status.transport == .open)) {
+            if let client = at.client, client.status.transport == .open { await DraftDefaults.shared.ask(client, workspaceId: at.workspaceId) }
+        }
+        .onChange(of: known.map { Follows(provider: $0.provider, model: $0.model, reasoning: $0.reasoning, picked: draft.model != nil, landed: choice.catalog != nil) }, initial: true) { _, follows in
+            if let follows, !follows.picked { choice.show(provider: follows.provider, model: follows.model, reasoning: follows.reasoning) }
+        }
+        // What the menu of places lists of LifeOS, asked once as the draft comes on screen.
+        .task(id: at.clients.filter { $0.work.isOn && $0.status.transport == .open }.map(\.environment.id)) {
+            await withTaskGroup(of: Void.self) { group in
+                for client in at.clients { group.addTask { await LifeProjects.shared.ask(client) } }
+            }
+        }
+        .onChange(of: at.client.flatMap { $0.operateBlock == nil ? $0.environment.id : nil }, initial: true) { _, host in
+            if settledHost == nil { settledHost = host }
+        }
         .onChange(of: choice.key) { keepChoice() }
         .onChange(of: choice.reasoning) { keepChoice() }
         #if DEBUG
         .task {
             // The proof's `draft:` on a shell with no thread open: the text lands as if typed; nothing sends.
-            // `new-chat`: the chat draft New thread focused types its message and sends it, once.
+            // `new-chat`: the chat draft New thread focused types its message and sends it, once. `draft-send` is
+            // the same on the draft that is open, wherever it files (Home opens a workspace's for `new-chat`).
             // `draft-type:master`: the draft takes that choice, as a pick in its type menu would.
             guard !Self.launchActed, let action = TestHooks.action else { return }
             if action.hasPrefix("draft-type:") {
                 Self.launchActed = true
                 let id = String(action.dropFirst(11))
                 if let pick = (ThreadChoices.first + ThreadChoices.others).first(where: { $0.id == id }) { setPick(pick) }
+            } else if action.hasPrefix("draft-file:") {
+                // `draft-file:<job>/<place>`: words typed, then the draft filed there, as picks in the menu of places would.
+                Self.launchActed = true
+                typed.seed("Words that stay with the draft")
+                keep()
+                focused = true
+                try? await Task.sleep(for: .seconds(2))
+                if let found = DraftWhere.named(String(action.dropFirst(11)), clients: at.clients) { file(.place(found.place, found.tab), self.at) }
             } else if action.hasPrefix("draft:") {
                 Self.launchActed = true
                 typed.seed(String(action.dropFirst(6)))
                 keep()
                 focused = true
-            } else if action == "new-chat" {
+            } else if action == "new-chat" || action == "draft-send" {
                 Self.launchActed = true
                 typed.seed("A chat started from its draft")
                 keep()
@@ -287,21 +312,31 @@ struct DraftComposer: View {
         keep()
     }
 
-    /// A copy of the linked project on `client`'s host, found or made; the draft then starts there.
-    private func newCopy(_ client: EnvironmentClient) {
-        guard let lead = copies.first, let project = lead.project, let params = ProjectDrafts.ensureLinkedParams(project: project, workspace: lead.workspace) else { return }
-        Task {
-            do {
-                let result = try await client.ensureLinked(params)
-                if result.project != nil {
-                    setHost(client.environment.id)
-                } else {
-                    failure = result.note ?? "No checkout of this project on \(client.environment.name)"
-                }
-            } catch {
-                failure = ActionError.wrap(error).message
-            }
+    /// He filed the draft somewhere else. In the same shell only its place changes; else the draft moves whole, its
+    /// photos too, and its new shell opens with the keyboard still up.
+    private func file(_ pick: DraftWhereRow.Pick, _ at: DraftWhere) {
+        let to: String?
+        var filed: ProjectDraft.Filed?
+        switch pick {
+        case .chats(let work): to = work ? HomeSections.workChatsKey : HomeSections.chatsKey
+        case .place(let place, let tab):
+            to = DraftWhere.shellKey(place, clients: at.clients)
+            filed = .init(tab: tab.id, place: place.id)
         }
+        guard let to else { return }
+        failure = nil
+        // Chats has no master: its batch needs a place to land.
+        if case .chats(work: false) = pick { draft.master = false }
+        guard to != key else {
+            draft = draft.filing(filed)
+            settledHost = nil
+            return keep()
+        }
+        keep()
+        let held = focused
+        store.move(from: key, to: to, filed: filed)
+        if !held { store.focusRequest = nil }
+        presenter.show(to)
     }
 
     private func add(_ items: [PhotosPickerItem]) async {
@@ -319,7 +354,9 @@ struct DraftComposer: View {
     /// the create runs, and what is written meanwhile is the next draft. Only
     /// a failed create gives the sent words and photos back.
     private func send() {
-        guard canSend, let target else { return }
+        let at = at
+        guard canSend, at.block == nil, let client = at.client, let destination = at.destination(scope: scope) else { return }
+        failure = nil
         busy = true
         sentCount += 1
         let key = key
@@ -327,9 +364,11 @@ struct DraftComposer: View {
         let text = sent.text.trimmingCharacters(in: .whitespacesAndNewlines)
         // A keyboard action never animates: the field empties at once.
         Motion.withoutAnimation { show(store.draft(key) ?? sent.taken) }
-        let client = target.client
-        let thread = ProjectDrafts.threadDraft(sent, workspaceId: target.workspace.id, projectId: target.project?.id, provider: choice.key.provider, model: choice.key.model, reasoning: choice.reasoning)
-        store.beginSending(key, DraftSending(environmentId: client.environment.id, workspaceId: target.workspace.id, projectId: target.project?.id, title: DraftSending.title(of: sent, text: text), threadType: sent.threadType, provider: thread.provider, model: thread.model, startedAt: Int(Date().timeIntervalSince1970 * 1_000)))
+        // No pick of his: the host's own settings name the model, as it does the access.
+        let settings = defaults(at)
+        let hostPicks = sent.model == nil && settings?.provider == choice.key.provider && settings?.model == choice.key.model
+        let thread = ProjectDrafts.threadDraft(sent, workspaceId: destination.workspaceId, projectId: destination.projectId, outside: at.outside, fromJob: destination.fromJob, hostPicks: hostPicks, provider: choice.key.provider, model: choice.key.model, reasoning: choice.reasoning)
+        store.beginSending(key, DraftSending(environmentId: client.environment.id, workspaceId: destination.workspaceId, projectId: destination.projectId, title: DraftSending.title(of: sent, text: text), threadType: sent.threadType, provider: thread.provider, model: thread.model, startedAt: Int(Date().timeIntervalSince1970 * 1_000)))
         Task {
             defer { busy = false }
             do {
@@ -337,7 +376,7 @@ struct DraftComposer: View {
                 // The proof's held send: the spinner and the chip stay up long enough to be shot.
                 if TestHooks.action == "new-chat-held" { try? await Task.sleep(for: .seconds(TestHooks.draftHoldSeconds)) }
                 #endif
-                let meta = try await client.sendDraft(thread, text: text, photos: sentPhotos)
+                let meta = try await client.sendDraft(thread, to: destination, text: text, photos: sentPhotos)
                 store.created(key, sessionId: meta.id)
                 navigator.open(.thread(environmentId: client.environment.id, sessionId: meta.id, seq: nil))
                 // The chip stands in until the thread's meta lands in the host's list.
@@ -347,42 +386,32 @@ struct DraftComposer: View {
                 store.endSending(key)
                 store.restore(key, draft: sent, photos: sentPhotos)
                 show(store.draft(key) ?? sent)
-                failure = ActionError.wrap(error).message
+                failure = DraftSend.failed(error)
             }
         }
     }
 }
 
 /// The draft row, 24 pt under the composer's row and on its edges: the type
-/// chip, the thread's name, the host for a linked project. Quiet controls in
-/// the detail type and secondary, each touch reaching 44 pt.
+/// chip and the thread's name. Quiet controls in the detail type and
+/// secondary, each touch reaching 44 pt.
 private struct DraftRow: View {
     let pick: ThreadChoices.Pick
-    /// The host the draft starts on; nil is the lead copy.
-    let environmentId: String?
+    /// The choices over the menu's rule; the rarer types follow.
+    let first: [ThreadChoices.Pick]
     @Binding var title: String
-    let copies: [DraftComposer.Copy]
-    let newCopyHosts: [EnvironmentClient]
     let setPick: (ThreadChoices.Pick) -> Void
-    let setHost: (String) -> Void
-    let newCopy: (EnvironmentClient) -> Void
     /// Return in the name: back to the message.
     let titleDone: () -> Void
-    @ScaledMetric(relativeTo: .caption) private var titleMin = ComposerMetrics.titleMin
 
     var body: some View {
         // One row and one name field, whatever fits: a second copy of the field would take the focus from
-        // the first as his words grew. A narrow row gives the host's name up (its glyph stays).
+        // the first as his words grew.
         HStack(spacing: TranscriptMetrics.glyphGap * 2) {
             typeMenu
                 .fixedSize()
             titleField
             Spacer(minLength: 0)
-            if copies.count > 1 || !newCopyHosts.isEmpty {
-                hostMenu
-                    // Offered the row less the type and the name's least width: its name shows when that holds it.
-                    .layoutPriority(1)
-            }
         }
         .transcriptType(TranscriptType.detail)
         .foregroundStyle(.secondary)
@@ -400,7 +429,7 @@ private struct DraftRow: View {
             .submitLabel(.next)
             .onSubmit(titleDone)
             .textInputAutocapitalization(.sentences)
-            .frame(minWidth: titleMin)
+            .frame(minWidth: ComposerMetrics.titleMin)
             .rowHit()
             // It gives way first: the pickers keep their words.
             .layoutPriority(-1)
@@ -411,7 +440,7 @@ private struct DraftRow: View {
     private var typeMenu: some View {
         Menu {
             Section {
-                ForEach(ThreadChoices.first) { choice in typeRow(choice) }
+                ForEach(first) { choice in typeRow(choice) }
             }
             Section {
                 ForEach(ThreadChoices.others) { choice in typeRow(choice) }
@@ -440,41 +469,5 @@ private struct DraftRow: View {
                 Image(icon: choice == pick ? .checkmark : choice.icon)
             }
         }
-    }
-
-    private var hostMenu: some View {
-        let current = copies.first { $0.id == environmentId } ?? copies.first
-        return Menu {
-            ForEach(copies) { copy in
-                Button {
-                    setHost(copy.id)
-                } label: {
-                    if copy.id == current?.id {
-                        Label(copy.client.environment.name, icon: .checkmark)
-                    } else {
-                        Text(copy.client.environment.name)
-                    }
-                }
-            }
-            if !newCopyHosts.isEmpty {
-                Section {
-                    ForEach(newCopyHosts, id: \.environment.id) { client in
-                        Button("New copy on \(client.environment.name)", icon: .plus) { newCopy(client) }
-                    }
-                }
-            }
-        } label: {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: TranscriptMetrics.wordGap) {
-                    Glyph(.desktopcomputer, size: .small)
-                    Text(current?.client.environment.name ?? "")
-                }
-                Glyph(.desktopcomputer, size: .small)
-            }
-            .rowHit()
-        }
-        .menuOrder(.fixed)
-        .quietMenu()
-        .accessibilityLabel("Host: \(current?.client.environment.name ?? "")")
     }
 }

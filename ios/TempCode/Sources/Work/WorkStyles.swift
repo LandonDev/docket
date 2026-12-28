@@ -105,9 +105,9 @@ enum WorkGlyph {
 }
 
 extension EnvironmentClient {
-    /// A Work workspace's name and sector on this host, or Work Chats' (nil id).
+    /// A Work workspace's name and sector on this host, or Chats, for what belongs to no job (nil id).
     func workPlace(_ workspaceId: String?) -> (name: String, sector: String?) {
-        guard let workspaceId, workspaceId != OutboxModel.workChatsKey, let workspace = workspaces.first(where: { $0.id == workspaceId }) else { return ("Work Chats", nil) }
+        guard let workspaceId, workspaceId != OutboxModel.workChatsKey, let workspace = workspaces.first(where: { $0.id == workspaceId }) else { return (OutboxModel.chatsName, nil) }
         return (workspace.name, workspace.sector)
     }
 }

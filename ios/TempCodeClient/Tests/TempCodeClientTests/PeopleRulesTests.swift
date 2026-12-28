@@ -115,4 +115,11 @@ private func link(_ id: String, name: String, item: String, created: Int, expire
         fresh.person.name = "Dana Lee-Park"
         #expect(PeopleRules.shownPage(answer: .some(fresh), kept: kept) == fresh)
     }
+
+    @Test func `a number dials as its digits, less an extension and with its plus`() {
+        #expect(PeopleRules.dial("+1 (765) 555-0142", scheme: "tel")?.absoluteString == "tel:+17655550142")
+        #expect(PeopleRules.dial("(765) 555-0142 ext. 3", scheme: "sms")?.absoluteString == "sms:7655550142")
+        #expect(PeopleRules.dial("765.555.0142x12", scheme: "tel")?.absoluteString == "tel:7655550142")
+        #expect(PeopleRules.dial("ask Dana", scheme: "tel") == nil)
+    }
 }

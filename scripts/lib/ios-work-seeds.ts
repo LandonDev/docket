@@ -407,7 +407,7 @@ export const WORK_UNKNOWN_ID = 'm47-unknown'
 export const SINGLE_THREAD_TITLE = 'Floor plan check'
 
 /** A small PDF of `pages` pages, each with a heading and a line, written by hand (no PDF library here). */
-function pdfOf(pages: string[][]): Buffer {
+export function pdfOf(pages: string[][]): Buffer {
   const objects: string[] = []
   const add = (body: string): number => objects.push(body)
   const catalog = add('')
@@ -1132,6 +1132,21 @@ export async function seedM2(ready: WorkSeedReady): Promise<{ lines: string[] }>
   try {
     for (const job of M2_JOBS) await step(`job ${job.name}`, () => s.call('workspace.create', { kind: 'work', ...job }))
     return { lines }
+  } finally {
+    s.close()
+  }
+}
+
+/**
+ * The nav set (TC_PROOF_SET=nav): the repo `cosmic-web` linked to the job Unify, as his press on the desktop links it,
+ * so the job's page holds the repo's threads and Home has no row for it.
+ */
+export async function seedNav(ready: WorkSeedReady & { environmentId: string }, unify: string): Promise<void> {
+  const s = await socket(ready)
+  try {
+    const repo = (await s.call<{ id: string; name: string; linkId?: string | null }[]>('workspace.list')).find((w) => w.name === 'cosmic-web')
+    if (!repo) throw new Error('nav seed: no cosmic-web on the server')
+    await s.call('work.links.set', { workWorkspaceId: unify, code: { host: ready.environmentId, workspaceId: repo.id, linkId: repo.linkId ?? null, name: repo.name }, linked: true })
   } finally {
     s.close()
   }

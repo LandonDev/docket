@@ -31,6 +31,16 @@ private func suggestion(_ id: String, _ state: String = "proposed") -> String {
 }
 
 @Suite struct PrepRulesTests {
+    @Test func `a meeting held on a link offers Join, a room does not`() {
+        func at(_ place: String) -> URL? {
+            PrepRules.joinURL(page(event: #"{"id":"e1","title":"Budget sync","startsAt":1,"allDay":false,"location":"\#(place)"}"#).event)
+        }
+        #expect(at("https://meet.example/abc")?.absoluteString == "https://meet.example/abc")
+        #expect(at("Online (https://meet.example/abc?pwd=1).")?.absoluteString == "https://meet.example/abc?pwd=1")
+        #expect(at("RecWell 204") == nil)
+        #expect(PrepRules.joinURL(page(event: #"{"id":"e1","title":"Budget sync","startsAt":1,"allDay":false}"#).event) == nil)
+    }
+
     @Test func `before the meeting the page leads with Prepare, then Preparing while its thread works, then nothing`() {
         let before = day + 9 * hour
         #expect(PrepRules.verb(page(), now: before, calendar: utc) == .prepare)

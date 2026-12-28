@@ -141,7 +141,7 @@ struct QuestionActions: View {
             do {
                 try await client.answer(sessionId, requestId: question.request.requestId, answers: set)
             } catch {
-                failure = "Couldn't send the answer"
+                failure = ActionError.wrap(error).message
             }
         }
     }

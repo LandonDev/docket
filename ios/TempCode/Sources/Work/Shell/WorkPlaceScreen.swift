@@ -37,6 +37,10 @@ struct WorkPlaceScreen<Rows: View>: View {
     var refresh: (() async -> Void)?
     /// What the open Duo picks for the detail when nothing is picked; nil for a list that picks nothing.
     var pick: PlacePick?
+    /// The list is its tab's own, at the foot of the column: no route names it (`ShellPaths.identity(of: nil)`).
+    var isRoot = false
+    /// What stands over the rows whatever they are: loading, empty or failed.
+    var head: AnyView?
     /// Kept for its callers: every title is inline now (`tcTitle`), in every pose.
     var inlineTitle = false
     @ViewBuilder let rows: () -> Rows
@@ -45,7 +49,9 @@ struct WorkPlaceScreen<Rows: View>: View {
         let _ = PerfCounters.bump(.workPlaceBody)
         let route = Route.place(place, job: job)
         let firstLoad = loading && ids.isEmpty && failure == nil
+        let list = isRoot ? nil : route
         List {
+            head
             if let failure {
                 Section { FailedRead(words: failure, retry: retry, press: press, waits: waits) }
             }
@@ -53,13 +59,13 @@ struct WorkPlaceScreen<Rows: View>: View {
                 PlaceholderRows()
             } else {
                 rows()
+                // Under what stands over the rows, never on it.
+                if head != nil, isEmpty { emptyState.tcRow() }
             }
         }
         .tcList()
         .overlay {
-            if !loading, ids.isEmpty, failure == nil {
-                EmptyState(empty.title, icon: place.icon, detail: empty.line)
-            }
+            if head == nil, isEmpty { emptyState }
         }
         .refreshing(refresh)
         .searching(search)
@@ -70,14 +76,18 @@ struct WorkPlaceScreen<Rows: View>: View {
         }
         .navigationTitle(place.title)
         .tcTitle(place.title)
-        .placeTop(route, ids: tops ?? ids)
-        .placePick(route, ids: ids, pick: pick)
+        .placeTop(list, ids: tops ?? ids)
+        .placePick(list, ids: ids, pick: pick)
         .listOnScreen("place.\(place.rawValue)")
         // The proof's ready file once the list has its first answer (TestHooks; nothing in a Release build).
         .onChange(of: loading ? "" : "\(ids.count)|\(failure != nil)", initial: true) { _, settled in
             if !settled.isEmpty { TestHooks.recordPlaceLoaded(place.rawValue, rows: ids.count, failed: failure != nil) }
         }
     }
+
+    private var isEmpty: Bool { !loading && ids.isEmpty && failure == nil }
+
+    private var emptyState: some View { EmptyState(empty.title, icon: place.icon, detail: empty.line) }
 }
 
 /// An empty place's words: a title in the place's own terms, and at most one line under it.
@@ -108,7 +118,7 @@ extension View {
     /// that needs him; a pick still in the list stays; a pick whose row left makes way for the next, or the
     /// detail clears. Decided when the list's rows or the pose change, never in a body.
     @ViewBuilder
-    func placePick(_ list: Route, ids: [String], pick: PlacePick?) -> some View {
+    func placePick(_ list: Route?, ids: [String], pick: PlacePick?) -> some View {
         if let pick {
             modifier(PlacePicking(list: list, ids: ids, pick: pick))
         } else {
@@ -116,10 +126,11 @@ extension View {
         }
     }
 
-    /// The list's top row kept in the navigator's memory by its route (`ShellNavigator.tops`), so a list a fold
-    /// or a pose change builds again comes back at its row. Written once a scroll settles, never under a moving
+    /// The list's top row kept in the navigator's memory by its route (`ShellNavigator.tops`; nil: the tab's own list),
+    /// so a list a fold or a pose change builds again comes back at its row; a second press on its tab brings it to its
+    /// first (`ShellNavigator.toTop`). Written once a scroll settles, never under a moving
     /// finger. `ScrollPosition` reads the settled top; a `ScrollViewReader` brings the list back to it.
-    func placeTop(_ list: Route, ids: [String]) -> some View {
+    func placeTop(_ list: Route?, ids: [String]) -> some View {
         modifier(PlaceTop(route: ShellPaths.identity(of: list), ids: ids))
     }
 
@@ -132,7 +143,7 @@ extension View {
 private struct PlacePicking: ViewModifier {
     @Environment(ShellNavigator.self) private var navigator
     @Environment(\.shellPose) private var pose
-    let list: Route
+    let list: Route?
     let ids: [String]
     let pick: PlacePick
 
@@ -182,6 +193,7 @@ private struct PlaceTop: ViewModifier {
     @State private var position = ScrollPosition(idType: String.self)
     /// This list has been brought to its remembered row, or had none to come back to.
     @State private var restored = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         ScrollViewReader { proxy in
@@ -192,6 +204,11 @@ private struct PlaceTop: ViewModifier {
                     if phase == .idle { settled() }
                 }
                 .onChange(of: ids, initial: true) { restore(proxy) }
+                .onChange(of: navigator.topAsk) {
+                    guard route == ShellPaths.identity(of: navigator.sidebarPath.last) else { return }
+                    navigator.tops[route] = nil
+                    withAnimation(reduceMotion ? nil : Motion.layout) { position.scrollTo(edge: .top) }
+                }
         }
     }
 

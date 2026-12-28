@@ -83,7 +83,8 @@ struct ComputerUpdatesSection: View {
         let fleet = source?.extras.fleet
         let entry = fleet?.hosts?[id]
         let box = isBoxEntry(entry, source: source)
-        let online = client.hostState.link.takesWork
+        // A computer this app cannot speak to (it needs an update) still takes one through the box.
+        let online = client.hostState.link.takesWork || entry?.link == .up
         let want = fleet?.wants?.wants[id]
         let apps = client.extras.apps
         let docket = box ? nil : UpdateWords.docket(entry?.facts.docket, want: want, online: online)
@@ -448,7 +449,86 @@ struct ComputerLoadSection: View {
     }
 }
 
-/// The page's three fleet sections, in order, for a paired computer's page and a relayed one's alike.
+/// What runs there, thread by thread, heaviest first, then Docket itself and the other programs (the desktop's
+/// Running list on a computer's page). A press opens the thread. Absent on a computer from before the call.
+struct ComputerRunningSection: View {
+    let client: EnvironmentClient
+    @Environment(ShellNavigator.self) private var navigator
+    @State private var all = false
+
+    /// The rows at first: a glance; the rest behind one press.
+    private static let first = 6
+
+    var body: some View {
+        if let report = client.extras.running {
+            let groups = RunningList.groups(report)
+            let shown = all ? groups : Array(groups.prefix(Self.first))
+            Section {
+                ForEach(shown) { group in
+                    Button { navigator.open(.thread(environmentId: client.environment.id, sessionId: group.id, seq: nil)) } label: {
+                        RunningRow(title: group.title, line: group.line(now: report.at), bad: group.bad != nil, cost: RunningList.cost(cpu: group.cpu, memory: group.memory))
+                    }
+                    .buttonStyle(.pressable)
+                    .tcRow(.ruled)
+                }
+                if groups.count > shown.count {
+                    Button { all = true } label: { PageRow("\(groups.count - shown.count) More") { EmptyView() } }
+                        .buttonStyle(.pressable)
+                        .tcRow(.ruled)
+                }
+                ForEach(RunningList.rest(report)) { line in
+                    RunningRow(title: line.name, line: nil, bad: false, cost: RunningList.cost(cpu: line.cpu, memory: line.memory))
+                        .tcRow(.ruled)
+                }
+            } header: {
+                SectionHeader("Running")
+            }
+        }
+    }
+}
+
+private struct RunningRow: View {
+    let title: String
+    let line: String?
+    let bad: Bool
+    let cost: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Layout.pageRowGap))
+        layout {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).textStep(.title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                if let line {
+                    Text(line).textStep(.meta, tint: bad ? Tint.destructiveText : nil).lineLimit(2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(cost)
+                .textStep(.meta)
+                .monospacedDigit()
+                .fixedSize()
+        }
+        .padding(.vertical, Layout.pageRowVertical)
+        .frame(minHeight: Layout.rowHeight)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// What a computer does now: its load, then what runs there. On every computer's page, reached straight or through
+/// another, above its updates.
+struct ComputerNowSections: View {
+    let client: EnvironmentClient
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ComputerLoadSection(entry: fleetSource(model.registry)?.extras.fleet.hosts?[client.environment.id])
+        ComputerRunningSection(client: client)
+    }
+}
+
+/// The page's fleet sections, in order, for a paired computer's page and a relayed one's alike.
 struct ComputerFleetSections: View {
     let client: EnvironmentClient
     @Environment(AppModel.self) private var model
@@ -457,6 +537,5 @@ struct ComputerFleetSections: View {
         let source = fleetSource(model.registry)
         ComputerUpdatesSection(client: client, source: source)
         ComputerSyncSection(environmentId: client.environment.id, source: source)
-        ComputerLoadSection(entry: source?.extras.fleet.hosts?[client.environment.id])
     }
 }

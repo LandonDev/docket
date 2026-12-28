@@ -30,15 +30,28 @@ final class WorkListCheck {
         ledger = ListCheckLedger()
         let now = Date()
         rows = await Task.detached(priority: .userInitiated) { WorkListRow.fixture(now: now) }.value
-        report = await measure()
+        report = await measure(rows.count)
     }
 
-    private func measure() async -> WorkListReport {
+    #if DEBUG
+    /// The nav proof's long page (`TC_TEST_PAGE_CHECK`): the page on screen, holding at least `count` rows of its own,
+    /// scrolled and held still as the fixture list is while the server plays other places' traffic. Its rows carry no
+    /// probe, so the report's row counts stay nought; its frames and the app's own scrolls are what it says.
+    static func page(_ count: Int) async {
+        let check = WorkListCheck()
+        check.busy = true
+        let report = await check.measure(count)
+        guard let data = try? JSONEncoder().encode(report) else { return }
+        try? data.write(to: URL.documentsDirectory.appending(path: "page-check.json"), options: .atomic)
+    }
+    #endif
+
+    private func measure(_ count: Int) async -> WorkListReport {
         var report = WorkListReport()
-        report.rows = rows.count
+        report.rows = count
         report.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         report.thermal = Self.word(ProcessInfo.processInfo.thermalState)
-        guard let list = await findList() else {
+        guard let list = await findList(count) else {
             report.note = "the list did not load"
             return report
         }
@@ -54,7 +67,7 @@ final class WorkListCheck {
         let scrollPushes = Self.pushes()
         let offsets = PerfCounters.value(.offsetWrites)
         let recorder = FrameRecorder()
-        recorder.start(sourceRows: rows.count, items: rows.count, scrollView: list, driver: .perf)
+        recorder.start(sourceRows: count, items: count, scrollView: list, driver: .perf)
         var window = 0
         var foreign = 0
         var travel = 0.0
@@ -107,11 +120,11 @@ final class WorkListCheck {
         }
     }
 
-    /// The fixture's list: the collection view under the key window that holds every row (10 s at most).
-    private func findList() async -> UICollectionView? {
+    /// The list: the collection view under the key window that holds every row (10 s at most).
+    private func findList(_ count: Int) async -> UICollectionView? {
         for _ in 0..<100 {
             let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-            if let list = windows.lazy.compactMap({ Self.list(in: $0, rows: self.rows.count) }).first { return list }
+            if let list = windows.lazy.compactMap({ Self.list(in: $0, rows: count) }).first { return list }
             await PerfRunner.sleep(0.1)
         }
         return nil

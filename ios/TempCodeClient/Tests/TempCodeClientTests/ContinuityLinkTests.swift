@@ -13,7 +13,7 @@ struct ContinuityLinkTests {
         let link = try #require(ContinuityLink(url: URL(string: "tempcode://task/mac/job/t1")!))
         let route = try #require(link.route(on: source))
         #expect(route == .lifeTask(environmentId: "mac", workspaceId: "job", sector: "purdue", taskId: "t1"))
-        #expect(ShellPaths.tab(of: route, isWork: { _ in false }) == .work)
+        #expect(ShellPaths.tab(of: route) == .work)
         #expect(ShellPaths.column(of: route) == .detail)
         #expect(try JSONDecoder().decode(Route.self, from: JSONEncoder().encode(route)) == route)
         let workspace = try #require(ContinuityLink(url: URL(string: "tempcode://workspace/mac/job")!))

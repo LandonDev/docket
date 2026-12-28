@@ -1,22 +1,25 @@
 import Foundation
 import TempCodeContract
 
-/// Where a tap goes on Home, Work and Search. The app's shell resolves these in
+/// Where a tap goes on every tab. The app's shell resolves these in
 /// its split's two columns (`ShellPaths.column(of:)` says which); the values
-/// live here so the navigation memory is a pure, tested value. The Inbox has
-/// its own typed path (the app's `InboxRoute`).
+/// live here so the navigation memory is a pure, tested value.
 public enum Route: Hashable, Codable, Sendable {
     /// `seq`: a row to land on (a search hit); the thread screen scrolls to it.
     case thread(environmentId: String, sessionId: String, seq: Int?)
-    /// A workspace's projects and chats; `key` is `HomeSections.Entry.id`.
+    /// A job's or a repo's page, or Chats'; `key` is `WorkspaceTab.id` or Chats' key. An older build's key for the same
+    /// place still names it (`WorkspaceIdentity.resolve`).
     case workspace(key: String)
-    /// A project's shell in the detail: its strip over `thread` (the chip's
-    /// id, `<environmentId>:<sessionId>`), or over the project's draft when
-    /// `thread` is nil. `key` is the strip scope's key (`StripScope.key`): a
-    /// project's `HomeProject.id`, or `loose:…` for a workspace's loose
-    /// chats. `seq` is a row to land on, as on `thread`. The defaults keep
+    /// A thread in its shell, in the detail: the strip of its row over `thread`
+    /// (the chip's id, `<environmentId>:<sessionId>`), or over a new thread's
+    /// draft when `thread` is nil. `key` is the row's (`WorkspaceTab.id`), and
+    /// a draft's is where it starts (`StripScope.key`). `seq` is a row to land on, as on `thread`. The defaults keep
     /// the synthesized `Codable` decoding a route saved without them.
     case project(key: String, thread: String? = nil, seq: Int? = nil)
+    /// The threads he archived in a job, a repo or Chats.
+    case archived(key: String)
+    /// A project's archived threads and a workspace's archived projects, as a save from before `archived` named them:
+    /// `NavigationSnapshot.joining` reads each as its row's.
     case archivedThreads(environmentId: String, projectId: String)
     /// A project's Prototypes page: every root prototype of it that has pinned a look (Thread/Prototype/).
     case prototypes(environmentId: String, projectId: String)
@@ -26,6 +29,8 @@ public enum Route: Hashable, Codable, Sendable {
     case settings
     /// Every master across hosts and what waits on him (Shell/MastersScreen.swift), from Home's Masters row.
     case masters
+    /// What a master's board leads to beyond its threads (Thread/Master/MasterPages): its run plan, or its sister's answers.
+    case masterPage(environmentId: String, masterId: String, page: MasterPage)
     case hosts
     /// His servers by group (Servers/ServersScreen.swift), from Home's Servers row: a list, in the sidebar column.
     case servers
@@ -37,7 +42,7 @@ public enum Route: Hashable, Codable, Sendable {
     case serverFolder(serverId: String, path: String?)
     /// A file on a server: its text to read and edit, or its Quick Look.
     case serverFile(serverId: String, path: String)
-    /// A place of the Work tab: its list, in the sidebar column. `job` narrows it to one Work
+    /// A place of the Today tab: its list, in the sidebar column. `job` narrows it to one Work
     /// workspace (an entry's key, `HomeSections.Entry.id`); nil is every job at once.
     case place(WorkPlace, job: String? = nil)
     /// The Outbox, the Digest and Computers as a save from before the Work tab named them. Nothing
@@ -77,6 +82,11 @@ public enum Route: Hashable, Codable, Sendable {
     case folder(environmentId: String, workspaceId: String, placeId: String, at: FolderRef, title: String, through: String? = nil)
     /// A file picked in Files, in the detail: seated and read on its page, or its Quick Look (`FilesOpen`).
     case filesFile(environmentId: String, workspaceId: String, placeId: String, entry: FileEntry)
+    /// GitHub's inbox over every computer (Shell/InboxView.swift), from the Needs You list's bar: a list, in the
+    /// sidebar column.
+    case github
+    /// One issue or pull request of it, as its row had it, in the detail.
+    case githubItem(environmentId: String, item: GithubInboxItem)
 }
 
 public extension Route {
@@ -91,7 +101,13 @@ public extension Route {
     }
 }
 
-/// The places of the Work tab, in the Work list's order. Each is a list in the sidebar column;
+/// A page of a master's board.
+public enum MasterPage: String, Hashable, Codable, Sendable {
+    case plan
+    case sister
+}
+
+/// The places of the Today tab, in its list's order. Each is a list in the sidebar column;
 /// what he picks there opens in the detail.
 public enum WorkPlace: String, Hashable, Codable, Sendable, CaseIterable {
     case today
@@ -112,7 +128,8 @@ public enum WorkPlace: String, Hashable, Codable, Sendable, CaseIterable {
     public static let shipped: Set<WorkPlace> = [.today, .outbox, .mail, .messages, .tasks, .agenda, .files, .people, .review, .digest, .computers, .connections]
 }
 
-/// The four tabs, in the bar's order. Work is absent while every host has Work off.
+/// The four tabs, in the bar's order. Work is absent while every host has Work off. `inbox` is Needs You: the name a
+/// saved place holds, so it stays.
 public enum AppTab: String, Hashable, Codable, Sendable, CaseIterable, CodingKeyRepresentable {
     case home
     case work

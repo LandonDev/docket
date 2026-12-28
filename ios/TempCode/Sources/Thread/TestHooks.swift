@@ -57,10 +57,15 @@ enum TestHooks {
     /// (inside the bottom's slack) and holds 3 s while the reply streams;
     /// Documents/drag-hold.json says whether anything pulled it back.
     static let streamDrag = env["TC_TEST_STREAM_DRAG"] == "1"
+    /// The drawn-rows proof: what the list draws, twenty times a second, in Documents/drawn-rows.json (`DrawnRows`).
+    static let drawnRows = env["TC_TEST_DRAWN_ROWS"] == "1"
     static let targetSeq = env["TC_TEST_TARGET_SEQ"].flatMap(Int.init)
     /// A second search hit in the same thread, opened once the first has landed.
     static let targetSeqNext = env["TC_TEST_TARGET_SEQ_NEXT"].flatMap(Int.init)
     static let history = env["TC_TEST_HISTORY"] == "1"
+    /// A workspace's page opens its finished threads and is scrolled end to end (`WorkListCheck.page`); the value is
+    /// the rows it holds at the least. Documents/page-check.json.
+    static let pageCheck = env["TC_TEST_PAGE_CHECK"].flatMap(Int.init)
     /// An action the thread screen performs once its rows are in, through the
     /// same calls the buttons make: `send:<text>`, `stop`, `approve`, `deny`,
     /// `answer:<label>`, `start-build`, `rename:<title>`, `pin`, `archive`,
@@ -86,6 +91,14 @@ enum TestHooks {
     /// Actions, in the list above: `batch:pause|batch:resume|batch:stop|batch:archive` on Home run the host-scope
     /// batch without the sheet. Only `remove-resources` removes resources.
     static let sheet = env["TC_TEST_SHEET"].flatMap { $0.isEmpty ? nil : $0 }
+    /// The phone's sheet of the thread's things opens on this page (`TC_TEST_SHEET=things|notes|changes|review|results`).
+    static let thingsPage: ThreadThingsSheet.Page? = switch sheet {
+    case "notes": .notes
+    case "changes": .changes
+    case "review": .review
+    case "results": .results
+    default: nil
+    }
     /// With `TC_TEST_ROUTE=notification`: "title part|seq", a payload the delegate routes like a tap;
     /// "title part|seq|words" is a master's needs-you item of those words.
     static let notification = env["TC_TEST_NOTIFICATION"].flatMap { $0.isEmpty ? nil : $0 }
@@ -133,6 +146,10 @@ enum TestHooks {
     static let chip = env["TC_TEST_CHIP"].flatMap { $0.isEmpty ? nil : $0 }
     /// The proof parts m2 to m5: the Work workspace a `place` or `work-view` route narrows to, by a part of its name.
     static let job = env["TC_TEST_JOB"].flatMap { $0.isEmpty ? nil : $0 }
+    /// The files-anywhere set: the computer the route opens on, by its whole name (`TC_TEST_COMPUTER`), and an address
+    /// followed three seconds after the thread shows, as a tap on it in a reply would (`TC_TEST_LINK`).
+    static let computer = env["TC_TEST_COMPUTER"].flatMap { $0.isEmpty ? nil : $0 }
+    static let link = env["TC_TEST_LINK"].flatMap { $0.isEmpty ? nil : URL(string: $0) }
     // MARK: The iPad's Frame piece (pad axis): read only inside #if DEBUG callers.
     /// `TC_TEST_SIDEBAR=guest`: the list called as a guest over the standing panel once a screen offers one.
     static let sidebarGuest = env["TC_TEST_SIDEBAR"] == "guest"
@@ -184,6 +201,8 @@ enum TestHooks {
     static let hardwareKeyboard = env["TC_TEST_HARDWARE_KEYBOARD"].map { $0 == "1" }
     // MARK: end of the Keys piece's hooks.
     #else
+    static let computer: String? = nil
+    static let link: URL? = nil
     static let segment: ThreadSegment? = nil
     static let open: String? = nil
     static let sidebar: Bool? = nil
@@ -192,11 +211,13 @@ enum TestHooks {
     static let stream = false
     static let streamSeconds = 0.0
     static let streamDrag = false
+    static let drawnRows = false
     static let targetSeq: Int? = nil
     static let targetSeqNext: Int? = nil
     static let history = false
     static let action: String? = nil
     static let sheet: String? = nil
+    static let thingsPage: ThreadThingsSheet.Page? = nil
     static let notification: String? = nil
     static let payload: String? = nil
     static let groupGlide: String? = nil

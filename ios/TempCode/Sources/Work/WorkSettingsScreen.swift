@@ -116,7 +116,7 @@ private struct WorkHostSection: View {
             }
             .tcFooter()
         }
-        .task(id: "\(work.isOn)-\(work.guestsRev)") { await load() }
+        .readsHost(client, rev: "\(work.isOn)-\(work.guestsRev)", holds: grants.value != nil && rules.value != nil) { await load() }
         // Whether a passcode is set, and the sensor's name, as the phone is now.
         .task { if gateRow { PressGates.shared.readDevice() } }
         // Each job's settings to read (M5b); they are set on the computer.
@@ -488,7 +488,7 @@ private struct DigestSettingsSection: View {
             }
             .tcFooter()
         }
-        .task(id: hosts.map(\.environment.id)) { await read() }
+        .task(id: hosts.map { "\($0.environment.id)-\($0.status.transport == .open)" }) { await read() }
     }
 
     private var maySet: Bool { hosts.contains { $0.work.may(.digestSet) } }

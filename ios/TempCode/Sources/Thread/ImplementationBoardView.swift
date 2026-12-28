@@ -511,7 +511,7 @@ private struct DeskWorkCard: View {
 
     var body: some View {
         if let cardLine, entry.item.needsUser {
-            WaitingLine(entry: entry) { cardLine.bringChat(to: entry.seq) }
+            DeskCardLine(entry: entry) { cardLine.bringChat(to: entry.seq) }
                 .rowAppearTransition()
         } else {
             TranscriptRow(row: .item(entry), client: client, sessionId: sessionId)
@@ -525,7 +525,7 @@ private struct DeskWorkCard: View {
 /// A card the chat beside the board shows, as the board's one line: the waiting dot, "Needs you" and what it waits
 /// on (the approval's title, the question), the fleet's words for a waiting row (`Fleet.line`). A tap brings the
 /// chat to the card.
-private struct WaitingLine: View {
+private struct DeskCardLine: View {
     let entry: ThreadEntry
     let bring: () -> Void
 

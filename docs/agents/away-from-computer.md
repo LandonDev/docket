@@ -285,18 +285,14 @@ The tests in `awayHistory.server.test.ts`, `sessions-away.test.ts`,
   (macTools.ts). The original layout folds the notice into the run and
   shows one toast on return, "Decided without you in N threads" with
   Review (chrome/AwayReturn.tsx, AwayReviewDialog in the dialogs chunk).
-- **The phone today.** The phone still has two switches in its host menu
-  and Settings, "Away for Code" and "Away for Work", each with its tally
-  by the thread's scope (`AwayKinds`, `away.set {code}` or `{work}`). It
-  reads the fields kept for older readers: a switch shows on only while
-  every workspace of that kind is away, so one workspace away on the
-  desktop shows as off on the phone, and the phone counts no stretch for
-  it. Its press sets every workspace of that kind and clears their own
-  records. A phone follow-up must read `all` and `spaces`, show a switch
-  for each workspace (keys and names by `away.get` with `places`, or the shared
-  rule; `away.get` with `places` gives each key and name) and one for
-  all, and count a stretch while any record is on. The
-  generated contract already carries the new fields (`bun run gen:swift`).
+- **The phone today.** The phone reads `all` and `spaces` with the names and
+  keys of `away.get {places}` and shows one state over every computer
+  (`AwaySheet`, ios/TempCodeClient Work/Shell/AwaySpaces.swift): Settings → Away has a
+  switch over all, one a workspace, and what was decided (`away.history`);
+  a computer's menu has the one over all with "In 2 workspaces" while only
+  some are away, and a workspace's row menu its own. A press goes to every
+  computer in reach that takes one from this phone. A stretch counts while
+  any record is on.
 - Proof: `bun run script:e2e-away` (a haiku thread asks a question while
   away and finishes without a card; `script:e2e-question-waits` is the
   questions' own; a safe-mode haiku thread's Bash write

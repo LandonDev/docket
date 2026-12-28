@@ -155,36 +155,6 @@ public enum DeskWidth {
     }
 }
 
-/// The Inbox's own split (its list beside the item): in the desk its list takes the desk's 320 pt column, as every
-/// other tab's sidebar does; elsewhere the 320 to 420 it always asked.
-public enum InboxList {
-    public static func column(frame: ShellFrame) -> SidebarColumn {
-        frame.isDesk
-            ? SidebarColumn(min: Desk.sidebar, ideal: Desk.sidebar, max: Desk.sidebar)
-            : SidebarColumn(min: 320, ideal: 360, max: 420)
-    }
-}
-
-/// The Inbox's one split on an iPad, collapsed in compact width: which column shows, and what the split's own move
-/// back to the list does to the tab's path.
-extension InboxColumns {
-    public enum CompactColumn: Sendable, Hashable {
-        case list
-        case detail
-    }
-
-    /// The item (and what was pushed under it) while one is picked; the list otherwise.
-    public static func compactColumn<Element: Hashable>(_ path: [Element]) -> CompactColumn {
-        path.isEmpty ? .list : .detail
-    }
-
-    /// The split moved to `column` (Back from the item in compact width): to the list clears the path, as the stack's
-    /// Back to its root did; anything else leaves it.
-    public static func moved<Element: Hashable>(_ path: [Element], to column: CompactColumn) -> [Element] {
-        column == .list ? [] : path
-    }
-}
-
 /// What the pad proof's column probe judges (DEBUG's `DeskColumnsProbe` reads UIKit and asks these): which scroll view
 /// holds a column's content, and whether a column is on screen at all.
 public enum ProbeRules {

@@ -15,12 +15,14 @@ public struct HostedItem: Sendable, Hashable, Identifiable {
 }
 
 /// What a strip holds, the desktop's `StripScope`: a project's roots (every
-/// linked copy mixed), or a workspace's loose chats (every linked copy).
-/// The chats outside every workspace have no strip: they are Home's Chats.
+/// linked copy mixed), a workspace's loose chats (every linked copy), or the
+/// chats outside every workspace on every host (Chats, and Work Chats).
 public struct StripScope: Sendable, Hashable {
     public enum Kind: Sendable, Hashable {
         case project(HomeProject)
         case workspaceChats(HomeWorkspace)
+        /// Chats, or Work Chats: the threads in no workspace and no project.
+        case chats(work: Bool)
     }
 
     /// Where New thread starts: the scope's lead copy.
@@ -38,19 +40,12 @@ public struct StripScope: Sendable, Hashable {
     /// linked project's copies share their link id.
     public var key: String
 
-    /// Each host copy's archived roots, for the Recent menu's foot; none for loose chats.
-    public var archived: [HomeSections.ArchivedThreads] {
-        guard case .project(let project) = kind else { return [] }
-        return project.members.filter { $0.group.archivedCount > 0 }.map {
-            HomeSections.ArchivedThreads(environmentId: $0.environmentId, projectId: $0.group.id, count: $0.group.archivedCount)
-        }
-    }
-
     /// What the shell's bar says: the project's name, or the workspace's for its loose chats.
     public var name: String {
         switch kind {
         case .project(let project): project.project.name
         case .workspaceChats(let workspace): workspace.name
+        case .chats(let work): work ? WorkspacePage.acrossJobs : "Chats"
         }
     }
 }
@@ -180,8 +175,9 @@ public enum ThreadStrip {
     // MARK: The scope
 
     /// The scope of the thread a route shows (a subagent's root's), or of a
-    /// project's shell; nil for any other route, an unknown thread or a chat
-    /// outside every workspace.
+    /// project's shell; nil for any other route or an unknown thread. A thread
+    /// that names a project or a workspace its host has not listed yet has none
+    /// until the lists land.
     public nonisolated static func scope(for route: Route?, hosts: [HomeHostInput]) -> StripScope? {
         if case .project(let key, _, _)? = route { return scope(key: key, hosts: hosts) }
         guard case .thread(let environmentId, let sessionId, _)? = route,
@@ -190,17 +186,54 @@ public enum ThreadStrip {
         if let projectId = meta.projectId, let project = host.projects.first(where: { $0.id == projectId }) {
             return scope(project: ProjectPairs.key(environmentId, project), hosts: hosts)
         }
-        guard let workspaceId = ThreadGroups.workspaceId(of: meta, projects: host.projects, workspaces: host.workspaces) else { return nil }
+        guard let workspaceId = ThreadGroups.workspaceId(of: meta, projects: host.projects, workspaces: host.workspaces) else {
+            return meta.projectId == nil ? scope(chats: HomeSections.isWork(meta), hosts: hosts) : nil
+        }
         return scope(workspace: environmentId, workspaceId: workspaceId, hosts: hosts)
     }
 
-    /// The scope a shell's key names (`StripScope.key`): a workspace's loose
-    /// chats for a `loose:` key, else a project.
+    /// Chats or Work Chats on every host: a new one starts on the computer its draft names.
+    nonisolated static func scope(chats work: Bool, hosts: [HomeHostInput]) -> StripScope? {
+        let halves = work ? hosts.compactMap(HomeSections.workHalf) : hosts.map(HomeSections.codeHalf)
+        guard !halves.isEmpty else { return nil }
+        return StripScope(
+            kind: .chats(work: work),
+            roots: HomeSections.mixed(halves.map { ($0.environmentId, chats($0, workspaceId: nil)) }).map { HostedItem(environmentId: $0.environmentId, item: $0.item) },
+            lead: nil,
+            key: work ? HomeSections.workChatsKey : HomeSections.chatsKey
+        )
+    }
+
+    /// The scope a shell's key names (`StripScope.key`): Chats, Work Chats, a
+    /// workspace's loose chats for a `loose:` key, else a project.
+    /// A row of the one list (`WorkspaceTab.id`) is a draft in the job itself,
+    /// or in the repo's own project.
     public nonisolated static func scope(key: String, hosts: [HomeHostInput]) -> StripScope? {
+        if key.hasPrefix("job:") || key.hasPrefix("code:") { return scope(tab: key, hosts: hosts) }
+        if key == HomeSections.chatsKey || key == HomeSections.workChatsKey { return scope(chats: key == HomeSections.workChatsKey, hosts: hosts) }
         guard key.hasPrefix(looseKeyPrefix) else { return scope(project: key, hosts: hosts) }
         // Match the key first: only the workspace it names has its chats grouped.
         guard let member = HomeSections.workspaces(of: hosts).first(where: { looseKey($0) == key })?.members[0] else { return nil }
         return scope(workspace: member.environmentId, workspaceId: member.workspace.id, hosts: hosts)
+    }
+
+    /// Where a new thread of a row starts: its home copy, in the repo's project at its own folder, the oldest.
+    private nonisolated static func scope(tab key: String, hosts: [HomeHostInput]) -> StripScope? {
+        let identity = WorkspaceIdentity(hosts: hosts)
+        guard let tab = identity.tab(key) ?? identity.owner(key).flatMap(identity.tab) else { return nil }
+        let group = tab.places.first { $0.id == key } ?? tab.group
+        return scope(place: group, hosts: hosts)
+    }
+
+    /// Where a new thread of a job, or of a repo in it, starts.
+    public nonisolated static func scope(place group: WorkspaceGroup, hosts: [HomeHostInput]) -> StripScope? {
+        let home = group.lead
+        let host = hosts.first { $0.environmentId == home.environmentId }
+        let project = group.isJob ? nil : host?.projects
+            .filter { !$0.archived && $0.workspaceId == home.workspace.id && $0.mode == .local && ProjectPairs.normalize($0.cwd) == ProjectPairs.normalize(home.workspace.path) }
+            .min { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+        if let project { return scope(project: ProjectPairs.key(home.environmentId, project), hosts: hosts) }
+        return scope(workspace: home.environmentId, workspaceId: home.workspace.id, hosts: hosts)
     }
 
     static let looseKeyPrefix = "loose:"
@@ -214,8 +247,7 @@ public enum ThreadStrip {
 
     /// The scope of a project by its key (`ProjectPairs.key`).
     public nonisolated static func scope(project key: String, hosts: [HomeHostInput]) -> StripScope? {
-        guard let screen = HomeSections.project(key, hosts: hosts) else { return nil }
-        let project = screen.project
+        guard let project = HomeSections.project(key, hosts: hosts) else { return nil }
         let lead = StripScope.Lead(environmentId: project.environmentId, workspaceId: project.project.workspaceId, projectId: project.project.id)
         let roots = project.threads.map { HostedItem(environmentId: $0.environmentId, item: $0.item) }
         return StripScope(kind: .project(project), roots: roots, lead: lead, key: key)
@@ -272,6 +304,11 @@ public enum ThreadStrip {
     /// row's end, its glyph the working mark, never saved, selected once
     /// the new thread is on screen, gone the moment its meta lands.
     public nonisolated static func model(scope: StripScope, shown: (environmentId: String, sessionId: String)?, order: [String], hosts: [HomeHostInput], sending: DraftSending? = nil) -> StripModel {
+        model(roots: scope.roots, shown: shown, order: order, hosts: hosts, sending: sending)
+    }
+
+    /// The strip of a row of the one list: every live thread of the job and its repos, or of Chats (`TabStrip.roots`).
+    public nonisolated static func model(roots all: [HostedItem], shown: (environmentId: String, sessionId: String)?, order: [String], hosts: [HomeHostInput], sending: DraftSending? = nil) -> StripModel {
         var shownRoot: (environmentId: String, meta: SessionMeta, unseen: Bool)?
         if let shown, let host = hosts.first(where: { $0.environmentId == shown.environmentId }), let meta = root(of: shown.sessionId, in: host.sessions) {
             shownRoot = (shown.environmentId, meta, ThreadGroups.isUnseen(meta, seen: host.seen, floor: host.floor))
@@ -279,7 +316,7 @@ public enum ThreadStrip {
         func isShown(_ environmentId: String, _ id: String) -> Bool {
             shownRoot.map { $0.environmentId == environmentId && $0.meta.id == id } ?? false
         }
-        let roots = scope.roots.filter { !$0.item.meta.archived && $0.item.meta.parentId == nil }.sorted(by: freshestFirst)
+        let roots = all.filter { !$0.item.meta.archived && $0.item.meta.parentId == nil }.sorted(by: freshestFirst)
         var live: [StripChip] = []
         var shelf: [StripChip] = []
         let held = Set(order)
@@ -301,37 +338,6 @@ public enum ThreadStrip {
             row.append(StripChip(environmentId: sending.environmentId, meta: sending.standIn, selected: selected, unseen: false, live: true, outside: true, sending: true))
         }
         return StripModel(live: row, shelf: shelf)
-    }
-
-    /// What `scope`'s strip is worked out from: each host as the hosts hold it, but with only the sessions the
-    /// strip can draw: a project's threads on every copy, or for loose chats every thread of no listed project,
-    /// and the thread on screen and the draft's. Equal inputs make an equal scope and strip, so a meta of another
-    /// project moves nothing (`KeptScope.follow`).
-    public struct Inputs: Sendable, Equatable {
-        public var hosts: [HomeHostInput]
-        public var order: [String]
-        public var sending: DraftSending?
-    }
-
-    public nonisolated static func inputs(of scope: StripScope, hosts: [HomeHostInput], shown: (environmentId: String, sessionId: String)?, order: [String], sending: DraftSending?) -> Inputs {
-        let narrowed = hosts.map { host -> HomeHostInput in
-            let env = host.environmentId
-            let held: (SessionMeta) -> Bool
-            switch scope.kind {
-            case .project:
-                let ids = Set(host.projects.lazy.filter { ProjectPairs.key(env, $0) == scope.key || "\(env):\($0.id)" == scope.key }.map(\.id))
-                held = { $0.projectId.map(ids.contains) ?? false }
-            case .workspaceChats:
-                let listed = Set(host.projects.map(\.id))
-                held = { $0.projectId.map { !listed.contains($0) } ?? true }
-            }
-            var out = host
-            out.sessions = host.sessions.filter { meta in
-                held(meta) || (shown?.environmentId == env && shown?.sessionId == meta.id) || (sending?.environmentId == env && sending?.sessionId == meta.id)
-            }
-            return out
-        }
-        return Inputs(hosts: narrowed, order: order, sending: sending)
     }
 
     /// The sent draft's thread is in its host's list: its own chip takes over.
@@ -373,6 +379,75 @@ public enum ThreadStrip {
     private nonisolated static func chats(_ host: HomeHostInput, workspaceId: String?) -> [ThreadItem] {
         ThreadGroups.group(host.sessions, projects: host.projects, workspaces: host.workspaces, workspaceId: workspaceId, seen: host.seen, floor: host.floor).chats
     }
+}
+
+/// What a thread's strip holds: every root of the row of the one list it is in, and what they were read from.
+/// Pure over the hosts' lists; two equal ones draw the same strip, so a push to another job's thread moves nothing
+/// (`KeptScope`).
+public struct TabStrip: Sendable, Equatable {
+    /// The row's key, which the strip's order is saved under.
+    public var key: String
+    public var name: String
+    /// The row's threads, a batch's left to its master, with the thread on screen and the draft's own.
+    public var hosts: [HomeHostInput]
+    public var order: [String]
+    public var sending: DraftSending?
+    /// Every master, wherever it runs: its batch's threads are on its board, not in a strip.
+    private var masters: Set<String>
+
+    /// `key` is whatever the shell was opened by; the thread on screen says its own row.
+    public init?(key: String, shown: (environmentId: String, sessionId: String)?, hosts: [HomeHostInput], identity: WorkspaceIdentity, order: (String) -> [String], sending: DraftSending? = nil) {
+        let own = shown.flatMap { shown -> String? in
+            guard let host = hosts.first(where: { $0.environmentId == shown.environmentId }), let root = ThreadStrip.root(of: shown.sessionId, in: host.sessions) else { return nil }
+            return identity.tab(of: root, on: host)
+        }
+        guard let tab = own ?? identity.resolve(key, hosts: hosts) else { return nil }
+        let chats = tab == HomeSections.chatsKey || tab == HomeSections.workChatsKey
+        self.key = chats ? HomeSections.chatsKey : tab
+        name = chats ? "Chats" : identity.tab(tab)?.label ?? ""
+        self.order = order(self.key)
+        self.sending = sending
+        masters = Set(hosts.lazy.flatMap(\.sessions).filter { $0.isMaster == true && !$0.archived }.map(\.id))
+        let row = self.key
+        self.hosts = hosts.map { host in
+            var out = host
+            let index = Dictionary(host.projects.map { ($0.id, $0.workspaceId) }, uniquingKeysWith: { a, _ in a })
+            out.sessions = host.sessions.filter { meta in
+                if shown?.environmentId == host.environmentId, shown?.sessionId == meta.id { return true }
+                if sending?.environmentId == host.environmentId, sending?.sessionId == meta.id { return true }
+                guard meta.parentId == nil else { return false }
+                let workspaceId = meta.projectId.flatMap { index[$0] } ?? meta.workspaceId
+                let at = identity.tab(ofWorkspace: workspaceId.map { WorkspaceRef(host: host.environmentId, workspaceId: $0) },
+                                      from: meta.linkFrom.map { WorkspaceRef(host: $0.host, workspaceId: $0.workspaceId) }, scope: meta.scope, hasProject: meta.projectId != nil)
+                return at == row || (chats && at == HomeSections.workChatsKey && host.workOn)
+            }
+            return out
+        }
+        // A subagent on screen stands in its root's strip: the climb needs the rows between.
+        if let shown, let at = self.hosts.firstIndex(where: { $0.environmentId == shown.environmentId }), let all = hosts.first(where: { $0.environmentId == shown.environmentId })?.sessions {
+            var held = Set(self.hosts[at].sessions.map(\.id))
+            var next = all.first { $0.id == shown.sessionId }?.parentId
+            while let id = next, held.insert(id).inserted, let meta = all.first(where: { $0.id == id }) {
+                self.hosts[at].sessions.append(meta)
+                next = meta.parentId
+            }
+        }
+    }
+
+    public var roots: [HostedItem] {
+        hosts.flatMap { host in
+            host.sessions.lazy.filter { meta in
+                meta.parentId == nil && !(meta.masterId.map { $0 != meta.id && masters.contains($0) } ?? false)
+            }.map { HostedItem(environmentId: host.environmentId, item: ThreadItem(meta: $0, unseen: ThreadGroups.isUnseen($0, seen: host.seen, floor: host.floor))) }
+        }
+    }
+
+    public func model(shown: (environmentId: String, sessionId: String)?) -> StripModel {
+        ThreadStrip.model(roots: roots, shown: shown, order: order, hosts: hosts, sending: sending)
+    }
+
+    /// Some thread of the row is archived: the Recent menu's foot opens their page.
+    public var hasArchived: Bool { hosts.contains { $0.sessions.contains { $0.archived && $0.parentId == nil } } }
 }
 
 /// The live row's order per scope key, the desktop's saved strip order: the
@@ -426,59 +501,6 @@ public final class ThreadStripStore {
         if orders.order(key) == ids, let seen = orders.entries[key]?.seenAt, now - seen < 24 * 3_600 * 1_000 { return }
         guard orders.save(key, ids: ids, now: now), let data = try? JSONEncoder().encode(orders) else { return }
         defaults.set(data, forKey: Self.defaultsKey)
-    }
-}
-
-/// The desktop's `activeLanding` (lib/projectLanding.ts): the thread a
-/// scope comes back to over its remembered one, the most recent active root
-/// of the scope on any linked copy (working, waiting, paused, queued or
-/// watching) by its last event, else when it went busy, else when it was
-/// made. A batch thread stands in for its master, whose board is where the
-/// person watches it; a subagent never counts. Nil when nothing is active,
-/// or when the thread on screen is already in the scope: a thread turning
-/// active never takes the person's place.
-public enum ProjectLanding {
-    public struct Landing: Sendable, Hashable {
-        public var environmentId: String
-        public var meta: SessionMeta
-    }
-
-    public nonisolated static func active(scope: StripScope, hosts: [HomeHostInput], shown: (environmentId: String, sessionId: String)? = nil) -> Landing? {
-        let inScope = Set(scope.roots.map(\.id))
-        if let shown, let host = hosts.first(where: { $0.environmentId == shown.environmentId }),
-           let root = ThreadStrip.root(of: shown.sessionId, in: host.sessions), inScope.contains("\(shown.environmentId):\(root.id)") {
-            return nil
-        }
-        var best: Landing?
-        var bestAt = Int.min
-        for root in scope.roots {
-            let candidates = [root.item] + root.item.children.filter { $0.meta.masterId == root.item.meta.id }
-            for item in candidates where !item.meta.archived && isActive(item.meta) {
-                // A batch thread lands on its master.
-                let lands = item.meta.masterId == root.item.meta.id ? root.item.meta : item.meta
-                let at = item.meta.lastEventAt ?? item.meta.busySince ?? item.meta.createdAt
-                if at > bestAt {
-                    best = Landing(environmentId: root.environmentId, meta: lands)
-                    bestAt = at
-                }
-            }
-        }
-        return best
-    }
-
-    /// `rowState` is working, waiting, paused, queued or watching.
-    public nonisolated static func isActive(_ meta: SessionMeta) -> Bool {
-        if meta.status == .paused || meta.treeHasPaused == true { return true }
-        if meta.status == .waiting, meta.treeCanContinue != true { return true }
-        if meta.treeHasLiveWork != true, meta.status == .error || meta.treeCanContinue == true { return false }
-        if ThreadStrip.planReady(meta) { return false }
-        let settled = meta.status == .idle || meta.status == .done
-        if settled, !(meta.background?.agents ?? []).isEmpty { return true }
-        if settled, meta.treeHasLiveWork == true { return true }
-        switch meta.status {
-        case .running, .starting, .waiting, .paused, .queued, .watching: return true
-        default: return false
-        }
     }
 }
 

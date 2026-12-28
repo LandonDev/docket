@@ -98,7 +98,7 @@ struct ShareLinkSheet: View {
         // An address kept while the sheet is open (an answer after the fifteen seconds) shows at once, not on the
         // next open; and one that came while a press was out shows once that press has landed.
         .onChange(of: "\(waitingAddress?.attempt ?? "")|\(mayClose)") { takeUnseen() }
-        .task(id: host.work.guestsRev) { await load() }
+        .readsHost(host, rev: host.work.guestsRev, holds: links != nil) { await load() }
         .confirmationDialog("Revoke this link?", isPresented: Binding(get: { revoking != nil }, set: { if !$0 { revoking = nil } }), titleVisibility: .visible, presenting: revoking) { link in
             Button("Revoke", role: .destructive) { Task { await revoke(link) } }
         } message: { link in

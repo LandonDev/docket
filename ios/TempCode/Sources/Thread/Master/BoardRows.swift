@@ -19,8 +19,8 @@ import TempCodeContract
 /// waits, and its clock on the trailing edge with its lateness under it. A
 /// plan and the build it started are one row under the plan's title; a child
 /// on another host carries that host's glyph. The row drills into the
-/// child's own thread screen; its context menu (the kit's, local rows only)
-/// adds Start now and Remove from queue for a queued child, Pause and Stop
+/// child's own thread screen; its context menu (the kit's, on every row whose host this phone reaches)
+/// adds Clear Needs you (its cross at the row's end does the same), Start now and Remove from queue for a queued child, Pause and Stop
 /// for a working one, Resume for a paused or stopped one, End review and
 /// land for one in a review (his message to the master) and a limit's own
 /// press for a thread a limit holds. While he selects (`tick`), a row on
@@ -80,7 +80,9 @@ struct BoardThreadRow: View, Equatable {
         let facts = placed.group == .landed ? .none : MasterBoard.facts(placed, now: now, busy: busy, timed: due?.isEmpty == false, heard: client?.status.transport == .open)
         let when = MasterBoard.statusWhen(of: placed, line: line, now: now)
         // A stopped thread under Needs you shows its one verb at rest; every other verb is in the row's menu.
-        let verb = tick == nil && placed.group == .needs && row.environmentId == nil ? MasterBoard.verb(row.status) : nil
+        let verb = tick == nil && placed.group == .needs && client != nil && row.meta != nil ? MasterBoard.verb(row.status) : nil
+        // What Clear puts away: its own need and its subagents'. Offered on every row under Needs you this phone can reach.
+        let clear: (() -> Void)? = tick == nil && client != nil && !placed.clears.isEmpty ? { presses.send(.clear(placed.clears, environmentId: row.environmentId)) } : nil
         let press: (title: String, action: () -> Void)? = verb.map { verb in (title: verb.rawValue, action: { act(verb) }) }
         let tally = MasterBoard.tally(placed)
         // The tally is a press where the host sent the thread's own list: one from its count alone has no names
@@ -119,7 +121,9 @@ struct BoardThreadRow: View, Equatable {
                     agents: agentLines,
                     agentsLinked: row.environmentId == nil || client != nil,
                     verb: press,
-                    block: client?.operateBlock
+                    clear: clear,
+                    block: client?.operateBlock,
+                    clearBlock: client?.approveBlock
                 )
             }
         }
@@ -135,9 +139,11 @@ struct BoardThreadRow: View, Equatable {
                 .modifier(RowActions(
                     row: row,
                     client: client,
+                    clear: clear,
+                    bringBack: placed.cleared ? { presses.send(.clear([NeedPress(sessionId: row.sessionId, own: row.meta?.status ?? row.status)], environmentId: row.environmentId, undo: true)) } : nil,
                     review: MasterBoard.inReview(placed.digest?.state) && tells ? { presses.send(.tell(batchKey: row.batchKey, words: $0)) } : nil,
                     reviewLook: reviewLook,
-                    onUnqueue: { presses.onUnqueue($0) }
+                    onUnqueue: { presses.onUnqueue($0, $1) }
                 ))
                 .alert("Couldn't do that", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
                     Button("OK", role: .cancel) {}
@@ -145,7 +151,7 @@ struct BoardThreadRow: View, Equatable {
                     Text(failure ?? "")
                 }
                 // A row with a button of its own keeps it reachable; a plain row reads as one element.
-                .accessibilityElement(children: verb == nil && agentLines.isEmpty && !listed ? .combine : .contain)
+                .accessibilityElement(children: verb == nil && clear == nil && agentLines.isEmpty && !listed ? .combine : .contain)
                 .accessibilityIdentifier("master-row-\(row.key)")
         }
     }
@@ -186,8 +192,9 @@ struct BoardThreadRow: View, Equatable {
 }
 
 /// The mark a row's state takes in the mark column, by the line's state (a
-/// settled thread the batch cannot end for reads as Needs you does).
-private func markStatus(_ state: MasterBoard.RowState) -> SessionStatus {
+/// settled thread the batch cannot end for reads as Needs you does). The
+/// run plan's rows draw theirs by it too.
+func markStatus(_ state: MasterBoard.RowState) -> SessionStatus {
     switch state {
     case .working: .running
     case .waiting: .waiting
@@ -287,7 +294,7 @@ struct WorkingSortRow: View {
     }
 }
 
-private struct Lead<Mark: View>: View {
+struct Lead<Mark: View>: View {
     @ScaledMetric(relativeTo: .subheadline) private var width = Layout.glyphWidth
     @ViewBuilder let mark: Mark
 
@@ -311,6 +318,36 @@ private struct UnderWords: ViewModifier {
 
     func body(content: Content) -> some View {
         content.padding(.leading, typeSize.isAccessibilitySize ? lead + Layout.rowGap : 0)
+    }
+}
+
+/// Clear on a row under Needs you (the desktop's cross): it puts the need away and answers nothing. A small muted
+/// cross at the row's end, its touch the whole 44 pt reaching over the row's words; at an accessibility size the
+/// word itself, with the row's other press under its words.
+private struct ClearPress: View {
+    let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            PillButton("Clear", action: action)
+                .accessibilityLabel(NeedCleared.clearWords)
+        } else {
+            Button(action: action) {
+                Glyph(.xmark, size: .small)
+                    .foregroundStyle(Ink.muted)
+                    .opacity(enabled ? 1 : 0)
+                    // The glyph ends on the text edge; the touch reaches in from it.
+                    .frame(width: Layout.hitTarget, height: Layout.hitTarget, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .padding(.leading, MasterLayout.crossReach - Layout.hitTarget)
+            .padding(.vertical, (MasterLayout.crossReach - Layout.hitTarget) / 2)
+            .accessibilityLabel(NeedCleared.clearWords)
+            .accessibilityIdentifier("board-clear")
+        }
     }
 }
 
@@ -385,7 +422,10 @@ private struct LiveRowLabel: View {
     let agents: [MasterBoard.TimedAgent]
     let agentsLinked: Bool
     let verb: (title: String, action: () -> Void)?
+    /// Clear, on a row under Needs you; nil elsewhere.
+    var clear: (() -> Void)?
     let block: ActionBlock?
+    var clearBlock: ActionBlock?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -498,10 +538,15 @@ private struct LiveRowLabel: View {
                     }
                 }
             }
-            if let verb {
-                PillButton(verb.title, action: verb.action)
-                    .disabled(block != nil)
-                    .modifier(UnderWords())
+            if verb != nil || clear != nil {
+                HStack(spacing: Layout.rowGap) {
+                    if let verb {
+                        PillButton(verb.title, action: verb.action)
+                            .disabled(block != nil)
+                    }
+                    if let clear { ClearPress(action: clear).disabled(clearBlock != nil) }
+                }
+                .modifier(UnderWords())
             }
         }
         .padding(.horizontal, Layout.textEdge)
@@ -1045,10 +1090,9 @@ private struct AgentOpens<Label: View>: View {
 // MARK: - the rows that are not threads
 
 /// What the master raised that only he can do: the amber mark, the title (what
-/// he must do) and its detail while the title fits one line, and a quiet
-/// reply glyph at its end: a tap brings the master's chat forward to answer.
-/// A swipe or VoiceOver's action dismisses it (`batch.clearNeed`); it has no
-/// menu, since one held open over the board would cover updates the visit's
+/// he must do) and its detail, and Clear at its end (`batch.clearNeed`): a
+/// tap on its words brings the master's chat forward to answer. A swipe and
+/// VoiceOver's action clear it too; it has no menu, since one held open over the board would cover updates the visit's
 /// dwell still counts as read. At an
 /// accessibility size nothing is cut: the title and the detail both wrap.
 struct BoardNeedRow: View {
@@ -1059,32 +1103,34 @@ struct BoardNeedRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        Button(action: onReply) {
-            HStack(alignment: .top, spacing: Layout.rowGap) {
-                Lead { AgentStatusMark(status: .waiting, weight: .medium) }
-                    .padding(.top, MasterLayout.lineGap)
-                words
-                Spacer(minLength: 0)
-                Glyph(.arrowshapeTurnUpLeft, size: .small)
-                    .foregroundStyle(Ink.muted)
-                    .padding(.top, MasterLayout.lineGap)
-                    .accessibilityHidden(true)
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Layout.rowVertical)) : AnyLayout(HStackLayout(alignment: .center, spacing: Layout.rowGap))
+        layout {
+            Button(action: onReply) {
+                HStack(alignment: .top, spacing: Layout.rowGap) {
+                    Lead { AgentStatusMark(status: .waiting, weight: .medium) }
+                        .padding(.top, MasterLayout.lineGap)
+                    words
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, Layout.rowVertical)
+                .frame(minHeight: Layout.rowHeight)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, Layout.textEdge)
-            .padding(.vertical, Layout.rowVertical)
-            .frame(minHeight: Layout.rowHeight)
-            .contentShape(Rectangle())
+            .buttonStyle(.pressableStatic)
+            ClearPress(action: onDismiss)
+                .disabled(block != nil)
+                .modifier(UnderWords())
         }
-        .buttonStyle(.pressableStatic)
+        .padding(.horizontal, Layout.textEdge)
         .swipeActions(edge: .trailing) {
-            Button("Dismiss", icon: .xmark, action: onDismiss)
+            Button("Clear", icon: .xmark, action: onDismiss)
                 .tcSwipe()
                 .disabled(block != nil)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel([need.title, StatusDetail.text(need.detail)].compactMap { $0 }.joined(separator: ". "))
         .accessibilityHint("Opens the chat to answer")
-        .accessibilityAction(named: "Dismiss", onDismiss)
+        .accessibilityAction(named: NeedCleared.clearWords, onDismiss)
         .accessibilityIdentifier("board-need-\(need.id)")
     }
 
@@ -1322,30 +1368,41 @@ struct BoardFoldRow: View {
     }
 }
 
-/// The kit's swipes and context menu on a local row, with the batch's own
-/// rows in its slot; a remote row carries none (its host acts on it).
+/// The kit's swipes and context menu on a row, with the batch's own rows in
+/// its slot, each act on the row's own host; a row whose host this phone is
+/// not paired with carries none.
 private struct RowActions: ViewModifier {
     let row: MasterBoard.Row
     let client: EnvironmentClient?
+    /// Clear, on a row under Needs you; the way back, on one whose need he put away.
+    var clear: (() -> Void)?
+    var bringBack: (() -> Void)?
     /// The thread is in a review and his key may tell the master: End review and land sends these words.
     var review: ((String) -> Void)?
     var reviewLook = OrderReceipts.Look()
-    let onUnqueue: (String) -> Void
+    let onUnqueue: (EnvironmentClient, String) -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.boardMotion) private var board
     @State private var failure: String?
 
     func body(content: Content) -> some View {
-        if row.environmentId == nil, let client, let meta = row.meta {
+        if let client, let meta = row.meta {
             let block = client.operateBlock
             content
                 // Its menu over the board rests the visit while it is up, as the board's other menus do.
                 .threadRowActions(client: client, meta: meta, onMenu: { board?.menu($0) }) {
+                    if let clear {
+                        Button(action: clear) { Label(NeedCleared.clearWords, icon: .xmark) }
+                            .disabled(client.approveBlock != nil)
+                    } else if let bringBack {
+                        Button(action: bringBack) { Label(NeedCleared.bringBackWords, icon: .arrowUturnBackward) }
+                            .disabled(client.approveBlock != nil)
+                    }
                     if meta.status == .queued {
                         Button { act { try await client.start(meta.id) } } label: { Label("Start now", icon: .play) }
                             .disabled(block != nil)
                         // Out of the queue only while it still waits: one that started meanwhile is left running.
-                        Button { onUnqueue(meta.id) } label: { Label("Remove from queue", icon: .xmark) }
+                        Button { onUnqueue(client, meta.id) } label: { Label("Remove from queue", icon: .xmark) }
                             .disabled(block != nil)
                     } else {
                         if ThreadBatch.hasRunningTurn(meta) {

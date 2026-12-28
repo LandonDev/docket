@@ -27,6 +27,32 @@ struct InlineFieldError: View {
     }
 }
 
+/// A row's value that opens a menu: the value in muted, the up-down chevron beside it.
+struct MenuValue: View {
+    let text: String
+    @Environment(\.pageRowValueLines) private var lines
+    @Environment(\.pageRowValueUnder) private var under
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        HStack(spacing: ButtonMetrics.glyphGap) {
+            Text(text)
+                .textStep(.title, tint: Ink.muted)
+                .lineLimit(lines)
+                .multilineTextAlignment(under ? .leading : .trailing)
+                .fixedSize(horizontal: lines == 1, vertical: true)
+            Glyph(.chevronUpChevronDown, size: .small)
+                .foregroundStyle(Ink.faint)
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: Layout.rowHeight)
+        .contentShape(Rectangle())
+        // A full row to press, in a row no taller than its neighbours: the row's own pad is inside it.
+        .padding(.vertical, under ? 0 : -Layout.pageRowVertical)
+    }
+}
+
 /// A section's rows while its first read is out: the rows' own shape as
 /// bones (`PageRow` from a sample), so the section holds its place instead
 /// of arriving late and pushing the screen down (docs/IOS-DESIGN.md

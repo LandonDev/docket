@@ -15,6 +15,12 @@ import TempCodeContract
 /// stays in the accessibility label.
 struct AgentsButton: View {
     let cue: AgentsCue?
+    /// The glyph with nothing live, a dot on it, and what a reader hears then: the phone's one way in to the thread's
+    /// things (`ThingsButton`) wears the same cue.
+    var rest: Icon = .person2
+    var dot = false
+    var name = "Agents"
+    var identifier = "thread-agents"
     let action: () -> Void
     @Environment(\.tcVerticalBar) private var verticalBar
 
@@ -36,8 +42,8 @@ struct AgentsButton: View {
             .frame(minWidth: TranscriptMetrics.hitArea, minHeight: TranscriptMetrics.hitArea)
         }
         .buttonStyle(.pressableStatic)
-        .accessibilityLabel(cue?.line ?? "Agents")
-        .accessibilityIdentifier("thread-agents")
+        .accessibilityLabel(cue?.line ?? name)
+        .accessibilityIdentifier(identifier)
     }
 
     @ViewBuilder private var glyph: some View {
@@ -56,7 +62,15 @@ struct AgentsButton: View {
             Glyph(.circleDashed, size: .small)
                 .foregroundStyle(Ink.muted)
         case nil:
-            Glyph(.person2, size: .large)
+            Glyph(rest, size: .large)
+                .overlay(alignment: .topTrailing) {
+                    if dot {
+                        Circle()
+                            .fill(Ink.foreground)
+                            .frame(width: NotesStyles.dot, height: NotesStyles.dot)
+                            .offset(x: NotesStyles.dotX, y: NotesStyles.dotY)
+                    }
+                }
         }
     }
 }
@@ -143,7 +157,7 @@ struct ThreadMenu: View {
     var body: some View {
         Menu {
             blockLine
-            ForEach(ThreadMenuItem.items(root: root, inShell: inShell, routed: routed), id: \.self) { item in
+            ForEach(ThreadMenuItem.items(root: root, inShell: inShell, routed: routed, sheeted: !DeskDevice.pad), id: \.self) { item in
                 switch item {
                 case .rename: renameItem
                 case .account:
@@ -168,7 +182,8 @@ struct ThreadMenu: View {
                     Label("Prototypes", icon: .rectangleSplit3x1)
                 }
             }
-            if root, session.scope == .work {
+            // The phone's sheet of the thread's things holds them (ThreadThingsSheet.swift).
+            if DeskDevice.pad, root, session.scope == .work {
                 Button { if onCue?(.results) != true { showResults = true } } label: { Label("Results", icon: .arrowUturnBackwardCircle) }
             }
         } label: {
@@ -209,7 +224,7 @@ struct ThreadMenu: View {
             // DEBUG proof: `TC_TEST_SHEET=resources` opens the sheet.
             guard root, let sheet = TestHooks.sheet else { return }
             if sheet == "resources" { showResources = true }
-            if sheet == "results" { showResults = true }
+            if sheet == "results", DeskDevice.pad { showResults = true }
         }
     }
 

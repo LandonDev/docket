@@ -343,6 +343,7 @@ struct SectionHeader<Trailing: View>: View {
     var worktree = false
     let trailing: Trailing
     @Environment(\.columnGround) private var ground
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// The heading's cap height at the size in use: its trailing action centres on the text's line.
     @ScaledMetric(relativeTo: .footnote) private var cap = GlyphMetrics.headingCap
 
@@ -357,7 +358,8 @@ struct SectionHeader<Trailing: View>: View {
         HStack(alignment: .firstTextBaseline, spacing: ButtonMetrics.glyphGap) {
             Text(title)
                 .textStep(.heading)
-                .lineLimit(1)
+                // A name longer than the line wraps at an accessibility text size, where a cut leaves a word of it.
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             if worktree {
                 MetaGlyph(.arrowTrianglePull, weight: .medium, label: "Worktree")
             }
@@ -472,6 +474,12 @@ struct PageRow<Control: View>: View {
         self.control = control()
     }
 
+    /// A row whose value opens a menu (`MenuValue(value)` its label): it drops under the title as any value does.
+    init(_ title: String, detail: String? = nil, value: String, @ViewBuilder menu: () -> Control) {
+        self.init(title, detail: detail, control: menu)
+        valueSpan = title.count + value.count
+    }
+
     var body: some View {
         Group {
             if valueSpan != nil && typeSize.isAccessibilitySize {
@@ -578,7 +586,7 @@ extension PageRow where Control == PageRowEnd {
 
 extension View {
     /// A field (the desktop's input): a 1 pt `input` edge on no fill at the
-    /// field corner, its words 12 pt in, 44 pt tall. The field's focus stays
+    /// field corner, its words 12 pt in and 6 from the top, at least 44 pt tall. The field's focus stays
     /// the caller's own: pass `focused:` from the caller's focus binding
     /// (`.tcField(focused: field == .name)`) and the edge takes `accent` while
     /// it holds the caret; with no `focused:` the edge stays `input`.
@@ -596,6 +604,8 @@ private struct FieldModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, Layout.fieldPadding)
+            // A field of several lines starts its words at the top: never on the edge.
+            .padding(.vertical, Layout.rowVertical)
             .frame(minHeight: Layout.rowHeight)
             .overlay {
                 RoundedRectangle.corner(Radius.field)

@@ -18,13 +18,6 @@ extension View {
         if DeskDevice.pad { modifier(DeskRow(id: AnyHashable(id()), selected: selected())) } else { self }
     }
 
-    /// The same for a card whose own style draws its fill and its selected step (the project card): the one fill drawn
-    /// here in the card's own shape, between its fill and its words. A card's press is its style's own step.
-    @ViewBuilder
-    func deskCardRow(_ id: @autoclosure () -> some Hashable, selected: @autoclosure () -> Bool, in shape: some Shape) -> some View {
-        if DeskDevice.pad { modifier(DeskCardRow(id: AnyHashable(id()), selected: selected(), shape: shape)) } else { self }
-    }
-
     /// A glyph-only button's name to the pointer, on the iPad alone (a shared button the Duo also draws keeps its
     /// old behaviour).
     @ViewBuilder
@@ -51,25 +44,3 @@ private struct DeskRow: ViewModifier {
     }
 }
 
-private struct DeskCardRow<S: Shape>: ViewModifier {
-    let id: AnyHashable
-    let selected: Bool
-    let shape: S
-    @Environment(\.listMark) private var list
-    @State private var hovered = false
-
-    func body(content: Content) -> some View {
-        let fill = RowFill.of(pressed: false, selected: selected, marked: list?.row(id).on ?? false, hovered: hovered)
-        content
-            .id(id)
-            .background {
-                if fill == .mark || fill == .hover {
-                    shape.fill(fill == .mark ? Surface.groupSelected : Surface.hover)
-                }
-            }
-            .onHover { over in
-                guard over != hovered else { return }
-                Motion.withoutAnimation { hovered = over }
-            }
-    }
-}

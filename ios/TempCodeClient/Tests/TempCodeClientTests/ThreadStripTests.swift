@@ -198,10 +198,15 @@ private func shown(_ env: String, _ sid: String) -> (environmentId: String, sess
         #expect(ThreadStrip.model(scope: scope, shown: shown("h1", "chat"), order: [], hosts: hosts).live.map(\.meta.id) == ["chat", "chat2"])
     }
 
-    @Test func `a chat outside every workspace has no strip`() {
-        let sessions = [meta("loose", cwd: "/tmp/x", status: .running, updatedAt: 50)]
-        let hosts = [host("h1", workspaces: [workspace], projects: projects, sessions: sessions)]
-        #expect(ThreadStrip.scope(for: open("h1", "loose"), hosts: hosts) == nil)
+    @Test func `a chat outside every workspace has Chats' strip, on every computer`() {
+        let hosts = [
+            host("h1", workspaces: [workspace], projects: projects, sessions: [meta("loose", cwd: "/tmp/x", status: .running, updatedAt: 50), meta("inside", workspaceId: "wa", cwd: "/a", status: .running, updatedAt: 60)]),
+            host("h2", workspaces: [], projects: [], sessions: [meta("far", cwd: "/tmp/y", status: .running, updatedAt: 40)])
+        ]
+        let scope = ThreadStrip.scope(for: open("h1", "loose"), hosts: hosts)!
+        #expect(scope.kind == .chats(work: false))
+        #expect(scope.key == HomeSections.chatsKey)
+        #expect(Set(ThreadStrip.model(scope: scope, shown: shown("h1", "loose"), order: [], hosts: hosts).live.map(\.meta.id)) == ["loose", "far"])
     }
 
     @Test func `unread and plan-ready make a settled thread live`() {
@@ -247,49 +252,6 @@ private func shown(_ env: String, _ sid: String) -> (environmentId: String, sess
         let chip = { (id: String, outside: Bool) in StripChip(environmentId: "h1", meta: meta(id), selected: false, unseen: false, live: true, outside: outside) }
         store.save("k", model: StripModel(live: [chip("a", false), chip("b", true)], shelf: []), now: 1)
         #expect(ThreadStripStore(defaults: defaults).order("k") == ["h1:a"])
-    }
-}
-
-@Suite struct ProjectLandingTests {
-    private let workspace = ws("wa", "/repo/a")
-    private let projects = [project("p1", "wa")]
-
-    private func landing(_ sessions: [SessionMeta], shown: (String, String)? = nil) -> ProjectLanding.Landing? {
-        let hosts = [host("h1", workspaces: [workspace], projects: projects, sessions: sessions)]
-        guard let scope = ThreadStrip.scope(project: "h1:p1", hosts: hosts) else { return nil }
-        return ProjectLanding.active(scope: scope, hosts: hosts, shown: shown.map { (environmentId: $0.0, sessionId: $0.1) })
-    }
-
-    @Test func `the most recent active root by its last event`() {
-        let found = landing([
-            meta("old", projectId: "p1", status: .running, lastEventAt: 10),
-            meta("new", projectId: "p1", status: .waiting, lastEventAt: 90),
-            meta("idle", projectId: "p1", lastEventAt: 99)
-        ])
-        #expect(found?.meta.id == "new")
-        #expect(found?.environmentId == "h1")
-    }
-
-    @Test func `a batch thread lands on its master`() {
-        let found = landing([
-            meta("plain", projectId: "p1", status: .running, lastEventAt: 50),
-            meta("master", projectId: "p1", status: .watching, isMaster: true, lastEventAt: 20),
-            meta("kid", projectId: "p1", status: .running, masterId: "master", lastEventAt: 80)
-        ])
-        #expect(found?.meta.id == "master")
-    }
-
-    @Test func `nothing when nothing is active, or the thread on screen is already in the project`() {
-        #expect(landing([meta("idle", projectId: "p1")]) == nil)
-        #expect(landing([meta("a", projectId: "p1", status: .running, lastEventAt: 9), meta("b", projectId: "p1")], shown: ("h1", "b")) == nil)
-    }
-
-    @Test func `failed, stopped and plan-ready threads are not active; a subagent never counts`() {
-        #expect(!ProjectLanding.isActive(meta("e", status: .error)))
-        #expect(!ProjectLanding.isActive(meta("s", status: .stopped)))
-        #expect(!ProjectLanding.isActive(meta("p", threadType: .planning, planCompletedAt: 5)))
-        #expect(ProjectLanding.isActive(meta("q", status: .queued)))
-        #expect(landing([meta("root", projectId: "p1"), meta("sub", parentId: "root", projectId: "p1", status: .running, lastEventAt: 5)]) == nil)
     }
 }
 

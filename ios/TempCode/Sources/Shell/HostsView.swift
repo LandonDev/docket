@@ -28,7 +28,7 @@ struct HostsView: View {
             Section {
                 ForEach(clients, id: \.environment.id) { client in
                     NavigationLink(value: HostDetailRoute(environmentId: client.environment.id)) {
-                        HostRow(client: client)
+                        HostRow(client: client) { pairingAgain = client.environment }
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         // No destructive role here: a destructive swipe action slides the row
@@ -130,12 +130,14 @@ struct HostDetailRoute: Hashable {
 /// page (the council's round 1: no raw id or address on the list).
 struct HostRow: View {
     let client: EnvironmentClient
+    /// The press on a computer that signed this phone out.
+    let signIn: () -> Void
     @Environment(AppModel.self) private var model
 
     var body: some View {
         // The fleet moves as one value: each row takes its own computer's entry, and its body runs again only when
         // that entry moved, not when another computer's did.
-        HostRowContent(client: client, entry: fleetSource(model.registry)?.extras.fleet.hosts?[client.environment.id])
+        HostRowContent(client: client, entry: fleetSource(model.registry)?.extras.fleet.hosts?[client.environment.id], signIn: signIn)
             .equatable()
     }
 }
@@ -144,6 +146,7 @@ struct HostRow: View {
 private struct HostRowContent: View, Equatable {
     let client: EnvironmentClient
     let entry: HostEntry?
+    let signIn: () -> Void
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.client === rhs.client && lhs.entry == rhs.entry
@@ -163,14 +166,17 @@ private struct HostRowContent: View, Equatable {
                 }
             }
         } trailing: {
-            if let end = ComputerSentence.end(entry) {
+            if HostFix.fix(for: status) == .pairAgain {
+                PillButton(HostFix.pairAgain.title, action: signIn)
+            } else if let end = ComputerSentence.end(entry) {
                 Text(end).textStep(.meta).lineLimit(1).fixedSize()
             } else {
                 DriftMark(client: client)
             }
         }
         .animation(Motion.crossFade, value: facts)
-        .accessibilityElement(children: .combine)
+        // The button stays a stop of its own.
+        .accessibilityElement(children: HostFix.fix(for: status) == .pairAgain ? .contain : .combine)
     }
 }
 
@@ -310,7 +316,7 @@ struct HostDetailView: View {
             // 2. Activity: what the computer is doing (Shell/Hosts/, thread 21).
             HostActivitySections(client: client)
 
-            // 3. Updates, Sync and Load, as the box knows them (Shell/Hosts/FleetSections.swift, plan two's J2).
+            // 3. Updates and Sync, as the box knows them (Shell/Hosts/FleetSections.swift, plan two's J2).
             ComputerFleetSections(client: client)
 
             // 4. This phone may: the four levels of the desktop's "It may", said of whom (the council's round 3), the key's own checked, then the setup rights a key

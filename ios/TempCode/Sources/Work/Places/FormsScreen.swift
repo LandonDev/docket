@@ -68,12 +68,13 @@ struct FormsScreen: View {
                         .tcButton(.secondary, size: .small)
                 }
             } else {
-                ProgressView()
+                PageBones(label: "Loading forms")
             }
         }
+        .tcGround()
         .navigationTitle("Forms")
         .tcTitle("Forms")
-        .task(id: work.msformsRev[workspace.id] ?? 0) { await load() }
+        .readsHost(client, rev: work.msformsRev[workspace.id] ?? 0, holds: ours != nil && ms != nil) { await load() }
         .refreshable { await load() }
         .sensoryFeedback(.impact(weight: .light), trigger: done)
         .pageMeasure(.page)
@@ -241,7 +242,7 @@ struct MsFormAnswersScreen: View {
         Group {
             if let client = model.registry.client(environmentId) {
                 content(client)
-                    .task(id: client.work.msformsRev[workspaceId] ?? 0) { await load(client) }
+                    .readsHost(client, rev: client.work.msformsRev[workspaceId] ?? 0, holds: answers != nil) { await load(client) }
                     .refreshable { await load(client) }
                     .toolbar { ToolbarItem(placement: .primaryAction) { menu(client) } }
             } else {
@@ -305,7 +306,7 @@ struct MsFormAnswersScreen: View {
                     .tcButton(.secondary, size: .small)
             }
         } else {
-            ProgressView()
+            PageBones(label: "Loading the answers")
         }
     }
 

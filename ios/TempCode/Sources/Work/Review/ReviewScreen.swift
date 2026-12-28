@@ -59,7 +59,7 @@ struct ReviewScreen: View {
             place: .review,
             ids: hourIds + rows.map(\.key),
             loading: merged == nil && !view.settled,
-            empty: PlaceEmpty(title: "No Week Yet", line: view.off.first ?? "No computer with Work on has answered."),
+            empty: PlaceEmpty(title: "No Week Yet", line: view.off.first ?? "No computer has answered."),
             failure: ReviewDesk.firstFailure(view),
             retry: { await store.load() },
             refresh: { await store.load() },
@@ -453,10 +453,7 @@ private struct ReviewRowView: View {
     @ViewBuilder
     private var jobMark: some View {
         if let job {
-            HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
-                SectorDot(sector: sector, size: Layout.dotSize)
-                Text(job).textStep(.stamp).lineLimit(1)
-            }
+            JobMark(name: job, sector: sector)
         }
     }
 }
@@ -481,7 +478,6 @@ private struct ReviewFold: View {
     var body: some View {
         Button(action: open) {
             Text(words).textStep(.meta).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, Layout.glyphWidth + Layout.markWidth + Layout.rowGap)
                 .frame(minHeight: Layout.rowHeight)
                 .contentShape(Rectangle())
         }

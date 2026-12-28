@@ -20,7 +20,7 @@
 #           pairs with the admin key): Home with the Outbox row and the Work band, the Outbox,
 #           a held mail, its Edit sheet, the mail edited and sent from the phone (the undo
 #           capsule, then the list), a held notice opening its item, the held call opened in
-#           place in its thread, the thread's Results, New Workspace and New Work Chat sheets, a
+#           place in its thread, the thread's Results, New Workspace sheet and a new Work Chat, a
 #           grant made from the post's Send menu, Away cycled from the phone with its note and
 #           review, Settings → Work with the grant; Home and the Outbox once more in dark.
 #           Then milestone 47 (w21 on): the Work workspace's screen with Mail, Tasks, Agenda and
@@ -56,9 +56,14 @@
 #           (`tc.work`) through the delegate's route (TC_TEST_ROUTE=payload): the day's digest, and an
 #           interrupt opening a held item, a thread and nothing. Light and dark; each notice's payload and
 #           the layout report after it land in $OUT/payloads/.
-#   shell   Home, a workspace's project cards, the archived list, Inbox,
-#           Search with results, Settings, Hosts, a thread in its project's
-#           shell and a project card's landing (route project), in light and
+#   nav     The shell walked as a thumb would (ios/TempCode/UITests/NavigationTests.swift): Home, a job's page, a
+#           thread, the switcher, Back by the edge, a second press on a tab, a notice's Back, the app closed and
+#           opened again; a line a step in nav/nav.log, each with a shot. Then the looks in light, dark and the
+#           largest text. Under TC_DUO_POSE: a job's page with a thread carried folded, open and folded back, live,
+#           and each pose's Home, page and thread.
+#   shell   Home, a repo's page, the archived list, Needs You, GitHub's list,
+#           Search with results, Settings, Hosts and a thread in its
+#           shell, in light and
 #           dark, Home and the workspace once more at an accessibility text size, and Home with the host gone (the status row) when
 #           TC_PROOF_KILL_CMD says how to stop the host.
 #           TC_TEST_THREAD="part of a title" picks the thread shot (else the newest);
@@ -84,6 +89,12 @@
 #           up, each run recorded; scripts/lib/group_glide_check.py holds
 #           what was drawn (rows in steps, the ones above still when up, the
 #           ones under still at the bottom, no overlap).
+#   replies A reply streams while the app is left and come back to (5 s, 60 s, the link dropped, the host gone for
+#           a while), the reader at the bottom and then up reading; the text size and the keyboard change under
+#           one, and on a Duo a fold and a turn. The app notes every row it draws twenty times a second
+#           (TC_TEST_DRAWN_ROWS); scripts/lib/drawn_rows_check.py holds that no row is over another, none stands
+#           twice, and the reader's place is kept. TC_REPLIES_RUNS names some of its runs; TC_REPLIES_LONG=300 adds
+#           one that long. TC_PROOF_APP=<app> runs a kept app and builds nothing.
 #   box     TC_TEST_THREADS ("title part|title part|…", else TC_TEST_THREAD):
 #           both segments of each named thread, light only, for a real host.
 #   actions The steering shots: a read key's disabled composer and card, then
@@ -164,8 +175,8 @@
 #   orders  What lane P1 of the Docket Philosophy batch added to a master's board and the pickers, on the test
 #           server's second master ("Run the billing batch"): its board with the limit rows in the limits
 #           strip's words and their presses, the board while he selects (TC_TEST_OPEN=select), the add
-#           sheet, Home with the limits strip, a draft set to Master (TC_TEST_ACTION=draft-type:master), the
-#           New thread sheet (TC_TEST_SHEET=new-thread), and a set of questions with Take all recommended
+#           sheet, Home with the limits strip, a draft set to Master (TC_TEST_ACTION=draft-type:master),
+#           and a set of questions with Take all recommended
 #           under a card his message answered; light and dark, then the board and the questions at the
 #           accessibility size.
 #   masters The Masters page (docs/IOS-DESIGN.md "Masters") on its own seeds (TC_TEST_MASTERS_SEEDS, no relayed
@@ -177,7 +188,7 @@
 #           keyboard down (read key) and up (re-paired with the acting key,
 #           TC_TEST_OPEN=composer), a running, a paused, a queued and a stopped thread,
 #           Home, Search, Hosts, an implementation board, a master's board,
-#           the subagent list and the New thread sheet, light and dark, then
+#           the subagent list and a new thread's draft, light and dark, then
 #           the chat and Home at the accessibility size. The bottom dock's
 #           height lands in dock-*.json (tenths of a point).
 #   return  A thread's transcript always comes back at its bottom: the
@@ -186,6 +197,9 @@
 #           for 60 s and brought back, then killed and cold-launched plainly
 #           so it restores that thread from its saved stack. Each step's
 #           transcript-report.json (atBottom) lands in return-*.json.
+#   files-anywhere  Every link of the seeded thread tapped on this run's server and on a computer behind it, a file that
+#           waits for a sleeping computer, and Resources (UITests/FilesAnywhereTests.swift; files-anywhere/files.log).
+#           TC_TEST_CLIP names an .mp4 for its clip.
 #   keys    The iPad's keys with a hardware keyboard (UITests/KeysTests.swift through xcodebuild test): the shell's,
 #           ⌘[ over a pushed diff, ⇧⌘R and Escape, ↑ ↓ Return in the lists, Return and ⌘, under the flags they
 #           prove (TC_TEST_DESK_FLAGS), and on a phone nothing; keys/keys.log and a shot a key. TC_KEYS_PART picks.
@@ -383,7 +397,13 @@ fi
 # Under the iPad axis the device is turned after every boot: a fresh SpringBoard stands it upright.
 [ -z "$PAD" ] || pad_turn || exit 1
 
-if [ "$SET" = perf ] && [ -n "${TC_PERF_APP:-}" ]; then
+if [ -n "${TC_PROOF_APP:-}" ]; then
+  # An app built already (TC_PROOF_APP=<path>/TempCode.app): nothing is built, and a set of UI tests runs the runner
+  # `xcodebuild build-for-testing` left in the derived data.
+  APP=$TC_PROOF_APP
+  xcodegen generate --quiet
+  echo "ios-sim-proof: shooting the built app $APP"
+elif [ "$SET" = perf ] && [ -n "${TC_PERF_APP:-}" ]; then
   # A kept app (the baseline, measured in turn with a candidate): nothing is built.
   APP=$TC_PERF_APP
   echo "ios-sim-proof: measuring the kept app $APP"
@@ -392,11 +412,14 @@ else
   # Release first: the proof machinery is DEBUG only, so a probe call outside
   # #if DEBUG compiles here and breaks the build that ships. Signed as the Debug
   # build is (project.yml's ad hoc settings); its products sit beside Debug's.
-  echo "ios-sim-proof: compiling Release for $SIM ($TC_SIM_UDID)"
-  xcodebuild build -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -configuration Release \
-    -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
-    -derivedDataPath "$DERIVED" -quiet 2>&1 | scrub
-  [ -d "$DERIVED/Build/Products/Release-iphonesimulator/TempCode.app" ] || { echo "ios-sim-proof: the Release build failed" >&2; exit 1; }
+  # TC_PROOF_RELEASE=0 leaves it out, for a set shot again over a build that already compiled in Release.
+  if [ "${TC_PROOF_RELEASE:-1}" != 0 ]; then
+    echo "ios-sim-proof: compiling Release for $SIM ($TC_SIM_UDID)"
+    xcodebuild build -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -configuration Release \
+      -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
+      -derivedDataPath "$DERIVED" -quiet 2>&1 | scrub
+    [ -d "$DERIVED/Build/Products/Release-iphonesimulator/TempCode.app" ] || { echo "ios-sim-proof: the Release build failed" >&2; exit 1; }
+  fi
   if [ "$SET" = perf ] || [ "$SET" = work-perf ]; then
     # The Measure build: what Release compiles, optimized as Release is, with the
     # launch hooks (DEBUG) in. Its own derived data, so the Release check stays what ships.
@@ -459,7 +482,11 @@ trap restore EXIT
 fold() {
   POSE=$(duo_canonical "$1") || { echo "ios-sim-proof: unknown pose $1" >&2; exit 2; }
   if ! LIT=$("$here/ios-duo-pose.sh" "$TC_SIM_UDID" "$POSE"); then
+    # TC_PROOF_KEEP_SIM=1: a simulator other runs share is never shut down; the set goes on to its next pose.
+    [ "${TC_PROOF_KEEP_SIM:-}" = 1 ] && { echo "ios-sim-proof: $POSE did not settle" >&2; return 1; }
     [ "${2:-}" = live ] && { echo "ios-sim-proof: $POSE did not settle with the app running" >&2; exit 1; }
+    # A simulator others use too (TC_SIM_SHARED=1) is never restarted from here.
+    [ "${TC_SIM_SHARED:-}" = 1 ] && { echo "ios-sim-proof: $POSE did not settle on a shared simulator" >&2; exit 1; }
     echo "ios-sim-proof: $POSE did not settle; rebooting the simulator once" >&2
     xcrun simctl shutdown "$TC_SIM_UDID" >/dev/null 2>&1 || true
     xcrun simctl boot "$TC_SIM_UDID" && xcrun simctl bootstatus "$TC_SIM_UDID" -b >/dev/null
@@ -555,7 +582,7 @@ shot() {
 launch_app() {
   local route=$1 thread=${2:-${TC_TEST_THREAD:-}} segment=${3:-} open=${4:-} control=""
   # The server's control, for a run that drives it: a perf run, and work-perf's list-busy, which plays /load.
-  [ -n "${TC_PERF_RUN:-}" ] || [ "${TC_WORK_PERF_RUN:-}" = list-busy ] && control=${TC_TEST_CONTROL_URL:-}
+  [ -n "${TC_PERF_RUN:-}" ] || [ "${TC_WORK_PERF_RUN:-}" = list-busy ] || [ -n "${TC_PAGE_CHECK:-}" ] && control=${TC_TEST_CONTROL_URL:-}
   SIMCTL_CHILD_TC_DUO_POSE="$POSE" \
   SIMCTL_CHILD_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" \
   SIMCTL_CHILD_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
@@ -576,7 +603,9 @@ launch_app() {
   SIMCTL_CHILD_TC_TEST_TARGET_SEQ="${TC_TARGET_SEQ:-}" \
   SIMCTL_CHILD_TC_TEST_TARGET_SEQ_NEXT="${TC_TARGET_SEQ_NEXT:-}" \
   SIMCTL_CHILD_TC_TEST_STREAM_DRAG="${TC_STREAM_DRAG:-}" \
+  SIMCTL_CHILD_TC_TEST_DRAWN_ROWS="${TC_DRAWN_ROWS:-}" \
   SIMCTL_CHILD_TC_TEST_HISTORY="${TC_HISTORY_RUN:-}" \
+  SIMCTL_CHILD_TC_TEST_PAGE_CHECK="${TC_PAGE_CHECK:-}" \
   SIMCTL_CHILD_TC_TEST_SCROLL="${TC_SCROLL_RUN:-}" \
   SIMCTL_CHILD_TC_TEST_ACTION="${TC_ACTION:-}" \
   SIMCTL_CHILD_TC_TEST_SHEET="${TC_SHEET:-}" \
@@ -600,6 +629,8 @@ launch_app() {
   SIMCTL_CHILD_TC_TEST_PLACE_TOP="${TC_PLACE_TOP:-}" \
   SIMCTL_CHILD_TC_TEST_CHIP="${TC_CHIP:-}" \
   SIMCTL_CHILD_TC_TEST_JOB="${TC_JOB:-}" \
+  SIMCTL_CHILD_TC_TEST_COMPUTER="${TC_COMPUTER:-}" \
+  SIMCTL_CHILD_TC_TEST_LINK="${TC_LINK:-}" \
   SIMCTL_CHILD_TC_TEST_CONTROL_URL="$control" \
     xcrun simctl launch --terminate-running-process "$TC_SIM_UDID" "$BUNDLE" >/dev/null
 }
@@ -634,8 +665,8 @@ pair() {
   return 3
 }
 # The Duo set types into the composer (the keyboard shots, the fold run's draft): it pairs with the key that may act.
-# The perf set's typing runs do too.
-if { [ "$SET" = duo ] || [ "$SET" = perf ]; } && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
+# The perf set's typing runs do too, and the files-anywhere set opens Resources, which asks for one.
+if { [ "$SET" = duo ] || [ "$SET" = perf ] || [ "$SET" = files-anywhere ]; } && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 # The work set presses Send, Edit and Away and reads Settings → Work: it pairs with the admin key. Its fold cycle
 # (TC_WORK_ONLY=fold) presses nothing and pairs as the duo set does, with the key that may act.
 if [ "$SET" = work ] && [ "${TC_WORK_ONLY:-}" = fold ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE
@@ -646,6 +677,8 @@ if [ "$SET" = digest ] && [ -n "${TC_TEST_PAIR_LINK_ADMIN:-}" ]; then TC_TEST_PA
 if [ "$SET" = looks ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 # The video set opens streams: video.open needs approve, which the acting key has.
 if [ "$SET" = video ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
+# The replies set types under the keyboard, which a key that only reads cannot.
+if { [ "$SET" = replies ] || [ "$SET" = nav ]; } && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 # The orders set shows the presses a key that may act gets: Answer and Take all recommended, the add sheet's Add.
 if [ "$SET" = orders ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 # The board set shows Mark seen, which a key that only reads does not get.
@@ -661,32 +694,32 @@ shell_set() {
   shot 01-home-light home
   shot 01b-workspace-light workspace
   shot 02-archived-light archived
-  shot 03-inbox-light inbox
+  shot 03-needs-light inbox
+  shot 03-inbox-light inbox "" "" github
   shot 03b-inbox-item-light inbox "" "" item
   shot 03c-inbox-diff-light inbox "" "" item-diff
   shot 04-search-light search
   shot 05-settings-light settings
   shot 06-hosts-light hosts
   shot 07-thread-light thread
-  shot 07b-project-light project
   appearance dark
   shot 08-home-dark home
   shot 08b-workspace-dark workspace
   shot 09-archived-dark archived
-  shot 10-inbox-dark inbox
+  shot 10-needs-dark inbox
+  shot 10-inbox-dark inbox "" "" github
   shot 10b-inbox-item-dark inbox "" "" item
   shot 10c-inbox-diff-dark inbox "" "" item-diff
   shot 11-search-dark search
   shot 12-settings-dark settings
   shot 13-hosts-dark hosts
   shot 14-thread-dark thread
-  shot 14b-project-dark project
   appearance light
   xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null
   shot 15-home-a11y home
   shot 15a-workspace-a11y workspace
-  shot 15b-inbox-a11y inbox
-  shot 15c-project-a11y project
+  shot 15a-needs-a11y inbox
+  shot 15b-inbox-a11y inbox "" "" github
   xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
 }
 
@@ -1170,6 +1203,8 @@ board_shots() {
   night_shot "night-work-$mode" thread "Ship the offline mode" board board-work
   night_shot "night-lines-$mode" thread "Ship the offline mode" board thread-lines
   night_shot "night-seen-$mode" thread "Ship the offline mode" board seen-updates
+  shot "night-plan-$mode" thread "Ship the offline mode" board run-plan
+  shot "night-sister-$mode" thread "Ship the offline mode" board sister
   shot "held-board-$mode" thread "Polish the widgets" board
   shot "night-thread-search-$mode" thread "Search offline" chat
   shot "night-thread-writes-$mode" thread "Offline writes" chat
@@ -1194,6 +1229,8 @@ board_set() {
   night_shot night-agents-a11y thread "Ship the offline mode" board board-agents
   night_shot night-lines-a11y thread "Ship the offline mode" board thread-lines
   night_shot night-seen-a11y thread "Ship the offline mode" board seen-updates
+  shot night-plan-a11y thread "Ship the offline mode" board run-plan
+  shot night-sister-a11y thread "Ship the offline mode" board sister
   shot held-board-a11y thread "Polish the widgets" board
   shot night-thread-search-a11y thread "Search offline" chat
   shot night-thread-writes-a11y thread "Offline writes" chat
@@ -1213,13 +1250,10 @@ orders_shots() {
   shot "orders-board-$mode" thread "Run the billing batch" board
   shot "orders-select-$mode" thread "Run the billing batch" board select
   shot "orders-add-thread-$mode" thread "Run the billing batch" board add-thread
-  # Before the Home shots: after the draft and New thread shots the questions launch came up under the New thread
-  # sheet (both themes, phone and pad), which neither shot alone reproduced.
   # Opened on the card his message answered (seq 3): its quiet line, his message, then the open card under it.
   TC_TARGET_SEQ=3 shot "orders-questions-$mode" thread "Pick the export options" chat
   shot "orders-home-$mode" home
   TC_SHEET=new TC_ACTION=draft-type:master shot "orders-draft-master-$mode" home
-  TC_SHEET=new-thread shot "orders-new-thread-$mode" home
 }
 orders_set() {
   for mode in light dark; do
@@ -2104,7 +2138,7 @@ work_m46() {
   shot w15-held-inline-light thread "Venue for the spring LAN" "" held
   TC_SHEET=results shot w16-results-light thread "Venue for the spring LAN"
   TC_SHEET=new-work shot w17-new-work-workspace-light home
-  TC_SHEET=new-work-chat shot w18-new-work-chat-light work-chats
+  TC_JOB=Purdue TC_SHEET=new-thread-here shot w18-new-work-chat-light work-workspace
   shot w20-house-rules-light house-rules
   TC_ACTION=outbox-grant-send launch_app outbox-item
   sleep 6; snap w19-grant-capsule-light
@@ -2122,25 +2156,116 @@ work_m46() {
 # keyboard and no window. Each part is one launch against this run's server; each key is a line in keys/keys.log and
 # a shot beside it. TC_KEYS_PART=shell,back,panel,lists,return,phone picks parts (all when unset). xcodebuild test can
 # stay up after its suite has ended (Xcode 27.1): 20 s after the suite's last line it is stopped by its own pid.
-keys_set() {
-  local dir="$OUT/keys" xb waited=0
-  mkdir -p "$dir"
-  TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
-  TEST_RUNNER_TC_KEYS_OUT="$dir" TEST_RUNNER_TC_KEYS_PART="${TC_KEYS_PART:-}" TEST_RUNNER_TC_KEYS_KEYLOG="$dir/keylog.txt" \
-    xcodebuild test -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
-      -derivedDataPath "$DERIVED" -only-testing:TempCodeUITests/KeysTests -resultBundlePath "$dir/result.xcresult" \
-      > "$dir/xcodebuild.log" 2>&1 &
+ui_tests() {
+  local dir=$1 suite=$2 xb waited=0
+  local -a what=(test -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -derivedDataPath "$DERIVED")
+  [ -n "${TC_PROOF_APP:-}" ] && what=(test-without-building -xctestrun "$(ls -t "$DERIVED"/Build/Products/*.xctestrun | head -1)")
+  xcodebuild "${what[@]}" -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
+    -only-testing:"TempCodeUITests/$suite" -resultBundlePath "$dir/result.xcresult" -collect-test-diagnostics never \
+    > "$dir/xcodebuild.log" 2>&1 &
   xb=$!
   while kill -0 "$xb" 2>/dev/null; do
-    if /usr/bin/grep -qE "Test Suite '(KeysTests|Selected tests)' (passed|failed)" "$dir/xcodebuild.log"; then
+    if /usr/bin/grep -qE "Test Suite '($suite|Selected tests)' (passed|failed)" "$dir/xcodebuild.log"; then
       sleep 20; kill "$xb" 2>/dev/null; break
     fi
     sleep 5; waited=$((waited + 5))
-    [ "$waited" -gt 2700 ] && { kill "$xb" 2>/dev/null; echo "ios-sim-proof: keys stopped at 2700 s" >&2; break; }
+    [ "$waited" -gt 2700 ] && { kill "$xb" 2>/dev/null; echo "ios-sim-proof: $suite stopped at 2700 s" >&2; break; }
   done
   wait "$xb" 2>/dev/null || true
   /usr/bin/grep -E "Executed [0-9]+ test|error:" "$dir/xcodebuild.log" | tail -3
+}
+keys_set() {
+  local dir="$OUT/keys"
+  mkdir -p "$dir"
+  TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
+  TEST_RUNNER_TC_KEYS_OUT="$dir" TEST_RUNNER_TC_KEYS_PART="${TC_KEYS_PART:-}" TEST_RUNNER_TC_KEYS_KEYLOG="$dir/keylog.txt" \
+    ui_tests "$dir" KeysTests
   [ -s "$dir/keys.log" ] || { echo "ios-sim-proof: the keys set wrote no keys.log" >&2; return 1; }
+}
+
+# The files-anywhere set (TC_PROOF_SET=files-anywhere), all on the computer behind this run's server. On a phone:
+# ios/TempCode/UITests/FilesAnywhereTests.swift taps every link of the seeded thread there and on the server itself, a
+# line each in files-anywhere/files.log; then the looks: dark, and the largest text. Under TC_DUO_POSE: a file of each
+# reader opened folded, unfolded over and folded back in one launch.
+files_anywhere_set() {
+  local dir="$OUT/files-anywhere" far="Studio Mac" guide="Trail guide files" kind failed=0
+  mkdir -p "$dir"
+  if [ -n "$POSE" ]; then
+    for kind in handbook.pdf site/index.html loader.ts:42 README.md map.png; do
+      local name=${kind%%[.:/]*}
+      fold folded
+      TC_COMPUTER=$far TC_LINK=trail-guide/$kind shot "files-$name-1-folded" thread "$guide" "" "" 14 || failed=1
+      fold unfolded live; sleep 3; snap "files-$name-2-open" || failed=1
+      fold folded live; sleep 3; snap "files-$name-3-folded" || failed=1
+    done
+    fold unfolded
+    TC_COMPUTER=$far TC_SHEET=resources shot files-resources thread "Ship the stats pipeline" "" "" 14 || failed=1
+    TC_COMPUTER=$far shot files-thread thread "$guide" "" "" 12 || failed=1
+    return $failed
+  fi
+  TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
+  TEST_RUNNER_TC_TEST_CONTROL_URL="${TC_TEST_CONTROL_URL:-}" TEST_RUNNER_TC_FILES_OUT="$dir" \
+    ui_tests "$dir" FilesAnywhereTests
+  for kind in dark a11y; do
+    if [ "$kind" = dark ]; then appearance dark; else appearance light; xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null; fi
+    TC_COMPUTER=$far shot "files-thread-$kind" thread "$guide" "" "" 12
+    TC_COMPUTER=$far TC_LINK=trail-guide/README.md shot "files-readme-$kind" thread "$guide" "" "" 14
+    TC_COMPUTER=$far TC_LINK=trail-guide/loader.ts:42 shot "files-code-$kind" thread "$guide" "" "" 14
+    TC_COMPUTER=$far TC_LINK=trail-guide shot "files-folder-$kind" thread "$guide" "" "" 14
+    TC_COMPUTER=$far TC_LINK=trail-guide/gone.txt shot "files-gone-$kind" thread "$guide" "" "" 14
+    TC_COMPUTER=$far TC_SHEET=resources shot "files-resources-$kind" thread "$guide" "" "" 14
+  done
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
+  appearance light
+  [ -s "$dir/files.log" ] && ! /usr/bin/grep -qE "WRONG|NO LINK" "$dir/files.log" || { echo "ios-sim-proof: see $dir/files.log" >&2; return 1; }
+}
+
+# The nav set (TC_PROOF_SET=nav): see the header.
+nav_set() {
+  local dir="$OUT/nav" mode failed=0
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  # TC_NAV_THREADS=<n>: a repo's page of that many threads alone, scrolled end to end while other places' pushes land.
+  if [ -n "${TC_NAV_THREADS:-}" ]; then
+    local docs
+    docs=$(xcrun simctl get_app_container "$TC_SIM_UDID" "$BUNDLE" data)/Documents
+    rm -f "$docs/page-check.json"
+    TC_JOB=many-threads TC_PAGE_CHECK=$TC_NAV_THREADS shot nav-many workspace "" "" "" 12 || failed=1
+    wait_for "$docs/page-check.json" 240 && cp "$docs/page-check.json" "$dir/page-check.json" && cat "$dir/page-check.json" || failed=1
+    TC_JOB="" shot nav-many-home home || failed=1
+    return $failed
+  fi
+  if [ -n "$POSE" ]; then
+    fold folded || failed=1
+    TC_JOB=Unify shot nav-1-folded-page workspace "" "" "" 10 || failed=1
+    TC_JOB="" shot nav-2-folded-thread thread-in-project "Overdue invoices" "" "" 10 || failed=1
+    fold unfolded live && sleep 3 && snap nav-3-open || failed=1
+    fold half-open live && sleep 3 && snap nav-4-half-open || failed=1
+    fold folded live && sleep 3 && snap nav-5-folded-again || failed=1
+    for mode in folded unfolded unfolded-portrait folded-landscape half-open tabletop; do
+      fold "$mode" || { failed=1; continue; }
+      shot nav-home home "" "" "" 8 || failed=1
+      TC_JOB=Unify shot nav-page workspace "" "" "" 8 || failed=1
+      shot nav-thread thread-in-project "Overdue invoices" "" "" 10 || failed=1
+    done
+    return $failed
+  fi
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
+  TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
+  TEST_RUNNER_TC_NAV_OUT="$dir" ui_tests "$dir" NavigationTests
+  for mode in ${TC_NAV_MODES:-light dark a11y}; do
+    if [ "$mode" = a11y ]; then appearance light; xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null; else appearance "$mode"; fi
+    shot "nav-home-$mode" home
+    TC_JOB=Unify shot "nav-job-$mode" workspace
+    TC_JOB=ios-workspace shot "nav-repo-$mode" workspace
+    shot "nav-chats-$mode" chats
+    shot "nav-today-$mode" work
+    shot "nav-switcher-$mode" switcher "Overdue invoices" "" "" 8
+    shot "nav-needs-$mode" inbox
+  done
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
+  appearance light
+  [ -s "$dir/nav.log" ] && ! /usr/bin/grep -q "WRONG" "$dir/nav.log" || { echo "ios-sim-proof: see $dir/nav.log" >&2; return 1; }
 }
 
 return_set() {
@@ -2579,6 +2704,102 @@ glide_set() {
   rm -f "$OUT/glide/record.err"
   [ "$failed" = 0 ] || { echo "ios-sim-proof: glide set FAIL" >&2; return 1; }
   echo "ios-sim-proof: glide set PASS; recordings in $OUT/glide/"
+}
+
+# Replies while the reader comes and goes (TC_TEST_DRAWN_ROWS, Sources/Thread/DrawnRows.swift). One launch a run, each
+# on "Streaming on the phone" with a reply streaming under it:
+#   replies_run <name> <bottom|up> <seconds of stream> <step>...
+# A step is a word the case below knows. The app writes what it draws; drawn_rows_check.py reads it.
+replies_back() { xcrun simctl launch "$TC_SIM_UDID" "$BUNDLE" >/dev/null; }
+replies_shot() {
+  local display=(); [ -n "$POSE" ] && display=("--display=$LIT")
+  xcrun simctl io "$TC_SIM_UDID" screenshot ${display[@]+"${display[@]}"} --type png "$OUT/replies/$1$FORCED.png" >/dev/null 2>&1 || true
+}
+replies_landed() {
+  local n
+  for ((n = 0; n < $2; n += 2)); do
+    python3 - "$1" <<'PY' && return 0
+import json, sys
+looks = json.load(open(sys.argv[1]))
+gone = max((i for i, s in enumerate(looks) if s['phase'] == 'background'), default=None)
+sys.exit(0 if gone is not None and looks[-1]['end'] > looks[gone]['end'] + 1 else 1)
+PY
+    sleep 2
+  done
+  return 1
+}
+replies_run() {
+  local name=$1 place=$2 seconds=$3 step docs shots=0 thread="Streaming on the phone" id=ios-streaming film=""; shift 3
+  # Up in the thread there must be rows to be up among: the short thread fits the screen whole.
+  case "$name" in *up|often) thread="2,000 rows"; id=ios-long ;; esac
+  docs=$(xcrun simctl get_app_container "$TC_SIM_UDID" "$BUNDLE" data)/Documents
+  rm -f "$docs/drawn-rows.json" "$docs/transcript-report.json" "$docs/scroll-hold.json"
+  control /quiet >/dev/null
+  if [ "$place" = up ]; then
+    TC_DRAWN_ROWS=1 TC_SCROLL_UP_RUN=1 TC_SIDEBAR=hidden launch_app thread "$thread" chat
+    wait_for "$docs/scroll-hold.json" 90 || echo "ios-sim-proof: replies $name: the reader was not scrolled up" >&2
+  else
+    TC_DRAWN_ROWS=1 TC_SIDEBAR=hidden launch_app thread "$thread" chat
+    wait_for "$docs/transcript-report.json" 90 || echo "ios-sim-proof: replies $name: no landing report" >&2
+  fi
+  sleep 2
+  # TC_REPLIES_FILM=1: the run recorded whole.
+  if [ "${TC_REPLIES_FILM:-}" = 1 ]; then xcrun simctl io "$TC_SIM_UDID" recordVideo ${POSE:+--display="$LIT"} --codec h264 --force "$OUT/replies/$name.mov" >/dev/null 2>&1 & film=$!; fi
+  # `turns` plays whole turns (tool groups that fold by themselves, a steer, a table) in place of one long reply.
+  if [ "$name" = turns ] || [ "$name" = away ]; then control /scenario "{\"sessionId\":\"$id\"}" >/dev/null; else control /stream "{\"sessionId\":\"$id\",\"cps\":${TC_REPLIES_CPS:-160},\"seconds\":$seconds,\"intervalMs\":20,\"asClaude\":true}" >/dev/null; fi
+  sleep 6
+  for step in "$@"; do
+    case "$step" in
+      leave) replies_shot "$name-before"; xcrun simctl launch "$TC_SIM_UDID" com.apple.Preferences >/dev/null ;;
+      back) replies_back; sleep 0.4; replies_shot "$name-back"; sleep 1; replies_shot "$name-back-1s"; sleep 1 ;;
+      drop) control /drop >/dev/null ;;
+      hold:*) control /hold "{\"seconds\":${step#hold:}}" >/dev/null ;;
+      wait:*) sleep "${step#wait:}" ;;
+      # Until what was missed has joined the reader's rows: the list's end is further off than when they left.
+      landed:*) replies_landed "$docs/drawn-rows.json" "${step#landed:}" || echo "ios-sim-proof: replies $name: nothing missed landed in ${step#landed:} s" >&2 ;;
+      size:*) xcrun simctl ui "$TC_SIM_UDID" content_size "${step#size:}" >/dev/null 2>&1 || true; sleep 2; shots=$((shots + 1)); replies_shot "$name-size-$shots" ;;
+      fold:*) fold "${step#fold:}" live; sleep 1; shots=$((shots + 1)); replies_shot "$name-fold-$shots" ;;
+      *) echo "ios-sim-proof: replies: unknown step $step" >&2; return 2 ;;
+    esac
+  done
+  sleep 2
+  replies_shot "$name-end"
+  if [ -n "$film" ]; then kill -INT "$film" 2>/dev/null || echo "ios-sim-proof: replies $name: the film had ended by itself" >&2; wait "$film" 2>/dev/null || true; fi
+  cp "$docs/drawn-rows.json" "$OUT/replies/$name.json" 2>/dev/null || echo '[]' > "$OUT/replies/$name.json"
+  python3 "$here/lib/drawn_rows_check.py" "$OUT/replies/$name.json" "$name" "$place" || REPLIES_FAILED=1
+}
+replies_set() {
+  [ -n "${TC_TEST_CONTROL_URL:-}" ] || { echo "ios-sim-proof: the replies set needs TC_TEST_CONTROL_URL" >&2; return 2; }
+  local run
+  REPLIES_FAILED=0
+  mkdir -p "$OUT/replies"
+  appearance light
+  xcrun simctl ui "$TC_SIM_UDID" content_size "${TC_REPLIES_SIZE:-large}" >/dev/null 2>&1 || true
+  for run in ${TC_REPLIES_RUNS:-short short-up often turns away ended minute minute-up host-gone keyboard text-size ${POSE:+folded turned} ${TC_REPLIES_LONG:+long}}; do
+    case "$run" in
+      short) replies_run short bottom 40 leave wait:5 back wait:2 leave wait:5 back wait:3 ;;
+      short-up) replies_run short-up up 40 leave wait:5 back wait:4 ;;
+      often) replies_run often bottom 90 leave wait:3 back leave wait:6 back leave wait:3 drop wait:3 back leave wait:12 back leave wait:3 back leave wait:3 back wait:3 ;;
+      turns) replies_run turns bottom 70 leave wait:4 back wait:6 leave wait:6 back wait:12 leave wait:8 back wait:16 ;;
+      # As it is in use: the host plays four turns and part of the sixth while the app is away with its link gone.
+      away) replies_run away bottom 70 leave wait:2 drop wait:45 back wait:14 ;;
+      # The reply ends while the app is away.
+      ended) replies_run ended bottom 8 leave wait:12 back wait:4 ;;
+      minute) replies_run minute bottom 100 leave wait:30 drop wait:30 back wait:5 ;;
+      minute-up) replies_run minute-up up 100 leave wait:30 drop wait:30 back landed:240 wait:10 ;;
+      host-gone) replies_run host-gone bottom 60 leave wait:3 hold:15 wait:8 back wait:12 ;;
+      keyboard) TC_ACTION="draft:Keep the toggle in the header" replies_run keyboard bottom 40 wait:3 leave wait:5 back wait:3 ;;
+      text-size) replies_run text-size bottom 45 size:accessibility-large wait:3 size:extra-small wait:3 size:large wait:3 ;;
+      folded) replies_run folded bottom 60 fold:folded wait:3 fold:unfolded wait:3 fold:folded wait:2 fold:unfolded wait:2 ;;
+      turned) replies_run turned bottom 60 fold:unfolded-portrait wait:3 fold:unfolded wait:3 ;;
+      long) replies_run long bottom $((TC_REPLIES_LONG + 60)) leave wait:"$TC_REPLIES_LONG" back wait:8 ;;
+      *) echo "ios-sim-proof: replies: unknown run $run" >&2; return 2 ;;
+    esac
+  done
+  control /quiet >/dev/null
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null 2>&1 || true
+  [ "$REPLIES_FAILED" = 0 ] || { echo "ios-sim-proof: replies set FAIL" >&2; return 1; }
+  echo "ios-sim-proof: replies set PASS; pictures in $OUT/replies/"
 }
 
 # The stream report: frames recorded (FrameRecorder's stream driver) while
@@ -3023,6 +3244,7 @@ case "$SET" in
   transcript) transcript_set ;;
   stream) stream_set ;;
   glide) glide_set ;;
+  replies) replies_set ;;
   box) box_set ;;
   actions) actions_set ;;
   catalog) catalog_set ;;
@@ -3041,6 +3263,8 @@ case "$SET" in
   glass) glass_set ;;
   return) return_set ;;
   keys) keys_set ;;
+  files-anywhere) files_anywhere_set ;;
+  nav) nav_set ;;
   work) work_set ;;
   all) shell_set; threads_set; scroll_set; actions_set; computer_set; push_set; host_gone_set ;;
   *) echo "ios-sim-proof: unknown TC_PROOF_SET $SET" >&2; exit 2 ;;

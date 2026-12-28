@@ -547,20 +547,26 @@ public final class FilesHost {
         defer { farAsks.finish(workspaceId, ticket) }
         let read = await WorkRead.of { () -> [FarDesktop] in
             let ids = try await self.wire.request(Methods.WorkWorkspaceGet.self, .init(workspaceId: workspaceId)).mayUseDesktop.filter { $0 != self.environmentId }
-            var found: [FarDesktop] = []
-            for id in ids {
-                do {
-                    let answer = try await self.across(workspaceId, host: id, .workFilesPlaces, [:], as: FarPlaces.self)
-                    found.append(FarDesktop(host: id, name: answer.name ?? id, places: answer.places))
-                } catch {
-                    found.append(FarDesktop(host: id, name: self.far[workspaceId]?.value?.first { $0.host == id }?.name ?? id, places: [], failed: FilesRules.sentence(ActionError.wrap(error).message)))
-                }
+            // All at once: one asleep would else hold back every computer after it until its ask runs out.
+            return await withTaskGroup(of: FarDesktop.self) { group in
+                for id in ids { group.addTask { await self.farDesktop(workspaceId, host: id) } }
+                var found: [String: FarDesktop] = [:]
+                for await desk in group { found[desk.host] = desk }
+                return ids.compactMap { found[$0] }
             }
-            return found
         }
         guard !Task.isCancelled, asked == generation, farAsks.isLatest(workspaceId, ticket) else { return }
         if case .failed = read, far[workspaceId]?.value != nil { return }
         if far[workspaceId] != read { far[workspaceId] = read }
+    }
+
+    private func farDesktop(_ workspaceId: String, host id: String) async -> FarDesktop {
+        do {
+            let answer = try await across(workspaceId, host: id, .workFilesPlaces, [:], as: FarPlaces.self)
+            return FarDesktop(host: id, name: answer.name ?? id, places: answer.places)
+        } catch {
+            return FarDesktop(host: id, name: far[workspaceId]?.value?.first { $0.host == id }?.name ?? id, places: [], failed: FilesRules.sentence(ActionError.wrap(error).message))
+        }
     }
 
     /// What a far computer answers, as the place list reads it: its name as the host names it, and its places.

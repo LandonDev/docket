@@ -23,7 +23,7 @@ struct PeopleScreen: View {
         let clients = model.registry.ordered.filter(\.work.isOn)
         let jobs = clients.flatMap { LifeReach.jobs(environmentId: $0.environment.id, workspaces: $0.workspaces) }
         let hosts = clients.map { LifeReach.Host(environmentId: $0.environment.id, name: $0.environment.name, open: $0.work.linked, key: $0.work.key) }
-        let reach = LifeReach.reach(jobs: jobs, hosts: hosts, refused: refused)
+        let reach = WorkLifeHost.reach(jobs: jobs, hosts: hosts, refused: refused)
         let offered = LifeReach.offered(reach, jobs: jobs)
         let all = LifeReach.offersAll(reach)
         let shown = LifeReach.pick(pick, jobs: jobs, offered: offered, all: all)
@@ -32,10 +32,7 @@ struct PeopleScreen: View {
         Group {
             switch reach {
             case .unavailable(let why):
-                EmptyState(WorkPlace.people.title, icon: WorkPlace.people.icon, detail: why)
-                    .tcGround()
-                    .navigationTitle(WorkPlace.people.title)
-                    .tcTitle(WorkPlace.people.title)
+                PlaceUnreachable(title: WorkPlace.people.title, icon: WorkPlace.people.icon, why: why)
             case .whole(let environmentId):
                 if let client = model.registry.client(environmentId) {
                     PeopleList(host: WorkLifeHost.every(client), sectors: LifeReach.sectors(pick: shown, offered: offered), jobs: offered,
@@ -92,21 +89,28 @@ private struct PeopleList: View {
             jobs: filter,
             filter: filter.isEmpty ? nil : pick,
             search: $query,
-            refresh: { pages.forEach { $0.query.retryNow() } }
+            refresh: {
+                for page in pages { page.query.retryNow() }
+                for page in pages { await page.query.pendingSeed?.value }
+            }
         ) {
             ForEach(rows) { person in
                 let route = route(person)
-                PersonRow(person: person, job: showsJob ? person.sector : nil, selected: route != nil && navigator.detailRoot == route) {
+                PersonRow(person: person, job: showsJob ? person.sector : nil, jobName: showsJob ? jobName(person) : nil, selected: route != nil && navigator.detailRoot == route) {
                     if let route { navigator.open(route) }
                 }
             }
         }
         .holdingChats(store, keys: pages.map(\.query.key))
-        .task(id: ObjectIdentifier(host)) { await host.prepare() } // a fresh session from a parent redraw is asked for too
+        .preparing(host)
         .task(id: query) {
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
             if !Task.isCancelled, searched != query { searched = query }
         }
+    }
+
+    private func jobName(_ person: DirectoryPerson) -> String? {
+        person.sector.map { sector in jobs.first { $0.sector == sector }?.name ?? TodayWords.sectorName(sector) }
     }
 
     /// A person opens in the job that holds their sector, the signer's own first.
@@ -153,17 +157,19 @@ private struct PeopleList: View {
     }
 }
 
-/// One person: the job's dot on All Jobs, the name, their first address under it.
+/// One person: the name, their first address under it, and on All Jobs their job at the trailing edge.
 private struct PersonRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let person: DirectoryPerson
     let job: String?
+    let jobName: String?
     let selected: Bool
     let open: () -> Void
 
     var body: some View {
+        let large = typeSize.isAccessibilitySize
         Button(action: open) {
-            // The name at the text edge; on All Jobs the job's dot trails on the name's line. The dot is the job's
+            // The name at the text edge; on All Jobs the job trails on the name's line. The dot is the job's
             // identity, never a mark, so there is no mark column to leave empty when the list holds one job.
             HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -172,17 +178,18 @@ private struct PersonRow: View {
                     // past that gives up its middle, as a person's page says it.
                     Text(person.name)
                         .textStep(.title)
-                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                        .lineLimit(large ? 3 : 1)
                     if let line = PeopleRules.rowLine(person) {
                         Text(line)
                             .textStep(.meta)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                            .minimumScaleFactor(typeSize.isAccessibilitySize ? 0.5 : 1)
+                            .minimumScaleFactor(large ? 0.5 : 1)
                     }
+                    if large, let jobName { JobMark(name: jobName, sector: job) }
                 }
                 Spacer(minLength: 0)
-                if let job { SectorDot(sector: job) }
+                if !large, let jobName { JobMark(name: jobName, sector: job) }
             }
             .padding(.vertical, Layout.rowVertical)
             .frame(minHeight: Layout.rowHeight)
@@ -194,7 +201,7 @@ private struct PersonRow: View {
         // Dragged onto a Work thread's box on the open Duo, the person is its chip there.
         .modifier(ChipDragSource(chip: RowChips.person(id: person.id, name: person.name)))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel([person.name, PeopleRules.rowLine(person)].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([jobName, person.name, PeopleRules.rowLine(person)].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("person-row")
     }

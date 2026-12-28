@@ -152,7 +152,7 @@ struct OutboxRequestSheet: View {
                             .tcButton(.secondary, size: .small)
                     }
                 } else {
-                    ProgressView()
+                    PageBones(label: "Loading the request")
                 }
             }
             .toolbar {
@@ -170,7 +170,7 @@ struct OutboxRequestSheet: View {
         .onChange(of: rowsOpen) { if rowsOpen == 0 { coveredLine = nil } }
         .outboxUndoOverSheet(own: requestId)
         .tcSheet(.editor)
-        .task { await load() }
+        .readsHost(client, rev: 0, holds: request != nil) { await load() }
         #if DEBUG
         // Outbox 2's proof: his Send on the sheet as drawn (the ticked rows), two seconds after it loads.
         .task {

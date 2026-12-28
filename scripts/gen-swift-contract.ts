@@ -41,6 +41,7 @@ import {
   ThreadEtaSchema,
   UsualSchema
 } from '../src/shared/contract-eta'
+import { AwayHistoryPage } from '../src/shared/contract-awayHistory'
 import { RevealAnswerSchema, RevealTargetSchema } from '../src/shared/contract-work-reveal'
 import { SyncStatusSchema } from '../src/shared/syncStatus'
 import { SearchHitSchema, SearchOpenSchema } from '../src/shared/contract-work-search'
@@ -125,12 +126,17 @@ import { TurnPassSchema } from '../src/shared/turnpass'
 import { ModelPolicySchema, OrchestrationRulesSchema } from '../src/shared/rules'
 import { ThreadDefaultsSchema } from '../src/shared/defaults'
 import { MacBridgePolicySchema } from '../src/shared/contract-macbridge'
+import { ResourceAction } from '../src/shared/contract-resources-made'
+import { CheckpointStatusSchema } from '../src/shared/contract-checkpoint'
+import { ReviewSeatViewSchema, ReviewViewSchema } from '../src/shared/contract-reviewView'
+import { RunningReportSchema, RunningScopeSchema, RunningThingSchema } from '../src/shared/running'
 import * as W from '../src/shared/wireSchemas'
 import { FolderRefSchema } from '../src/shared/contract-work-files'
 import { FrameTableSchema } from '../src/shared/contract-work-media'
 import { CanvasItemSchema, CanvasSourceSchema, ContextChipSchema } from '../src/shared/work/canvas'
 import { SessionScopeSchema, WorkspaceKindSchema } from '../src/shared/work/ids'
 import { WorkSettingsSchema } from '../src/shared/work/scope'
+import { WorkspaceLinkSchema } from '../src/shared/contract-work-links'
 import { DecisionResultSchema, OutboxItemSchema, OutboxRequestRowSchema, OutboxRequestSchema } from '../src/shared/contract-work-outbox'
 import { HeldRefSchema } from '../src/shared/work/acts'
 import { TellGroupSchema, TellLevelSchema } from '../src/shared/work/tell'
@@ -147,7 +153,7 @@ type UnionEntry = {
   discriminator: string
   suffix: string
 }
-type MethodEntry = { kind: 'method'; method: string; output: z.ZodType }
+type MethodEntry = { kind: 'method'; method: string; output: z.ZodType; params?: z.ZodType }
 export type SubsetEntry = NamedEntry | UnionEntry | MethodEntry
 
 export const type = (id: string, schema: z.ZodType): NamedEntry => ({ kind: 'type', id, schema })
@@ -164,10 +170,12 @@ export const union = (
   discriminator,
   suffix
 })
-export const method = (name: string, output: z.ZodType): MethodEntry => ({
+/** `params`: the one branch the phone sends of a method whose params are a union, which has no struct of its own. */
+export const method = (name: string, output: z.ZodType, params?: z.ZodType): MethodEntry => ({
   kind: 'method',
   method: name,
-  output
+  output,
+  ...(params ? { params } : {})
 })
 
 export const SUBSET: SubsetEntry[] = [
@@ -293,6 +301,9 @@ export const SUBSET: SubsetEntry[] = [
   // the Masters page (batch.masters)
   type('MasterBrief', MasterBriefSchema),
   type('MasterBriefs', MasterBriefsSchema),
+  // a thread's things: what it runs, its review's seats
+  type('RunningScope', RunningScopeSchema),
+  type('ReviewSeatView', ReviewSeatViewSchema),
   // notes, the project plan, reviews, plans, resources, the launch mirror
   type('ReviewSettings', ReviewSettingsSchema),
   type('PlanSettings', PlanSettingsSchema),
@@ -302,6 +313,8 @@ export const SUBSET: SubsetEntry[] = [
   type('Phone', PhoneSchema),
   type('XcodeInfo', XcodeInfoSchema),
   type('HostLoad', HostLoadSchema),
+  type('RunningThing', RunningThingSchema),
+  type('RunningReport', RunningReportSchema),
   type('HostDevicesReport', HostDevicesReportSchema),
   type('HostDevicesHost', W.HostDevicesHostSchema),
   type('HostJobStatus', W.HostJobStatusSchema),
@@ -453,6 +466,7 @@ export const SUBSET: SubsetEntry[] = [
   method('session.markUnread', z.null()),
   method('session.move.preview', W.SessionMovePreviewPhoneSchema),
   method('session.move', W.SessionMovePhoneSchema),
+  method('session.clearNeed', z.null()),
   method('session.start', W.SessionStartedSchema),
   method('session.batch', W.SessionBatchResultSchema),
   method('resources.list', z.object({ resources: z.array(W.ThreadResourceSchema) })),
@@ -465,6 +479,11 @@ export const SUBSET: SubsetEntry[] = [
   method('batch.board', W.BatchBoardSchema),
   method('batch.clearNeed', BatchStateSchema),
   method('batch.children', W.BatchChildrenSchema),
+  // the master's run plan and its sister's answers, both read only
+  type('RunPlanAnswer', W.RunPlanPhoneSchema),
+  method('runPlan.get', W.RunPlanPhoneSchema),
+  type('SisterAnswers', W.SisterPhoneSchema),
+  method('sister.get', W.SisterPhoneSchema),
   method('batch.timeline', BatchTimelineSchema),
   // the seen mark of a master's account: the host keeps it, the phone moves it as the desktop does
   method('batch.seen', FeedSeenSchema),
@@ -502,6 +521,7 @@ export const SUBSET: SubsetEntry[] = [
   method('fleet.update.run', W.FleetWantsPhoneSchema),
   method('fleet.update.cancel', W.FleetWantsPhoneSchema),
   method('doctor.get', W.DoctorAppsPhoneSchema),
+  method('running.get', RunningReportSchema),
   method('macBridge.thread.get', W.MacBridgeThreadStateSchema),
   method('queue.list', z.array(W.QueuedMessageSchema)),
   method('queue.add', W.QueueAddResultSchema),
@@ -515,6 +535,17 @@ export const SUBSET: SubsetEntry[] = [
   method('session.forwardFiles', W.ForwardFilesLeftSchema),
   // a running item's output, read from an offset: the phone's follow-the-tail page
   method('session.taskLog', W.TaskLogSchema),
+  // Stop on one background task, for a host without `running.stop`
+  method('session.stopTask', z.null()),
+  // the composer's meter: compact now, as the desktop's does
+  method('session.compact', z.null()),
+  // his Stop on one thing a thread runs (docs/agents/what-is-running.md)
+  method('running.stop', z.object({ stopped: z.boolean(), why: z.string().optional() })),
+  // a thread's review with its rounds, the files it changed with his Undo and Keep
+  method('reviews.view', ReviewViewSchema.nullable()),
+  method('checkpoint.status', CheckpointStatusSchema),
+  method('checkpoint.undo', CheckpointStatusSchema),
+  method('checkpoint.keep', CheckpointStatusSchema),
   method('session.notes.get', W.ThreadNotesDocSchema),
   method('session.notes.set', W.ThreadNotesDocSchema),
   // a photo or file from the phone lands in the thread's attachment dir
@@ -525,6 +556,7 @@ export const SUBSET: SubsetEntry[] = [
   method('attachment.settings', AttachmentSettingsSchema),
   // a picture on the thread's host as a data URL (a look's picture and its small copy), fenced to the attachment roots
   method('attachment.read', z.string()),
+  method('attachment.readRange', W.AttachmentRangeSchema),
   method('remote.status', W.RemoteStatusSchema),
   method('remote.keys.list', z.array(W.RemoteKeySchema)),
   method('remote.keys.create', W.CreatedKeySchema),
@@ -592,7 +624,12 @@ export const SUBSET: SubsetEntry[] = [
   method('project.settings.get', ProjectSettingsBundleSchema),
   method('project.settings.set', z.null()),
   method('project.ensureLinked', W.EnsureLinkedResultSchema),
+  // where a new thread files (docs/IOS-DESIGN.md "Where a new thread files"): a repo's own row, a job's LifeOS projects
+  method('project.create', W.ProjectMetaSchema),
+  method('work.projects.overview', W.WorkPlacesPhoneSchema),
+  method('work.project.open', W.ProjectMetaSchema),
   method('rules.get', z.object({ rules: OrchestrationRulesSchema, overridden: z.boolean() })),
+  method('rules.set', z.null()),
   // Report to Docket's master (`reportTo`) rides the global thread defaults: read, and laid on the set as it stands
   type('ThreadDefaults', ThreadDefaultsSchema),
   method('defaults.get', z.object({ defaults: ThreadDefaultsSchema, overridden: z.boolean() })),
@@ -609,6 +646,9 @@ export const SUBSET: SubsetEntry[] = [
   // Work: the switch on a host (Settings → Work on the phone writes it to every host it is linked to)
   method('work.get', WorkSettingsSchema),
   method('work.set', WorkSettingsSchema),
+  // Which repos are part of which job: one list of workspaces, as the desktop's tabs (docs/IOS-DESIGN.md "The shape")
+  type('WorkspaceLink', WorkspaceLinkSchema),
+  method('work.links.list', W.WorkLinksPhoneSchema),
   // Work on the phone (milestone 46): the Outbox, Results, grants and tool rules, LifeOS's state, Away
   type('HeldRef', HeldRefSchema),
   type('AwayState', AwayStateSchema),
@@ -708,6 +748,24 @@ export const SUBSET: SubsetEntry[] = [
   method('work.media.tile', W.Base64DataSchema),
   type('MediaRange', W.MediaRangeSchema),
   method('media.read', W.MediaRangeSchema.nullable()),
+  // a thread's pages and files, read over the lane of the computer they are on (docs/agents/ios-client.md "Files anywhere")
+  type('FsPage', W.FsPageSchema),
+  type('FsPagePart', W.FsPagePartPhoneSchema),
+  type('FsEntry', W.FsEntrySchema),
+  type('FsProjectFile', W.FsProjectFileSchema),
+  method('fs.page', W.FsPageSchema.nullable()),
+  method('fs.pagePart', W.FsPagePartPhoneSchema.nullable()),
+  method('page.read', W.PageReadSchema),
+  method('fs.list', z.array(W.FsEntrySchema)),
+  method('fs.projectFiles', z.array(W.FsProjectFileSchema)),
+  // Resources made for him: a thread's, a job's and a master's (contract-resources-made.ts)
+  type('MadeOpen', W.MadeOpenSchema),
+  type('MadeVersion', W.MadeVersionSchema),
+  type('MadeRow', W.MadeRowSchema),
+  type('MadeView', W.MadeViewPhoneSchema),
+  method('resources.made.list', W.MadeListPhoneSchema),
+  method('resources.made.change', W.MadeViewPhoneSchema, ResourceAction.options[0]),
+  method('resources.pictures.get', W.PictureSetPhoneSchema),
   type('MeetingPhone', W.MeetingPhoneSchema),
   method('work.meetings.get', W.MeetingAnswerSchema),
   // a recording's player reads it by range; his word on the tasks it yielded files them in LifeOS (M3b)
@@ -929,6 +987,7 @@ export const SUBSET: SubsetEntry[] = [
   method('work.digest.set', W.DigestSettingsWireSchema),
   method('work.digest.seen', z.null()),
   method('away.get', W.AwaySnapshotSchema),
+  method('away.history', AwayHistoryPage),
   method('away.set', z.object({ state: W.AwaySnapshotSchema.shape.state })),
   // live video of the computer an agent drives (docs/agents/live-video.md): a stream's ticket, and who is driven where
   type('VideoOpenAnswer', W.VideoOpenWireSchema),
@@ -1057,7 +1116,8 @@ export function jsonSchemas(
         add(branch, pascal(literal) + entry.suffix)
       }
     } else {
-      const params = source.params(entry.method)
+      const whole = source.params(entry.method)
+      const params = entry.params ?? whole
       methods.push({
         method: entry.method,
         paramsId: params ? add(params, PARAMS + entry.method) : null,
@@ -1560,6 +1620,13 @@ export interface GenerateOptions {
 }
 
 export function generate(subset: readonly SubsetEntry[] = SUBSET, options: GenerateOptions = {}): Record<string, string> {
+  const met = new Set<string>()
+  for (const entry of subset) {
+    const key = entry.kind === 'method' ? entry.method : entry.id
+    // Two branches that each add a method merge without a conflict, and Swift would hold it twice.
+    if (met.has(key)) throw new Error(`gen:swift: ${key} is in the subset twice`)
+    met.add(key)
+  }
   const { defs, methods } = jsonSchemas(subset, options.methods)
   const em: Emitter = { defs, enumNames: new Map(), branchKeys: new Map(), shadowed: new Set() }
   for (const entry of subset) {

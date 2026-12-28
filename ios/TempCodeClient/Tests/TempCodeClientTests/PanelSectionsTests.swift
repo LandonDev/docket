@@ -27,8 +27,9 @@ import Testing
         #expect(listed(PanelFacts(results: 2, work: true, changedFiles: 4)) == [.results, .notes])
     }
 
-    @Test func `results count only on a Work thread`() {
-        #expect(listed(PanelFacts(results: 2)) == [])
+    @Test func `a repo's thread that made something for its job lists Results too, beside its changes`() {
+        #expect(listed(PanelFacts(results: 2)) == [.results, .notes])
+        #expect(listed(PanelFacts(results: 2, changedFiles: 1)) == [.results, .changes, .notes])
     }
 
     @Test func `a board that lists the changes keeps them, and the panel offers none`() {
@@ -84,7 +85,7 @@ import Testing
     @Test func `a choice whose section left gives way to the default`() {
         // He chose Changes; then the thread grew a board that lists them.
         #expect(PanelSections.section(chosen: .changes, facts: PanelFacts(agents: 1, changedFiles: 1, boardListsChanges: true)) == .agents)
-        // He chose Results on a thread that is not Work's.
+        // He chose Results on a thread that has none.
         #expect(PanelSections.section(chosen: .results, facts: PanelFacts(changedFiles: 1)) == .changes)
         #expect(PanelSections.section(chosen: .agents, facts: PanelFacts()) == nil)
     }

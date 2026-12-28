@@ -1,8 +1,8 @@
 import Foundation
 
 /// The layout rules that change with the window's shape on the iPhone Duo
-/// (docs/IOS-DESIGN.md "iPhone Duo"): how a sheet sizes in each pose, how
-/// the Inbox splits one path across two columns, and the toast's measure.
+/// (docs/IOS-DESIGN.md "iPhone Duo"): how a sheet sizes in each pose, and
+/// the toast's measure.
 /// Pure: the app reads the size classes off SwiftUI and hands them here.
 /// Every pose is a pair of size classes, never an idiom, an orientation or
 /// a screen: folded portrait is compact × regular, folded landscape compact
@@ -117,38 +117,6 @@ public enum SheetRules {
         // Only the phone's own pose offers medium.
         guard window == .phone else { return [.large] }
         return kind == .field ? [.medium] : [.medium, .large]
-    }
-}
-
-/// The Inbox's two shapes share one path: the first element is the selected
-/// item, the rest the detail column's pushes (a file's diff). A fold keeps
-/// the item (the compact stack is list → item → diff) and an unfold shows the
-/// list beside it with the diff still pushed.
-public enum InboxColumns {
-    public struct Split<Element: Hashable>: Hashable {
-        public var selected: Element?
-        public var detail: [Element]
-
-        public init(selected: Element?, detail: [Element]) {
-            self.selected = selected
-            self.detail = detail
-        }
-    }
-
-    public static func split<Element: Hashable>(_ path: [Element]) -> Split<Element> {
-        Split(selected: path.first, detail: Array(path.dropFirst()))
-    }
-
-    /// The path back from the columns; nothing is pushed under no selection.
-    public static func path<Element: Hashable>(selected: Element?, detail: [Element]) -> [Element] {
-        guard let selected else { return [] }
-        return [selected] + detail
-    }
-
-    /// Mail's shape: a regular window, and the tab's own column regular too
-    /// (a shell that puts the Inbox in a detail column leaves it a stack).
-    public static func usesSplit(_ window: WindowClasses, screen: LayoutClass) -> Bool {
-        window.isRegular && screen == .regular
     }
 }
 

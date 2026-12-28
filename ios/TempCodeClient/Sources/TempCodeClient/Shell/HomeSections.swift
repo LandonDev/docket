@@ -23,8 +23,11 @@ public struct HomeHostInput: Sendable, Hashable {
     public var via: String?
     /// The host's Work switch (`WorkHost.isOn`): its Work workspaces and Work Chats show only while it is on.
     public var workOn: Bool
+    /// The jobs' links to repos as this host tells them (`WorkHost.links`).
+    public var links: [WorkspaceLink] = []
 
-    public init(environmentId: String, name: String, troubled: Bool = false, hasShell: Bool = true, floor: Int = 0, workspaces: [WorkspaceMeta] = [], projects: [ProjectMeta] = [], sessions: [SessionMeta] = [], seen: [String: SeenMark] = [:], notes: [HomeNote] = [], via: String? = nil, workOn: Bool = false) {
+    public init(environmentId: String, name: String, troubled: Bool = false, hasShell: Bool = true, floor: Int = 0, workspaces: [WorkspaceMeta] = [], projects: [ProjectMeta] = [], sessions: [SessionMeta] = [], seen: [String: SeenMark] = [:], notes: [HomeNote] = [], via: String? = nil, workOn: Bool = false, links: [WorkspaceLink] = []) {
+        self.links = links
         self.via = via
         self.workOn = workOn
         self.environmentId = environmentId
@@ -76,13 +79,10 @@ public struct HomeWorkspace: Sendable, Hashable, Identifiable {
         self.repo = repo
         self.members = members
     }
-
-    public var isPaired: Bool { members.count > 1 }
 }
 
-/// A project as Home lists it: one row for every host's copy of it (the same
-/// `linkId`), its threads mixed by recency. The lead member (the first host
-/// in registry order) is the one the header's plus and menu act on.
+/// A project over every host's copy of it (the same `linkId`), its threads mixed by recency. The lead member (the first
+/// host in registry order) is the one its menu acts on.
 public struct HomeProject: Sendable, Hashable, Identifiable {
     public struct Member: Sendable, Hashable {
         public var environmentId: String
@@ -129,106 +129,11 @@ public struct HostedSession: Sendable, Hashable, Identifiable {
     public var id: String { "\(environmentId):\(meta.id)" }
 }
 
-/// The desktop rail's one mark per workspace (or project), loudest first:
-/// paused, needs you (waiting on an answer, or failed), working, unread,
-/// else none. The rules are useProjectSignals.ts `workspaceRailStatuses`
-/// over projectCardModel.ts `projectCardStatus`, so the phone and the
-/// desktop never disagree about a workspace.
-public enum RailStatus: Sendable, Hashable {
-    case paused(count: Int)
-    case needsYou(count: Int)
-    /// The working roots, newest first: the row names the first.
-    case busy(running: [HostedSession])
-    case unread(count: Int)
-
-    /// Threads in the dominant bucket.
-    public var count: Int {
-        switch self {
-        case .paused(let count), .needsYou(let count), .unread(let count): count
-        case .busy(let running): running.count
-        }
-    }
-
-    /// The dominant bucket over a set of roots; nil when nothing is going on.
-    /// `seen` and `floor` give each root's host's seen marks and pairing time.
-    public static func of(_ roots: [HostedSession], seen: (String) -> [String: SeenMark], floor: (String) -> Int) -> RailStatus? {
-        var paused = 0, waiting = 0, failed = 0, unread = 0
-        var running: [HostedSession] = []
-        for root in roots {
-            let meta = root.meta
-            let canContinue = meta.treeCanContinue == true
-            let liveWork = meta.treeHasLiveWork == true
-            if meta.status == .paused || meta.treeHasPaused == true {
-                paused += 1
-                continue
-            }
-            if meta.status != .waiting, !canContinue, meta.status == .running || meta.status == .starting || liveWork {
-                running.append(root)
-            }
-            if !canContinue, meta.status == .waiting { waiting += 1 }
-            if !liveWork, meta.status == .error || canContinue { failed += 1 }
-            if !canContinue, !liveWork, ThreadGroups.isUnseen(meta, seen: seen(root.environmentId), floor: floor(root.environmentId)) { unread += 1 }
-        }
-        if paused > 0 { return .paused(count: paused) }
-        if waiting + failed > 0 { return .needsYou(count: waiting + failed) }
-        if !running.isEmpty { return .busy(running: running.sorted { ($0.meta.updatedAt, $0.id) > ($1.meta.updatedAt, $1.id) }) }
-        if unread > 0 { return .unread(count: unread) }
-        return nil
-    }
-}
-
-extension RailStatus {
-    /// What a rail row draws of the status, and nothing more: a busy row names its newest working thread and
-    /// counts the rest, so a working thread's age, context or activity moving draws no row again.
-    public enum Shown: Sendable, Hashable {
-        case paused(count: Int)
-        case needsYou(count: Int)
-        case busy(firstTitle: String, extraCount: Int)
-        case unread(count: Int)
-    }
-
-    public var shown: Shown {
-        switch self {
-        case .paused(let count): .paused(count: count)
-        case .needsYou(let count): .needsYou(count: count)
-        case .busy(let running): .busy(firstTitle: running.first?.meta.title ?? "", extraCount: max(running.count - 1, 0))
-        case .unread(let count): .unread(count: count)
-        }
-    }
-}
-
-/// One row of a thread list: a thread at its depth (0 a root, 1 a subagent
-/// or a master's batch thread, 2 a batch thread's subagent), or the dim
-/// "n more" row for the settled children left out.
-public enum ShellRow: Sendable, Hashable, Identifiable {
-    case thread(environmentId: String, ThreadItem, depth: Int)
-    case more(environmentId: String, root: SessionMeta, hidden: Int)
-
-    public var id: String {
-        switch self {
-        case .thread(let env, let item, _): "thread:\(env):\(item.id)"
-        case .more(let env, let root, _): "more:\(env):\(root.id)"
-        }
-    }
-
-    public var environmentId: String {
-        switch self {
-        case .thread(let env, _, _), .more(let env, _, _): env
-        }
-    }
-}
-
-/// Home's three levels, shaped like the desktop's sidebar: the workspaces
-/// with their state (the far-left column), one workspace's project cards
-/// and its stray chats (the middle sidebar), and one
-/// project's every thread. Pure over value inputs, so each screen's body is
-/// one ForEach over stable ids.
+/// The hosts' lists as Home reads them: each computer's own lines, a project over its linked copies, the keys of Chats
+/// and Work Chats. The one list itself is `WorkspaceShape`. Pure over value inputs.
 public enum HomeSections {
     /// The key of the "Chats" entry: the threads outside every workspace.
     public static let chatsKey = "chats"
-    /// Settled children shown under a row before the "n more" row.
-    public static let settledShown = 3
-
     /// How long a reconnecting host waits before it gets a row: the thread's
     /// status line and the desktop's `DEGRADED_GRACE_MS` alike, so a blink
     /// changes nothing on screen.
@@ -253,37 +158,6 @@ public enum HomeSections {
 
     // MARK: Level 1, Home: the workspaces
 
-    /// One row of Home: a workspace (every linked copy as one), or the Chats entry.
-    public struct Entry: Sendable, Hashable, Identifiable {
-        public enum Kind: Sendable, Hashable {
-            case workspace(HomeWorkspace)
-            case chats
-            /// Work Chats: Work threads outside every Work workspace (milestone 46).
-            case workChats
-        }
-
-        /// The workspace's key (`ProjectPairs.key`), or `chatsKey`.
-        public var id: String
-        public var kind: Kind
-        public var status: RailStatus?
-        /// The hosts the entry spans, for the offline tint.
-        public var environmentIds: [String]
-    }
-
-    /// A row and the next draw the same: the same entry, workspace and hosts, and the same status as the row
-    /// shows it (`RailStatus.shown`). What only the sessions behind it moved (an age, a context figure, an
-    /// activity line) draws no row again.
-    public nonisolated static func rendersSame(_ a: Entry, _ b: Entry) -> Bool {
-        a.id == b.id && a.kind == b.kind && a.environmentIds == b.environmentIds && a.status?.shown == b.status?.shown
-    }
-
-    /// Two Homes that draw the same screen: every entry and Work's entry `rendersSame`, the host lines equal.
-    public nonisolated static func rendersSame(_ a: Home, _ b: Home) -> Bool {
-        a.hosts == b.hosts
-            && a.entries.count == b.entries.count && zip(a.entries, b.entries).allSatisfy { pair in rendersSame(pair.0, pair.1) }
-            && a.work.count == b.work.count && zip(a.work, b.work).allSatisfy { pair in rendersSame(pair.0, pair.1) }
-    }
-
     /// A host's own lines on Home: its status row while in trouble, its
     /// one-off notes, and the empty state when it lists nothing.
     public struct HostLines: Sendable, Hashable, Identifiable {
@@ -296,14 +170,6 @@ public enum HomeSections {
         public var listed: Bool
 
         public var id: String { environmentId }
-    }
-
-    public struct Home: Sendable, Hashable {
-        public var entries: [Entry]
-        public var hosts: [HostLines]
-        /// The Work band (milestone 46): Work Chats, then a Work workspace per job.
-        /// Empty while every host's Work switch is off, so Home is what it was.
-        public var work: [Entry] = []
     }
 
     /// Work Chats' entry key.
@@ -330,159 +196,29 @@ public enum HomeSections {
         return host
     }
 
-    public nonisolated static func home(hosts all: [HomeHostInput]) -> Home {
-        let hosts = all.map(codeHalf)
-        // A host the box relays folds under the box's own row while the box is in trouble:
-        // one card says the box is down, not one per host behind it.
+    /// Each host's own lines. A host the box relays folds under the box's own row while the box is in trouble: one card
+    /// says the box is down, not one per host behind it.
+    public nonisolated static func lines(_ hosts: [HomeHostInput]) -> [HostLines] {
         let troubledIds = Set(hosts.filter(\.troubled).map(\.environmentId))
-        let placed = Placed(hosts)
-        let lines = hosts.map { host in
+        return hosts.map { host in
             HostLines(
-                environmentId: host.environmentId,
-                name: host.name,
+                environmentId: host.environmentId, name: host.name,
                 status: host.troubled && !(host.via.map(troubledIds.contains) ?? false),
-                notes: host.notes,
-                nothing: host.workspaces.isEmpty && !(placed.byHost[host.environmentId]?.loose ?? false),
-                listed: host.hasShell
+                notes: host.notes, nothing: host.workspaces.isEmpty, listed: host.hasShell
             )
         }
-
-        var entries: [Entry] = []
-        let chats = placed.roots(hosts.map(\.environmentId), workspaceId: nil)
-        if !chats.isEmpty {
-            entries.append(Entry(id: chatsKey, kind: .chats, status: placed.status(chats), environmentIds: Array(Set(chats.map(\.environmentId))).sorted()))
-        }
-        for workspace in workspaces(of: hosts) {
-            let threads = workspace.members.flatMap { placed.roots([$0.environmentId], workspaceId: $0.workspace.id) }
-            entries.append(Entry(id: workspace.id, kind: .workspace(workspace), status: placed.status(threads), environmentIds: workspace.members.map(\.environmentId)))
-        }
-        return Home(entries: entries, hosts: lines, work: work(all.compactMap(workHalf)))
     }
 
-    /// The Work band: Work Chats (always, so a first Work Chat has a place to
-    /// start from), then each Work workspace, each with its status.
-    nonisolated static func work(_ hosts: [HomeHostInput]) -> [Entry] {
-        guard !hosts.isEmpty else { return [] }
-        let placed = Placed(hosts)
-        let chats = placed.roots(hosts.map(\.environmentId), workspaceId: nil)
-        var entries = [Entry(id: workChatsKey, kind: .workChats, status: placed.status(chats), environmentIds: hosts.map(\.environmentId))]
-        for workspace in workspaces(of: hosts) {
-            let threads = workspace.members.flatMap { placed.roots([$0.environmentId], workspaceId: $0.workspace.id) }
-            entries.append(Entry(id: workspace.id, kind: .workspace(workspace), status: placed.status(threads), environmentIds: workspace.members.map(\.environmentId)))
-        }
-        return entries
-    }
-
-    // MARK: Level 2, a workspace: its project cards, then the stray chats
-
-    /// The "n archived projects" row of one host's copy.
-    public struct ArchivedProjects: Sendable, Hashable, Identifiable {
-        public var environmentId: String
-        public var workspace: WorkspaceMeta
-        public var count: Int
-
-        public var id: String { "\(environmentId):\(workspace.id)" }
-    }
-
-    public struct WorkspaceScreen: Sendable, Hashable {
-        /// Nil for the Chats entry.
-        public var workspace: HomeWorkspace?
-        /// Each project as its card (`ProjectCards.card`), latest activity first.
-        public var projects: [ProjectCard]
-        /// The threads with no project, every one of them, newest first.
-        public var chats: [ShellRow]
-        public var archivedProjects: [ArchivedProjects]
-
-        public var isEmpty: Bool { projects.isEmpty && chats.isEmpty && archivedProjects.isEmpty }
-    }
-
-    /// The workspace screen for an entry's key; nil when no host lists it.
-    /// `shown` is the thread on screen, which no card reads as unread.
-    public nonisolated static func workspace(_ key: String, hosts all: [HomeHostInput], shown: (environmentId: String, sessionId: String)? = nil) -> WorkspaceScreen? {
-        // Chats is code's; Work Chats is Work's; a workspace's own threads are what its row says.
-        let hosts = key == workChatsKey ? all.compactMap(workHalf) : key == chatsKey ? all.map(codeHalf) : all
-        if key == chatsKey || key == workChatsKey {
-            let chats = hosts.map { host in
-                (host.environmentId, ThreadGroups.group(host.sessions, projects: host.projects, workspaces: host.workspaces, workspaceId: nil, seen: host.seen, floor: host.floor).chats)
-            }
-            return WorkspaceScreen(workspace: nil, projects: [], chats: rows(mixed(chats)), archivedProjects: [])
-        }
-        guard let workspace = workspaces(of: hosts).first(where: { $0.id == key }) else { return nil }
-        var chats: [(String, [ThreadItem])] = []
-        var projects: [(String, ProjectGroup)] = []
-        var archived: [ArchivedProjects] = []
-        for member in workspace.members {
-            guard let host = hosts.first(where: { $0.environmentId == member.environmentId }) else { continue }
-            let groups = ThreadGroups.group(host.sessions, projects: host.projects, workspaces: host.workspaces, workspaceId: member.workspace.id, seen: host.seen, floor: host.floor)
-            chats.append((host.environmentId, groups.chats))
-            projects += groups.projects.map { (host.environmentId, $0) }
-            if !groups.archived.isEmpty { archived.append(ArchivedProjects(environmentId: host.environmentId, workspace: member.workspace, count: groups.archived.count)) }
-        }
-        let linked = fold(projects, key: { ProjectPairs.key($0, $1.project) }, own: { "\($0):\($1.project.id)" }) { key, members in
-            HomeProject(id: key, members: members.map { HomeProject.Member(environmentId: $0.0, group: $0.1) })
-        }
-        .sorted { ($0.latest, $0.id) > ($1.latest, $1.id) }
-        let cards = linked.map { ProjectCards.card($0, shown: shown) }
-        return WorkspaceScreen(workspace: workspace, projects: cards, chats: rows(mixed(chats)), archivedProjects: archived)
-    }
-
-    /// What Work Chats says while it has no chat: empty only once every Work computer
-    /// that can answer has listed its threads whole.
-    public enum WorkChatsEmpty: Sendable, Hashable {
-        /// A Work computer still connecting or listing: a spinner, never "No Work Chats" before its list.
-        case reading
-        /// A Work computer that answers could not list its threads: its failed row says so (`workChatsFailed`), and
-        /// nothing says the list is empty.
-        case failed
-        /// Every Work computer that answers listed none; `away` names the ones that cannot answer, why the list may
-        /// be empty.
-        case empty(away: [String])
-    }
-
-    /// A Work computer as Work Chats waits on it: `listed` once its first thread list landed this run, `failed`
-    /// while its last list did not finish (`EnvironmentClient.shellListFailed`), `away` while it cannot answer
-    /// (troubled, or a relayed computer asleep or out of reach).
-    public typealias WorkChatsHost = (name: String, listed: Bool, failed: Bool, away: Bool)
-
-    /// `hosts`: the Work computers (`workOn`).
-    public nonisolated static func workChatsEmpty(_ hosts: [WorkChatsHost]) -> WorkChatsEmpty {
-        if hosts.contains(where: { !$0.listed && !$0.away }) { return .reading }
-        if workChatsFailed(hosts) != nil { return .failed }
-        return .empty(away: hosts.filter { $0.away }.map { $0.name })
-    }
-
-    /// The failed row over Work Chats, above any chats already on the phone: the computers that answer but could
-    /// not list ("Couldn’t list chats on the box."), or nil. One that cannot answer is the empty line's, not this.
-    public nonisolated static func workChatsFailed(_ hosts: [WorkChatsHost]) -> String? {
-        let failed = hosts.filter { $0.listed && $0.failed && !$0.away }.map { $0.name }
+    /// "Couldn’t list chats on the box." over the chats already here, with Try Again: the computers that answer but could
+    /// not list. One that cannot answer has its own row.
+    public nonisolated static func chatsFailed(_ hosts: [(name: String, failed: Bool, away: Bool)]) -> String? {
+        let failed = hosts.filter { $0.failed && !$0.away }.map(\.name)
         guard !failed.isEmpty else { return nil }
         return "Couldn’t list chats on \(WorkSearch.nameInLine(ComputersState.names(failed)))."
     }
 
-    // MARK: Level 3, a project: every thread
-
-    /// The "n archived" row of one host's copy.
-    public struct ArchivedThreads: Sendable, Hashable, Identifiable {
-        public var environmentId: String
-        public var projectId: String
-        public var count: Int
-
-        public var id: String { "\(environmentId):\(projectId)" }
-    }
-
-    public struct ProjectScreen: Sendable, Hashable {
-        public var project: HomeProject
-        /// The live threads (`isActive`), pinned first.
-        public var active: [ShellRow]
-        /// Settled and seen: the rest, newest first.
-        public var dormant: [ShellRow]
-        public var archived: [ArchivedThreads]
-
-        public var isEmpty: Bool { active.isEmpty && dormant.isEmpty && archived.isEmpty }
-    }
-
-    /// The project screen for a project row's key (`HomeProject.id`); nil when no host lists it.
-    public nonisolated static func project(_ key: String, hosts: [HomeHostInput]) -> ProjectScreen? {
+    /// A project by its key (`ProjectPairs.key`), every linked copy in one; nil when no host lists it.
+    public nonisolated static func project(_ key: String, hosts: [HomeHostInput]) -> HomeProject? {
         var members: [HomeProject.Member] = []
         for host in hosts {
             let env = host.environmentId
@@ -492,107 +228,25 @@ public enum HomeSections {
                 members.append(HomeProject.Member(environmentId: env, group: group))
             }
         }
-        guard !members.isEmpty else { return nil }
-        let project = HomeProject(id: key, members: members)
-        let threads = project.threads
-        return ProjectScreen(
-            project: project,
-            active: rows(threads.filter { isActive($0.item) }),
-            dormant: rows(threads.filter { !isActive($0.item) }),
-            archived: members.filter { $0.group.archivedCount > 0 }.map { ArchivedThreads(environmentId: $0.environmentId, projectId: $0.group.id, count: $0.group.archivedCount) }
+        return members.isEmpty ? nil : HomeProject(id: key, members: members)
+    }
+
+    /// A repo's project as its menu reads it, every computer's copy and no thread, so a push of a thread changes nothing.
+    public nonisolated static func project(of repo: WorkspaceGroup, hosts: [HomeHostInput]) -> HomeProject? {
+        let rows = RepoHome.rows(
+            copies: repo.copies,
+            projects: hosts.flatMap { host in host.projects.map { HostedProject(environmentId: host.environmentId, project: $0) } },
+            sessions: hosts.flatMap { host in host.sessions.lazy.filter { $0.projectId != nil }.map { HostedSession(environmentId: host.environmentId, meta: $0) } }
         )
+        guard let first = rows.first else { return nil }
+        return HomeProject(id: ProjectPairs.key(first.environmentId, first.project), members: rows.map {
+            .init(environmentId: $0.environmentId, group: ProjectGroup(project: $0.project, threads: [], latest: 0, archivedCount: 0))
+        })
     }
 
-    // MARK: The rules
-
-    /// `ThreadGroups.isLive`: what the middle sidebar keeps in view.
-    public nonisolated static func isActive(_ item: ThreadItem) -> Bool {
-        ThreadGroups.isLive(item)
-    }
-
-    /// Roots of several hosts in the order given, each with what is housed
-    /// under it (subagents, a master's batch) one step in per level: every
-    /// live or needs-you child, a few settled ones, and one dim row for the rest.
-    public nonisolated static func rows(_ items: [(environmentId: String, item: ThreadItem)]) -> [ShellRow] {
-        var out: [ShellRow] = []
-        for entry in items { append(entry.item, environmentId: entry.environmentId, depth: 0, into: &out) }
-        return out
-    }
-
-    private nonisolated static func append(_ item: ThreadItem, environmentId: String, depth: Int, into rows: inout [ShellRow]) {
-        rows.append(.thread(environmentId: environmentId, item, depth: depth))
-        var settled = 0
-        var hidden = 0
-        for child in item.children {
-            if ThreadGroups.rank(child.meta.status) < 3 {
-                append(child, environmentId: environmentId, depth: depth + 1, into: &rows)
-            } else if settled < settledShown {
-                settled += 1
-                append(child, environmentId: environmentId, depth: depth + 1, into: &rows)
-            } else {
-                hidden += 1
-            }
-        }
-        if hidden > 0 { rows.append(.more(environmentId: environmentId, root: item.meta, hidden: hidden)) }
-    }
-
-    /// One host's unarchived roots in a workspace (nil: outside every
-    /// workspace), leaving out the threads of archived projects, as the
-    /// desktop's status fold does.
-    nonisolated static func roots(_ host: HomeHostInput, workspaceId: String?) -> [HostedSession] {
-        HostRoots(host).roots(workspaceId)
-    }
-
-    /// One host's unarchived roots bucketed by workspace in one pass over
-    /// its sessions, so Home costs O(sessions + projects + workspaces), not
-    /// a scan of every session per workspace.
-    struct HostRoots {
-        var chats: [HostedSession] = []
-        var byWorkspace: [String: [HostedSession]] = [:]
-        /// A root outside every workspace, of an archived project or not: the host is not empty.
-        var loose = false
-        var seen: [String: SeenMark]
-        var floor: Int
-
-        init(_ host: HomeHostInput) {
-            seen = host.seen
-            floor = host.floor
-            let index = ThreadGroups.WorkspaceIndex(projects: host.projects, workspaces: host.workspaces)
-            let archivedProjects = Set(host.projects.lazy.filter(\.archived).map(\.id))
-            for meta in host.sessions where meta.parentId == nil && !meta.archived {
-                let workspaceId = index.workspaceId(of: meta)
-                if workspaceId == nil { loose = true }
-                guard !(meta.projectId.map(archivedProjects.contains) ?? false) else { continue }
-                let root = HostedSession(environmentId: host.environmentId, meta: meta)
-                if let workspaceId {
-                    byWorkspace[workspaceId, default: []].append(root)
-                } else {
-                    chats.append(root)
-                }
-            }
-        }
-
-        func roots(_ workspaceId: String?) -> [HostedSession] {
-            workspaceId.map { byWorkspace[$0] ?? [] } ?? chats
-        }
-    }
-
-    /// Every host's `HostRoots`, keyed by environment id (the first host of an id wins).
-    struct Placed {
-        var byHost: [String: HostRoots] = [:]
-
-        init(_ hosts: [HomeHostInput]) {
-            for host in hosts where byHost[host.environmentId] == nil { byHost[host.environmentId] = HostRoots(host) }
-        }
-
-        /// The roots in `workspaceId` on each named host, in the order given.
-        func roots(_ environmentIds: [String], workspaceId: String?) -> [HostedSession] {
-            environmentIds.flatMap { byHost[$0]?.roots(workspaceId) ?? [] }
-        }
-
-        func status(_ roots: [HostedSession]) -> RailStatus? {
-            RailStatus.of(roots, seen: { byHost[$0]?.seen ?? [:] }, floor: { byHost[$0]?.floor ?? 0 })
-        }
+    /// `nameHints` of the one list's rows, a job's or a repo's own copies standing for it.
+    public nonisolated static func nameHints(_ rows: [WorkspaceRow], hostName: (String) -> String?) -> [String: String] {
+        nameHints(rows.compactMap { row in row.tab.map { HomeWorkspace(id: row.id, name: row.label, repo: nil, members: $0.group.copies) } }, hostName: hostName)
     }
 
     /// What tells same-named workspaces apart on Home, by workspace id: for
@@ -691,4 +345,10 @@ public final class LastAnswer<Input: Equatable, Output> {
         last = (input, output)
         return output
     }
+
+    /// The answer held for this input, when it is the last one.
+    public func held(_ input: Input) -> Output? { last.flatMap { $0.input == input ? $0.output : nil } }
+
+    /// An answer worked out elsewhere (off the main thread).
+    public func keep(_ input: Input, _ output: Output) { last = (input, output) }
 }

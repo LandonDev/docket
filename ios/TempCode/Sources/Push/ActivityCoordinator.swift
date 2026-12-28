@@ -34,6 +34,9 @@ final class ActivityCoordinator {
     private var shapes: [String: ThreadActivityAttributes.ContentState.Shape] = [:]
     /// Threads the person sent into while they were queued: they join when their meta turns live.
     private var sentInto: Set<ThreadKey> = []
+    /// An ended card still on the lock screen that says a thread needs him, and the threads it says it of: once one no
+    /// longer waits the card goes at once, not at the end of its two minutes.
+    private var lingering: [String: (id: String, waiting: Set<String>)] = [:]
     /// Threads a turn just left for, drawn working until their meta catches up.
     private var justSent: Set<ThreadKey> = []
     /// Threads whose card the person swiped away while they ran: no card again until their next turn.
@@ -286,6 +289,10 @@ final class ActivityCoordinator {
     /// or is paused. A thread the person sent into while queued joins the moment its meta turns live.
     func apply(_ client: EnvironmentClient, _ metas: [SessionMeta], registry: ClientRegistry) {
         let environmentId = client.environment.id
+        if let card = lingering[environmentId], metas.contains(where: { card.waiting.contains($0.id) && ($0.status != .waiting || $0.archived) }) {
+            lingering[environmentId] = nil
+            Task { await Self.end(id: card.id, final: nil, linger: 0) }
+        }
         for meta in metas {
             let key = ThreadKey(environmentId: environmentId, sessionId: meta.id)
             if meta.status != .queued, meta.status != .idle, meta.status != .done { justSent.remove(key) }
@@ -376,6 +383,8 @@ final class ActivityCoordinator {
             sentInto.remove(key)
             justSent.remove(key)
         }
+        let waiting = Set(host.members.filter { client.session($0)?.status == .waiting })
+        lingering[environmentId] = waiting.isEmpty ? nil : (host.id, waiting)
         ended += 1
         log.notice("activity \(host.id, privacy: .public) ended as \(final.phase.rawValue, privacy: .public)")
         report()

@@ -97,9 +97,10 @@ struct OutboxItemScreen: View {
                     }
                 }
             } else {
-                ProgressView()
+                PageBones(label: "Loading this item", rows: 4)
             }
         }
+        .tcGround()
         .navigationBarTitleDisplayMode(.inline)
         // The host refused the key: the whole read goes from memory, not only from the list.
         .onChange(of: revoked) { if revoked { fetched = nil } }
@@ -107,7 +108,7 @@ struct OutboxItemScreen: View {
         .outboxUndoInset(undoPlace == .item && undoHere)
         // Read whole again when the list's copy moves on, so the quote and the picture match what goes.
         // Read whole again when the host pushes a newer copy, or a new word from LifeOS on a sent one.
-        .task(id: "\(refKey)-\(listed?.updatedAt ?? 0)-\(listed?.lifeos?.rawValue ?? "")") { await load() }
+        .readsHost(client, rev: "\(refKey)-\(listed?.updatedAt ?? 0)-\(listed?.lifeos?.rawValue ?? "")", holds: whole != nil) { await load() }
         // A new revision's fields, title and picture are made off the main actor, then kept for every later draw.
         .task(id: item.map(derivedKey)) { await derive() }
         #if DEBUG
@@ -190,10 +191,24 @@ struct OutboxItemScreen: View {
                             .lineLimit(1)
                             .layoutPriority(1)
                         // Who made it: the thread, or a routine's run (the desktop's facts line, "from <thread>").
+                        // A thread this phone holds opens; not from Select's summary, whose sheet lies over it.
                         if let maker = maker(item, client: client) {
-                            Text(maker)
-                                .textStep(.meta)
-                                .lineLimit(1)
+                            if !readOnly, let thread = OutboxPick.thread(item, client: client) {
+                                Button { navigator.open(thread) } label: {
+                                    Text(maker)
+                                        .textStep(.meta, tint: Tint.link)
+                                        .lineLimit(1)
+                                        // The press reaches 44 pt round the words; the line keeps its height.
+                                        .contentShape(Rectangle().inset(by: -14))
+                                }
+                                .buttonStyle(.pressable)
+                                .accessibilityHint("Opens the thread")
+                                .accessibilityIdentifier("outbox-item-thread")
+                            } else {
+                                Text(maker)
+                                    .textStep(.meta)
+                                    .lineLimit(1)
+                            }
                         }
                         Text(HeldTime.of(item.createdAt))
                             .textStep(.stamp)

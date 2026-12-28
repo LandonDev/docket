@@ -599,10 +599,46 @@ import TempCodeContract
         #expect(FollowRule.write(for: .opened, atBottom: true) == .snap)
     }
 
-    @Test func `the jump glides and leaving the app snaps only a reader who is up`() {
+    @Test func `the jump glides`() {
         #expect(FollowRule.write(for: .jump, atBottom: false) == .glide)
-        #expect(FollowRule.write(for: .enteringBackground, atBottom: false) == .snap)
-        #expect(FollowRule.write(for: .enteringBackground, atBottom: true) == .none)
+    }
+}
+
+@Suite struct ReturnHoldTests {
+    @Test func `the rows stand as iOS photographed them until its picture is gone, then land in one step`() {
+        let hold = ReturnHold<Int>()
+        #expect(hold.draws(1, away: false, hasRows: true) == 1)
+        #expect(hold.draws(2, away: true, hasRows: true) == 2)
+        #expect(hold.draws(3, away: true, hasRows: true) == 2)
+        #expect(hold.draws(4, away: false, hasRows: true) == 2, "back, active or not, with the picture still over the rows")
+        #expect(hold.holding)
+        #expect(hold.releases == 0)
+        hold.giveWay()
+        #expect(hold.draws(5, away: false, hasRows: true) == 5)
+        #expect(hold.releases == 1, "what was missed lands like a page of rows")
+        hold.giveWay()
+        #expect(hold.releases == 1)
+    }
+
+    @Test func `a thread that opened with the app away has nothing to stand still for`() {
+        let hold = ReturnHold<Int>()
+        #expect(hold.draws(1, away: true, hasRows: false) == 1)
+        #expect(hold.draws(2, away: true, hasRows: false) == 2)
+        #expect(!hold.holding)
+    }
+
+    /// Frames from `start`, `gap` apart: how long after the first the picture counts as gone.
+    private func gone(gap: Double) -> Double {
+        var clock = PictureClock()
+        var now = 100.0
+        while !clock.frame(at: now) { now += gap }
+        return now - 100
+    }
+
+    @Test func `the picture is gone half a second after the first frame, later on a phone that draws slowly`() {
+        #expect(abs(gone(gap: 1.0 / 60) - 0.5) < 0.02)
+        #expect(abs(gone(gap: 0.2) - 2) < 0.21, "ten slow frames")
+        #expect(gone(gap: 1) <= 3, "never held past the limit")
     }
 }
 
@@ -659,6 +695,20 @@ import TempCodeContract
         #expect(!born.isUnclaimed(row(10)))
         #expect(!born.isUnclaimed(row(5)))
         #expect(born.isUnclaimed(row(11)))
+    }
+
+    @Test func `rows a page brought were written before it, so none of them is born`() {
+        let born = BornRows()
+        born.open(at: 10)
+        born.landed(pages: 1, lastSeq: 10, rows: [row(10)])
+        #expect(born.isUnclaimed(row(11)), "a row that arrived live")
+        born.landed(pages: 1, lastSeq: 12, rows: [row(10), row(12)])
+        #expect(born.isUnclaimed(row(12)), "no page landed since")
+        born.landed(pages: 2, lastSeq: 40, rows: [row(10), row(12), row(40), row(-1_000, key: -1_000)])
+        #expect(!born.isUnclaimed(row(12)))
+        #expect(!born.isUnclaimed(row(40)))
+        #expect(!born.isUnclaimed(row(-1_000, key: -1_000)), "a call half written in the page")
+        #expect(born.isUnclaimed(row(41)), "what the stream adds next")
     }
 
     @Test func `a provisional row keeps its claim when its final seq arrives`() {

@@ -82,6 +82,14 @@ import TempCodeContract
         #expect(drafts.draft("p", now: 2) == nil)
     }
 
+    @Test func `a failed send says why and what to press, and names no press that would be refused again`() {
+        func server(_ message: String) -> String { DraftSend.failed(TransportError.server(method: "session.create", message: message)) }
+        #expect(DraftSend.failed(TransportError.notConnected) == "Not sent: the link dropped. Press Send to try again.")
+        #expect(server("internal: disk full at /tmp/x") == "Not sent: the computer could not start it. Press Send to try again.")
+        #expect(server("refused: no such model") == "Not sent. No such model. Press Send to try again.")
+        #expect(server("forbidden: session.create needs operate") == "Not sent. This key can read but not act.")
+    }
+
     @Test func `without photos one create carries the message; with photos create, upload, send, archive on failure`() {
         #expect(DraftSend.steps(text: "  hello  ", photos: 0) == [.create(firstMessage: "hello")])
         #expect(DraftSend.steps(text: "", photos: 0) == [.create(firstMessage: nil)])
@@ -368,6 +376,35 @@ import TempCodeContract
         let picked = ProjectDrafts.threadDraft(ProjectDraft(threadType: .implementation, provider: .codex, model: "gpt-6.1-sol", reasoning: .high, permission: .auto), workspaceId: "w1", projectId: "p1", provider: .codex, model: "gpt-6.1-sol", reasoning: .high)
         #expect(picked.provider == .codex && picked.model == "gpt-6.1-sol" && picked.reasoning == .high)
         #expect(picked.needs == .approve, "full access takes approve")
+    }
+
+    @Test func `a draft of Chats names no workspace outright, and one of Work Chats asks for Work`() async throws {
+        let draft = ProjectDraft(text: "hi", title: "Named")
+        let chat = ProjectDrafts.threadDraft(draft, workspaceId: nil, projectId: nil, outside: .chats, provider: .claude, model: "m", reasoning: nil)
+        #expect(chat.params.workspaceId == .clear && chat.params.scope == nil)
+        let work = ProjectDrafts.threadDraft(draft, workspaceId: nil, projectId: nil, outside: .workChats, provider: .claude, model: "m", reasoning: nil)
+        #expect(work.params.workspaceId == .clear && work.params.scope == .work)
+        // The host files a create that says nothing by its folder; a null on the wire is what keeps it in Chats.
+        let rig = try ActingRig()
+        let fake = try await rig.open()
+        let sending = Task { try await rig.client.sendDraft(chat, text: "hi", photos: []) }
+        let create = try #require(await rig.request(fake, "session.create"))
+        guard case .object(let params) = create.params else { throw TransportError.notConnected }
+        #expect(params["workspaceId"] == .null)
+        #expect(params["projectId"] == nil && params["cwd"] == nil && params["title"] == .string("Named"))
+        sending.cancel()
+    }
+
+    @Test func `a chat starts on his pick, else the first computer that can take it, and stays there as others come up`() {
+        let hosts = [ChatSeat.Host(id: "mac", takes: false), .init(id: "box", takes: true), .init(id: "mini", takes: true)]
+        #expect(ChatSeat.host(picked: nil, settled: nil, among: hosts) == "box")
+        #expect(ChatSeat.host(picked: "mac", settled: "box", among: hosts) == "mac")
+        #expect(ChatSeat.host(picked: "gone", settled: nil, among: hosts) == "box")
+        let up = [ChatSeat.Host(id: "mac", takes: true), .init(id: "box", takes: true)]
+        #expect(ChatSeat.host(picked: nil, settled: "box", among: up) == "box")
+        // None can take it: the first stands, and the box says why.
+        #expect(ChatSeat.host(picked: nil, settled: nil, among: [.init(id: "mac", takes: false)]) == "mac")
+        #expect(ChatSeat.host(picked: nil, settled: nil, among: []) == nil)
     }
 
     @Test func `New copy needs both link ids, the desktop's ensureLinkedArgs`() {

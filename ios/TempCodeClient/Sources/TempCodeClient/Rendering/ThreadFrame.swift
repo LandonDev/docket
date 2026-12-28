@@ -587,12 +587,13 @@ public struct ThreadHeaderLine: Equatable, Sendable {
 public enum ThreadMenuItem: Sendable, Hashable {
     case rename, account, move, pin, master, fleet, resources, archive
 
-    /// `routed`: the thread spends from an account (`AccountScope.of` is not nil).
-    public static func items(root: Bool, inShell: Bool, routed: Bool) -> [ThreadMenuItem] {
+    /// `routed`: the thread spends from an account (`AccountScope.of` is not nil). `sheeted`: the phone, whose sheet of
+    /// the thread's things holds Resources.
+    public static func items(root: Bool, inShell: Bool, routed: Bool, sheeted: Bool = false) -> [ThreadMenuItem] {
         var items: [ThreadMenuItem] = [.rename]
         if inShell, routed { items.append(.account) }
         items.append(.move)
-        if root { items += [.pin, .master, .fleet, .resources, .archive] }
+        if root { items += sheeted ? [.pin, .master, .fleet, .archive] : [.pin, .master, .fleet, .resources, .archive] }
         return items
     }
 }

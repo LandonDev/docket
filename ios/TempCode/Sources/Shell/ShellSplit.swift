@@ -108,6 +108,10 @@ struct ShellSplit<Sidebar: View>: View {
                 .navigationDestination(for: HostDetailRoute.self) {
                     HostDetailView(environmentId: $0.environmentId).modifier(SidebarButtonItem(navigator: navigator, column: .detail, pushed: true, by: "host"))
                 }
+                // A file of a pull request (GitHub's inbox), pushed by the row it was read in.
+                .navigationDestination(for: PatchDiffRoute.self) {
+                    DiffScreen(route: $0).modifier(SidebarButtonItem(navigator: navigator, column: .detail, pushed: true, by: "diff"))
+                }
                 .agentDetailDestinations() // iPad panel: an agent's route at the root (Desk/PanelAgents.swift)
             }
             .environment(\.sidebarButtonColumn, SidebarButtonColumn(navigator: navigator, column: .detail))

@@ -264,14 +264,15 @@ public enum PanelChangesRead {
     }
 }
 
-/// A chat's rows in the desk: a `List` row that sets its own insets loses the list's margins, so a measured chat's
-/// rows carry the extra themselves and sit in the 768 pt column with the dock on the same edges: the lone transcript,
+/// A chat's rows: a `List` row that sets its own insets loses the list's margins, so a measured chat's rows carry the
+/// extra themselves, on every device, and sit in the 768 pt column with the dock on the same edges: the lone transcript,
 /// an orchestration's log, a chat page beside its hero or in the full-width pager. Read once per pass from the list's
-/// own width. Outside the desk, and in a column no wider than the measure, it is 0 and the rows keep their 16 pt edges.
+/// own width. In a column no wider than the measure (every phone held upright) it is 0 and the rows keep their 16 pt
+/// edges.
 public enum TranscriptMeasure {
-    public static func rowExtra(measured: Bool, frame: ShellFrame, width: CGFloat) -> CGFloat {
-        guard measured, frame.isDesk, width > 0 else { return 0 }
-        return max(0, PageMeasure.chat.sideInset(width: width, frame: frame) - PageMeasure.edge)
+    public static func rowExtra(measured: Bool, width: CGFloat) -> CGFloat {
+        guard measured, width > 0 else { return 0 }
+        return ReadingMeasure.sideInset(width: width) - ReadingMeasure.edge
     }
 }
 

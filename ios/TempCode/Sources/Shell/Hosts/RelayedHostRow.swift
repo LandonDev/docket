@@ -97,7 +97,8 @@ struct RelayedHostDetailView: View {
                 SectionNote("Reached through \(carrier.name) while \(environment.name) is awake and linked to it.")
             }
 
-            // 2. Updates, Sync and Load, as the box knows them (FleetSections.swift, plan two's J2).
+            // 2. Load, Running, Updates and Sync, as the box knows them (FleetSections.swift, plan two's J2).
+            ComputerNowSections(client: client)
             ComputerFleetSections(client: client)
 
             // 3. Computer: its facts. The name is the computer's own hostname, so it is not edited here.
@@ -132,6 +133,7 @@ struct RelayedHostDetailView: View {
         }
         .tcList()
         .task { await client.extras.run(.apps) }
+        .task { await client.extras.run(.running) }
     }
 
     /// The presence row's build first (the carrier's view of the host), else the lane's own hello.

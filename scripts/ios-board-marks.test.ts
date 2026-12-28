@@ -104,11 +104,12 @@ describe("selecting on a master's own board page", () => {
 });
 
 describe("a Needs you row", () => {
-  it("has no menu of its own: tap replies, a swipe and the accessibility action dismiss (R1-S3)", () => {
+  it("has no menu of its own: tap replies, its cross, a swipe and the accessibility action clear it (R1-S3)", () => {
     const need = block(read("Thread/Master/BoardRows.swift"), "struct BoardNeedRow");
     expect(need).not.toMatch(/\.contextMenu\b|threadRowActions/);
     expect(need).toMatch(/\.swipeActions\(edge: \.trailing\)/);
-    expect(need).toMatch(/\.accessibilityAction\(named: "Dismiss", onDismiss\)/);
+    expect(need).toMatch(/ClearPress\(action: onDismiss\)/);
+    expect(need).toMatch(/\.accessibilityAction\(named: NeedCleared\.clearWords, onDismiss\)/);
   });
 });
 
@@ -138,8 +139,8 @@ describe("a thread row's menu on the board (R2-S3)", () => {
 });
 
 it("shows Remove from queue failures on the board after the row moves", () => {
-  expect(read("Thread/Master/BoardRows.swift")).toContain('Button { onUnqueue(meta.id) } label: { Label("Remove from queue"');
-  expect(read("Thread/Master/MasterView.swift")).toContain("onUnqueue: { id in act { try await client.unqueue(id) } }");
+  expect(read("Thread/Master/BoardRows.swift")).toContain('Button { onUnqueue(client, meta.id) } label: { Label("Remove from queue"');
+  expect(read("Thread/Master/MasterView.swift")).toContain("onUnqueue: { host, id in act { try await host.unqueue(id) } }");
 });
 
 describe("a board order on the phone (R3-S1)", () => {

@@ -16,7 +16,12 @@
   thread moves the window to the home (`project.followSession`, from tab
   activation and opening a thread), so New chat never drafts in the
   window's last folder. The draft host picker moves a home draft to another
-  host's home. The phone always names a workspace when it creates a thread.
+  host's home.
+- On the phone both homes are one row of the list, Chats, whose page has
+  the headings Chats and Chats across jobs. New Thread under each keeps its
+  own draft (`StripScope.Kind.chats(work:)`, keys `chats` and `work-chats`). Its first send names `workspaceId: null` (`ThreadDraft.outside`),
+  on the first computer that can take it, or the one he picks (`ChatSeat`).
+  Chats stands on Home before its first chat.
 - The outward MCP's `start_session` with no `repo` makes one the same way
   (`workspaceId: null`, the home's thread defaults); a key below Full access
   runs it in `~/.temp-code/chats`, not at "~" (docs/remote-mcp.md).

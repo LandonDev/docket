@@ -35,6 +35,10 @@ struct MorphText<Value: Equatable, Content: View>: View {
     /// A newer morph makes an older one's completion stale.
     @State private var generation = 0
 
+    /// Asked wherever the box is given a width: words that wrap have no measured end, and a glide to none stood them one
+    /// letter to a line, a row thousands of points tall.
+    private var glides: Bool { MorphModel.glides(lines: lines, reduced: reduced) }
+
     private struct Keyed: Equatable {
         let key: String
         let value: Value
@@ -43,7 +47,7 @@ struct MorphText<Value: Equatable, Content: View>: View {
     var body: some View {
         content(leaving ?? value)
             .lineLimit(lines)
-            .fixedSize(horizontal: stage == .arriving && !reduced && lines == 1, vertical: false)
+            .fixedSize(horizontal: stage == .arriving && glides, vertical: false)
             .offset(y: offset)
             .opacity(opacity)
             // The box's width, never past the room it is offered: a flexible frame capped at `boxWidth` takes the
@@ -57,7 +61,7 @@ struct MorphText<Value: Equatable, Content: View>: View {
             // keeps the old words' width until the glide carries it over. Mounted
             // only while a glide runs: still words carry no second copy.
             .background(alignment: .leading) {
-                if stage != .still && !reduced && lines == 1 {
+                if stage != .still && glides {
                     content(value)
                         .lineLimit(1)
                         .fixedSize()
@@ -79,7 +83,7 @@ struct MorphText<Value: Equatable, Content: View>: View {
         guard stage != .leaving else { return }
         Motion.withoutAnimation {
             leaving = old
-            boxWidth = reduced || lines != 1 ? nil : widths.shown
+            boxWidth = glides ? widths.shown : nil
         }
         stage = .leaving
         withAnimation(reduced ? Motion.fast : Motion.swapOut) {
@@ -100,7 +104,7 @@ struct MorphText<Value: Equatable, Content: View>: View {
         withAnimation(reduced ? Motion.fast : Motion.swapIn) {
             offset = 0
             opacity = 1
-            if !reduced { boxWidth = widths.target }
+            if glides { boxWidth = widths.target }
         } completion: {
             guard current == generation else { return }
             stage = .still

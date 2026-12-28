@@ -268,7 +268,7 @@ private let evening = 1_796_614_260_000
         func failed(_ kind: BatchStepKind, _ detail: String, log: [String] = []) -> BatchSteps.LiveStep {
             BatchSteps.LiveStep(id: "s", name: "S", kind: kind, status: .failed, detail: detail, log: log)
         }
-        #expect(MasterBoard.stepFailure(failed(.gate, "vitest: src/total.test.ts > rounds the total", log: ["✓ typecheck 41s", "✗ vitest 3m 2s"])) == "Tests failed")
+        #expect(MasterBoard.stepFailure(failed(.gate, "vitest: src/total.test.ts > rounds the total", log: ["✓ typecheck 41s", "✗ vitest 3m 2s"])) == "Failed")
         #expect(MasterBoard.stepFailure(failed(.gate, "lint: no-console", log: ["gate failed: lint, 1 error"])) == "Lint failed")
         // A detail that merely starts "word:" keeps its words.
         #expect(MasterBoard.stepFailure(failed(.gate, "note: the tree is dirty.")) == "note: the tree is dirty")
@@ -277,7 +277,7 @@ private let evening = 1_796_614_260_000
         // The row's line: "Failed" before the words, unless the words say it.
         let tests = MasterBoard.stepFailureLine(failed(.gate, "vitest: src/total.test.ts > rounds the total", log: ["✗ vitest 3m 2s"]))
         #expect(tests.word == nil)
-        #expect(tests.detail == "Tests failed")
+        #expect(tests.detail == "Failed")
         let script = MasterBoard.stepFailureLine(failed(.shell, "Error: Cannot find module './smoke.ts'"))
         #expect(script.word == "Failed")
         #expect(script.detail == "The script is missing")
@@ -787,16 +787,16 @@ private let evening = 1_796_614_260_000
         BoardDigest(looks: BoardDigest.Looks(count: count, round: 1, showing: showing, picked: picked, thumbs: [.init(id: "a", title: "Two modes", thumb: "/t/a.thumb.png")]))
     }
 
-    @Test("a prototype showing looks sits under Needs you and says how many, toned as a question is") func showing() {
+    @Test("a prototype showing looks sits under Needs you and says what is asked, toned as a question is") func showing() {
         let row = one(thread("p", status: .idle, type: .prototype), digest: digest(showing: true))
         #expect(row.group == .needs)
         let line = MasterBoard.line(row, time: clock)
-        #expect(line == MasterBoard.BoardLine(state: .waiting, word: nil, detail: "Showing you 4 looks", toned: true))
+        #expect(line == MasterBoard.BoardLine(state: .waiting, word: nil, detail: "Pick a look, 3 more in the thread", toned: true))
         #expect(MasterBoard.clock(row, now: evening) == "")
         // Watching the preview it left running, still showing.
         let watching = one(thread("p", status: .watching, type: .prototype), digest: digest(showing: true, count: 1))
         #expect(watching.group == .needs)
-        #expect(MasterBoard.line(watching, time: clock).detail == "Showing you 1 look")
+        #expect(MasterBoard.line(watching, time: clock).detail == "Pick a look")
         #expect(MasterBoard.group(status: .idle, wait: nil, blocked: false, showing: true) == .needs)
     }
 

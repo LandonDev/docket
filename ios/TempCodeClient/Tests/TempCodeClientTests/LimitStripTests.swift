@@ -302,4 +302,14 @@ private func lines(_ sessions: [LimitResume.Stopped], clock print: (Int) -> Stri
         #expect(line([codexStop("a", window: .limitBucket(.weekly), resume: Failure.Resume(made: 0, state: .owed, until: night))])?.detail == "1 thread resumes then")
         #expect(line([codexStop("a", window: .limitBucket(.weekly), resume: Failure.Resume(made: 0, state: .spent, why: .stale))])?.detail == "1 thread stopped")
     }
+
+    @Test("Home says in one line what he can press nothing for, and leaves the rest to Needs You") func homeLine() {
+        #expect(LimitStrip.homeLine([]) == nil)
+        let owed = lines([stop("a")]), pressed = lines([stop("b", room: true, resume: spent)])
+        #expect(LimitStrip.homeLine(owed) == w("Fable is out until~3:10 PM"))
+        #expect(pressed.first?.resume == ["b"])
+        #expect(LimitStrip.homeLine(pressed) == nil)
+        #expect(LimitStrip.homeLine(owed + pressed) == w("Fable is out until~3:10 PM"))
+        #expect(LimitStrip.homeLine(owed + owed) == w("Fable is out until~3:10 PM") + ", and 1 more")
+    }
 }

@@ -39,7 +39,7 @@ struct FilesPlaceScreen: View {
 
     var body: some View {
         let clients = model.registry.ordered.filter(\.work.isOn)
-        let jobs = FilesRoot.unique(clients.flatMap { FilesRoot.jobs(environmentId: $0.environment.id, workspaces: $0.workspaces) })
+        let jobs = FilesRoot.unique(clients.flatMap { FilesRoot.jobs(environmentId: $0.environment.id, workspaces: $0.workspaces) }, open: Set(clients.filter(\.isUp).map(\.environment.id)))
         let shown = FilesRoot.shown(jobs, pick: pick)
         let bands = shown.compactMap { job in model.registry.client(job.environmentId).map { Shown(job: job, client: $0) } }
         let searching = saved != nil || !query.trimmingCharacters(in: .whitespaces).isEmpty
@@ -269,12 +269,13 @@ private struct BandSection: View {
             }
             ForEach(shown.far) { desk in
                 if let failed = desk.failed {
-                    FarDownRow(name: desk.name, words: failed) { Task { await band.files.loadFar(band.job.workspaceId) } }
+                    FarDownRow(host: desk.host, name: desk.name, words: failed) { await band.files.loadFar(band.job.workspaceId) }
                         .id("\(band.job.id)|far:\(desk.host)")
                 } else {
                     ForEach(desk.places, id: \.id) { place in PlaceRow(band: band, place: place, through: desk) }
                 }
             }
+            ResourcesRow(job: band.job)
             ForEach(shown.mail + (shown.trash.map { [$0] } ?? []), id: \.id) { place in
                 PlaceRow(band: band, place: place)
             }
@@ -352,21 +353,54 @@ private struct PlaceRow: View {
     }
 }
 
-/// A computer the job may use that did not answer its host: its name at half strength and the host's words; a
-/// press asks again.
-private struct FarDownRow: View {
-    let name: String
-    let words: String
-    let retry: () -> Void
+/// What the job's threads made for him, on every computer that holds the job.
+private struct ResourcesRow: View {
+    let job: FilesRoot.Job
+    @State private var isShown = false
 
     var body: some View {
-        Button(action: retry) {
-            FilesRowLabel(icon: .desktopcomputer, title: name, fact: "Not reachable", dimmed: true)
+        Button { isShown = true } label: { FilesRowLabel(icon: .shippingbox, title: "Resources", fact: "") }
+            .buttonStyle(.pressable)
+            .tcRow()
+            .sheet(isPresented: $isShown) { JobResourcesSheet(key: job.id) }
+            .accessibilityIdentifier("files-resources")
+    }
+}
+
+/// A computer the job may use that did not answer its host: its name muted and why, in the words the app has for a
+/// computer's state. A press asks again, and it asks by itself once the computer is back.
+private struct FarDownRow: View {
+    @Environment(AppModel.self) private var model
+    let host: String
+    let name: String
+    let words: String
+    let retry: () async -> Void
+    @State private var asking = false
+
+    var body: some View {
+        let client = model.registry.client(host)
+        let isUp = client?.isUp == true
+        Button { Task { await ask() } } label: {
+            // The host knows one that never answered by its id alone; the phone knows its name.
+            FilesRowLabel(icon: .desktopcomputer, title: client?.environment.name ?? (name == host ? "Another Computer" : name), fact: asking ? "Asking…" : fact(client), dimmed: true)
         }
         .buttonStyle(.pressable)
+        .disabled(asking)
         .tcRow()
-        .accessibilityHint(words)
+        .onChange(of: isUp) { _, up in if up { Task { await ask() } } }
+        .accessibilityHint("Asks again")
         .accessibilityIdentifier("files-far-down")
+    }
+
+    private func ask() async {
+        asking = true
+        await retry()
+        asking = false
+    }
+
+    private func fact(_ client: EnvironmentClient?) -> String {
+        if let state = client?.hostState, state.link != .online { return state.fact() }
+        return HostFileProblem.isOlder(words) ? "Needs the newest Docket" : "Not reachable"
     }
 }
 

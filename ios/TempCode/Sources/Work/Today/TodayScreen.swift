@@ -14,6 +14,8 @@ struct TodayScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.shellPose) private var pose
     @Environment(\.scenePhase) private var scenePhase
+    /// The places over the day where Today is its tab's own page (`WorkListView`); nil where it was pushed.
+    var head: AnyView?
     @State private var store = TodayFeed.store
     @State private var undos = CapsuleQueue<TodayUndo>()
     @State private var nudging: Set<String> = []
@@ -31,7 +33,9 @@ struct TodayScreen: View {
             refresh: { await store.refresh() },
             pick: PlacePick(first: held.map(\.key), rowOf: { route in held.first { $0.route == route }?.key }) { key in
                 if let route = held.first(where: { $0.key == key })?.route { navigator.open(route) }
-            }
+            },
+            isRoot: head != nil,
+            head: head
         ) {
             if case .day(let blocks, let offline, _)? = page {
                 // The job's dot trails a row's time only where jobs mix on the page: counted once a draw, not a row.
@@ -48,6 +52,10 @@ struct TodayScreen: View {
                 }
             }
         }
+        // ↑, ↓ and Return with a keyboard (Desk/ListKeys.swift), where Today is the tab's own list.
+        .listKeys(head == nil ? [] : Self.tops(page), takesFocus: head != nil) { key in
+            if let row = TodayStore.rows(page).first(where: { $0.key == key }) { open(row) }
+        }
         // No floor under a header: the bands draw their own 30 pt, and the LifeOS line's gap stays its own (PageLineGap).
         .environment(\.defaultMinListHeaderHeight, 0)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -59,7 +67,7 @@ struct TodayScreen: View {
             .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: Motion.travel * 3)))
         }
         .clashSheet()
-        // Capture (Work/Capture), as on the Work list's bar.
+        // Capture (Work/Capture): one sheet for a note typed or said, a receipt, a photo or a file.
         .toolbar {
             if CaptureButton.offered(model.registry.ordered) {
                 ToolbarItem(placement: .primaryAction) { CaptureButton() }
@@ -194,16 +202,7 @@ struct TodayScreen: View {
             job: jobName(row),
             mixed: mixed,
             tick: tick.map { press in { act(row, press) } },
-            open: row.route.map { route in {
-                // A thread's request opens its sheet, as the Outbox's Asked row does.
-                if case .request(let environmentId, let requestId)? = row.open {
-                    OutboxRequestCenter.shared.open(environmentId: environmentId, id: requestId)
-                    return
-                }
-                // The review's row names its week: Review opens on it (`weekNamed`), not on whatever week showed last.
-                if case .review(let week)? = row.open { ReviewFeed.store.show(named: week) }
-                navigator.open(route)
-            } }
+            open: row.route == nil ? nil : { open(row) }
         )
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             ForEach(acts, id: \.label) { verb in
@@ -218,6 +217,18 @@ struct TodayScreen: View {
                 Button(verb.label, icon: Self.glyph(verb.press)) { act(row, verb.press) }
             }
         }
+    }
+
+    private func open(_ row: TodayRow) {
+        guard let route = row.route else { return }
+        // A thread's request opens its sheet, as the Outbox's Asked row does.
+        if case .request(let environmentId, let requestId)? = row.open {
+            OutboxRequestCenter.shared.open(environmentId: environmentId, id: requestId)
+            return
+        }
+        // The review's row names its week: Review opens on it (`weekNamed`), not on whatever week showed last.
+        if case .review(let week)? = row.open { ReviewFeed.store.show(named: week) }
+        navigator.open(route)
     }
 
     // MARK: - presses
@@ -440,7 +451,8 @@ struct TodayScreen: View {
 
     /// The job a row is of, said before its title to VoiceOver.
     private func jobName(_ row: TodayRow) -> String? {
-        row.job ?? row.sector.flatMap { jobOf($0)?.name }
+        // The desktop's name for the chats outside every job is this phone's Chats.
+        row.job.map { $0 == "Work Chats" ? OutboxModel.chatsName : $0 } ?? row.sector.flatMap { jobOf($0)?.name }
     }
 
     /// The host whose LifeOS session read the row; a row with no supplier goes by its job's host.
@@ -571,7 +583,7 @@ struct TodayRowView: View {
     @Environment(ShellNavigator.self) private var navigator
     let row: TodayRow
     let job: String?
-    /// Jobs mix on the page: the job's dot trails the time, the job's identity beside the fact, never in the mark column.
+    /// Jobs mix on the page: the job stands under the time, never in the mark column.
     var mixed = false
     /// The tick's press, for a fresh task row a key may complete; nil draws the tick as a plain mark.
     let tick: (() -> Void)?
@@ -588,6 +600,7 @@ struct TodayRowView: View {
             }
         }
         // The row's tcRow, with the selected step in the split poses.
+        .deskRow(row.key, selected: navigator.detailRoot != nil && navigator.detailRoot == row.route)
         .placeSelected(navigator.detailRoot != nil && navigator.detailRoot == row.route)
         .rowInitProbe(work: row.key)
         .launchTodayRow(row)
@@ -643,21 +656,18 @@ struct TodayRowView: View {
     /// the foreground ink ("Leave 5:10 PM", "in 25 min", "Now"), the desktop's one live line.
     @ViewBuilder
     private func times(alignment: HorizontalAlignment) -> some View {
-        if row.when != nil || row.whenLine != nil {
+        let job = mixed && row.sector != nil ? job : nil
+        if row.when != nil || row.whenLine != nil || job != nil {
             VStack(alignment: alignment, spacing: 2) {
                 if let when = row.when {
-                    HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
-                        if mixed, row.sector != nil {
-                            SectorDot(sector: row.sector, size: Layout.dotSize)
-                        }
-                        Text(when)
-                            .textStep(.stamp, tint: row.late ? Tint.destructiveText : nil)
-                    }
+                    Text(when)
+                        .textStep(.stamp, tint: row.late ? Tint.destructiveText : nil)
                 }
                 if let line = row.whenLine {
                     Text(line)
                         .textStep(.stamp, weight: .medium, tint: Ink.foreground)
                 }
+                if let job { JobMark(name: job, sector: row.sector) }
             }
             .lineLimit(1)
         }

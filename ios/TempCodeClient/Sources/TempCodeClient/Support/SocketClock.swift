@@ -42,6 +42,8 @@ public final class ManualClock: SocketClock {
         var now: Double
         var nextId = 0
         var sleepers: [Sleeper] = []
+        /// Sleeps cancelled before they were armed.
+        var cancelled: Set<Int> = []
         var randomValues: [Double] = []
     }
 
@@ -58,6 +60,9 @@ public final class ManualClock: SocketClock {
 
     /// Sleepers waiting on a deadline, for tests that assert a timer is armed.
     public var pendingSleeps: Int { state.withLock { $0.sleepers.count } }
+
+    /// When each sleeper wakes, earliest first, for tests that say which timer is armed.
+    public var wakes: [Double] { state.withLock { $0.sleepers.map(\.deadline).sorted() } }
 
     public func random() -> Double {
         state.withLock { state in
@@ -78,16 +83,21 @@ public final class ManualClock: SocketClock {
         }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                let dueNow = state.withLock { state -> Bool in
-                    if deadline <= state.now { return true }
+                let (dueNow, over) = state.withLock { state -> (Bool, Bool) in
+                    if state.cancelled.remove(id) != nil { return (false, true) }
+                    if deadline <= state.now { return (true, false) }
                     state.sleepers.append(Sleeper(id: id, deadline: deadline, continuation: continuation))
-                    return false
+                    return (false, false)
                 }
+                if over { continuation.resume(throwing: CancellationError()) }
                 if dueNow { continuation.resume() }
             }
         } onCancel: {
             let cancelled = state.withLock { state -> Sleeper? in
-                guard let index = state.sleepers.firstIndex(where: { $0.id == id }) else { return nil }
+                guard let index = state.sleepers.firstIndex(where: { $0.id == id }) else {
+                    state.cancelled.insert(id)
+                    return nil
+                }
                 return state.sleepers.remove(at: index)
             }
             cancelled?.continuation.resume(throwing: CancellationError())
@@ -128,5 +138,20 @@ public final class ManualClock: SocketClock {
     /// Lets every task that is ready run, without moving time.
     public func settle() async {
         for _ in 0..<16 { await Task.yield() }
+    }
+}
+
+/// One ask with a limit: past `ms` with no answer it is given up (cancelled, so a later answer finds nobody) and throws.
+/// A socket can live on after it lost an answer, and an ask of its own waits as long as the socket does.
+func answered<Output: Sendable>(within ms: Double, on clock: any SocketClock, _ ask: @escaping @Sendable () async throws -> Output) async throws -> Output {
+    try await withThrowingTaskGroup(of: Output.self) { group in
+        defer { group.cancelAll() }
+        group.addTask { try await ask() }
+        group.addTask {
+            try await clock.sleep(ms: ms)
+            throw TransportError.cancelled
+        }
+        guard let first = try await group.next() else { throw TransportError.cancelled }
+        return first
     }
 }

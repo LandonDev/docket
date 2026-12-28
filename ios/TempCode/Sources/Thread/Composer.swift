@@ -172,13 +172,13 @@ struct ComposerBar: View {
     let focused: Binding<Bool>
     /// DEBUG proof: text to type into the field and focus, once, without sending.
     var seed: String?
-    /// What is typed. Owned here, above every pose branch, so a fold keeps it.
-    @State private var draft = ComposerDraft()
+    /// What is typed and picked for this thread's next message, kept by the thread (`ThreadBoxes`): leaving the thread
+    /// and coming back, a fold and a relaunch all keep it.
+    @State private var kept: ThreadBox
+    private var draft: ComposerDraft { kept.draft }
     @State private var busy = false
     /// The host's refusal, shown above the box until the next edit.
     @State private var failure: String?
-    /// A message that went to the host's queue, said once above the box until the next edit or the turn's end.
-    @State private var queuedNote = false
     /// The long press holds: the button shows the queue glyph until release.
     @State private var holding = false
     /// The block after its grace: a short drop never flashes the field.
@@ -187,12 +187,14 @@ struct ComposerBar: View {
     /// The thread's model until the person picks another; the pick rides
     /// on the next send and the choice follows the thread again.
     @State private var choice: CatalogChoice
-    /// The photos and sounds of the next turn, each uploading as soon as it is picked.
-    @State private var uploads: [ComposerUpload] = []
+    /// The photos and files of the next turn, each uploading as soon as it is picked.
+    private var uploads: [ComposerUpload] {
+        get { kept.uploads }
+        nonmutating set { kept.uploads = newValue }
+    }
     @State private var picking = false
-    @State private var pickingSound = false
+    @State private var pickingFile = false
     @State private var picked: [PhotosPickerItem] = []
-    @State private var photoCount = 0
     /// Work's `@` answers for this thread (a Work thread whose key may ask): made once the chrome says Work.
     @State private var mentionAsk: MentionAsk?
     /// A master's Also send to: the other masters the next message also goes to, cleared by its send.
@@ -206,6 +208,8 @@ struct ComposerBar: View {
     static let edge = ReadingMeasure.edge
     /// Photos per turn, a thread's sounds counted with them.
     static let maxPhotos = 4
+    /// Between the lines, the strips and the box.
+    static let stackGap: CGFloat = 6
 
     /// The first frame draws what is already known: the thread's own model with the catalog this host last gave
     /// (no spinner that then fades into the name), and a key that cannot act or a halted host as the flat box
@@ -217,15 +221,19 @@ struct ComposerBar: View {
         self.dock = dock
         self.focused = focused
         self.seed = seed
+        _kept = State(initialValue: ThreadBoxes.shared.box(environmentId: client.environment.id, sessionId: sessionId))
         _choice = State(initialValue: CatalogChoice(provider: chrome.provider ?? .claude, model: chrome.model ?? "", reasoning: chrome.reasoning, catalog: client.catalog, follows: chrome.provider != nil && chrome.model != nil))
         _block = State(initialValue: client.operateBlock.flatMap { $0.isTransient ? nil : $0 })
     }
 
-    /// This thread's chips, waiting for the send (a Work thread's only: a code thread's box holds none).
+    /// The thread may have a job's things: any thread on a computer with Work on. The host's own fence answers what an
+    /// `@` finds, and offers a thread in no job nothing.
+    private var hasJob: Bool { chrome.work || client.work.isOn }
+    /// This thread's chips, waiting for the send.
     private var chipBox: ChipBox { ComposerChips.shared.box(environmentId: client.environment.id, sessionId: sessionId) }
-    private var hasChips: Bool { chrome.work && !chipBox.chips.isEmpty }
-    /// `@` offers Work's things in a Work thread on a host whose answer this key may read (`work.canvas.mentions`).
-    private var offersMentions: Bool { chrome.work && block == nil && client.work.may(.canvasMentions) }
+    private var hasChips: Bool { hasJob && !chipBox.chips.isEmpty }
+    /// `@` offers the job's things on a host whose answer this key may read (`work.canvas.mentions`).
+    private var offersMentions: Bool { hasJob && block == nil && client.work.may(.canvasMentions) }
     /// A photo or a sound is content as text is: alone in the box mid-turn it steers.
     private var hasPhotos: Bool { !uploads.isEmpty }
 
@@ -249,15 +257,12 @@ struct ComposerBar: View {
 
     var body: some View {
         let _ = PerfCounters.bump(.composerBarBody)
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Self.stackGap) {
             if let failure {
                 QuietLine(icon: .exclamationmarkCircle, text: failure, tint: Tint.destructiveText)
                     .transition(.opacity)
             } else if holding {
                 QuietLine(icon: ComposerButton.icon(.queue), text: ComposerIntent.queue.label)
-                    .transition(.opacity)
-            } else if queuedNote {
-                QuietLine(icon: ComposerButton.icon(.queue), text: "Queued for the next turn")
                     .transition(.opacity)
             }
             if !uploads.isEmpty {
@@ -266,7 +271,7 @@ struct ComposerBar: View {
             }
             if offersMentions, let mentionAsk {
                 // Draws nothing until the box ends on `@words`; it reads them itself, so this body never does.
-                MentionPanel(draft: draft, ask: mentionAsk, pick: pick)
+                MentionPanel(draft: draft, ask: mentionAsk, quiet: !chrome.work, pick: pick)
                     // Escape shuts it over its words, the iPad's alone (Desk/DeskCommands.swift `MentionShut`).
                     .deskMentionShut(draft)
             }
@@ -291,7 +296,6 @@ struct ComposerBar: View {
         .animation(reduceMotion ? nil : Motion.collapse, value: hasChips)
         .animation(Motion.crossFade, value: failure)
         .animation(Motion.crossFade, value: holding)
-        .animation(Motion.crossFade, value: queuedNote)
         .animation(Motion.crossFade, value: canAttach)
         .sensoryFeedback(.impact(weight: .light), trigger: sentCount)
         .sensoryFeedback(.selection, trigger: holding) { _, now in now }
@@ -301,17 +305,16 @@ struct ComposerBar: View {
             add(items)
             picked = []
         }
-        // A sound from Files goes as a file: the host stamps it audio, whatever the model takes.
-        .fileImporter(isPresented: $pickingSound, allowedContentTypes: ComposerUpload.soundTypes, allowsMultipleSelection: true) { result in
+        // Any file, a sound too: the host stamps that one audio, whatever the model takes.
+        .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
-            add(sounds: urls)
+            add(files: urls)
         }
-        // The note says what happened to the last message; the turn ending says the rest.
-        .onChange(of: turnOpen) { _, open in if !open { queuedNote = false } }
         .task(id: client.operateBlock) { await settleBlock() }
-        // The `@` asker, once the thread is known to be Work's: it asks this thread's host and words what it could not search.
-        .onChange(of: chrome.work, initial: true) {
-            guard chrome.work, mentionAsk == nil else { return }
+        .onDisappear { ThreadBoxes.shared.save() }
+        // The `@` asker: it asks this thread's host and words what it could not search.
+        .onChange(of: hasJob, initial: true) {
+            guard hasJob, mentionAsk == nil else { return }
             let client = client, sessionId = sessionId
             mentionAsk = MentionAsk(fetch: { text in
                 try await client.work.canvas.mentions(sessionId, text: text)
@@ -325,11 +328,10 @@ struct ComposerBar: View {
         }
         // The row under the box names the catalog's models, for every key; a host that comes up asks again.
         .task(id: CatalogChoice.trigger(client)) { await choice.load(client) }
-        // A person's edit takes the refusal and the queued note away; nothing else the draft is told does.
+        // A person's edit takes the refusal away; nothing else the draft is told does.
         .onAppear {
             draft.onEdit = {
                 if failure != nil { failure = nil }
-                if queuedNote { queuedNote = false }
             }
         }
         #if DEBUG
@@ -362,11 +364,11 @@ struct ComposerBar: View {
     /// The box, with this thread's field and button. A Work thread's box takes a row dragged in as its chip
     /// (`ChipDrag`: a file, a person, a held item), exactly as an `@` pick does.
     private var box: some View {
-        ComposerBox(placeholder: placeholder, draft: draft, focused: focused, blocked: block.map { $0.sendText(now: Date().timeIntervalSince1970 * 1000, host: client.environment.name) }, canAttach: canAttach, attachEnabled: uploads.count < Self.maxPhotos, also: also, onAttach: { picking = true }, onAttachSound: { pickingSound = true }) {
+        ComposerBox(placeholder: placeholder, draft: draft, focused: focused, blocked: block.map { $0.sendText(now: Date().timeIntervalSince1970 * 1000, host: client.environment.name) }, canAttach: canAttach, attachEnabled: uploads.count < Self.maxPhotos, also: also, onAttach: { picking = true }, onAttachFile: { pickingFile = true }, onCamera: { CameraPicker.present(add(shot:)) }, onPastePictures: add) {
             ComposerSendButton(draft: draft, send: sendFacts, holding: $holding, reduced: reduceMotion, onTap: act, onQueue: queue)
         }
         .dropDestination(for: ChipDrag.self) { drags, _ in
-            guard chrome.work, block == nil else { return false }
+            guard hasJob, block == nil else { return false }
             return drags.reduce(false) { added, drag in chipBox.add(drag.chip) || added }
         }
         // A hardware Return (⌘Return under the spike's flag) is the button's tap, Send or Steer with its checks; never
@@ -419,18 +421,31 @@ struct ComposerBar: View {
         block = client.operateBlock
     }
 
-    // MARK: photos and sounds
+    // MARK: photos and files
+
+    private func add(shot: Data) {
+        kept.photoCount += 1
+        start(ComposerUpload(shot: shot, number: kept.photoCount))
+    }
 
     private func add(_ items: [PhotosPickerItem]) {
         for item in items.prefix(Self.maxPhotos - uploads.count) {
-            photoCount += 1
-            start(ComposerUpload(item: item, number: photoCount))
+            kept.photoCount += 1
+            start(ComposerUpload(item: item, number: kept.photoCount))
         }
     }
 
-    private func add(sounds urls: [URL]) {
+    private func add(_ pasted: [NSItemProvider]) {
+        for provider in pasted.prefix(Self.maxPhotos - uploads.count) {
+            guard let upload = ComposerUpload(pasted: provider, number: kept.photoCount + 1) else { continue }
+            kept.photoCount += 1
+            start(upload)
+        }
+    }
+
+    private func add(files urls: [URL]) {
         for url in urls.prefix(Self.maxPhotos - uploads.count) {
-            start(ComposerUpload(sound: url))
+            start(ComposerUpload(file: url))
         }
     }
 
@@ -480,12 +495,11 @@ struct ComposerBar: View {
         }
     }
 
-    /// For the next turn: the host's queue, the desktop's ⌘-click.
+    /// For the next turn: the host's queue, the desktop's ⌘-click. The line over the composer shows it waiting
+    /// (`WaitingLine`).
     private func queue() {
         submit { body, settings, attachments in
-            if case .queued = try await client.queue(sessionId, text: body, model: settings, attachments: attachments) {
-                queuedNote = true
-            }
+            _ = try await client.queue(sessionId, text: body, model: settings, attachments: attachments)
         }
     }
 
@@ -503,13 +517,12 @@ struct ComposerBar: View {
         }
         busy = true
         // The chips go out as their lines above his words (`ChipWords.message`, the desktop's `withContextChips`).
-        let chips = chrome.work ? chipBox.take() : []
+        let chips = hasJob ? chipBox.take() : []
         let body = ChipWords.message(chips, text: typed)
         // A keyboard action never animates: the field empties at once.
         Motion.withoutAnimation { draft.clear() }
         // The click is no edit: the lines about the last message leave here.
         failure = nil
-        queuedNote = false
         sentCount += 1
         // Only a pick rides on the turn: the catalog settling the chips onto a model the host has is not one.
         // The session is read as it is at the click, never from a body's copy.
@@ -731,8 +744,11 @@ struct ComposerBox<Trailing: View>: View {
     /// A master's: `+` is a menu that ends in Also send to, and the picks show as one line over the field.
     let also: AlsoPicks?
     let onAttach: () -> Void
-    /// A thread's: `+` is a menu that also offers a sound from Files.
-    let onAttachSound: (() -> Void)?
+    /// A thread's: `+` is a menu that also offers the camera and any file.
+    let onAttachFile: (() -> Void)?
+    let onCamera: (() -> Void)?
+    /// A thread's: a picture pasted into the field, taken as a photo.
+    let onPastePictures: (([NSItemProvider]) -> Void)?
     let button: Trailing
     /// `+` at the text size in use: 28 pt at the default, never past the touch's 44.
     @ScaledMetric(relativeTo: .subheadline) private var scaledSide = ComposerMetrics.control
@@ -742,7 +758,7 @@ struct ComposerBox<Trailing: View>: View {
 
     /// True makes the field take the keys, false lets them go, and the field writes it when it takes or loses
     /// them by itself.
-    init(placeholder: String, draft: ComposerDraft, focused: Binding<Bool>, blocked: String? = nil, canAttach: Bool = true, attachEnabled: Bool = true, also: AlsoPicks? = nil, onAttach: @escaping () -> Void, onAttachSound: (() -> Void)? = nil, @ViewBuilder button: () -> Trailing) {
+    init(placeholder: String, draft: ComposerDraft, focused: Binding<Bool>, blocked: String? = nil, canAttach: Bool = true, attachEnabled: Bool = true, also: AlsoPicks? = nil, onAttach: @escaping () -> Void, onAttachFile: (() -> Void)? = nil, onCamera: (() -> Void)? = nil, onPastePictures: (([NSItemProvider]) -> Void)? = nil, @ViewBuilder button: () -> Trailing) {
         self.placeholder = placeholder
         self.draft = draft
         _focused = focused
@@ -751,7 +767,9 @@ struct ComposerBox<Trailing: View>: View {
         self.attachEnabled = attachEnabled
         self.also = also
         self.onAttach = onAttach
-        self.onAttachSound = onAttachSound
+        self.onAttachFile = onAttachFile
+        self.onCamera = onCamera
+        self.onPastePictures = onPastePictures
         self.button = button()
     }
 
@@ -800,12 +818,16 @@ struct ComposerBox<Trailing: View>: View {
 
     private var row: some View {
         HStack(alignment: .bottom, spacing: ComposerMetrics.gap) {
-            if canAttach, also != nil || onAttachSound != nil {
+            if canAttach, also != nil || onAttachFile != nil {
                 Menu {
                     Button("Add photos", icon: .photo, action: onAttach)
                         .disabled(!attachEnabled)
-                    if let onAttachSound {
-                        Button("Add audio", icon: .waveform, action: onAttachSound)
+                    if let onCamera, CameraPicker.isOffered {
+                        Button("Take photo", icon: .camera, action: onCamera)
+                            .disabled(!attachEnabled)
+                    }
+                    if let onAttachFile {
+                        Button("Add files", icon: .folder, action: onAttachFile)
                             .disabled(!attachEnabled)
                     }
                     if let also {
@@ -837,7 +859,7 @@ struct ComposerBox<Trailing: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    ComposerTextField(draft: draft, prompt: placeholder, label: "Message", focused: $focused, field: field)
+                    ComposerTextField(draft: draft, prompt: placeholder, label: "Message", focused: $focused, field: field, onPictures: onPastePictures)
                 }
             }
             .padding(.vertical, ComposerMetrics.fieldPad)

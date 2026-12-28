@@ -2,80 +2,36 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// The Work list: the Work tab's root, and the left column on the open Duo.
-/// The places for every job at once, then a row a job, Work Chats, and the
-/// foot (Review, the Digest, Computers while something is driven or a host keeps
-/// the Windows VM, Connections while one does not work or a check failed). A place pushes its
-/// list in this column; what he picks there opens in the detail. The rows and
-/// their order are the client package's `WorkList.sections`; a place has a row
-/// only once this build draws it (`WorkPlace.shipped`).
+/// The Today tab's page, and the left column on the open Duo: the day across every job (`TodayScreen`) under the places
+/// for every job at once, as a job's page has its own over its threads (`PlaceTiles`). Under the tiles, only while they
+/// say something: Computers while something is driven or a host keeps the Windows VM, Connections while one does not work
+/// or a check failed, and a show that runs. The places and their order are the client package's `WorkList.sections`; one
+/// is here only once this build draws it (`WorkPlace.shipped`). The jobs are Home's.
 struct WorkListView: View {
     @Environment(AppModel.self) private var model
     @Environment(ShellNavigator.self) private var navigator
-    /// New Work workspace, from the Jobs header's +.
-    @State private var addingWork = false
-    /// The Work band as `followBand` last read it; nil before its first read, when the body reads it itself.
-    @State private var band: [HomeSections.Entry]?
 
     var body: some View {
         let clients = model.registry.ordered
-        let work = band ?? Self.workBand(clients)
         // Computers while something is driven, a host keeps the Windows VM or a computer of his can show its screen;
         // Connections while one does not work or a check failed (M5b).
         let computers = !ComputerEntries.tiles(clients).isEmpty || clients.contains { $0.work.isOn && WinvmWords.shows($0.work.winvm) } || !ScreenEntries.machines(clients).isEmpty
-        let list = WorkList.sections(work: work, driving: computers, broken: ConnectionsFeed.shared.needsHim)
-        List {
-            Section {
-                ForEach(list.places, id: \.self) { place in
-                    WorkPlaceRow(place: place, count: place == .outbox ? OutboxEntries.count(clients) : 0, line: place == .today ? TodayFeed.store.line : nil)
-                }
+        let list = WorkList.sections(workOn: clients.contains { $0.work.isOn }, driving: computers, broken: ConnectionsFeed.shared.needsHim)
+        let states: Set<WorkPlace> = [.computers, .connections]
+        TodayScreen(head: AnyView(Section {
+            PlaceTiles(first: tiles(list.places.filter { $0 != .today }, clients), more: tiles(list.foot.filter { !states.contains($0) }, clients), open: go)
+            ForEach(list.foot.filter(states.contains), id: \.self) { WorkPlaceRow(place: $0) }
+            // While a show runs on one of his computers: its clicker, one row a computer.
+            ForEach(clients.filter { $0.work.isOn && $0.work.may(.slidesShowPress) }, id: \.environment.id) { client in
+                if let live = ShowRows.running(Array(client.work.shows.values)) { ShowingRow(client: client, live: live) }
             }
-            Section {
-                ForEach(list.jobs) { WorkspaceEntryRow(entry: $0) }
-            } header: {
-                SectionHeader("Jobs") {
-                    // Each entry only where some host's key may do it (KeyMay): never a press the host refuses.
-                    if clients.contains(where: { $0.work.isOn && $0.work.may(.workspaceCreate) }) {
-                        Button("New Job", icon: .plus) { addingWork = true }
-                            .labelStyle(.iconOnly)
-                            // An explicit ink, as the heading's title: the hierarchical secondary nests a step dimmer
-                            // inside a section header and drew this, the phone's one way to make a job, near 1.9:1.
-                            .foregroundStyle(Ink.muted)
-                            .frame(minWidth: Layout.rowHeight, minHeight: Layout.rowHeight)
-                            .contentShape(Rectangle())
-                            .buttonStyle(.pressable)
-                            .accessibilityIdentifier("new-work-workspace")
-                    }
-                }
-            }
-            Section {
-                if let chats = list.chats { WorkspaceEntryRow(entry: chats) }
-                ForEach(list.foot, id: \.self) { WorkPlaceRow(place: $0) }
-                // While a show runs on one of his computers: its clicker, one row a computer.
-                ForEach(clients.filter { $0.work.isOn && $0.work.may(.slidesShowPress) }, id: \.environment.id) { client in
-                    if let live = ShowRows.running(Array(client.work.shows.values)) { ShowingRow(client: client, live: live) }
-                }
-            }
-        }
-        .tcList()
-        // ↑, ↓ and Return with a keyboard (Desk/ListKeys.swift): the places, the jobs, Chats and the foot, in order.
-        .listKeys(list.places.map(Self.placeKey) + list.jobs.map(\.id) + (list.chats.map { [$0.id] } ?? []) + list.foot.map(Self.placeKey), takesFocus: true, open: openKey)
-        .navigationTitle("Work")
-        .tcTitle("Work")
+        }))
         .toolbar {
-            // Capture (Work/Capture): one sheet for a note typed or said, a receipt, a photo or a file.
-            if CaptureButton.offered(clients) {
-                ToolbarItem(placement: .primaryAction) { CaptureButton() }
-            }
             ToolbarItem(placement: .primaryAction) {
                 Button("Work Settings", icon: .gearshape) { navigator.open(.workSettings) }
             }
             .highVisibility()
         }
-        .listOnScreen("work")
-        // Today's line on its row comes from Today's own store, fed from here before Today first opens.
-        .task { TodayFeed.start(model.registry) }
-        .task { await followBand() }
         // Connections and the VM's state, read when the list shows (the feed waits a few minutes between reads).
         .task(id: clients.filter { $0.work.isOn && $0.work.linked }.map(\.environment.id)) {
             await ConnectionsFeed.shared.read(clients)
@@ -83,67 +39,25 @@ struct WorkListView: View {
                 _ = try? await client.work.winvmState()
             }
         }
-        .sheet(isPresented: $addingWork) { NewWorkWorkspaceSheet() }
-        #if DEBUG
-        .task(id: model.ready) { if model.ready, TestHooks.sheet == "new-work" { try? await Task.sleep(for: .seconds(2)); addingWork = true } }
-        #endif
+    }
+
+    private func go(_ place: JobPlace) {
+        if let route = place.route { navigator.open(route) }
+    }
+
+    private func tiles(_ places: [WorkPlace], _ clients: [EnvironmentClient]) -> [JobPlace] {
+        places.map { place in
+            JobPlace(id: "work-\(place.rawValue)", title: place.title, icon: place.icon, route: .place(place), count: place == .outbox ? OutboxEntries.count(clients) : 0)
+        }
     }
 }
 
-extension WorkListView {
-    /// Home's Work band alone: each host with Work on, cut to its Work workspaces and Work threads before Home is
-    /// built, so its Code half is built from nothing. The same rows as `HomeSections.home(…).work` of every host.
-    static func workBand(_ clients: [EnvironmentClient]) -> [HomeSections.Entry] {
-        let hosts = HomeRows.inputs(clients.filter { $0.work.isOn }).map { host in
-            var host = host
-            host.workspaces.removeAll { $0.kind != .work }
-            host.sessions.removeAll { $0.scope != .work }
-            return host
-        }
-        return HomeSections.home(hosts: hosts).work
-    }
-
-    /// The band, read under Observation off the body and kept only when it changed: a Code thread's push reads it
-    /// again here, and the list draws again only when a Work row moved.
-    private func followBand() async {
-        while !Task.isCancelled {
-            await withCheckedContinuation { (moved: CheckedContinuation<Void, Never>) in
-                let next = withObservationTracking { Self.workBand(model.registry.ordered) } onChange: { moved.resume() }
-                if band != next { band = next }
-            }
-            // Pushes that land together are read once.
-            await Task.yield()
-        }
-    }
-
-    /// Return on a marked row: what its tap opens.
-    private func openKey(_ key: String) {
-        if let place = Self.place(of: key) { navigator.open(.place(place)) } else { navigator.open(.workspace(key: key)) }
-    }
-
-    /// A place's key among the list's rows; a job's and Chats' are their entries' ids.
-    static func placeKey(_ place: WorkPlace) -> String { "place:\(place.rawValue)" }
-    static func place(of key: String) -> WorkPlace? {
-        key.hasPrefix("place:") ? WorkPlace(rawValue: String(key.dropFirst("place:".count))) : nil
-    }
-}
-
-/// A place's row on the Work list: its glyph in the mark column the job rows use, its
-/// name at rest weight, and what waits there as a muted stamp. Held is not Needs you, so a
-/// count is never amber. A navigation row: bare, no rule. Today's row says the day on a second line
-/// (`TodayModel.workListLine`: "Budget sync at 2:00 PM", else what is due), never the
-/// Outbox's count beside it.
+/// A place's row, for one that shows only while it says something (Computers, Connections): its glyph in the mark column
+/// and its name at rest weight. A navigation row: bare, no rule.
 struct WorkPlaceRow: View {
     @Environment(ShellNavigator.self) private var navigator
-    @Environment(\.dynamicTypeSize) private var typeSize
     let place: WorkPlace
-    var count = 0
-    /// The line under the name; only Today's row has one.
-    var line: String?
     @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = Layout.glyphWidth
-
-    /// The detail shows this place (an iPad's alone; read only there).
-    private var marked: Bool { DeskDevice.pad && TempCodeClient.ListMark.holder(of: navigator.detailRoot) == .place(place) }
 
     var body: some View {
         Button { navigator.open(.place(place)) } label: {
@@ -151,37 +65,17 @@ struct WorkPlaceRow: View {
                 Glyph(place.icon)
                     .foregroundStyle(.secondary)
                     .frame(width: icon, height: icon)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(place.title)
-                        .textStep(.title)
-                    if let line {
-                        Text(line)
-                            .textStep(.meta)
-                            // Wraps at accessibility sizes: "Budget sync at 2:00 PM" read whole, not cut short.
-                            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                    }
-                }
-                Spacer(minLength: 8)
-                if count > 0 {
-                    // The stamp step, muted: a count is a fact, never faint.
-                    Text(count, format: .number)
-                        .textStep(.stamp)
-                        .contentTransition(.numericText())
-                }
+                Text(place.title)
+                    .textStep(.title)
+                Spacer(minLength: 0)
             }
             .padding(.vertical, Layout.rowVertical)
             .frame(minHeight: Layout.rowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone.
-        // On an iPad the place the detail shows (Mail, Tasks, Agenda) stands on the selected step (`ListMark`); a
-        // phone's row is master's.
-        .deskRow(WorkListView.placeKey(place), selected: marked)
-        .tcRow(DeskDevice.pad ? .selected(marked) : .plain)
-        .animation(Motion.numeric, value: count)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(count > 0 ? "\(place.title), \(count) \(place == .outbox ? "held" : "waiting")" : [place.title, line].compactMap { $0 }.joined(separator: ", "))
+        .deskRow("work-\(place.rawValue)")
+        .tcRow()
         .accessibilityIdentifier("work-\(place.rawValue)")
     }
 }

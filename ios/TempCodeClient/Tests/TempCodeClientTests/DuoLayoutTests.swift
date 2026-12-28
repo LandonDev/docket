@@ -86,39 +86,6 @@ let table: [Cell] = [
     }
 }
 
-@Suite struct InboxColumnsTests {
-    @Test(arguments: [[], ["item"], ["item", "diff-a", "diff-b"]]) func `the path round trips through the columns`(path: [String]) {
-        let split = InboxColumns.split(path)
-        #expect(InboxColumns.path(selected: split.selected, detail: split.detail) == path)
-    }
-
-    @Test func `the first element is the selection and the rest the detail`() {
-        let split = InboxColumns.split(["item", "diff"])
-        #expect(split.selected == "item")
-        #expect(split.detail == ["diff"])
-        #expect(InboxColumns.split([String]()).selected == nil)
-    }
-
-    @Test func `nothing is pushed under no selection`() {
-        #expect(InboxColumns.path(selected: nil, detail: ["diff"]) == [])
-    }
-
-    @Test func `a new selection clears the detail`() {
-        let before = ["item", "diff"]
-        let after = InboxColumns.path(selected: "other", detail: [])
-        #expect(after == ["other"])
-        #expect(InboxColumns.split(before).detail == ["diff"])
-    }
-
-    @Test func `the split needs a regular window and a regular column`() {
-        #expect(InboxColumns.usesSplit(ul, screen: .regular))
-        #expect(!InboxColumns.usesSplit(ul, screen: .compact))
-        #expect(!InboxColumns.usesSplit(fp, screen: .regular))
-        #expect(!InboxColumns.usesSplit(fl, screen: .compact))
-        #expect(!InboxColumns.usesSplit(WindowClasses(horizontal: .regular, vertical: .compact), screen: .regular))
-    }
-}
-
 @Suite struct ToastMeasureTests {
     @Test func `full width to 440 then capped`() {
         #expect(ToastMeasure.width(available: 320) == 320)

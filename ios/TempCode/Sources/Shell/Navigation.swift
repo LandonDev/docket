@@ -18,9 +18,6 @@ let rowInsets = EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
 enum NavigationMemory {
     struct Restored {
         var snapshot: NavigationSnapshot
-        /// The Inbox's typed path, the item alone (InboxRoute.remembered): the
-        /// Inbox keeps its own split (InboxScreen), so its place has its own key.
-        var inbox: [InboxRoute]?
         /// A sheet that was up, restored by the view that owns it.
         var sheet: SheetMemory?
     }
@@ -28,7 +25,6 @@ enum NavigationMemory {
     /// The sheet's own key: the stacks and the sheet are written by different
     /// views at different moments, so neither write can drop the other's.
     static let sheetKey = "navigation.sheet"
-    static let inboxKey = "navigation.inbox.v2"
 
     /// What to restore at launch, if anything.
     static func restore(defaults: UserDefaults = .standard) -> Restored? {
@@ -37,8 +33,7 @@ enum NavigationMemory {
         #endif
         guard let snapshot = NavigationSnapshot.restore(v3: defaults.data(forKey: NavigationSnapshot.key), v2: defaults.data(forKey: NavigationSnapshot.v2Key)) else { return nil }
         let sheet = defaults.data(forKey: sheetKey).flatMap { try? JSONDecoder().decode(SheetMemory.self, from: $0) }
-        let inbox = defaults.data(forKey: inboxKey).flatMap { try? JSONDecoder().decode([InboxRoute].self, from: $0) }
-        return Restored(snapshot: snapshot, inbox: inbox, sheet: sheet)
+        return Restored(snapshot: snapshot, sheet: sheet)
     }
 
     /// How long a change of place waits before it is written: past a push's or a pop's transition, so the encode and
@@ -46,9 +41,8 @@ enum NavigationMemory {
     /// once (`NavigationMemoryWriter`).
     static let saveDelay: Duration = .milliseconds(350)
 
-    static func save(_ snapshot: NavigationSnapshot, inbox: [InboxRoute], defaults: UserDefaults = .standard) {
+    static func save(_ snapshot: NavigationSnapshot, defaults: UserDefaults = .standard) {
         if let data = try? JSONEncoder().encode(snapshot) { defaults.set(data, forKey: NavigationSnapshot.key) }
-        if let data = try? JSONEncoder().encode(inbox) { defaults.set(data, forKey: inboxKey) }
     }
 
     /// The view that owns a sheet says it is up (or, with nil, down).
@@ -76,11 +70,10 @@ enum NavigationMemory {
     }
 }
 
-/// A sheet worth coming back to after a kill: composing a new thread, or
-/// starting a build from a plan. The pairing sheets are single-use flows
-/// and start clean.
+/// A sheet worth coming back to after a kill: starting a build from a plan.
+/// The pairing sheets are single-use flows and start clean; a new thread is
+/// a draft, kept by its shell.
 enum SheetMemory: Codable, Hashable, Sendable {
-    case newThread(environmentId: String, workspaceId: String, projectId: String?)
     case startBuild(environmentId: String, sessionId: String)
 }
 

@@ -12,7 +12,8 @@ import TempCodeContract
 /// the every-job host reads the whole session and keeps a store for each
 /// pick of the job filter, all on the one client (`narrow(to:)`). It is the
 /// screens' `LifeActions`: a pressed Send goes to the host, and Start Thread
-/// opens a new thread with the item as its chip, in the item's job. One per
+/// opens a new thread with the item as its chip, in the item's job, on the
+/// computer that holds it. One per
 /// workspace, and one every-job host per signing host, kept while the app runs.
 @MainActor @Observable
 final class WorkLifeHost: LifeActions {
@@ -21,6 +22,13 @@ final class WorkLifeHost: LifeActions {
         case ready
         /// The host's LifeOS state, in words for a status row.
         case unavailable(String)
+    }
+
+    /// A job a thread can start in: its computer, its workspace there and its name.
+    struct Seat {
+        let client: EnvironmentClient
+        let workspaceId: String
+        let name: String
     }
 
     struct Presented: Identifiable {
@@ -36,8 +44,9 @@ final class WorkLifeHost: LifeActions {
     let sector: Sector?
     /// The sectors on screen: the job's own, or the filter's pick (`LifeReach`).
     private(set) var sectors: [Sector]
-    /// On the every-job host: each sector's job on this host, where Start Thread starts.
-    var jobs: [String: String] = [:]
+    /// On the every-job host: where a thread about an item of each sector starts, on whichever computer holds its job
+    /// (`LifeReach.seats`).
+    private(set) var seats: [String: Seat] = [:]
     /// On the every-job host: the host would not sign the whole session (an older host, a refusal of the
     /// call itself), so the places go per job (`LifeReach.reach`'s `refused`).
     private(set) var refusedWhole = false
@@ -51,20 +60,24 @@ final class WorkLifeHost: LifeActions {
     var sheet: Presented? {
         didSet { scene?.sheetSide = sheet?.side }
     }
-    /// Start Thread pressed on an item: the sheet with its chip.
-    var starting: ContextChip?
-    /// The job the sheet's thread starts in.
-    private(set) var startIn: String?
-    /// The thread Start made, for the screen to open.
-    var started: SessionMeta?
+    /// Start Thread, or Ask on a mail with no chat yet: the sheet with the item's chip.
+    var starting: ItemDraft?
+    /// The thread the screen opens now: one Start made, a Nudge's, the chat Ask found, one picked from the sheet.
+    var opening: ThreadAt?
+    /// A screen on this session, for as long as SwiftUI keeps it: a mail pushed over its list hides the list and must
+    /// not end its turn, while a screen that was popped ends it by going.
+    final class Screen {}
+
+    private struct Held {
+        weak var screen: Screen?
+    }
+
+    /// The screens on this session, by when they last came up: the last one still here presents (`LifeSheets`).
+    @ObservationIgnored private var screens: [Held] = []
     /// Mail shows Waiting on in its place (the bar's hourglass), kept here so a fold keeps it.
     var waitingOn = false
-    /// A thread a Nudge started or Ask found, for the screen to open.
-    var opening: String?
     /// A project's LifeOS document or sheet he tapped, for the screen to open in the hosted editor (M5b).
     var openingDocument: CanvasItem?
-    /// Ask on a mail with no chat about it yet: the sheet whose first send makes the chat beside it.
-    var asking: AskDraft?
     /// The host's marks on Agenda's events (clash lines, when to leave), by event id (`MailRules.marks`).
     private(set) var marks: [String: LifeEventMark] = [:]
 
@@ -196,6 +209,30 @@ final class WorkLifeHost: LifeActions {
         if makeStore != nil { install() }
     }
 
+    /// Where the every-job places last read (`LifeReach.reach`'s `last`).
+    private static var stood: LifeReach.Reach?
+
+    /// Where the every-job places read now: where they last did while no computer is linked.
+    static func reach(jobs: [LifeReach.Job], hosts: [LifeReach.Host], refused: Set<String>) -> LifeReach.Reach {
+        let reach = LifeReach.reach(jobs: jobs, hosts: hosts, refused: refused, last: stood)
+        if case .unavailable = reach {} else { stood = reach }
+        return reach
+    }
+
+    /// Until the host's link is up, no longer than a page waits for one (`HostReads.patience`).
+    private func linkComes() async {
+        let end = ContinuousClock.now + HostReads.patience
+        while HostReads.turn(client.status.transport, holds: false) == .afterPatience, ContinuousClock.now < end, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    /// The link came back over a session that could not be made without it.
+    func linkedAgain() async {
+        guard case .unavailable = phase else { return }
+        await prepare()
+    }
+
     /// Builds the store once the host has signed a token; again after a refusal (Retry).
     func prepare() async {
         // One at a time: the screen's task and Try Again may both ask.
@@ -211,7 +248,7 @@ final class WorkLifeHost: LifeActions {
         refusedState = nil
         #if DEBUG
         if TestHooks.lifeFixtures {
-            let book = Self.fixtureBook()
+            let book = fixtureBook()
             makeStore = { LifeStore(fixtures: book, sectors: $0) }
             install()
             fixtureHooks()
@@ -219,6 +256,8 @@ final class WorkLifeHost: LifeActions {
         }
         #endif
         let asked = session
+        await linkComes()
+        if Task.isCancelled { return }
         do {
             let token = try await tokens.token(force: false)
             // The host signed LifeOS out while the token was out: that session never opens.
@@ -248,7 +287,8 @@ final class WorkLifeHost: LifeActions {
             phase = .unavailable(words(refusal))
         } catch {
             // The every-job host's call itself refused (an older host, a key the host turns away): the places go per job.
-            if workspaceId == nil { refusedWhole = true }
+            // A link that dropped refused nothing.
+            if workspaceId == nil, client.work.linked { refusedWhole = true }
             phase = .unavailable(TodayDown.unanswered.words(host: client.environment.name))
         }
     }
@@ -257,13 +297,20 @@ final class WorkLifeHost: LifeActions {
     /// LifeKit's fixture day. Its mail list ignores the cursor and says more is coming while it holds more
     /// threads than a page, so with one sector on screen Mail's fill asked for pages forever: here the list
     /// answers its first page as the last, and the store shows only the sectors on screen.
-    private static func fixtureBook() -> FixtureBook {
+    private func fixtureBook() -> FixtureBook {
         var book = FixtureBook(now: Calendar.current.date(bySettingHour: 9, minute: 41, second: 0, of: Date()) ?? Date())
         book.addLifeKitFixtures()
         let lifeKit = book
         book.on("mail:list") { args in
             lifeKit.answer("mail:list", args, as: Page<MailThread>.self).map { Page(page: $0.page, isDone: true, continueCursor: "") }
         }
+        // Two threads about every item, as the hosts link them: this test host's own first two.
+        let host = client.environment.id
+        let threads = client.currentSessions.filter { $0.parentId == nil }.prefix(2)
+        let links = threads.enumerated().map { index, thread in
+            ItemLink(threadId: thread.id, host: host, title: thread.title, state: index == 0 ? "open" : "done", at: Date().timeIntervalSince1970 * 1000 - Double(index * 3_600_000))
+        }
+        book.on(ItemThreads.query) { _ in links }
         return book
     }
     #endif
@@ -282,7 +329,16 @@ final class WorkLifeHost: LifeActions {
                 self?.scene?.mail = .init(thread: "th3")
             }
         }
-        switch TestHooks.sheet {
+        guard let kind = TestHooks.sheet, kind.hasPrefix("start-thread-") else { return }
+        // The jobs come a moment after the fixture day does.
+        Task { [weak self] in
+            for _ in 0..<20 where self?.seat(for: .purdue) == nil { try? await Task.sleep(for: .milliseconds(500)) }
+            self?.fixtureStart(kind)
+        }
+    }
+
+    private func fixtureStart(_ kind: String) {
+        switch kind {
         case "start-thread-mail": startThread(about: LifeItem(kind: .thread, id: "th3", title: "Spring LAN arena hold", sector: .purdue))
         case "start-thread-task": startThread(about: LifeItem(kind: .task, id: "t6", title: "Book the arena for the spring LAN", sector: .purdue))
         default: break
@@ -365,6 +421,13 @@ final class WorkLifeHost: LifeActions {
     func dismissSheet() {
         sheet = nil
     }
+
+    func cameUp(_ screen: Screen) {
+        screens.removeAll { $0.screen == nil || $0.screen === screen }
+        screens.append(Held(screen: screen))
+    }
+
+    func presents(_ screen: Screen) -> Bool { screens.last { $0.screen != nil }?.screen === screen }
 
     func open(_ link: LifeLink) {
         if case .thread(let id) = link { scene?.mail = .init(thread: id) }
@@ -460,36 +523,58 @@ final class WorkLifeHost: LifeActions {
         return MailPresses.shared.press(client: client, scene: scene, mail: mail, seen: seen, key: key)
     }
 
-    /// Start Thread makes a Work thread (`session.create`, operate), in a job this host holds.
-    var startsThreads: Bool { client.work.may(.sessionCreate) && (workspaceId != nil || !jobs.isEmpty) }
+    /// Every computer's jobs, and how each computer stands: what decides where a thread about an item starts.
+    struct Seating: Equatable {
+        var jobs: [LifeReach.Job]
+        var hosts: [LifeReach.Host]
+    }
 
-    /// The job a thread about an item of `sector` starts in: the job's own, or on the every-job host the
-    /// item's sector's job on this host.
-    private func workspace(for sector: Sector?) -> String? {
-        if let workspaceId { return workspaceId }
-        return sector.flatMap { jobs[$0.rawValue] }
+    /// The every-job host's jobs, on every computer: set by the place that shows it.
+    func seat(_ seating: Seating, in registry: ClientRegistry) {
+        guard workspaceId == nil else { return }
+        seats = LifeReach.seats(jobs: seating.jobs, hosts: seating.hosts, signer: client.environment.id).compactMapValues { job in
+            registry.client(job.environmentId).map { Seat(client: $0, workspaceId: job.workspaceId, name: job.name) }
+        }
+    }
+
+    /// Start Thread makes a Work thread (`session.create`, operate), in a job whose computer lets this key start one.
+    var startsThreads: Bool { offers(.sessionCreate) }
+
+    private func offers(_ verb: KeyMethod) -> Bool {
+        workspaceId == nil ? seats.values.contains { $0.client.work.may(verb) } : client.work.may(verb)
+    }
+
+    /// The job a thread about an item of `sector` starts in: the page's own, or on the every-job host the item's
+    /// sector's job, on the computer that holds it.
+    private func seat(for sector: Sector?) -> Seat? {
+        if let workspaceId {
+            return Seat(client: client, workspaceId: workspaceId, name: client.workspaces.first { $0.id == workspaceId }?.name ?? "")
+        }
+        return sector.flatMap { seats[$0.rawValue] }
     }
 
     func startThread(about item: LifeItem) {
-        let kind: ContextChip.Kind
-        let table: ContextChip.RefCase0.Table
-        switch item.kind {
-        case .task: (kind, table) = (.task, .tasks)
-        case .event: (kind, table) = (.event, .events)
-        case .thread: (kind, table) = (.mail, .mailThreads)
-        }
-        guard let job = workspace(for: item.sector) else { return }
-        sheet = nil
-        startIn = job
-        starting = ChipWords.lifeos(kind, table: table, id: item.id, label: item.title)
+        startThread(about: Self.chip(item), sector: item.sector)
     }
 
-    /// New Thread about something the item kinds above do not name (a person's chip, People's page): the same sheet,
-    /// in the job given.
-    func startThread(about chip: ContextChip, in job: String) {
+    /// New Thread about something the item kinds do not name (a person, a conversation): the same sheet.
+    func startThread(about chip: ContextChip, sector: Sector?) {
+        guard let seat = seat(for: sector) else { return noSeat() }
         sheet = nil
-        startIn = job
-        starting = chip
+        starting = ItemDraft(chip: chip, seat: seat)
+    }
+
+    /// No computer here holds a job of the item's sector: said, never a press that does nothing.
+    private func noSeat() {
+        scene?.writes.fail("No computer here holds this job.")
+    }
+
+    private static func chip(_ item: LifeItem) -> ContextChip {
+        switch item.kind {
+        case .task: ChipWords.lifeos(.task, table: .tasks, id: item.id, label: item.title)
+        case .event: ChipWords.lifeos(.event, table: .events, id: item.id, label: item.title)
+        case .thread: ChipWords.lifeos(.mail, table: .mailThreads, id: item.id, label: item.title)
+        }
     }
 
     func handoff(of item: LifeItem) -> LifeHandoff? { nil }
@@ -502,59 +587,70 @@ final class WorkLifeHost: LifeActions {
         guard client.work.may(.clashesList) else { return marks = [:] }
         let span = ClashRules.window(around: nil, now: Date().timeIntervalSince1970 * 1000, calendar: .current)
         guard let list = try? await client.work.clashes(from: span.from, to: span.to) else { return }
-        let names = Dictionary(client.workspaces.compactMap { w in w.sector.map { ($0, w.name) } }, uniquingKeysWith: { first, _ in first })
+        let own = client.workspaces.compactMap { w in w.sector.map { ($0, w.name) } }
+        let names = Dictionary(own + seats.map { ($0.key, $0.value.name) }, uniquingKeysWith: { first, _ in first })
         marks = MailRules.marks(clashes: list.clashes, leaves: list.leaves, jobName: { names[$0] ?? $0.capitalized })
             .mapValues { LifeEventMark(leave: $0.leave, lines: $0.lines) }
     }
 
     func mark(of event: EventItem) -> LifeEventMark? { marks[event.id] }
 
-    /// Nudge on Waiting on: a key that may start the nudge thread (`work.mail.nudge`, operate), in a job this host holds.
-    var nudgesWaits: Bool { client.work.may(.mailNudge) && (workspaceId != nil || !jobs.isEmpty) }
+    /// Nudge on Waiting on: a key that may start the nudge thread (`work.mail.nudge`, operate) on a job's computer.
+    var nudgesWaits: Bool { offers(.mailNudge) }
 
     /// Starts the thread that drafts the nudge, and opens it; nothing goes until he sends the draft.
     func nudge(_ thread: MailThread) {
-        guard let job = workspace(for: thread.sector) else { return }
+        guard let seat = seat(for: thread.sector) else { return noSeat() }
         Task {
             do {
-                opening = try await client.work.nudge(thread.id, workspaceId: job)
+                let id = try await seat.client.work.nudge(thread.id, workspaceId: seat.workspaceId)
+                opening = ThreadAt(environmentId: seat.client.environment.id, sessionId: id)
             } catch {
                 scene?.writes.fail("Couldn’t start the nudge: \(ActionError.wrap(error).message)")
             }
         }
     }
 
-    /// Ask on an open mail: a key that may adopt a chat, the sector not withheld, a job of it on this host.
+    /// Ask on an open mail: a key that may adopt a chat on its job's computer, the sector not withheld.
     func asks(about item: LifeItem) -> Bool {
-        item.kind == .thread && askJob(item) != nil
-    }
-
-    private func askJob(_ item: LifeItem) -> String? {
-        MailRules.askIn(sector: item.sector?.rawValue, mayAdopt: client.work.may(.mailChatAdopt), workspaceId: workspaceId, jobs: jobs)
+        guard item.kind == .thread, let seat = seat(for: item.sector) else { return false }
+        return MailRules.asks(sector: item.sector?.rawValue, mayAdopt: seat.client.work.may(.mailChatAdopt))
     }
 
     /// The chat beside the mail: the one there is (`work.mail.chat.find`), else the sheet whose first send makes it.
     func ask(about item: LifeItem) {
-        guard item.kind == .thread, let job = askJob(item) else { return }
-        let draft = AskDraft(chip: ChipWords.lifeos(.mail, table: .mailThreads, id: item.id, label: item.title), workspaceId: job, mailThreadId: item.id)
+        guard asks(about: item), let seat = seat(for: item.sector) else { return }
+        let client = seat.client
         Task {
-            let found = client.work.may(.mailChatFind) ? (try? await client.work.mailChats(workspaceId: job, mailThreadId: item.id)) ?? [] : []
-            if let id = MailRules.chatToOpen(found: found, known: Set(found.filter { client.session($0) != nil })) {
-                opening = id
+            let found = client.work.may(.mailChatFind) ? (try? await client.work.mailChats(workspaceId: seat.workspaceId, mailThreadId: item.id)) ?? [] : []
+            if let id = MailRules.chatToOpen(found: found, known: Set(found.filter { client.currentSession($0) != nil })) {
+                opening = ThreadAt(environmentId: client.environment.id, sessionId: id)
             } else {
                 sheet = nil
-                asking = draft
+                starting = ItemDraft(chip: Self.chip(item), seat: seat, mailThreadId: item.id)
             }
         }
     }
 }
 
-/// Ask on a mail with no chat yet: the mail as the chip, the job, and the mail thread the chat is adopted for.
-struct AskDraft: Identifiable {
+/// An item a sheet opens on: Ask about a file or a thread's item, and a file added to a thread.
+extension ContextChip: @retroactive Identifiable {
+    public var id: String { ChipWords.line(self) }
+}
+
+/// A thread about an item, not started yet: the item as its chip and the job it starts in.
+struct ItemDraft: Identifiable {
     let chip: ContextChip
-    let workspaceId: String
-    let mailThreadId: String
-    var id: String { mailThreadId }
+    let seat: WorkLifeHost.Seat
+    /// Ask on a mail: the mail thread whose chat the first send makes (`mailAdopt`); nil starts an ordinary thread.
+    var mailThreadId: String?
+    var id: String { "\(mailThreadId ?? "")|\(ChipWords.line(chip))" }
+}
+
+/// A thread on one computer.
+struct ThreadAt: Hashable {
+    let environmentId: String
+    let sessionId: String
 }
 
 /// The JWT for LifeOS's screens, from the workspace's host. `deployment` is the address the host's

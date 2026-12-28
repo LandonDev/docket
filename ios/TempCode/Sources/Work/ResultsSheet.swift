@@ -70,7 +70,7 @@ struct ResultsSheet: View {
                 } else if let error {
                     EmptyState("Can’t Read Results", icon: .exclamationmarkTriangle, detail: error)
                 } else {
-                    ProgressView()
+                    PageBones(label: "Loading results")
                 }
             }
             .navigationTitle("Results")
@@ -79,7 +79,7 @@ struct ResultsSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
-        .task(id: client.work.resultsRev) { await load() }
+        .readsHost(client, rev: client.work.resultsRev, holds: results != nil) { await load() }
         .tcSheet(.document)
         .accessibilityIdentifier("results")
     }

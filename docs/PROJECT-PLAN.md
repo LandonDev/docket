@@ -19,7 +19,7 @@ big for one build is a project plan's job: split it into milestones.
 ## The `project-plan` thread type
 
 - **Started** from the project header's `+` as "Plan the project…", from the
-  phone's new-thread sheet, or from `app_start_thread` with threadType
+  phone's draft, or from `app_start_thread` with threadType
   `project-plan`. Its mechanics (src/main/server/threads.ts, the
   `project-plan` preamble; orchestration.ts `projectPlanSpawnPrompt`) make
   it survey the whole project, spawning explorers for the parts it cannot

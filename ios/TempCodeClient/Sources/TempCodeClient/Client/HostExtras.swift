@@ -35,6 +35,8 @@ public final class HostExtras {
         case apps
         /// `macBridge.far.list`: asks on his other computers this key may answer (a box's client; lane D1a).
         case farAsks
+        /// `running.get`: what runs on this computer, thread by thread.
+        case running
     }
 
     public nonisolated static let deviceHostsEveryMs: Double = 15_000
@@ -53,6 +55,8 @@ public final class HostExtras {
     public nonisolated static let appsEveryMs: Double = 60_000
     /// The box pushes each change; the list is asked again this often in case a push was lost.
     public nonisolated static let farAsksEveryMs: Double = 30_000
+    /// A look costs the computer about 20 ms; what runs moves by the minute.
+    public nonisolated static let runningEveryMs: Double = 10_000
     /// While the socket is not open a loop looks again this often and sends nothing.
     public nonisolated static let waitForOpenMs: Double = 1_000
     /// The deploy log kept in memory; the sheet shows the last `LogTail.lines`.
@@ -123,6 +127,9 @@ public final class HostExtras {
     /// Asks waiting on his other computers that this key may answer, oldest first; nil before the first answer.
     public private(set) var farAsks: [FarAsk]?
     public private(set) var farAsksForbidden = false
+    /// `running.get`'s last answer; nil before the first. A computer from before the call says so once (`runningUnknown`).
+    public private(set) var running: RunningReport?
+    public private(set) var runningUnknown = false
     /// The asks an answer is out for, by id.
     public private(set) var answering: Set<String> = []
 
@@ -240,6 +247,7 @@ public final class HostExtras {
         case .fleet, .moveTargets: fleetEveryMs
         case .apps: appsEveryMs
         case .farAsks: farAsksEveryMs
+        case .running: runningEveryMs
         }
     }
 
@@ -280,10 +288,22 @@ public final class HostExtras {
         case .farAsks:
             await refreshFarAsks()
             return !farAsksForbidden
+        case .running:
+            await refreshRunning()
+            return !runningUnknown
         }
     }
 
     // MARK: - reads
+
+    /// A failed read's line. None while the link is on its way: the computer's own state says that at the top of its page,
+    /// and the read is made again once it opens.
+    static func said(_ error: ActionError) -> String? {
+        switch error {
+        case .blocked(.connecting), .blocked(.reconnecting), .blocked(.suspended): nil
+        default: error.message
+        }
+    }
 
     public func refreshDeviceHosts() async {
         do {
@@ -291,7 +311,7 @@ public final class HostExtras {
             deviceHostsError = nil
         } catch {
             if Task.isCancelled { return }
-            deviceHostsError = error.message
+            deviceHostsError = Self.said(error)
         }
     }
 
@@ -301,7 +321,7 @@ public final class HostExtras {
             land(try await call(Methods.HostDevicesWatch.self, .init(environmentId: mac)))
         } catch {
             if Task.isCancelled { return }
-            devices[mac, default: DevicesState()].error = error.message
+            devices[mac, default: DevicesState()].error = Self.said(error)
         }
     }
 
@@ -349,6 +369,16 @@ public final class HostExtras {
         }
     }
 
+    /// `running.get`: a read that fails keeps the last one.
+    public func refreshRunning() async {
+        do {
+            let next = try await socket.request(Methods.RunningGet.self, .init())
+            if next != running { running = next }
+        } catch {
+            if HostCan.saysUnknown(error) { runningUnknown = true }
+        }
+    }
+
     /// `macBridge.far.decide`: his answer, carried by the box to the computer the ask waits on. `faceId`: an
     /// always-ask was answered after Face ID (FarAskWords.needsFaceID); the box and the computer refuse it without.
     public func answerFarAsk(_ ask: FarAsk, allow: Bool, faceId: Bool) async throws {
@@ -381,7 +411,7 @@ public final class HostExtras {
         if case .success(let answer) = s { next.sync = Self.byComputer(answer) }
         if case .success(let answer) = w { next.wants = answer }
         // A facts read that failed is asked again on the next round: no answer moved `hostsAskedAt`.
-        next.error = [h?.failure, s.failure, w.failure].compactMap { $0 }.first?.message
+        next.error = [h?.failure, s.failure, w.failure].compactMap { $0 }.first.flatMap(Self.said)
         if next != fleet { fleet = next }
     }
 
@@ -391,7 +421,7 @@ public final class HostExtras {
             appsError = nil
         } catch {
             if Task.isCancelled { return }
-            appsError = error.message
+            appsError = Self.said(error)
         }
     }
 

@@ -7,10 +7,10 @@ import TempCodeClient
 /// shapes: collapsed, the detail sits on top of the sidebar's stack;
 /// expanded, beside it. Every tap in the shell's lists goes through `open`,
 /// which places the route by its column (`ShellPaths.column(of:)`) and a
-/// thread in its project's shell (`ShellPaths.place`); a project's tap goes
-/// through `openProject`, which lands it (`ShellPaths.land`). Pushes made
-/// from inside the detail keep using `NavigationLink(value:)` on the
-/// detail's own stack.
+/// thread in its row's shell (`ShellPaths.place`). What nothing he did led
+/// to (a notice, a link, the switcher) goes through `arrive`, which stands it
+/// on its page. Pushes made from inside the detail keep using
+/// `NavigationLink(value:)` on the detail's own stack.
 @MainActor @Observable
 final class ShellNavigator {
     let tab: AppTab
@@ -18,7 +18,7 @@ final class ShellNavigator {
         // A landing follows him within the column it showed (`WorkTab.ListLanding.followed`).
         didSet { if landing != nil, landing?.top != sidebarPath.last { landing?.followed(to: sidebarPath.last) } }
     }
-    /// The day's first place or the Work list after a tab press, shown over his hidden sidebar while it stays on top.
+    /// The day's first place or the tab's list after a press on it, shown over his hidden sidebar while it stays on top.
     private(set) var landing: WorkTab.ListLanding?
     var detailRoot: Route? {
         // His press on the sidebar button over a wide route is that screen's alone (`SidebarVisibility`).
@@ -27,6 +27,8 @@ final class ShellNavigator {
             let route = ShellPaths.identity(of: detailRoot)
             if let held = sidebarOverride, held.route != route { sidebarOverride = nil }
             if let held = heldWrite, held.route != route { heldWrite = nil }
+            // The threads he had open last, for the switcher.
+            ThreadTrailStore.shared.opened(detailRoot)
         }
     }
     var detailStack: NavigationPath {
@@ -34,6 +36,8 @@ final class ShellNavigator {
     }
     /// When the last page over the detail's root went.
     @ObservationIgnored private var poppedAt = Date.distantPast
+    /// Moves when a press on the tab he is on asks its list for its first row (`toTop`, `placeTop`).
+    private(set) var topAsk = 0
     /// The detail's pages on screen now, the root's among them (`SidebarButtonItem` counts them): two while one slides
     /// over another. Never a reason to draw.
     @ObservationIgnored var detailPages = 0
@@ -104,12 +108,12 @@ final class ShellNavigator {
 
     init(tab: AppTab, memory: ColumnMemory = ColumnMemory(), sidebarShown: Bool = true) {
         self.tab = tab
-        sidebarPath = memory.sidebar
+        sidebarPath = WorkTab.column(memory.sidebar, of: tab)
         detailRoot = memory.detailRoot
         detailStack = NavigationMemory.path(memory.detailStack)
         self.sidebarShown = sidebarShown
         // A landing still in force when the last run ended (a same-day relaunch on Today's list).
-        landing = memory.landing
+        landing = WorkTab.landing(memory.landing, of: tab)
     }
 
     /// The detail's root takes the whole open Duo, its two halves either side of the fold (`ShellPaths.wide`).
@@ -258,12 +262,16 @@ final class ShellNavigator {
     }
 
     /// A sidebar route pushes; a detail route replaces the detail's root and
-    /// clears what was pushed over the old one. A thread of a project (or of
-    /// a workspace's loose chats) opens in its shell, a subagent pushed over
-    /// its root's; a chat outside every workspace opens bare.
+    /// clears what was pushed over the old one. A thread opens in the shell of
+    /// its job, its repo or Chats, a subagent pushed over its root's.
     func open(_ route: Route) {
         switch ShellPaths.column(of: route) {
         case .sidebar:
+            // Today is its tab's own page: opening it there is going back to that page.
+            guard !WorkTab.isRoot(route, of: tab) else {
+                if !sidebarPath.isEmpty { sidebarPath = [] }
+                return
+            }
             sidebarPath.append(route)
         case .detail:
             let placed = ShellPaths.place(route, hosts: hosts())
@@ -306,17 +314,14 @@ final class ShellNavigator {
     /// what the person pushed over it is never taken away.
     func placeListed() {
         guard detailStack.isEmpty, let placed = ShellPaths.relisted(detailRoot, hosts: hosts()) else { return }
+        // Opened with nothing under it (a notice on a cold launch): its page goes there now that the lists name it.
+        let alone = tab == .home && sidebarPath.isEmpty
+        let page = alone ? detailRoot.flatMap { ShellPaths.page(under: $0, hosts: hosts()) } : nil
         detailRoot = placed.root
         if let push = placed.push { detailStack.append(push) }
+        if let page { Task { await stand(on: page) } }
     }
 
-    /// A project card's tap: its shell on its landing, or, already there,
-    /// the shell as it is with what was pushed over it gone.
-    func openProject(_ key: String) {
-        open(ShellPaths.land(key: key, current: detailRoot, hosts: hosts(), remembered: ShellLandingStore.shared[key]))
-    }
-
-    /// Back to the tab's root with nothing open.
     /// The sidebar's routes, the detail's root and the detail's stack, counted.
     var depth: Int { sidebarPath.count + (detailRoot == nil ? 0 : 1) + detailStack.count }
 
@@ -339,10 +344,35 @@ final class ShellNavigator {
     /// already there stays (no pop and push of the same page), and only a list newly put there waits `listSettle`
     /// before the route opens (audit C9).
     func openNotice(_ route: Route, over list: Route) async {
-        guard sidebarPath != [list] else { return open(route) }
-        sidebarPath = [list]
+        let column = WorkTab.column([list], of: tab)
+        guard sidebarPath != column else { return open(route) }
+        sidebarPath = column
         try? await Task.sleep(for: Self.listSettle)
         open(route)
+    }
+
+    /// Something outside this tab's lists names a route: a notice, a link, a widget, the switcher. An item opens over
+    /// its list, a list he must see lands as one, and a thread opens at once with its job's or repo's page put under it,
+    /// so Back is that page.
+    func arrive(_ route: Route) async {
+        if let list = ShellPaths.list(under: route) { return await openNotice(route, over: list) }
+        if WorkTab.noticeLands(route) { return landOnList(route) }
+        let page = ShellPaths.page(under: route, hosts: hosts())
+        // Written only when it moves, since a write notifies even when equal.
+        if page == nil, !sidebarPath.isEmpty { sidebarPath = [] }
+        open(route)
+        if let page { await stand(on: page) }
+    }
+
+    /// Puts `page` under the thread on screen, as the only thing in the list's column. Beside the thread it changes at
+    /// once; in a stack only after the thread's own push has landed, or the two changes would keep one of them.
+    private func stand(on page: Route) async {
+        guard sidebarPath != [page] else { return }
+        guard !pose.isSplit, let root = detailRoot else { return sidebarPath = [page] }
+        try? await Task.sleep(for: Self.listSettle)
+        // He has gone somewhere else meanwhile: what he sees is his.
+        guard detailRoot == root || ShellPaths.identity(of: detailRoot) == ShellPaths.identity(of: root) else { return }
+        Motion.withoutAnimation { sidebarPath = [page] }
     }
 
     /// A held item over the Outbox, so Send returns to the list and its Undo.
@@ -350,8 +380,20 @@ final class ShellNavigator {
         await open(route, over: .place(.outbox))
     }
 
-    /// A list he must see after this landing: the tab's root (a press on the tab he is on), or the day's first place
-    /// opened over it. The detail is cleared; the sidebar shows over his hidden toggle, following him within it, until
+    /// A press on the tab he is on: its list, at its first row. In a stack that is the tab's root; beside a list the
+    /// thread he has open stays, and the list comes back over his hidden sidebar.
+    func toTop() {
+        if pose.isSplit {
+            if !sidebarPath.isEmpty { sidebarPath = [] }
+            if wide { stepInForKey() }
+            landing = WorkTab.ListLanding(top: nil)
+        } else if depth > 0 {
+            popToRoot()
+        }
+        topAsk &+= 1
+    }
+
+    /// A list he must see after this landing: a list a notice names, or the day's first place opened over the tab's root. The detail is cleared; the sidebar shows over his hidden toggle, following him within it, until
     /// his press on the sidebar button writes his toggle or a pick closes an overlay, and his toggle is never written.
     func landOnList(_ route: Route? = nil) {
         popToRoot()
@@ -386,6 +428,7 @@ final class ShellNavigator {
         detailStack = NavigationPath()
     }
 
+    /// Back to the tab's root with nothing open.
     func popToRoot() {
         sidebarPath = []
         closeDetail()
@@ -416,11 +459,11 @@ final class ShellNavigator {
         ColumnMemory(sidebar: sidebarPath, detailRoot: detailRoot, detailStack: NavigationMemory.encode(detailStack), sidebarShown: sidebarShown, landing: landing)
     }
 
-    /// The tab as a memory has it: an old save's Work screens moved here (`NavigationSnapshot.movingWork`).
+    /// The tab as a memory has it: an older save's places moved to where they are now (`NavigationSnapshot.joining`).
     func restore(_ memory: ColumnMemory) {
-        sidebarPath = memory.sidebar
+        sidebarPath = WorkTab.column(memory.sidebar, of: tab)
         detailRoot = memory.detailRoot
         detailStack = NavigationMemory.path(memory.detailStack)
-        landing = memory.landing
+        landing = WorkTab.landing(memory.landing, of: tab)
     }
 }

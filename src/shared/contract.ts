@@ -351,7 +351,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   ...HostRequestSchemas,
   ...HostDevicesRequestSchemas,
   ...ResourcesRequestSchemas,
-  // The sister of a master (contract-sister.ts): outside the phone's contract.
+  // The sister of a master (contract-sister.ts): the phone reads her answers and no more.
   ...SisterRequestSchemas,
   // What threads made for him (contract-resources-made.ts): the Resources tab's list.
   ...ResourcesMadeRequestSchemas,

@@ -206,6 +206,12 @@ private final class Flag {
         run.cancel()
     }
 
+    @Test func `a read cut by the link says nothing, a refusal says why`() {
+        #expect(HostExtras.said(.blocked(.reconnecting(retryAt: nil))) == nil)
+        #expect(HostExtras.said(.blocked(.connecting)) == nil)
+        #expect(HostExtras.said(.refused(message: "xcrun is not here", forbidden: false)) == "xcrun is not here")
+    }
+
     @Test func `the deploy poll runs on its cadence and stops at a forbidden answer`() async throws {
         let rig = try ExtrasRig(caps: [.read])
         let fake = await rig.open(caps: ["read"])

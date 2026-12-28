@@ -91,7 +91,7 @@ struct JobSettingsView: View {
         .pageMeasure(.page)
         .navigationTitle(workspace.name)
         .tcTitle(workspace.name)
-        .task { await load() }
+        .readsHost(client, rev: 0, holds: settings != nil) { await load() }
         .accessibilityIdentifier("job-settings")
     }
 

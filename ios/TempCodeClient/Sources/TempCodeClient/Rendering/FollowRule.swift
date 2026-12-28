@@ -3,9 +3,8 @@ import Foundation
 /// What the transcript does to its scroll offset on its own, the desktop's
 /// follow rule: it follows the newest row only while the reader is at the
 /// bottom, and it never writes the offset while they are up reading, however
-/// the rows change. The one write a scrolled-up reader gets is the snap
-/// back to the bottom as the app leaves the screen (`TranscriptLanding`),
-/// and the one they ask for, the jump pill.
+/// the rows change or the app comes and goes. The one write a scrolled-up
+/// reader gets is the one they ask for, the jump pill.
 public enum FollowRule {
     public enum Event: Hashable, Sendable {
         /// The rows first appeared for a thread opening.
@@ -14,8 +13,6 @@ public enum FollowRule {
         case rowsChanged
         /// The reader tapped Jump to latest.
         case jump
-        /// The app is going to the background.
-        case enteringBackground
         /// A person's tap resized a row in place (a tool group opening or
         /// folding): at the bottom the list follows on the row's own spring,
         /// up reading it is left alone, so only the rows under it move.
@@ -66,6 +63,19 @@ public enum FollowRule {
         return abs(end - offset) > 0.5 ? end : nil
     }
 
+    /// The offset the list's own layout pass writes to keep a reader at the
+    /// end, nil for none. Forward: a list guesses its height down for a
+    /// moment in the middle of an update, and following that guess threw the
+    /// reader thousands of points back. Back only where nothing is lost: the
+    /// whole content is above the screen's top edge (a long thread came back
+    /// as one long reply, and the screen was blank until the list settled),
+    /// or the width is changing (`reflowing`), when the end is the reader's
+    /// place whichever way it moves.
+    public static func passOffset(contentHeight: Double, viewHeight: Double, insetTop: Double, insetBottom: Double, offset: Double, reflowing: Bool = false) -> Double? {
+        guard let end = bottomOffset(contentHeight: contentHeight, viewHeight: viewHeight, insetTop: insetTop, insetBottom: insetBottom, offset: offset) else { return nil }
+        return end > offset || reflowing || contentHeight <= offset + insetTop ? end : nil
+    }
+
     /// The write for `event`. `atBottom` is the reader's place, `landing`
     /// a landing on a named row in flight, `reflowHeld` a width change
     /// restoring its own anchor, `readerMoving` the reader's own scroll (a
@@ -84,8 +94,6 @@ public enum FollowRule {
             return atBottom && !landing && !reflowHeld && !readerMoving ? .glide : .none
         case .jump:
             return .glide
-        case .enteringBackground:
-            return TranscriptLanding.snapsToBottom(enteringBackground: true, atBottom: atBottom) ? .snap : .none
         }
     }
 }

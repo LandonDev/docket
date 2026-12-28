@@ -5,7 +5,8 @@ import TempCodeContract
 
 /// A connection that keeps each ask until the test answers it, in the order
 /// the asks left (an unsubscribe is answered at once): the tests count asks
-/// and never time them.
+/// and never time them. A cancelled ask ends at once, as the socket's does
+/// (`Transport.request`), and an answer after it finds nobody.
 private actor HeldWire: SubscriptionWire {
     private(set) var methods: [String] = []
     private var params: [Data] = []
@@ -18,7 +19,11 @@ private actor HeldWire: SubscriptionWire {
         self.params.append(try JSONEncoder().encode(params))
         // A let-go is sent and forgotten: answered at once.
         if M.name == Methods.SessionUnsubscribe.name { return try JSONDecoder().decode(M.Output.self, from: Data("null".utf8)) }
-        let data = try await withCheckedThrowingContinuation { waiting[index] = $0 }
+        let data = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { waiting[index] = $0 }
+        } onCancel: {
+            Task { await self.fail(index, TransportError.cancelled) }
+        }
         return try JSONDecoder().decode(M.Output.self, from: data)
     }
 
@@ -82,7 +87,7 @@ private func page(_ seqs: some Sequence<Int>, reset: Bool = false, subscribed: B
 @Suite struct SubscriptionsTests {
     @Test func `an open is one ask that subscribes in the same request`() async throws {
         let wire = HeldWire()
-        let subs = Subscriptions(wire: wire)
+        let subs = Subscriptions(wire: wire, clock: ManualClock())
         let owner = Owner()
         subs.add("s1", owner.handlers)
         let open = subs.resume("s1", tail: 300)
@@ -105,7 +110,7 @@ private func page(_ seqs: some Sequence<Int>, reset: Bool = false, subscribed: B
 
     @Test func `a resume names the time of its cursor row and the thread on screen`() async throws {
         let wire = HeldWire()
-        let subs = Subscriptions(wire: wire)
+        let subs = Subscriptions(wire: wire, clock: ManualClock())
         let owner = Owner(rows: (1...50).map(row))
         owner.shown = true
         subs.add("s1", owner.handlers)
@@ -119,7 +124,7 @@ private func page(_ seqs: some Sequence<Int>, reset: Bool = false, subscribed: B
 
     @Test func `a host that does not say subscribed is subscribed after the page and the gap folds once`() async throws {
         let wire = HeldWire()
-        let subs = Subscriptions(wire: wire)
+        let subs = Subscriptions(wire: wire, clock: ManualClock())
         let owner = Owner(rows: (1...5).map(row))
         subs.add("s1", owner.handlers)
         let resume = subs.resume("s1")
@@ -141,7 +146,7 @@ private func page(_ seqs: some Sequence<Int>, reset: Bool = false, subscribed: B
 
     @Test func `a reset, a duplicate push and the rows after it fold once and in order`() async throws {
         let wire = HeldWire()
-        let subs = Subscriptions(wire: wire)
+        let subs = Subscriptions(wire: wire, clock: ManualClock())
         let owner = Owner(rows: (1...20).map(row))
         subs.add("s1", owner.handlers)
         let resume = subs.resume("s1")
@@ -158,7 +163,7 @@ private func page(_ seqs: some Sequence<Int>, reset: Bool = false, subscribed: B
 
     @Test func `a lane that drops mid-ask folds nothing of the old socket, and the next socket's one ask folds once`() async throws {
         let wire = HeldWire()
-        let subs = Subscriptions(wire: wire)
+        let subs = Subscriptions(wire: wire, clock: ManualClock())
         let owner = Owner(rows: (1...5).map(row))
         subs.add("s1", owner.handlers)
         let lost = subs.resume("s1")
@@ -183,7 +188,8 @@ private func page(_ seqs: some Sequence<Int>, reset: Bool = false, subscribed: B
 
     @Test func `a lost answer lets the host's subscription go, and only an unknown id says the thread is gone`() async throws {
         let wire = HeldWire()
-        let subs = Subscriptions(wire: wire)
+        let clock = ManualClock()
+        let subs = Subscriptions(wire: wire, clock: clock)
         let owner = Owner(rows: (1...5).map(row))
         subs.add("s1", owner.handlers)
         let lost = subs.resume("s1")
@@ -207,14 +213,15 @@ private func page(_ seqs: some Sequence<Int>, reset: Bool = false, subscribed: B
         await #expect(throws: (any Error).self) { try await refused.value }
         #expect(owner.gone == "unknown session: s1")
         #expect(await eventually { await wire.count("session.unsubscribe") == 3 })
-        // Each retry was the owner's: nothing was asked again on its own.
+        // An owner's ask takes the place of the set's own, and a thread that is gone is asked for no more.
+        await clock.advance(ms: 60_000)
         #expect(await wire.count("session.events") == 3)
         #expect(owner.handed.isEmpty)
     }
 
     @Test func `an owner that leaves while its open is out lets the subscription go once`() async throws {
         let wire = HeldWire()
-        let subs = Subscriptions(wire: wire)
+        let subs = Subscriptions(wire: wire, clock: ManualClock())
         let owner = Owner()
         subs.add("s1", owner.handlers)
         let open = subs.resume("s1", tail: 300)
@@ -229,7 +236,7 @@ private func page(_ seqs: some Sequence<Int>, reset: Bool = false, subscribed: B
 
     @Test func `after a new session the thread on screen asks first`() async throws {
         let wire = HeldWire()
-        let subs = Subscriptions(wire: wire)
+        let subs = Subscriptions(wire: wire, clock: ManualClock())
         let owners = ["s1", "s2", "s3"].map { _ in Owner() }
         for (id, owner) in zip(["s1", "s2", "s3"], owners) { subs.add(id, owner.handlers) }
         let all = Task { await subs.resumeAll(tail: 300, first: "s3") }
@@ -239,5 +246,132 @@ private func page(_ seqs: some Sequence<Int>, reset: Bool = false, subscribed: B
         await all.value
         #expect(await wire.methods == ["session.events", "session.events", "session.events"])
         #expect(["s1", "s2", "s3"].allSatisfy(subs.isLive))
+    }
+
+    /// The index of the newest `session.events`, once `count` have left.
+    private func ask(_ count: Int, on wire: HeldWire) async throws -> Int {
+        #expect(await eventually { await wire.count("session.events") == count })
+        return try #require(await wire.methods.lastIndex(of: "session.events"))
+    }
+
+    @Test func `an ask that fails is made again, and what was pushed meanwhile and what was missed both land`() async throws {
+        let wire = HeldWire()
+        let clock = ManualClock()
+        let subs = Subscriptions(wire: wire, clock: clock)
+        let owner = Owner(rows: (1...5).map(row))
+        subs.add("s1", owner.handlers)
+        let failed = subs.resume("s1", tail: 300)
+        await wire.fail(try await ask(1, on: wire), TransportError.server(method: "session.events", message: "replay failed"))
+        await #expect(throws: (any Error).self) { try await failed.value }
+        // Swallowed, for the gap before it is not here yet: only a new ask brings it.
+        #expect(subs.hold("s1", rows: [row(8)]))
+        #expect(owner.handed.isEmpty)
+        #expect(await eventually { clock.wakes == [1_000] })
+        await clock.advance(ms: 999)
+        #expect(await wire.count("session.events") == 1)
+        await clock.advance(ms: 1)
+        let second = try await ask(2, on: wire)
+        #expect(await wire.ask(second)?.objectValue?["afterSeq"] == .number(5))
+        #expect(subs.hold("s1", rows: [row(9)]))
+        await wire.answer(second, page(6...8))
+        #expect(await eventually { owner.handed == [6, 7, 8, 9] })
+        #expect(subs.isLive("s1"))
+        #expect(!subs.hold("s1", rows: [row(10)]), "the gate is open again")
+        await clock.advance(ms: 60_000)
+        #expect(await wire.count("session.events") == 2)
+    }
+
+    @Test func `the asks after a failure come 1, 2, 4, 8 and then every 15 seconds, one at a time`() async throws {
+        let wire = HeldWire()
+        let clock = ManualClock()
+        let subs = Subscriptions(wire: wire, clock: clock)
+        let owner = Owner(rows: [row(1)])
+        subs.add("s1", owner.handlers)
+        subs.resume("s1")
+        for (at, wait) in [1_000.0, 2_000, 4_000, 8_000, 15_000, 15_000].enumerated() {
+            await wire.fail(try await ask(at + 1, on: wire), TransportError.server(method: "session.events", message: "replay failed"))
+            #expect(await eventually { clock.wakes == [clock.now + wait] })
+            await clock.advance(ms: wait - 1)
+            #expect(await wire.count("session.events") == at + 1)
+            await clock.advance(ms: 1)
+        }
+        await wire.answer(try await ask(7, on: wire), page(2...2))
+        #expect(await eventually { owner.handed == [2] })
+        // It landed: the next failure waits one second again.
+        subs.resume("s1")
+        await wire.fail(try await ask(8, on: wire), TransportError.server(method: "session.events", message: "replay failed"))
+        #expect(await eventually { clock.wakes == [clock.now + 1_000] })
+        await clock.advance(ms: 1_000)
+        _ = try await ask(9, on: wire)
+        subs.remove("s1")
+    }
+
+    @Test func `an ask with no answer is given up after 20 seconds and made again, and its late answer is dropped`() async throws {
+        let wire = HeldWire()
+        let clock = ManualClock()
+        let subs = Subscriptions(wire: wire, clock: clock)
+        let owner = Owner(rows: (1...5).map(row))
+        subs.add("s1", owner.handlers)
+        let lost = subs.resume("s1")
+        let first = try await ask(1, on: wire)
+        #expect(await eventually { clock.wakes == [20_000] })
+        // Asked for again meanwhile: the same ask, never a second one.
+        let joined = subs.resume("s1")
+        #expect(joined == lost)
+        await clock.advance(ms: 19_999)
+        #expect(await wire.count("session.unsubscribe") == 0)
+        await clock.advance(ms: 1)
+        await #expect(throws: (any Error).self) { try await lost.value }
+        #expect(await eventually { await wire.count("session.unsubscribe") == 1 })
+        await wire.answer(first, page(6...7))
+        #expect(await eventually { clock.wakes == [21_000] })
+        await clock.advance(ms: 1_000)
+        let second = try await ask(2, on: wire)
+        #expect(owner.handed.isEmpty)
+        // A slow host has twice as long for the next one.
+        #expect(await eventually { clock.wakes == [61_000] })
+        await clock.advance(ms: 39_000)
+        #expect(subs.hold("s1", rows: [row(9)]))
+        await wire.answer(second, page(6...8))
+        #expect(await eventually { owner.handed == [6, 7, 8, 9] })
+        #expect(await wire.count("session.events") == 2)
+    }
+
+    @Test func `a thread closed while its ask waits is asked for no more`() async throws {
+        let wire = HeldWire()
+        let clock = ManualClock()
+        let subs = Subscriptions(wire: wire, clock: clock)
+        let owner = Owner(rows: [row(1)])
+        subs.add("s1", owner.handlers)
+        subs.resume("s1")
+        await wire.fail(try await ask(1, on: wire), TransportError.server(method: "session.events", message: "replay failed"))
+        #expect(await eventually { clock.wakes == [1_000] })
+        subs.remove("s1")
+        #expect(await eventually { clock.pendingSleeps == 0 })
+        await clock.advance(ms: 60_000)
+        #expect(await wire.count("session.events") == 1)
+    }
+
+    @Test func `a socket replaced while an ask waits is asked once`() async throws {
+        let wire = HeldWire()
+        let clock = ManualClock()
+        let subs = Subscriptions(wire: wire, clock: clock)
+        let owner = Owner(rows: [row(1)])
+        subs.add("s1", owner.handlers)
+        subs.resume("s1")
+        await wire.fail(try await ask(1, on: wire), TransportError.server(method: "session.events", message: "replay failed"))
+        #expect(await eventually { clock.wakes == [1_000] })
+        subs.sessionChanged()
+        let all = Task { await subs.resumeAll(tail: 300, first: "s1") }
+        let second = try await ask(2, on: wire)
+        // Past the old socket's second, inside the new ask's own limit.
+        #expect(await eventually { clock.wakes == [20_000] })
+        await clock.advance(ms: 10_000)
+        #expect(await wire.count("session.events") == 2)
+        await wire.answer(second, page(2...3))
+        await all.value
+        #expect(owner.handed == [2, 3])
+        await clock.advance(ms: 60_000)
+        #expect(await wire.count("session.events") == 2)
     }
 }

@@ -17,7 +17,6 @@ struct MoneyScreen: View {
     /// span's sums under the new span's name.
     @State private var readSpan: MoneyPage.Span?
     @State private var failure: String?
-    @State private var loading = false
     @State private var confirming: MoneyReadPhone.ToConfirm?
     @State private var paying: String?
     @State private var capsule: MoneyCapsule?
@@ -53,8 +52,9 @@ struct MoneyScreen: View {
                 }
             }
             .sensoryFeedback(.impact(weight: .light), trigger: done)
-            // Read again on its push (a receipt arrived or was filed elsewhere), on a new span, and by pull.
-            .task(id: "\(work.moneyRev[workspace.id] ?? 0)|\(span.from)|\(span.kind.rawValue)") { await load() }
+            // Read again on its push (a receipt arrived or was filed elsewhere), on a new span, when its computer comes
+            // back, and by pull. A computer that goes away takes nothing off the page.
+            .readsHost(client, rev: "\(work.moneyRev[workspace.id] ?? 0)|\(span.from)|\(span.kind.rawValue)", holds: readSpan == span) { await load() }
             .refreshable { await load() }
             .accessibilityIdentifier("money")
     }
@@ -69,8 +69,10 @@ struct MoneyScreen: View {
             EmptyState("No Money Yet", icon: .dollarsignCircle, detail: "A receipt you scan for \(workspace.name) waits here.")
         case .failed:
             EmptyState("Can’t Read Money", icon: .dollarsignCircle, detail: failure ?? "") {
-                Button("Try Again") { Task { await load() } }
-                    .tcButton(.secondary, size: .small)
+                if work.may(.moneyRead) {
+                    Button("Try Again") { Task { await load() } }
+                        .tcButton(.secondary, size: .small)
+                }
             }
         case .bones:
             List { MoneyBones() }
@@ -142,6 +144,9 @@ struct MoneyScreen: View {
             if !reading, may { Button("Review", icon: .checkmarkCircle) { confirming = item } }
             if !reading, work.may(.moneyDrop) { Button("Discard", icon: .trash, role: .destructive) { Task { await drop(item) } } }
         }
+        .accessibilityActions {
+            if !reading, work.may(.moneyDrop) { Button("Discard") { Task { await drop(item) } } }
+        }
         .accessibilityIdentifier("money-waiting")
     }
 
@@ -208,9 +213,10 @@ struct MoneyScreen: View {
     // MARK: - reads and writes
 
     private func load() async {
-        guard work.may(.moneyRead) else { return }
-        loading = true
-        defer { loading = false }
+        guard work.may(.moneyRead) else {
+            failure = "\(ThisDevice.Opening.thisDevice)’s key can’t read this job’s money."
+            return
+        }
         let asked = span
         // A failure of the span he left is not said in the new one's place.
         if readSpan != asked { failure = nil }
@@ -285,8 +291,8 @@ struct MoneyCapsule: Equatable {
 }
 
 /// One line of the page: a glyph or nothing in the mark slot, the title and one line under it, the amount trailing
-/// in tabular figures (money in, the desktop's "+", in the success ink). A spinner stands in the mark slot while its
-/// thing works. A bare row, no rule.
+/// in tabular figures (money in, the desktop's "+", in the success ink). A spinner stands in the glyph's place while
+/// its thing works, or in the amount's for a row with no glyph, so no row holds an empty column. A bare row, no rule.
 struct MoneyRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     var glyph: String?
@@ -314,14 +320,12 @@ struct MoneyRow: View {
     private var content: some View {
         // The amount trailing on the title's first line, the glyph on that line too.
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-            Group {
-                if busy {
-                    ProgressView().controlSize(.small)
-                } else if let glyph {
-                    Glyph(Icon(named: glyph)).foregroundStyle(.secondary)
+            if let glyph {
+                Group {
+                    if busy { ProgressView().controlSize(.small) } else { Glyph(Icon(named: glyph)).foregroundStyle(.secondary) }
                 }
+                .frame(width: Layout.glyphWidth + Layout.markWidth)
             }
-            .frame(width: Layout.glyphWidth + Layout.markWidth)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).textStep(.title).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 if let detail, !detail.isEmpty { Text(detail).textStep(.meta).lineLimit(typeSize.isAccessibilitySize ? 2 : 1) }
@@ -330,7 +334,11 @@ struct MoneyRow: View {
             }
             if !typeSize.isAccessibilitySize {
                 Spacer(minLength: Layout.rowGap)
-                if let amount { amountText(amount) }
+                if busy, glyph == nil {
+                    ProgressView().controlSize(.small)
+                } else if let amount {
+                    amountText(amount)
+                }
             }
         }
         .padding(.vertical, Layout.rowVertical)

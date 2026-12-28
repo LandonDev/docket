@@ -55,11 +55,63 @@ extension ThreadCaches {
     static let projectPlans = ProjectPlanStates()
 }
 
+extension View {
+    /// Reads the project's plan for the chip in this screen's bar: once as the screen opens, again as the link comes
+    /// back and as a thread that moves the plan settles.
+    func projectPlanRead(_ client: EnvironmentClient?, _ project: ProjectMeta?) -> some View {
+        modifier(ProjectPlanRead(client: client, project: project))
+    }
+}
+
+private struct ProjectPlanRead: ViewModifier {
+    let client: EnvironmentClient?
+    let project: ProjectMeta?
+
+    private var states: ProjectPlanStates { ThreadCaches.projectPlans }
+
+    /// The statuses of the project's root threads that move the plan: the
+    /// plan thread (plan_complete at the end of its turn) and every build
+    /// (a landed one ticks the file).
+    private var settled: [String: SessionStatus] {
+        guard let client, let project else { return [:] }
+        var out: [String: SessionStatus] = [:]
+        for session in client.listedSessions where session.projectId == project.id && session.parentId == nil {
+            switch session.threadType {
+            case .projectPlan?, .implementation?, .orchestration?: out[session.id] = session.status
+            default: break
+            }
+        }
+        return out
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: project?.id) {
+                guard let client, let project else { return }
+                await states.load(client, projectId: project.id)
+            }
+            .onChange(of: client?.status.transport) { _, transport in
+                // A reconnect asks again, keeping the chip drawn meanwhile.
+                if transport == .open { refresh() }
+            }
+            .onChange(of: settled) { before, now in
+                let settledNow: (SessionStatus?) -> Bool = { $0 == .idle || $0 == .done }
+                let moved = now.contains { id, status in settledNow(status) && !settledNow(before[id]) && before[id] != nil }
+                if moved { refresh() }
+            }
+    }
+
+    private func refresh() {
+        guard let client, let project else { return }
+        Task { await states.refresh(client, projectId: project.id) }
+    }
+}
+
 /// The project header's plan chip on Home: "Plan", or the count "3/7" beside its flag once the
 /// plan is kept as the project's. Opens the thread that wrote the plan; a
-/// long press holds the options card's four options. Nothing until the
-/// state is loaded, and nothing for a project with no plan file and no plan
-/// thread.
+/// long press holds the options card's four options. Nothing for a project
+/// with no plan file and no plan thread. The screen that holds it reads the
+/// plan (`projectPlanRead`).
 struct ProjectPlanChip: View {
     let client: EnvironmentClient
     let project: ProjectMeta
@@ -87,40 +139,17 @@ struct ProjectPlanChip: View {
         state?.milestones.first { !$0.done }
     }
 
-    /// The statuses of the project's root threads that move the plan: the
-    /// plan thread (plan_complete at the end of its turn) and every build
-    /// (a landed one ticks the file).
-    private var settled: [String: SessionStatus] {
-        var out: [String: SessionStatus] = [:]
-        for session in client.listedSessions where session.projectId == project.id && session.parentId == nil {
-            switch session.threadType {
-            case .projectPlan?, .implementation?, .orchestration?: out[session.id] = session.status
-            default: break
-            }
-        }
-        return out
+    var body: some View {
+        if let state, Self.draws(state) { chip(state) }
     }
 
-    var body: some View {
-        // A ZStack, not a Group: the task below must run while the chip draws nothing yet.
-        ZStack {
-            if let state, state.exists || state.sessionId != nil {
-                chip(state)
-            }
-        }
-        .task(id: project.id) { await states.load(client, projectId: project.id) }
-        .onChange(of: client.status.transport) { _, transport in
-            // A reconnect asks again, keeping the chip drawn meanwhile.
-            guard transport == .open else { return }
-            Task { await states.refresh(client, projectId: project.id) }
-        }
-        .onChange(of: settled) { before, now in
-            let settledNow: (SessionStatus?) -> Bool = { $0 == .idle || $0 == .done }
-            let moved = now.contains { id, status in settledNow(status) && !settledNow(before[id]) && before[id] != nil }
-            guard moved else { return }
-            Task { await states.refresh(client, projectId: project.id) }
-        }
+    /// Whether the project has a plan to show. A bar asks before it gives the chip an item: an item that draws nothing
+    /// still keeps its room, and the bar's button stood half empty.
+    static func shows(_ client: EnvironmentClient, _ projectId: String) -> Bool {
+        (ThreadCaches.projectPlans.state(client.environment.id, projectId) ?? nil).map(draws) ?? false
     }
+
+    private static func draws(_ state: ProjectPlanState) -> Bool { state.exists || state.sessionId != nil }
 
     @ViewBuilder
     private func chip(_ state: ProjectPlanState) -> some View {

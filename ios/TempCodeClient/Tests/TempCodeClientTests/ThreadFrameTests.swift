@@ -384,6 +384,10 @@ private let pendingApproval: [AgentEvent] = [
         #expect(ThreadMenuItem.items(root: true, inShell: true, routed: false) == [.rename, .move, .pin, .master, .fleet, .resources, .archive])
         #expect(ThreadMenuItem.items(root: false, inShell: false, routed: true) == [.rename, .move])
     }
+
+    @Test func `where the thread's things have a sheet of their own the menu leaves Resources to it`() {
+        #expect(ThreadMenuItem.items(root: true, inShell: true, routed: true, sheeted: true) == [.rename, .account, .pin, .master, .fleet, .archive])
+    }
 }
 
 /// A session with the fields the screen's facts read, and two a working turn churns.

@@ -36,7 +36,8 @@ import Testing
         let jobs = [a, b]
         #expect(LifeReach.offered(.whole(environmentId: "mac"), jobs: jobs).count == 2)
         #expect(LifeReach.sectors(pick: a.id, offered: [b]).isEmpty)
-        #expect(LifeReach.workspace(forSector: key, on: "box", jobs: jobs) == "b")
+        #expect(LifeReach.seats(jobs: jobs, hosts: [], signer: "box")[key]?.workspaceId == "b")
+        #expect(LifeReach.seats(jobs: [a], hosts: [], signer: "box")[key] == nil)
         #expect(LifeReach.sectors(ofJob: key) == [key])
         #expect(!SectorDirectory.legacy.contains(key))
         #expect(!KeyMay(caps: [.device, .admin, .approve])(.sectorDirectory))

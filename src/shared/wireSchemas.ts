@@ -27,9 +27,11 @@ import type { MoneyActed, MoneyOwed, MoneyPicture, MoneyRead, MoneyReceived, Mon
 import type { TasksDone } from './contract-work-tasks'
 import type { MessagesAttemptAnswer, MessagesDraftsAnswer, MessagesSearchAnswer, MessagesSendAnswer, MessagesUnansweredAnswer, MessagesUnread } from './contract-work-messages'
 import type { PrepPage, PrepUpcoming } from './contract-work-prep'
+import { WorkspaceLinkSchema, type LinksAnswer } from './contract-work-links'
 import type { ReviewKept, ReviewReady, ReviewSettled } from './contract-work-review'
 import type { ClashLeave, ClashMiles } from './contract-work-clashes'
 import type { ClashAnswered, ClashList } from './work/clashes'
+import type { TrackerOverview } from './work/tracker'
 import { CHAT_SOURCES } from './work/messages'
 import type { ReceiptFields } from './work/money'
 import { CanvasItemSchema, CanvasSourceSchema, type CanvasItem } from './work/canvas'
@@ -97,6 +99,10 @@ import {
 } from './catalog'
 import type { Capability } from './capabilities'
 import { PowerStateSchema, ScreenStateSchema, type HostPresence } from './contract-relay'
+import type { AttachmentRange } from './contract-attachments'
+import { MADE_KINDS, type MadeList, type MadeRow, type ResourceView } from './contract-resources-made'
+import type { RunPlanResult } from './contract-runplan'
+import type { SisterView } from './contract-sister'
 import type {
   QueuedMessage,
   QueueAddResult,
@@ -110,6 +116,9 @@ import type {
 } from './contract'
 import type {
   FsMedia,
+  FsPage,
+  FsPagePart,
+  FsProjectFile,
   GitHubPrDiff,
   GitHubPrFile,
   GitHubWorkItemComment,
@@ -145,6 +154,7 @@ import {
   type RemoteStatus
 } from './contract-remote'
 import {
+  type FsEntry,
   ProjectModeSchema,
   ThreadTypeSchema,
   type FileChange,
@@ -273,8 +283,8 @@ export const AccountPinsSchema = z.partialRecord(AccountProviderSchema, z.string
 
 // ── accounts on the wire (the phone's subset of accounts.ts) ────────────
 // The desktop's ProfileView and UsageReport carry more; the phone reads the
-// fields the chip, the menu's rows and the headroom bar need and ignores
-// the rest (createdAt, syncedAt, plan, …).
+// fields the chip, the menu's rows, the headroom bar and the Usage page need
+// and ignores the rest (createdAt, syncedAt, …).
 
 /** The account fields the phone reads; the desktop's ProfileView carries more. */
 export const AccountProfileSchema = z.object({
@@ -292,7 +302,9 @@ export const AccountProfileSchema = z.object({
    * stays on the computer that signed in, docs/agents/antigravity.md); absent for an
    * account any host may use.
    */
-  host: z.string().optional()
+  host: z.string().optional(),
+  /** The account's own id, the same on every host that holds it: Usage counts it once. */
+  accountId: z.string().optional()
 })
 export const UsageWindowSchema = z.object({
   label: z.string(),
@@ -305,7 +317,9 @@ export const UsageReportSchema = z.object({
   windows: z.array(UsageWindowSchema),
   note: z.string().optional(),
   expired: z.boolean().optional(),
-  rateLimit: z.object({ provider: z.string(), until: z.number().int().optional() }).optional()
+  rateLimit: z.object({ provider: z.string(), until: z.number().int().optional() }).optional(),
+  /** The plan and its price: how much the account counts in Usage's sums. */
+  plan: z.object({ name: z.string(), monthlyUsd: z.number().optional() }).optional()
 })
 export const AccountHeadroomSchema = z.object({
   room: z.number().nullable(),
@@ -726,6 +740,73 @@ export const SessionMovePreviewPhoneSchema = z.object({ branch: z.string().nulla
 export const SessionMovePhoneSchema = z.object({ sessionId: z.string() })
 export const SessionStartedSchema = z.object({ started: z.boolean() })
 export const BatchChildrenSchema = z.object({ children: z.array(SessionMetaSchema) })
+
+/** Where a thread that began stands, as the plan's host last heard. */
+const planStands = { status: SessionStatusSchema.optional(), landed: z.boolean().optional(), stale: z.boolean().optional(), gone: z.boolean().optional(), archived: z.boolean().optional() }
+/** `runPlan.get` as the phone reads it: what the plan holds and how it reads now. It presses nothing, so the briefs, the approvals, the models and the change log stay on the host. */
+export const RunPlanPhoneSchema = z.object({
+  plan: z
+    .object({
+      seq: z.number().int(),
+      note: z.string().optional(),
+      itself: z.boolean().optional(),
+      rounds: z.array(z.object({ id: z.string(), name: z.string().optional(), note: z.string().optional(), begins: z.enum(['landed', 'rest', 'press']) })),
+      threads: z.array(
+        z.object({
+          id: z.string(),
+          round: z.string(),
+          title: z.string(),
+          threadType: ThreadTypeSchema,
+          master: z.boolean().optional(),
+          after: z.array(z.string()).optional(),
+          thenBuild: z.boolean().optional(),
+          holdAt: z.number().int().optional(),
+          held: z.object({ why: z.string() }).optional(),
+          dropped: z.object({ at: z.number().int() }).optional(),
+          runs: z.array(z.object({ sessionId: z.string(), host: z.string(), at: z.number().int() }))
+        })
+      )
+    })
+    .nullable(),
+  view: z
+    .object({
+      state: z.enum(['proposed', 'edited', 'started', 'running', 'done']),
+      threads: z.array(
+        z.object({
+          id: z.string(),
+          state: z.enum(['proposed', 'changed', 'waiting', 'due', 'starting', 'held', 'queued', 'running', 'rest', 'landed', 'dropped']),
+          waits: z.object({ after: z.array(z.string()).optional(), atOnce: z.boolean().optional() }).optional(),
+          sessionId: z.string().optional(),
+          host: z.string().optional(),
+          title: z.string().optional(),
+          ...planStands
+        })
+      ),
+      rounds: z.array(z.object({ id: z.string(), state: z.enum(['released', 'ready', 'held', 'press', 'paused']), holding: z.array(z.string()) })),
+      waitLine: z.object({ title: z.string() }).optional()
+    })
+    .nullable(),
+  shown: z.string().optional(),
+  begins: z.enum(['now', 'starter', 'ask']).optional(),
+  joined: z
+    .array(z.object({ sessionId: z.string(), host: z.string(), title: z.string(), threadType: ThreadTypeSchema, master: z.boolean().optional(), round: z.string().nullable(), ...planStands }))
+    .optional()
+})
+/** `sister.get` as the phone reads it: her answers alone. It asks her nothing. */
+export const SisterPhoneSchema = z.object({
+  exchanges: z.array(
+    z.object({
+      id: z.number().int(),
+      question: z.string(),
+      askedAt: z.number(),
+      answer: z.string(),
+      state: z.enum(['queued', 'reading', 'answering', 'done', 'stopped', 'failed']),
+      unknown: z.object({ settle: z.string() }).nullable(),
+      error: z.string().nullable()
+    })
+  ),
+  more: z.boolean()
+})
 export const BatchStoppedSchema = z.object({ stopped: z.boolean() })
 /** What `batch.board` answers (contract-batch.ts `BatchBoard`): the phone's board reads it as the desktop's does. */
 export const BatchBoardSchema = z.object({
@@ -1359,6 +1440,9 @@ export const BoardEtaPushSchema = push('board-eta', { masterId: z.string(), eta:
 export const MasterEtaPushSchema = push('master-eta', { masterId: z.string(), eta: EtaSchema.nullable() })
 /** A master's status line read only late: a brief answered without it takes it (the phone's Masters page asks again). */
 export const MasterLinePushSchema = push('master-line', { masterId: z.string(), line: z.string().nullable(), lineAt: z.number().int().nullable() })
+/** A master's run plan, or what its page shows of it, moved: a phone that shows it asks `runPlan.get`. */
+export const RunPlanPushSchema = push('run-plan', { masterId: z.string(), rev: z.number().int(), seq: z.number().int(), state: z.enum(['proposed', 'edited', 'started', 'running', 'done']), toApprove: z.number().int() })
+export const RunPlanLivePushSchema = push('run-plan-live', { masterId: z.string(), shown: z.string() })
 /** What he has seen of a master's account moved: the desktop and the phone draw one split. */
 export const BoardSeenPushSchema = push('board-seen', { masterId: z.string(), seen: FeedSeenSchema })
 export const ResourcesPushSchema = push('resources', {
@@ -1426,7 +1510,13 @@ export const OutboxDecideAnswerSchema = z.object({ results: z.array(DecisionResu
 /** `work.outbox.undoSend`'s answer: whether it came back, and the item as it stands. */
 export const OutboxUndoSendSchema = z.object({ back: z.boolean(), item: OutboxItemSchema.optional() })
 export const LifeosStatusSchema = z.object({ lifeos: LifeosStateSchema, keys: z.array(LifeosKeyStateSchema), sectorGeneration: z.number().optional() })
-export const AwaySnapshotSchema = z.object({ state: AwayStateSchema, decided: AwayDecidedSchema, spacesHeld: z.boolean().optional() })
+export const AwaySnapshotSchema = z.object({
+  state: AwayStateSchema,
+  decided: AwayDecidedSchema,
+  spacesHeld: z.boolean().optional(),
+  /** This host's workspaces by the key Away knows them by: only in the answer to an `away.get` that asked for `places`. */
+  places: z.array(z.object({ workspaceId: z.string(), key: z.string(), name: z.string() })).optional()
+})
 /** Something in the Outbox changed: how many wait, and the item that changed (no picture). To keys that can approve. */
 export const WorkOutboxPushSchema = push('work.outbox', { waiting: z.number().int(), unreviewed: z.number().int(), failed: z.number().int().optional(), item: OutboxItemSchema.optional() })
 /** A Result was made or undone. */
@@ -1586,6 +1676,75 @@ export const PdfFirstPageSchema = z.object({ png: z.string(), rev: z.string(), w
 export const Base64DataSchema = z.object({ data: z.string() })
 /** A slice of a media file by its token (`media.read`, admin): the phone's path to a proxy, an original or a picture. */
 export const MediaRangeSchema = z.object({ dataBase64: z.string(), mime: z.string(), size: z.number(), mtimeMs: z.number() })
+/** `fs.page`: any file inside the host's fence, by the token its bytes are read with. */
+export const FsPageSchema = z.object({ token: z.string(), path: z.string(), web: z.boolean() })
+/** `fs.pagePart` as the phone reads it: a slice, or `redirect` for a folder; one struct, since Swift cannot tell two bare objects apart. */
+export const FsPagePartPhoneSchema = z.object({
+  dataBase64: z.string().optional(),
+  mime: z.string().optional(),
+  size: z.number().optional(),
+  mtimeMs: z.number().optional(),
+  redirect: z.boolean().optional()
+})
+/** `attachment.readRange`: raw bytes of any file inside the host's fence. */
+export const AttachmentRangeSchema = z.object({ dataBase64: z.string(), size: z.number() })
+export const PageReadSchema = z.object({ html: z.string() })
+export const FsEntrySchema = z.object({ name: z.string(), kind: z.enum(['file', 'dir']), size: z.number() })
+export const FsProjectFileSchema = z.object({ name: z.string(), path: z.string(), relative: z.string() })
+/** Resources made for him (contract-resources-made.ts): a row, and what one opens as. */
+export const MadeOpenSchema = z.discriminatedUnion('at', [
+  z.object({ at: z.literal('saved') }),
+  z.object({ at: z.literal('page'), sessionId: z.string(), pageId: z.string() }),
+  z.object({ at: z.literal('looks'), sessionId: z.string() }),
+  z.object({ at: z.literal('markdown'), path: z.string() }),
+  z.object({ at: z.literal('work'), workspaceId: z.string(), source: z.unknown() })
+])
+export const MadeVersionSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  madeAt: z.number(),
+  changedAt: z.number(),
+  open: MadeOpenSchema,
+  shown: z.literal(true).optional(),
+  about: z.string().optional()
+})
+export const MadeRowSchema = z.object({
+  id: z.string(),
+  kind: z.enum(MADE_KINDS),
+  title: z.string(),
+  by: z.object({ sessionId: z.string(), title: z.string(), provider: z.string(), model: z.string(), reasoning: z.string().nullable() }),
+  house: z.object({ masterId: z.string().nullable(), projectId: z.string().nullable(), workspaceId: z.string().nullable() }),
+  madeAt: z.number(),
+  changedAt: z.number(),
+  count: z.object({ n: z.number(), noun: z.string() }).optional(),
+  thumb: z.string().optional(),
+  previews: z.object({ light: z.string(), dark: z.string() }).optional(),
+  filed: z.boolean().optional(),
+  pinned: z.boolean().optional(),
+  seen: z.boolean().optional(),
+  archived: z.boolean().optional(),
+  private: z.boolean().optional(),
+  open: MadeOpenSchema,
+  shown: z.literal(true).optional(),
+  about: z.string().optional(),
+  earlier: z.array(MadeVersionSchema).optional()
+})
+export const MadeListPhoneSchema = z.object({ rows: z.array(MadeRowSchema), next: z.string().optional() })
+/** `resources.made.change` as the phone reads it, for `open` alone: one of these fields says which viewer. */
+export const MadeViewPhoneSchema = z.object({
+  html: z.string().optional(),
+  page: z.object({ sessionId: z.string(), pageId: z.string(), title: z.string(), kit: z.number() }).optional(),
+  set: z.string().optional(),
+  text: z.string().optional(),
+  workspaceId: z.string().optional(),
+  source: z.unknown().optional(),
+  about: z.string().optional()
+})
+/** A set of pictures as the phone draws it: `src` is an asset address of the set's own computer. */
+export const PictureSetPhoneSchema = z.object({
+  title: z.string(),
+  pictures: z.array(z.object({ id: z.string(), w: z.number().optional(), h: z.number().optional(), label: z.string().optional(), caption: z.string().optional(), src: z.string() }))
+})
 /** A box on a page as shares of its width and height, origin top left (`Bbox`): x0, y0, x1, y1. */
 const PdfBoxPhoneSchema = z.array(z.number())
 const PdfValuePhoneSchema = z.union([z.string(), z.boolean(), z.null()])
@@ -2263,10 +2422,24 @@ export const ClashAnsweredSchema = z.object({ queued: z.boolean() })
 /** `work.msforms.byPerson`: each address asked, with the job's forms it answered, newest answer first. */
 export const MsFormAnsweredSchema = z.object({ formId: z.string(), title: z.string(), tenant: z.string(), at: z.number().nullable() })
 export const MsFormsByPersonSchema = z.object({ email: z.string(), forms: z.array(MsFormAnsweredSchema) })
+/** `work.projects.overview`: a job's live LifeOS projects, as the places a new thread can file in name them. `mirrorId`
+ *  is the host's row that holds a project's threads, null until its first one. */
+export const WorkPlacesPhoneSchema = z.object({
+  jobs: z.array(
+    z.object({
+      workspaceId: z.string(),
+      projects: z.array(z.object({ id: z.string(), name: z.string(), targetDate: z.number().int().nullable(), mirrorId: z.string().nullable() })),
+      down: z.string().optional()
+    })
+  )
+})
 export const WorkMessagesPushSchema = push('work.messages', { workspaceId: z.string(), unread: z.number().int(), drafts: z.number().int().optional() })
 export const WorkMoneyPushSchema = push('work.money', { workspaceId: z.string(), toConfirm: z.number().int() })
 export const WorkPrepPushSchema = push('work.prep', { workspaceId: z.string(), eventId: z.string(), rev: z.number().int() })
 export const WorkClashesPushSchema = push('work.clashes', {})
+/** The links between jobs and repos (contract-work-links.ts): the phone lists a job's repos inside it. */
+export const WorkLinksPhoneSchema = z.object({ links: z.array(WorkspaceLinkSchema) })
+export const WorkLinksPushSchema = push('work.links', { links: z.array(WorkspaceLinkSchema) })
 export const WorkReviewPushSchema = push('work.review', { from: z.number(), madeAt: z.number(), seen: z.boolean() })
 export const WorkMsformsPushSchema = push('work.msforms', { workspaceId: z.string(), formId: z.string(), view: MsFormPhoneRowSchema.nullable() })
 
@@ -2525,6 +2698,8 @@ export const RemotePushSchema = z.discriminatedUnion('push', [
   MasterEtaPushSchema,
   MasterLinePushSchema,
   BoardSeenPushSchema,
+  RunPlanPushSchema,
+  RunPlanLivePushSchema,
   BootResumePushSchema,
   ResourcesPushSchema,
   AccountsPushSchema,
@@ -2556,6 +2731,7 @@ export const RemotePushSchema = z.discriminatedUnion('push', [
   WorkMoneyPushSchema,
   WorkPrepPushSchema,
   WorkClashesPushSchema,
+  WorkLinksPushSchema,
   WorkReviewPushSchema,
   WorkMsformsPushSchema,
   WorkSlidesShowPushSchema,
@@ -2621,6 +2797,14 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof RemotePairingSchema, RemotePairing>>,
   Expect<Mirror<typeof RemoteSessionSchema, RemoteSession>>,
   Expect<Mirror<typeof FsMediaSchema, FsMedia>>,
+  Expect<Mirror<typeof AttachmentRangeSchema, AttachmentRange>>,
+  Expect<Mirror<typeof FsPageSchema, FsPage>>,
+  Expect<Reads<typeof FsPagePartPhoneSchema, FsPagePart>>,
+  Expect<Mirror<typeof FsEntrySchema, FsEntry>>,
+  Expect<Mirror<typeof FsProjectFileSchema, FsProjectFile>>,
+  Expect<Reads<typeof MadeRowSchema, MadeRow>>,
+  Expect<Reads<typeof MadeListPhoneSchema, MadeList>>,
+  Expect<Reads<typeof MadeViewPhoneSchema, ResourceView>>,
   Expect<Mirror<typeof BuildOutputSchema, BuildOutput>>,
   Expect<Equal<z.infer<typeof BuildRunSchema>['status'], BuildStatus>>,
   Expect<Mirror<typeof BuildRunSchema, BuildRun>>,
@@ -2660,6 +2844,8 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof BuildFactsSchema, BuildFacts>>,
   Expect<Mirror<typeof SessionBatchResultSchema, SessionBatchResult>>,
   Expect<Mirror<typeof BatchChildrenSchema, { children: WireSessionMeta[] }>>,
+  Expect<Reads<typeof RunPlanPhoneSchema, RunPlanResult>>,
+  Expect<Reads<typeof SisterPhoneSchema, SisterView>>,
   Expect<Mirror<typeof ThreadNotesDocSchema, ThreadNotesDoc>>,
   Expect<Equal<z.infer<typeof ReviewSettingsSchema>, ReviewSettings>>,
   Expect<Equal<z.infer<typeof PlanSettingsSchema>, PlanSettings>>,
@@ -2689,6 +2875,8 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof MasterEtaPushSchema, PushOf<'master-eta'>>>,
   Expect<Mirror<typeof MasterLinePushSchema, PushOf<'master-line'>>>,
   Expect<Mirror<typeof BoardSeenPushSchema, PushOf<'board-seen'>>>,
+  Expect<Mirror<typeof RunPlanPushSchema, PushOf<'run-plan'>>>,
+  Expect<Mirror<typeof RunPlanLivePushSchema, PushOf<'run-plan-live'>>>,
   Expect<Mirror<typeof TaskLogSchema, TaskLog>>,
   Expect<Reads<typeof BatchBoardSchema, BatchBoard>>,
   Expect<Mirror<typeof BootResumePushSchema, PushOf<'boot-resume'>>>,
@@ -2759,9 +2947,12 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof ClashMilesSchema, ClashMiles>>,
   Expect<Mirror<typeof ClashAnsweredSchema, ClashAnswered>>,
   Expect<Mirror<typeof WorkMessagesPushSchema, PushOf<'work.messages'>>>,
+  Expect<Reads<typeof WorkPlacesPhoneSchema, TrackerOverview>>,
   Expect<Mirror<typeof WorkMoneyPushSchema, PushOf<'work.money'>>>,
   Expect<Mirror<typeof WorkPrepPushSchema, PushOf<'work.prep'>>>,
   Expect<Mirror<typeof WorkClashesPushSchema, PushOf<'work.clashes'>>>,
+  Expect<Reads<typeof WorkLinksPhoneSchema, LinksAnswer>>,
+  Expect<Mirror<typeof WorkLinksPushSchema, PushOf<'work.links'>>>,
   Expect<Mirror<typeof WorkReviewPushSchema, PushOf<'work.review'>>>,
   Expect<Reads<typeof WorkMsformsPushSchema, PushOf<'work.msforms'>>>,
   Expect<Mirror<typeof WorkFilesPushSchema, PushOf<'work.files'>>>,

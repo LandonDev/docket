@@ -78,7 +78,7 @@ private struct SidebarFootPin: View {
 }
 
 /// The capsule of tabs at the foot of a sidebar column, put there by a bottom inset on each of the column's pages
-/// (`SidebarButtonItem`) and on the Inbox's list, so the rows scroll clear above it and it rides above the keyboard.
+/// (`SidebarButtonItem`), so the rows scroll clear above it and it rides above the keyboard.
 /// `room`: the foot's room alone, laid out as the capsule is (so it is as tall at every text size) and never drawn,
 /// pressed or read out: the page's part where its column pins the one foot (`sidebarFootPinned`).
 struct SidebarTabBar: View {
@@ -126,6 +126,7 @@ private struct FootTab: View {
             VStack(spacing: FootTabs.labelGap) {
                 // The icon RootView's `Tab` names, at its drawing's own size, as the system's bar draws it.
                 Image(icon: tab.footIcon)
+                    .overlay(alignment: .topTrailing) { if tab == .inbox { NeedsYouCount() } }
                 // At an accessibility size the glyph alone, as the system's bar draws it there: the name is VoiceOver's
                 // and the large-content viewer's (below), never a label spilling out of its fill.
                 if FootTabs.showsLabels(accessibilitySize: typeSize.isAccessibilitySize) {
@@ -171,6 +172,23 @@ private struct FootTabStyle: ButtonStyle {
     }
 }
 
+/// How many things need him, at the glyph's corner, as the system's bar badges its own tab; nothing at none.
+private struct NeedsYouCount: View {
+    var body: some View {
+        let count = NeedsYouFeed.shared.count
+        if count > 0 {
+            Text(count, format: .number)
+                .textStep(.stamp, weight: .medium, tint: TabBarLook.badgeInk)
+                .monospacedDigit()
+                .padding(.horizontal, Layout.tagGap)
+                .background(Tint.warning, in: Capsule())
+                .fixedSize()
+                .alignmentGuide(.trailing) { $0.width / 2 }
+                .alignmentGuide(.top) { $0.height / 3 }
+        }
+    }
+}
+
 /// The foot's own metrics beside `FootTabs`'s lengths.
 enum FootMetrics {
     /// Where the foot's tabs stop growing with Dynamic Type, as the system's tab bar stops its own; past it a long
@@ -183,7 +201,7 @@ extension AppTab {
     var footIcon: Icon {
         switch self {
         case .home: .house
-        case .work: .briefcase
+        case .work: .sunMax
         case .inbox: .tray
         case .search: .magnifyingglass
         }
@@ -193,8 +211,8 @@ extension AppTab {
     var footLabel: LocalizedStringKey {
         switch self {
         case .home: "Home"
-        case .work: "Work"
-        case .inbox: "Inbox"
+        case .work: "Today"
+        case .inbox: "Needs You"
         case .search: "Search"
         }
     }

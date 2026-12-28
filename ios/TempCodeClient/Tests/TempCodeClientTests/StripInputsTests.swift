@@ -11,8 +11,8 @@ private func project(_ id: String, _ workspaceId: String) -> ProjectMeta {
     ProjectMeta(id: id, workspaceId: workspaceId, name: id, mode: .worktree, branch: "tc/\(id)", cwd: "/wt/\(id)", archived: false, linkId: nil, createdAt: 10)
 }
 
-private func meta(_ id: String, projectId: String? = nil, workspaceId: String? = nil, status: SessionStatus = .idle, updatedAt: Int = 100) -> SessionMeta {
-    SessionMeta(id: id, parentId: nil, projectId: projectId, workspaceId: workspaceId, threadType: .chat, planPath: nil, provider: .claude, model: "claude-sonnet-5-5", reasoning: .low, agentType: .implementer, title: id, cwd: "/repo/a", status: status, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, lastEventAt: nil, planCompletedAt: nil, isMaster: nil, masterId: nil, createdAt: 1, updatedAt: updatedAt)
+private func meta(_ id: String, parentId: String? = nil, projectId: String? = nil, workspaceId: String? = nil, status: SessionStatus = .idle, updatedAt: Int = 100) -> SessionMeta {
+    SessionMeta(id: id, parentId: parentId, projectId: projectId, workspaceId: workspaceId, threadType: .chat, planPath: nil, provider: .claude, model: "claude-sonnet-5-5", reasoning: .low, agentType: .implementer, title: id, cwd: "/repo/a", status: status, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, lastEventAt: nil, planCompletedAt: nil, isMaster: nil, masterId: nil, createdAt: 1, updatedAt: updatedAt)
 }
 
 private func host(_ sessions: [SessionMeta]) -> HomeHostInput {
@@ -23,48 +23,46 @@ private func sending(_ sessionId: String) -> DraftSending {
     DraftSending(environmentId: "h1", workspaceId: "wa", projectId: "p1", title: "Draft", threadType: .chat, provider: .claude, model: "claude-sonnet-5-5", sessionId: sessionId, startedAt: 1)
 }
 
-/// The strip's inputs hold only what its scope draws (`ThreadStrip.inputs(of:)`): a change elsewhere on the host
-/// leaves them equal, so the kept scope skips the recompute.
-@Suite struct StripInputsTests {
-    private let base = [meta("a", projectId: "p1", status: .running), meta("b", projectId: "p2"), meta("loose", workspaceId: "wa")]
+/// A strip's rows and nothing else (`TabStrip`): a change to another job or repo leaves it equal, so the kept scope works
+/// nothing out.
+@Suite struct TabStripTests {
+    private let base = [meta("a", projectId: "p1", status: .running), meta("b", projectId: "p2"), meta("loose", workspaceId: "wa"), meta("far", workspaceId: "wb", status: .running)]
 
-    private func projectScope(_ hosts: [HomeHostInput]) -> StripScope {
-        ThreadStrip.scope(for: .thread(environmentId: "h1", sessionId: "a", seq: nil), hosts: hosts)!
+    private func strip(_ key: String, _ sessions: [SessionMeta], shown: (environmentId: String, sessionId: String)? = nil, sending: DraftSending? = nil, links: [WorkspaceLink] = []) -> TabStrip? {
+        var one = host(sessions)
+        one.workspaces += [ws("wb", "/repo/b"), WorkspaceMeta(id: "job", name: "Bakery", path: "/work/bakery", git: false, kind: .work, sector: "bakery", createdAt: 1)]
+        one.workOn = true
+        one.links = links
+        return TabStrip(key: key, shown: shown, hosts: [one], identity: WorkspaceIdentity(hosts: [one]), order: { _ in [] }, sending: sending)
     }
 
-    @Test func `another project's change leaves the inputs equal; one in scope does not`() {
-        let before = [host(base)]
-        let scope = projectScope(before)
-        let inputs = ThreadStrip.inputs(of: scope, hosts: before, shown: nil, order: [], sending: nil)
-        #expect(inputs.hosts[0].sessions.map(\.id) == ["a"])
-        let elsewhere = [host([base[0], meta("b", projectId: "p2", status: .running, updatedAt: 200), base[2]])]
-        #expect(ThreadStrip.inputs(of: scope, hosts: elsewhere, shown: nil, order: [], sending: nil) == inputs)
-        let inScope = [host([meta("a", projectId: "p1", status: .waiting, updatedAt: 200), base[1], base[2]])]
-        #expect(ThreadStrip.inputs(of: scope, hosts: inScope, shown: nil, order: [], sending: nil) != inputs)
+    @Test func `it holds the whole repo's threads, whatever they are filed in, and another repo's change leaves it equal`() {
+        let one = strip("code:h1:wa", base)
+        #expect(one?.roots.map(\.item.id) == ["a", "b", "loose"])
+        #expect(strip("code:h1:wa", Array(base.dropLast()) + [meta("far", workspaceId: "wb", status: .waiting, updatedAt: 200)]) == one)
+        #expect(strip("code:h1:wa", [meta("a", projectId: "p1", status: .waiting, updatedAt: 200)] + base.dropFirst()) != one)
     }
 
-    @Test func `the narrowed hosts draw the same strip as the whole hosts`() {
-        let hosts = [host(base)]
-        let scope = projectScope(hosts)
-        let narrowed = ThreadStrip.inputs(of: scope, hosts: hosts, shown: ("h1", "a"), order: [], sending: nil).hosts
-        let whole = ThreadStrip.model(scope: scope, shown: ("h1", "a"), order: [], hosts: hosts)
-        let kept = ThreadStrip.model(scope: scope, shown: ("h1", "a"), order: [], hosts: narrowed)
-        #expect(kept.live.map(\.meta.id) == whole.live.map(\.meta.id))
-        #expect(kept.shelf.map(\.meta.id) == whole.shelf.map(\.meta.id))
+    @Test func `any key saved for the repo names the same strip, and the thread on screen says its own`() {
+        for key in ["h1:wa", "loose:h1:wa", "h1:p1"] { #expect(strip(key, base)?.key == "code:h1:wa") }
+        #expect(strip("code:h1:wa", base, shown: ("h1", "far"))?.key == "code:h1:wb")
+        #expect(strip("h1:gone", base) == nil)
     }
 
-    @Test func `the thread on screen and the thread being sent stay in, wherever they sit`() {
-        let hosts = [host(base)]
-        let scope = projectScope(hosts)
-        let ids = ThreadStrip.inputs(of: scope, hosts: hosts, shown: ("h1", "b"), order: [], sending: sending("loose")).hosts[0].sessions.map(\.id)
-        #expect(ids == ["a", "b", "loose"])
+    @Test func `a job's strip holds its repos' threads beside its own`() {
+        let links = [WorkspaceLink(id: "l1", workHost: "h1", workWorkspaceId: "job", workName: "Bakery", workSector: "bakery", codeHost: "h1", codeWorkspaceId: "wa", codeLinkId: nil, codeName: "wa", madeAt: 1)]
+        let one = strip("job:bakery", base + [meta("own", workspaceId: "job")], links: links)
+        #expect(one?.name == "Bakery")
+        #expect(Set(one?.roots.map(\.item.id) ?? []) == ["a", "b", "loose", "own"])
+        // The repo's old key opens the job that holds it now.
+        #expect(strip("h1:wa", base, links: links)?.key == "job:bakery")
     }
 
-    @Test func `a workspace's chats keep the loose threads and drop the projects'`() {
-        let hosts = [host(base)]
-        let scope = ThreadStrip.scope(workspace: "h1", workspaceId: "wa", hosts: hosts)!
-        let ids = ThreadStrip.inputs(of: scope, hosts: hosts, shown: nil, order: [], sending: nil).hosts[0].sessions.map(\.id)
-        #expect(ids == ["loose"])
+    @Test func `the thread being sent stays in, wherever it sits, and a subagent selects its root`() {
+        #expect(strip("code:h1:wa", base, sending: sending("far"))?.hosts[0].sessions.map(\.id) == ["a", "b", "loose", "far"])
+        let kid = meta("kid", parentId: "a", projectId: "p1")
+        let model = strip("code:h1:wa", base + [kid], shown: ("h1", "kid"))?.model(shown: ("h1", "kid"))
+        #expect(model?.selected?.meta.id == "a")
     }
 }
 

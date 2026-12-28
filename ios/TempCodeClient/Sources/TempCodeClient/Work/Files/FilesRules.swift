@@ -643,10 +643,20 @@ public struct FilesFound: Equatable, Sendable {
 
 public extension FilesRoot {
     /// A host's jobs as Files lists them: every Work workspace, keyed as the Work list keys a job (`ProjectPairs.key`).
-    /// Each job once: a job two hosts hold (one link key) is listed under the first host that names it.
-    static func unique(_ jobs: [Job]) -> [Job] {
-        var seen = Set<String>()
-        return jobs.filter { seen.insert($0.id).inserted }
+    /// Each job once: a job two hosts hold (one link key) stands where the first host names it, and is read from the
+    /// first of them that is up (`open`), so one computer asleep does not hide files another holds.
+    static func unique(_ jobs: [Job], open: Set<String>? = nil) -> [Job] {
+        var at: [String: Int] = [:]
+        var out: [Job] = []
+        for job in jobs {
+            guard let held = at[job.id] else {
+                at[job.id] = out.count
+                out.append(job)
+                continue
+            }
+            if let open, !open.contains(out[held].environmentId), open.contains(job.environmentId) { out[held] = job }
+        }
+        return out
     }
 
     static func jobs(environmentId: String, workspaces: [WorkspaceMeta]) -> [Job] {

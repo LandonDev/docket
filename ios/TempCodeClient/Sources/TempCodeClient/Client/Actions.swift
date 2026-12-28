@@ -42,7 +42,7 @@ public enum ActionBlock: Sendable, Hashable {
         case .halted(let halt):
             switch halt {
             case .identityChanged: return "This host is not the one that was paired"
-            case .contractMismatch(let app, let host): return host > app ? "Update the app to act on this host" : "Update the host to act on it"
+            case .contractMismatch(let app, let host): return host > app ? "This app needs an update" : "This computer needs an update"
             }
         case .unauthorized:
             return "The key was refused"
@@ -159,6 +159,9 @@ public struct PendingTurn: Sendable, Hashable, Identifiable {
     /// The row key it is drawn under (`ThreadState.nextPendingKey` when it
     /// was sent); the host's echo keeps it.
     public var key: Int?
+    /// The newest seq held as it left: its echo is a later row, never an
+    /// earlier message of the same words.
+    var after = 0
 
     public init(id: UUID = UUID(), text: String, sentAt: Int, key: Int? = nil) {
         self.id = id
@@ -253,8 +256,18 @@ public struct ThreadDraft: Sendable, Hashable {
     public var firstMessage: String?
     /// Born a master (a chat draft's Master pick; operate, like any create).
     public var master: Bool?
+    /// In no workspace, said outright (`session.create { workspaceId: null }`): the host files it in Chats, never by
+    /// its folder, and runs it at the home folder. `workChats` makes it a Work Chat.
+    public var outside: Outside?
 
-    public init(threadType: ThreadType, provider: ProviderId, model: String, reasoning: Reasoning? = nil, projectId: String? = nil, workspaceId: String? = nil, cwd: String? = nil, permission: PermissionPolicy? = nil, planPath: String? = nil, goal: String? = nil, title: String? = nil, brief: String? = nil, masterId: String? = nil, after: String? = nil, startedBy: String? = nil, context1m: Bool? = nil, firstMessage: String? = nil, master: Bool? = nil) {
+    public enum Outside: Sendable, Hashable { case chats, workChats }
+
+    /// The job a thread in its repo was started from: a Work thread, stamped by the job's home (approve).
+    public var fromJob: WorkspaceRef?
+    /// He picked no model: the host's settings for new threads name the provider, the model and the effort.
+    public var hostPicks = false
+
+    public init(threadType: ThreadType, provider: ProviderId, model: String, reasoning: Reasoning? = nil, projectId: String? = nil, workspaceId: String? = nil, cwd: String? = nil, permission: PermissionPolicy? = nil, planPath: String? = nil, goal: String? = nil, title: String? = nil, brief: String? = nil, masterId: String? = nil, after: String? = nil, startedBy: String? = nil, context1m: Bool? = nil, firstMessage: String? = nil, master: Bool? = nil, outside: Outside? = nil) {
         self.threadType = threadType
         self.provider = provider
         self.model = model
@@ -273,6 +286,7 @@ public struct ThreadDraft: Sendable, Hashable {
         self.context1m = context1m
         self.firstMessage = firstMessage
         self.master = master
+        self.outside = outside
     }
 
     /// The desktop's `agentTypeFor`: an orchestration thread is run by an orchestrator.
@@ -283,19 +297,19 @@ public struct ThreadDraft: Sendable, Hashable {
     /// The capability the create needs: a full-access thread skips every
     /// prompt, so it takes `approve`; anything else, a master too, `operate`.
     public var needs: Capability {
-        permission == .auto ? .approve : .operate
+        permission == .auto || fromJob != nil ? .approve : .operate
     }
 
     public var params: Methods.SessionCreate.Params {
         .init(
-            provider: provider,
-            model: model,
-            reasoning: reasoning,
+            provider: hostPicks ? nil : provider,
+            model: hostPicks ? nil : model,
+            reasoning: hostPicks ? nil : reasoning,
             agentType: Self.agentType(for: threadType),
             cwd: cwd,
             title: title,
             projectId: projectId.map { .set($0) },
-            workspaceId: workspaceId.map { .set($0) },
+            workspaceId: outside != nil ? .clear : workspaceId.map { .set($0) },
             threadType: .set(threadType),
             planPath: planPath,
             permission: permission,
@@ -305,7 +319,9 @@ public struct ThreadDraft: Sendable, Hashable {
             masterId: masterId,
             after: after,
             master: master == true ? true : nil,
-            firstMessage: firstMessage
+            firstMessage: firstMessage,
+            scope: outside == .workChats || fromJob != nil ? .work : nil,
+            fromJob: fromJob.map { .init(host: $0.host, workspaceId: $0.workspaceId) }
         )
     }
 
@@ -366,7 +382,7 @@ public struct ThreadDraft: Sendable, Hashable {
     /// the sheet was opened prefilled (the Inbox's "Start a thread from an
     /// issue"): then `title` names the thread and `brief` is sent as its
     /// first message right after the create.
-    public static func thread(type: ThreadType, workspaceId: String, projectId: String?, provider: ProviderId, model: String, reasoning: Reasoning?, permission: PermissionPolicy?, title: String? = nil, brief: String? = nil) -> ThreadDraft {
+    public static func thread(type: ThreadType, workspaceId: String?, projectId: String?, provider: ProviderId, model: String, reasoning: Reasoning?, permission: PermissionPolicy?, title: String? = nil, brief: String? = nil) -> ThreadDraft {
         let title = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         let brief = brief?.trimmingCharacters(in: .whitespacesAndNewlines)
         return ThreadDraft(
@@ -447,6 +463,9 @@ extension EnvironmentClient {
         do {
             try await request(Methods.SessionSend.self, .init(sessionId: sessionId, text: text, provider: model?.provider, model: model?.model, reasoning: model?.reasoning, attachments: named, newPass: newPass))
         } catch {
+            // The link went with the message out: the host may have it. The thread's next page says so, and until
+            // then it stands as sending; given back at once, his second press sent it twice.
+            if (error as? TransportError)?.mayHaveReached == true, !Task.isCancelled, await landed(turn, in: sessionId) { return }
             write(sessionId) { state in
                 state.pending.removeAll { $0.id == turn.id }
                 if state.pending.isEmpty {
@@ -476,6 +495,7 @@ extension EnvironmentClient {
                 try await request(Methods.QueueSteer.self, .init(sessionId: sessionId, messageId: queued.item.id))
             }
         } catch {
+            if (error as? TransportError)?.mayHaveReached == true, !Task.isCancelled, await landed(turn, in: sessionId) { return }
             write(sessionId) { state in state.pending.removeAll { $0.id == turn.id } }
             throw ActionError.wrap(error)
         }
@@ -567,6 +587,18 @@ extension EnvironmentClient {
     /// The global thread defaults written whole (`defaults.set`, admin); a follower forwards it to the set's home.
     public func setGlobalDefaults(_ defaults: ThreadDefaults) async throws {
         try await act(.admin) { try await self.request(Methods.DefaultsSet.self, .init(workspaceId: .clear, defaults: defaults)) }
+    }
+
+    /// The rules every thread's agents run under (`rules.get`, read).
+    public func agentRules() async throws -> OrchestrationRules {
+        try await acting(.read) { try await self.request(Methods.RulesGet.self, .init(workspaceId: .clear)).rules }
+    }
+
+    /// Whether agents may run one model (`rules.set`, admin), written over the rules as they stand now.
+    public func allowModel(_ provider: ProviderId, _ model: String, _ on: Bool) async throws -> OrchestrationRules {
+        let next = AgentModels.setting(try await agentRules(), provider: provider, model: model, on: on)
+        try await act(.admin) { try await self.request(Methods.RulesSet.self, .init(workspaceId: .clear, rules: next)) }
+        return next
     }
 
     /// The thread's permission mode (`session.permission`, approve): the row
@@ -697,6 +729,12 @@ extension EnvironmentClient {
     @discardableResult
     public func stopBatchStep(_ masterId: String, stepId: String) async throws -> Bool {
         try await acting(.operate) { try await self.request(Methods.BatchStopStep.self, .init(masterId: masterId, stepId: stepId)).stopped }
+    }
+
+    /// Put a Needs You away without doing what it asks, or bring it back (`session.clearNeed`, src/shared/needEnds.ts):
+    /// the host marks each thread's need at the status he saw and each held send by its id, and every window follows.
+    public func clearNeeds(_ items: [Methods.SessionClearNeed.Params.Item], undo: Bool = false) async throws {
+        try await act(.approve) { try await self.request(Methods.SessionClearNeed.self, .init(items: items, undo: undo ? true : nil)) }
     }
 
     /// Clear a needs-you item himself (`batch.clearNeed`, the board's Dismiss); the answer lands as the batch's state.

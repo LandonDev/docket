@@ -63,10 +63,11 @@ extension MasterBoard {
     /// then what works, then the rest.
     /// `preview`: a root prototype watching no more than the preview it left running has stopped (`LookRules.watchesPreview`).
     /// `open`: at rest between turns with its job still open (`openJob`): it stays under Working, with its time.
-    public static func group(status: SessionStatus, agentsOut: Bool = false, wait: BoardWait.Kind?, blocked: Bool, showing: Bool = false, preview: Bool = false, open: Bool = false) -> Group {
-        if status == .waiting { return .needs }
+    /// `asks`: a subagent under it waits on his answer, which he alone can give whatever the thread itself does.
+    public static func group(status: SessionStatus, agentsOut: Bool = false, wait: BoardWait.Kind?, blocked: Bool, showing: Bool = false, preview: Bool = false, open: Bool = false, asks: Bool = false) -> Group {
+        if status == .waiting || asks || showing { return .needs }
         if wait == .limit { return .waiting }
-        if status == .error || status == .stopped || blocked || showing { return .needs }
+        if status == .error || status == .stopped || blocked { return .needs }
         if wait != nil || status == .queued { return .waiting }
         return (runs(status, agentsOut: agentsOut) || open) && !preview ? .working : .landed
     }
@@ -152,8 +153,13 @@ extension MasterBoard {
         public let landed: Bool
         /// When it took its state: the digest's `since`, else the meta's last change. A Finished row's clock and order.
         public let at: Int
+        /// What Clear on the row puts away: its own need at the status he sees, and each of its subagents' that waits on
+        /// him. Empty on a row that asks nothing of him.
+        public let clears: [NeedPress]
+        /// He put its own need away by hand: it left Needs you, and its menu brings it back.
+        public let cleared: Bool
 
-        public init(row: Row, group: Group, wait: BoardWait?, digest: BoardDigest?, blocked: String?, landed: Bool, at: Int) {
+        public init(row: Row, group: Group, wait: BoardWait?, digest: BoardDigest?, blocked: String?, landed: Bool, at: Int, clears: [NeedPress] = [], cleared: Bool = false) {
             self.row = row
             self.group = group
             self.wait = wait
@@ -161,12 +167,18 @@ extension MasterBoard {
             self.blocked = blocked
             self.landed = landed
             self.at = at
+            self.clears = clears
+            self.cleared = cleared
         }
     }
 
     /// Every row placed. `digestOf` reads a row's digest from its own host's
-    /// board; `hostName` names a host for the words of a row out of reach.
-    public static func place(_ rows: [Row], state: BatchState, digestOf: (Row) -> BoardDigest?, hostName: (String) -> String? = { _ in nil }) -> [Placed] {
+    /// board; `hostName` names a host for the words of a row out of reach;
+    /// `agents` are the rows' subagents (`boardAgents`): one that waits on
+    /// him puts its row under Needs you. A need he put away by hand
+    /// (`NeedCleared`) asks nothing: a question waits under Waiting with its
+    /// words, anything settled goes to Finished.
+    public static func place(_ rows: [Row], state: BatchState, digestOf: (Row) -> BoardDigest?, hostName: (String) -> String? = { _ in nil }, agents: [String: [AgentLine]] = [:]) -> [Placed] {
         let landed = Set(state.landed)
         return rows.map { row in
             let digest = digestOf(row)
@@ -186,8 +198,16 @@ extension MasterBoard {
             if resolved && digest?.looks?.showing != true {
                 return Placed(row: row, group: .landed, wait: nil, digest: digest, blocked: nil, landed: landed.contains(row.batchKey), at: at)
             }
-            let group = group(status: row.status, agentsOut: row.meta?.background?.agents.isEmpty == false, wait: wait?.kind, blocked: blocked != nil, showing: digest?.looks?.showing == true, preview: row.meta.map(LookRules.watchesPreview) ?? false, open: openJob(status: row.status, eta: digest?.eta))
-            return Placed(row: row, group: group, wait: wait, digest: digest, blocked: blocked, landed: landed.contains(row.batchKey), at: digest?.since ?? row.meta?.updatedAt ?? row.createdAt)
+            // The need of its own, told apart from its subagents': a press on Clear names each by its own thread.
+            let base = MasterBoard.group(status: row.status, agentsOut: row.meta?.background?.agents.isEmpty == false, wait: wait?.kind, blocked: blocked != nil, showing: digest?.looks?.showing == true, preview: row.meta.map(LookRules.watchesPreview) ?? false, open: openJob(status: row.status, eta: digest?.eta))
+            let waiting = (agents[row.key] ?? []).filter { $0.status == .waiting }
+            // Agents this phone does not list (a host just reached) still ask: only a record seen here puts one away.
+            let asks = row.meta?.agentAsks == true && (row.meta?.serverAsks == true || waiting.isEmpty || waiting.contains { !$0.cleared })
+            let cleared = base == .needs && row.meta.map(NeedCleared.own) == true
+            let group: Group = asks ? .needs : !cleared ? base : row.status == .waiting ? .waiting : .landed
+            let own = base == .needs && !cleared ? row.meta.map { [NeedPress(sessionId: row.sessionId, own: $0.status)] } ?? [] : []
+            let clears = group == .needs ? own + waiting.filter { !$0.cleared }.map { NeedPress(sessionId: $0.id, own: .waiting) } : []
+            return Placed(row: row, group: group, wait: wait, digest: digest, blocked: blocked, landed: landed.contains(row.batchKey), at: digest?.since ?? row.meta?.updatedAt ?? row.createdAt, clears: clears, cleared: cleared)
         }
     }
 
@@ -351,10 +371,11 @@ extension MasterBoard {
         return (working, needs)
     }
 
-    static let gatePartWords = ["vitest": "Tests failed", "typecheck": "Typecheck failed", "build": "Build failed", "guards": "Guards failed"]
+    static let gatePartWords = ["vitest": "Failed", "typecheck": "Typecheck failed", "build": "Build failed", "guards": "Guards failed"]
 
     /// A failed step's line, in words (steps.ts `gateFailureWords`, then
-    /// `failureWords`): a gate says which part failed ("Tests failed") when
+    /// `failureWords`): a gate says which part failed ("Typecheck failed"; the
+    /// tests part "Failed" alone, since the row's title is "Tests" already) when
     /// its own log names that part failing, since the detail's path and
     /// test name are the log's to show; any other step its detail as
     /// written, a missing script as that. "" with nothing to say.
@@ -372,12 +393,22 @@ extension MasterBoard {
     }
 
     /// A failed step's line as the row draws it: "Failed" and what failed, or the words alone where they already
-    /// say failed ("Tests failed"), so the row never reads "Failed Tests failed".
+    /// say failed ("Guards failed"), so the row never reads "Failed Guards failed".
     public static func stepFailureLine(_ step: BatchSteps.LiveStep) -> (word: String?, detail: String) {
         let words = stepFailure(step)
         let says = words.range(of: #"\bfailed\b"#, options: [.regularExpression, .caseInsensitive]) != nil
         return (says ? nil : StatusWord.failed, words)
     }
+
+    /// Something on the board waits on him: what the master raised, a thread that asks, a limit that asks him, a
+    /// failed step. The host's finish counts none of his time, so a finish drawn beside one says so (`needsFirst`).
+    /// A limit its host clears by itself asks him nothing.
+    public static func needsHim(needs: [NeedsYou], placed: [Placed], limits: [LimitRow], steps: [BatchSteps.LiveStep]) -> Bool {
+        !needs.isEmpty || placed.contains { $0.group == .needs } || limits.contains { !$0.quiet } || steps.contains { $0.status == .failed && !$0.resolved }
+    }
+
+    /// Under a finish while something waits on him: the time holds only once he has acted.
+    public static let needsFirst = "needs you first"
 
     /// The items he has not let expire: a client hides one the moment it is past.
     public static func openNeeds(_ needs: [NeedsYou]?, now: Int) -> [NeedsYou] {
@@ -805,6 +836,12 @@ extension MasterBoard {
         return (state, StatusDetail.text(detail) ?? "")
     }
 
+    /// A prototype's ask over the strip of its newest round (rowBody.ts `pickWords`): "Pick a look" while every look is
+    /// a picture under it, "Pick a look, 3 more in the thread" when the strip leaves some out. Never the count he sees.
+    static func pickWords(count: Int, shown: Int) -> String {
+        count > shown ? "Pick a look, \(count - shown) more in the thread" : "Pick a look"
+    }
+
     /// A settled thread whose branch the batch has not landed.
     public static let notLanded = "Not landed"
     /// A settled Work build: it owes no branch (rowBody.ts `FINISHED`).
@@ -911,7 +948,9 @@ extension MasterBoard {
             let tallied = placed.row.threadType.map(tallyTypes.contains) ?? false
             let unlanded = !tallied ? "" : placed.row.meta?.scope == .work ? finished : notLanded
             let picked = placed.digest?.looks?.picked.map { "Picked \($0)" } ?? ""
-            let detail = !own.isEmpty ? own : !picked.isEmpty ? picked : placed.landed ? "" : !status.detail.isEmpty ? status.detail : unlanded
+            // A failure or a stop he put away still says which it is: the heading over it says only Finished.
+            let ended = placed.cleared && (status.state == .failed || status.state == .stopped) ? StatusDetail.plain(word: status.state.word, detail: status.detail) : ""
+            let detail = !ended.isEmpty ? ended : !own.isEmpty ? own : !picked.isEmpty ? picked : placed.landed ? "" : !status.detail.isEmpty ? status.detail : unlanded
             return BoardLine(state: .done, word: nil, detail: detail, toned: false)
         case .needs:
             switch status.state {
@@ -921,7 +960,12 @@ extension MasterBoard {
             default:
                 // A prototype showing looks: the pick is his, and the row says how many wait on it.
                 if let looks = placed.digest?.looks, looks.showing {
-                    return BoardLine(state: .waiting, word: nil, detail: LookRules.showingWords(looks.count), toned: true)
+                    return BoardLine(state: .waiting, word: nil, detail: pickWords(count: looks.count, shown: looks.thumbs.count), toned: true)
+                }
+                // At its work while a subagent of it asks him: its own line stays plain, and the agent's line under it
+                // carries the amber, so the ask is said once and where it is.
+                if status.state == .working || status.state == .watching {
+                    return BoardLine(state: status.state, word: nil, detail: own.isEmpty ? status.detail : own, toned: false)
                 }
                 // Settled, yet the batch cannot end for it: his to move, so it reads as Needs you does.
                 return BoardLine(state: .waiting, word: nil, detail: status.detail, toned: true)

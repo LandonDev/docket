@@ -8,8 +8,7 @@ import TempCodeContract
 /// Tasks or Agenda, narrowed to the workspace's sector, inside the
 /// workspace's `WorkLifeHost`; or one of the Work tab's places for every job
 /// (`LifePlaceScreen`), inside the every-job host. The screens keep LifeOS's own type ladder
-/// (the approved phone-life page); their sheets and Start Thread are this
-/// screen's.
+/// (the approved phone-life page); their sheets and Start Thread are `lifeSheets`'.
 struct LifeViewScreen: View {
     enum Kind: String, CaseIterable, Identifiable {
         case mail, tasks, agenda, projects
@@ -35,8 +34,6 @@ struct LifeViewScreen: View {
     var project: String? = nil
     var linkedTask: (sector: String, id: String)? = nil
     @State private var openedTask: String?
-    @State private var sheetOwner = UUID()
-    @Environment(NavigationRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -88,39 +85,7 @@ struct LifeViewScreen: View {
             }
         }
         .navigationTitle(view.title)
-        .onChange(of: host.sheet?.id) { _, id in
-            if id == nil { router.lifeSheets.set(sheetOwner, presented: false) }
-        }
-        .sheet(item: $host.sheet) { presented in
-            if let store = host.store, let scene = host.scene {
-                LifeSheetView(presented.sheet)
-                    .onAppear { router.lifeSheets.set(sheetOwner, presented: true) }
-                    .onDisappear { router.lifeSheets.set(sheetOwner, presented: false) }
-                    .sheetPage(facing: presented.side, size: presented.sheet.size)
-                    .lifeChrome(store: store, scene: scene)
-                    .lifeHostLook()
-                    // A presentation starts its own styles: the root's three inks, neutral tint, spinner and switch again
-                    // (`tcSheet` carries them for our own sheets; the kit's sheet keeps its own presentation, `sheetPage`).
-                    .rootLook()
-            }
-        }
-        .sheet(item: $host.starting) { chip in
-            StartThreadSheet(host: host, chip: chip)
-        }
-        .sheet(item: $host.asking) { draft in
-            StartThreadSheet(host: host, chip: draft.chip, ask: draft)
-        }
-        .onChange(of: host.started) {
-            guard let session = host.started else { return }
-            host.started = nil
-            navigator.open(.thread(environmentId: host.client.environment.id, sessionId: session.id, seq: nil))
-        }
-        // A nudge's thread, or the chat Ask found beside a mail.
-        .onChange(of: host.opening) {
-            guard let id = host.opening else { return }
-            host.opening = nil
-            navigator.open(.thread(environmentId: host.client.environment.id, sessionId: id, seq: nil))
-        }
+        .lifeSheets(host)
         // A project's document or sheet, in the hosted editor (M5b).
         .onChange(of: host.openingDocument) {
             guard let item = host.openingDocument else { return }
@@ -153,7 +118,7 @@ struct LifeViewScreen: View {
         .task(id: view == .agenda ? host.client.work.clashesRev : -1) {
             if view == .agenda { await host.loadMarks() }
         }
-        .task(id: ObjectIdentifier(host)) { await host.prepare() } // a fresh session from a parent redraw is asked for too
+        .preparing(host)
         .onAppear { ShownLifeHost.shared.host = host }
         .accessibilityIdentifier("life-\(view.rawValue)")
     }
@@ -234,31 +199,92 @@ private enum WaitingOnMark {
     static let inset: CGFloat = 4
 }
 
-extension ContextChip: @retroactive Identifiable {
-    public var id: String { ChipWords.line(self) }
+/// The sheets of a LifeOS session's screen (the kit's own, and New Thread about an item) and the threads it opens. One
+/// session serves several screens at once (Mail over a person's page, a job's list beside its conversation), so only the
+/// screen that came up last presents: two asked to raise one sheet raise neither well.
+private struct LifeSheets: ViewModifier {
+    @Bindable var host: WorkLifeHost
+    @State private var screen = WorkLifeHost.Screen()
+    @State private var owner = UUID()
+    @Environment(NavigationRouter.self) private var router
+    @Environment(ShellNavigator.self) private var navigator
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { host.cameUp(screen) }
+            .onChange(of: host.sheet?.id) { _, id in
+                if id == nil { router.lifeSheets.set(owner, presented: false) }
+            }
+            .sheet(item: shown($host.sheet)) { presented in
+                if let store = host.store, let scene = host.scene {
+                    LifeSheetView(presented.sheet)
+                        .onAppear { router.lifeSheets.set(owner, presented: true) }
+                        .onDisappear { router.lifeSheets.set(owner, presented: false) }
+                        .sheetPage(facing: presented.side, size: presented.sheet.size)
+                        .lifeChrome(store: store, scene: scene)
+                        .lifeHostLook()
+                        // A presentation starts its own styles: the root's three inks, neutral tint, spinner and switch again
+                        // (`tcSheet` carries them for our own sheets; the kit's sheet keeps its own presentation, `sheetPage`).
+                        .rootLook()
+                }
+            }
+            .sheet(item: shown($host.starting)) { draft in StartThreadSheet(host: host, draft: draft) }
+            .onChange(of: host.opening) {
+                guard let thread = host.opening, host.presents(screen) else { return }
+                host.opening = nil
+                navigator.open(.thread(environmentId: thread.environmentId, sessionId: thread.sessionId, seq: nil))
+            }
+    }
+
+    private func shown<Item>(_ item: Binding<Item?>) -> Binding<Item?> {
+        Binding(get: { host.presents(screen) ? item.wrappedValue : nil }, set: { item.wrappedValue = $0 })
+    }
 }
 
-/// Start Thread on a task, a mail or an event: the item as a chip in the box above his words.
+extension View {
+    /// Makes this screen's LifeOS session: when it comes on screen, for a fresh session a parent's redraw hands it, and
+    /// when its computer's link comes up after the first try failed.
+    func preparing(_ host: WorkLifeHost) -> some View {
+        self.task(id: ObjectIdentifier(host)) { await host.prepare() }
+            .onChange(of: host.client.work.linkUps) { Task { await host.linkedAgain() } }
+    }
+
+    /// The sheets and the threads this LifeOS session's screen raises: every screen on a `WorkLifeHost` carries it.
+    func lifeSheets(_ host: WorkLifeHost) -> some View {
+        modifier(LifeSheets(host: host))
+    }
+}
+
+/// New Thread about a task, a mail, an event, a conversation or a person: the item as a chip over the job it starts in,
+/// his words, and under them the threads already about it, which open. Ask on a mail makes the chat beside it.
 /// Nothing runs until he presses Start.
 struct StartThreadSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var model
     let host: WorkLifeHost
-    let chip: ContextChip
-    /// Ask on a mail: the first send makes the chat beside it (`mailAdopt`), else an ordinary thread.
-    var ask: AskDraft?
+    let draft: ItemDraft
     @State private var text = ""
     @State private var saving = false
     @State private var error: String?
     @FocusState private var focused: Bool
 
+    private var ask: Bool { draft.mailThreadId != nil }
+
     var body: some View {
+        let links = links
+        let threads = ItemThreads.rows(links?.value ?? [], known: known)
         NavigationStack {
             List {
                 Section {
-                    ItemChip(chip: chip)
-                        .padding(.vertical, Layout.rowVertical)
-                        .tcRow()
-                    TextField(ask == nil ? "What should it do?" : "Ask about this mail", text: $text, axis: .vertical)
+                    VStack(alignment: .leading, spacing: Layout.tagGap) {
+                        ItemChip(chip: draft.chip)
+                        Text(draft.seat.name).textStep(.meta)
+                            .accessibilityLabel("In \(draft.seat.name)")
+                            .accessibilityIdentifier("start-thread-job")
+                    }
+                    .padding(.vertical, Layout.rowVertical)
+                    .tcRow()
+                    TextField(ask ? "Ask about this mail" : "What should it do?", text: $text, axis: .vertical)
                         .lineLimit(3...12)
                         .focused($focused)
                         // The field's edge takes the accent while it holds the caret (its focus is this sheet's).
@@ -269,22 +295,39 @@ struct StartThreadSheet: View {
                 } footer: {
                     if let error { Text(error).textStep(.meta, tint: Tint.destructiveText).tcFooter() }
                 }
+                // Under the field, so a read that lands moves nothing he is touching.
+                if !threads.isEmpty {
+                    Section {
+                        ForEach(threads) { thread in
+                            LineRow(title: thread.title, line: thread.done ? "Done" : nil, trail: TimeFormat.stamp(Int(thread.at))) {
+                                dismiss()
+                                host.opening = ThreadAt(environmentId: thread.environmentId, sessionId: thread.sessionId)
+                            }
+                            .padding(.vertical, Layout.rowVertical)
+                            .tcRow()
+                            .accessibilityIdentifier("item-thread")
+                        }
+                    } header: {
+                        SectionHeader("Threads about this")
+                    }
+                }
             }
             .tcList()
-            .navigationTitle(ask == nil ? "New Thread" : "Ask")
-            .tcTitle(ask == nil ? "New Thread" : "Ask")
+            .navigationTitle(ask ? "Ask" : "New Thread")
+            .tcTitle(ask ? "Ask" : "New Thread")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving {
                         ProgressView()
                     } else {
-                        Button(ask == nil ? "Start" : "Ask") { Task { await start() } }
-                            .disabled(ask != nil && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Button(ask ? "Ask" : "Start") { Task { await start() } }
+                            .disabled(ask && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             .accessibilityIdentifier("start-thread-start")
                     }
                 }
             }
+            .holdingChats(host.store, keys: links.map { [$0.key] } ?? [])
             .onAppear {
                 focused = true
                 #if DEBUG
@@ -302,20 +345,31 @@ struct StartThreadSheet: View {
         .tcSheet(.form)
     }
 
+    /// The item's links, live on the session its screen reads; nil for a kind LifeOS links no thread to (a person).
+    private var links: LiveQuery<[ItemLink]>? {
+        guard let entity = ItemThreads.entity(draft.chip) else { return nil }
+        return host.store?.live.query(ItemThreads.query, ["entity": .object(["table": .string(entity.table), "id": .string(entity.id)])])
+    }
+
+    private func known(_ environmentId: String, _ sessionId: String) -> ItemThreads.Known {
+        guard let client = model.registry.client(environmentId) else { return .unpaired }
+        if let session = client.session(sessionId) { return .here(title: session.title) }
+        return client.status.fresh ? .gone : .unheard
+    }
+
     private func start() async {
         saving = true
         defer { saving = false }
         do {
             let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let session: SessionMeta
-            if let ask {
-                session = try await host.client.work.startMailChat(workspaceId: ask.workspaceId, mailThreadId: ask.mailThreadId, about: chip, text: words)
+            let client = draft.seat.client, workspaceId = draft.seat.workspaceId
+            let session = if let mail = draft.mailThreadId {
+                try await client.work.startMailChat(workspaceId: workspaceId, mailThreadId: mail, about: draft.chip, text: words)
             } else {
-                guard let workspaceId = host.startIn else { return }
-                session = try await host.client.work.startThread(workspaceId: workspaceId, about: chip, text: words)
+                try await client.work.startThread(workspaceId: workspaceId, about: draft.chip, text: words)
             }
             dismiss()
-            host.started = session
+            host.opening = ThreadAt(environmentId: client.environment.id, sessionId: session.id)
         } catch {
             self.error = ActionError.wrap(error).message
         }

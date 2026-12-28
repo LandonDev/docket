@@ -46,6 +46,8 @@ struct ComposerTextField: View {
     @Binding var focused: Bool
     /// The box's line to the text view (`FieldFocus`).
     let field: FieldFocus
+    /// Takes the pictures of a paste; nil where the box carries none, and the field then pastes words alone.
+    var onPictures: (([NSItemProvider]) -> Void)?
     @State private var height = FieldHeight()
     @Environment(\.composerReturn) private var action
     /// At a regular width alone.
@@ -56,7 +58,7 @@ struct ComposerTextField: View {
     private var keys: ComposerReturnAction? { frame == .stack ? nil : action }
 
     var body: some View {
-        ComposerTextView(draft: draft, revision: draft.revision, prompt: prompt, label: label, focus: $focused, asked: focused, field: field, height: height, eases: !reduceMotion, keys: keys)
+        ComposerTextView(draft: draft, revision: draft.revision, prompt: prompt, label: label, focus: $focused, asked: focused, field: field, height: height, eases: !reduceMotion, keys: keys, onPictures: onPictures)
             // The lines the text view counted; while a paste eases the box open, the view shows its last lines.
             .frame(height: height.value, alignment: .bottom)
             .clipped()
@@ -98,6 +100,8 @@ struct ComposerTextView: UIViewRepresentable {
     let eases: Bool
     /// The composer's Return and Escape; nil where the system's stand.
     let keys: ComposerReturnAction?
+    /// The box's taker of pasted pictures.
+    let onPictures: (([NSItemProvider]) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -111,6 +115,7 @@ struct ComposerTextView: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         if field.view !== view { field.view = view }
+        view.onPictures = onPictures
         view.prompt = prompt
         if view.accessibilityLabel != label { view.accessibilityLabel = label }
         coordinator.takeDraft(into: view)
@@ -155,6 +160,7 @@ struct ComposerTextView: UIViewRepresentable {
         func adopt(_ view: FieldTextView) {
             field = view
             parent.field.view = view
+            view.onPictures = parent.onPictures
             view.setUp()
             view.delegate = self
             view.textDropDelegate = self
@@ -522,6 +528,8 @@ enum FieldDrop {
 final class FieldTextView: UITextView {
     /// A hardware Return or Escape: true when the composer took the press, and the system never sees it.
     var onKey: ((UIKey, DeskKeys.KeyPhase) -> Bool)?
+    /// The pictures of a paste, handed to the box (`ComposerTextField.onPictures`).
+    var onPictures: (([NSItemProvider]) -> Void)?
     /// The width moved (the first layout, a fold, a rotation) or the text size did: the lines are counted again.
     var onMeasure: (() -> Void)?
     /// The view joined a window (a focus asked for before it could be taken is taken now) or left one.
@@ -775,6 +783,20 @@ final class FieldTextView: UITextView {
     /// A chip's drag is not the field's: refused here, UIKit offers it to the box under the field.
     override func canPaste(_ itemProviders: [NSItemProvider]) -> Bool {
         !FieldDrop.chip(itemProviders) && super.canPaste(itemProviders)
+    }
+
+    /// Paste is offered for a copied picture too, where the box takes one: the system's text view offers it for words.
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(paste(_:)), onPictures != nil, UIPasteboard.general.hasImages { return true }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    /// A copied picture goes to the box as a pick of the library's does. Words copied with a picture (a table, a web
+    /// page) are pasted as words.
+    override func paste(_ sender: Any?) {
+        let board = UIPasteboard.general
+        guard let onPictures, board.hasImages, !board.hasStrings else { return super.paste(sender) }
+        onPictures(board.itemProviders.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) })
     }
 
     // MARK: the composer's keys

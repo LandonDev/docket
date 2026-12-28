@@ -102,11 +102,14 @@ private final class MastersRig {
         #expect(rig.asks(fake) == 3)
     }
 
-    @Test("while the page shows, a burst of pushes is one ask a second after the first; off screen none") func pushesAskOnce() async throws {
+    @Test("while the page shows, a burst of pushes is one ask a second after the first; off screen a batch asks after five") func pushesAskOnce() async throws {
         let rig = try MastersRig()
         let fake = await rig.open()
         fake.answer(id: try #require(await rig.ask(fake, 1)), result: answer())
-        // Off screen: a push asks nothing.
+        // Off screen: a batch's push waits its five seconds, and any other asks nothing.
+        fake.deliver(json(ServerPush.sessionRemoved(SessionRemovedPush(sessionIds: ["x"]))))
+        await rig.settle()
+        #expect(rig.client.mastersLater == nil)
         fake.deliver(json(ServerPush.batch(BatchPush(state: BatchState.empty(masterId: "a")))))
         await rig.settle()
         await rig.clock.advance(ms: Double(EnvironmentClient.mastersSettleMs))
@@ -128,6 +131,20 @@ private final class MastersRig {
         await rig.settle()
         #expect(rig.asks(fake) == 3)
         rig.client.showMasters(false)
+    }
+
+    @Test("off screen, what a master raised is asked for once, five seconds after its batch's push") func pushesAskAway() async throws {
+        let rig = try MastersRig()
+        let fake = await rig.open()
+        fake.answer(id: try #require(await rig.ask(fake, 1)), result: answer())
+        await rig.settle()
+        fake.deliver(json(ServerPush.batch(BatchPush(state: BatchState.empty(masterId: "a")))))
+        fake.deliver(json(ServerPush.batch(BatchPush(state: BatchState.empty(masterId: "b")))))
+        #expect(await eventually { rig.client.mastersLater != nil })
+        await rig.clock.advance(ms: Double(EnvironmentClient.mastersAwayMs))
+        fake.answer(id: try #require(await rig.ask(fake, 2)), result: answer(mastersBrief("a")))
+        #expect(await eventually { rig.client.masters.briefs.count == 1 })
+        #expect(rig.asks(fake) == 2)
     }
 
     @Test("Run again sends the board's words to the master and drops the step's line until it fails again") func runAgain() async throws {

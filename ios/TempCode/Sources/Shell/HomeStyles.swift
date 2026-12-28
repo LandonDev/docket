@@ -2,53 +2,10 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// The shell's section furniture: the project sub-header, dim push rows,
-/// quiet notes with one action, the plus, the connection dot. Shared by Home
-/// and the archived lists; every length and step is a kit name, and nothing
-/// here paints a band of chrome.
+/// The shell's section furniture: dim push rows, quiet notes with one action, a heading's plus and menu. Shared by the
+/// lists; every length and step is a kit name, and nothing here paints a band of chrome.
 
-/// A project under its workspace: the name, the worktree mark when it runs
-/// in one, the branch dim, and whatever trails (the plus, a menu). One row
-/// for every host's copy; the threads under it carry their hosts' glyphs.
-/// A sub-header, not a band: it sits in the list's own flow.
-struct ProjectHeaderRow<Trailing: View>: View {
-    let project: ProjectMeta
-    let trailing: Trailing
-
-    init(project: ProjectMeta, @ViewBuilder trailing: () -> Trailing) {
-        self.project = project
-        self.trailing = trailing()
-    }
-
-    var body: some View {
-        HStack(spacing: ButtonMetrics.glyphGap) {
-            Text(project.name)
-                .textStep(.meta, weight: .medium)
-                .lineLimit(1)
-            if project.mode == .worktree {
-                MetaGlyph(.arrowTrianglePull, weight: .medium, label: "Worktree")
-            }
-            if let branch = project.branch, !branch.isEmpty {
-                Text(branch)
-                    .textStep(.meta)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer(minLength: Layout.rowGap)
-            trailing
-        }
-        .padding(.top, HomeMetrics.projectHeaderTop)
-        .frame(minHeight: HomeMetrics.projectHeader)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-}
-
-extension ProjectHeaderRow where Trailing == EmptyView {
-    init(project: ProjectMeta) { self.init(project: project) { EmptyView() } }
-}
-
-/// A quiet row that pushes a list: "3 archived", "2 more subagents".
+/// A quiet row that shows more: "3 archived", "12 finished".
 struct DimRow: View {
     let text: String
 
@@ -86,25 +43,7 @@ struct QuietNote: View {
     }
 }
 
-/// The plus at the end of a workspace or project header: a new thread there.
-/// The row glyph in muted, 44 pt to the touch.
-struct NewThreadButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Glyph(.plus)
-                .foregroundStyle(Ink.muted)
-                .frame(width: Layout.hitTarget, height: Layout.hitTarget)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.pressableControl)
-        .accessibilityLabel("New thread")
-    }
-}
-
-/// A header's trailing menu (a host's or a project's): the ellipsis in the
-/// same 44 pt target as the plus beside it.
+/// A heading's trailing menu: the ellipsis in the same 44 pt target as the plus beside it.
 struct HeaderMenu<Content: View>: View {
     let icon: Icon
     let label: String

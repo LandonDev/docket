@@ -13,6 +13,9 @@ enum NotesStyles {
     static let headingGap: CGFloat = 8
     /// The glyph's "changed" dot.
     static let dot: CGFloat = 6
+    /// Where the dot stands off the glyph's top trailing corner.
+    static let dotX: CGFloat = 3
+    static let dotY: CGFloat = -2
 
     /// A section body's slot in the plan pages' cache: the host, the thread and the heading.
     static func key(_ environmentId: String, _ sessionId: String, _ heading: String) -> String {

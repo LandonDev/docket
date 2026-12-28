@@ -139,9 +139,25 @@ enum TabBarLook {
     /// The pill's side before it stretches, and its corner: a capsule.
     static let pillSide: CGFloat = 32
 
+    /// The digits on the warning fill: the page's own ground, dark ink in dark and white in light.
+    static let badgeInkToken = TokenValues.background
+    static let badgeInk = Color(token: badgeInkToken)
+
     static func apply() {
         let bar = UITabBar.appearance()
         bar.tintColor = UIColor(token: TokenValues.foreground)
+        // A count on a tab is what needs him: the warning colour, never the system's red, which means failed. The glass
+        // bar reads it from the bar's appearance alone and passes over `UITabBarItem.appearance().badgeColor`.
+        let look = UITabBarAppearance()
+        look.configureWithDefaultBackground()
+        for items in [look.stackedLayoutAppearance, look.inlineLayoutAppearance, look.compactInlineLayoutAppearance] {
+            for state in [items.normal, items.selected] {
+                state.badgeBackgroundColor = UIColor(token: TokenValues.warning)
+                state.badgeTextAttributes = [.foregroundColor: UIColor(token: badgeInkToken)]
+            }
+        }
+        bar.standardAppearance = look
+        bar.scrollEdgeAppearance = look
         if indicator { bar.selectionIndicatorImage = pill() }
     }
 

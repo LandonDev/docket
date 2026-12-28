@@ -4,6 +4,12 @@ import TempCodeContract
 @testable import TempCodeClient
 
 @Suite struct ComposerRowTests {
+    @Test func `Compact is offered while no turn is in flight`() {
+        #expect([SessionStatus.idle, .done, .error, .watching].allSatisfy { ComposerRow.canCompact($0) })
+        #expect(![SessionStatus.running, .starting, .waiting, .paused, .stopped, .queued].contains { ComposerRow.canCompact($0) })
+        #expect(!ComposerRow.canCompact(nil))
+    }
+
     @Test func `a narrow row gives way in the desktop's order: the percent, the effort, the mode's label, the model's name`() {
         #expect(ComposerRow.fit(width: 640) == .init(percent: true, effort: true, modeLabel: true, modelName: true))
         #expect(ComposerRow.fit(width: 400) == .init(percent: true, effort: true, modeLabel: true, modelName: true))

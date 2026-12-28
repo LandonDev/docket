@@ -9,12 +9,13 @@ import TempCodeContract
 /// he has seen it and semibold while he has not, in `foreground` both ways,
 /// whole at every width, with more room over it than under. No badge, no
 /// colour and no "new" label: the weight is the cue. Under it on its edge
-/// how old the update is ("Updated 20 min ago", "Summarized …") and, while
+/// what the master does this moment in the host's words (`HeadLiveLine`), how old the update is ("Updated 20 min ago", "Summarized …") and, while
 /// something he has not seen is folded or off screen, one press, "Show
 /// unseen" (no time: the rule below says since when), the batch's ⋯ at the trailing
 /// end of the first of them. Then the batch's two figures, each a quiet word
 /// over its figure: "Done" over the percent on the leading edge, "Done
-/// about" over the finish on the trailing edge with how late under it (with
+/// about" over the finish on the trailing edge with how late under it, and
+/// "needs you first" while something on the board waits on him (with
 /// no finish on a host that says why, what holds it, on the sentence's
 /// edge). An old update is no call on him: its age stays
 /// muted. At an accessibility text size the head is the list's first row
@@ -29,6 +30,8 @@ struct BoardHead<Menu: View>: View {
     let status: MasterStatus?
     let loading: Bool
     let failed: Bool
+    /// The host has answered for this board. While it is offline before that, the head claims nothing.
+    let answered: Bool
     /// He has not seen the update the head shows.
     let unseen: Bool
     /// The update shown is one a summary has archived, and the summary's own update is being read: the sentence
@@ -43,6 +46,11 @@ struct BoardHead<Menu: View>: View {
     var onSentence: ((CGRect?) -> Void)?
     /// The board's page is in view: off it the head's clock rests.
     var onScreen = true
+    /// What the master does this moment is read off its own meta by a view of its own (`HeadLiveLine`), so a tool
+    /// call of the master's draws one line again and never the board. nil: no such line (no read of the batch).
+    var live: (client: EnvironmentClient, masterId: String)?
+    /// Something on the board waits on him: the finish holds only once he has acted, and says so.
+    var needsHim = false
     let onRetry: () -> Void
     @ViewBuilder let menu: Menu
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -108,7 +116,7 @@ struct BoardHead<Menu: View>: View {
                 // Each update is a sentence of its own: a new one comes in on the row's entrance.
                 .id(status?.at)
                 .transition(Motion.arrive(reduced: reduced))
-        } else {
+        } else if answered {
             Text("No status yet")
                 .textStep(.screen, weight: .regular, tint: Ink.muted)
         }
@@ -130,6 +138,10 @@ struct BoardHead<Menu: View>: View {
         return VStack(alignment: .leading, spacing: MasterLayout.leadGap) {
             HStack(alignment: .top, spacing: MasterLayout.headGap) {
                 VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+                    if let live, !failed, !loading {
+                        HeadLiveLine(client: live.client, masterId: live.masterId, said: status?.line, now: now, onScreen: onScreen)
+                            .id(live.masterId)
+                    }
                     age(now: now)
                     if case .held? = finish { finishText(finish) }
                     press()
@@ -188,12 +200,16 @@ struct BoardHead<Menu: View>: View {
                     .monospacedDigit()
                     .liveFade(eta?.finish?.slip ?? 0)
             }
+            if needsHim {
+                Text(MasterBoard.needsFirst)
+                    .textStep(.stamp, tint: Tint.warningText)
+            }
         }
         // Whole: side by side the stack takes the width its words ask, and is never cut.
         .fixedSize(horizontal: alignment == .trailing, vertical: true)
         .multilineTextAlignment(alignment == .trailing ? .trailing : .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(finish?.plain ?? "")
+        .accessibilityLabel([finish?.plain ?? "", needsHim ? MasterBoard.needsFirst : ""].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityIdentifier("board-finish")
     }
 
@@ -250,6 +266,55 @@ struct BoardHead<Menu: View>: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// What the master does this moment, under its sentence (`MasterLiveLine`; the desktop's `LiveLine`): the head says
+/// why in the master's words, this line says what in the host's. It reads the master's meta itself, which moves at
+/// every tool call, so nothing else of the board is drawn for one. A line stays `hold` once drawn, so a call of a
+/// moment never flashes past him; while the line only repeats the sentence its room stays empty, and the head
+/// keeps its height.
+private struct HeadLiveLine: View {
+    let client: EnvironmentClient
+    let masterId: String
+    let said: String?
+    let now: Int
+    let onScreen: Bool
+    @State private var drawn: Drawn?
+
+    private struct Drawn {
+        let line: String?
+        let at: ContinuousClock.Instant
+    }
+
+    var body: some View {
+        // Off screen the meta is not read: the line stays as it was drawn.
+        let meta = onScreen ? client.session(masterId) : nil
+        let line = meta.flatMap { MasterLiveLine.line($0, said: said, now: now) }
+        let lives = onScreen ? meta.map { MasterLiveLine.lives(on: $0.status) } ?? false : drawn != nil
+        ZStack(alignment: .leading) {
+            if lives {
+                Text((drawn == nil ? line : drawn?.line) ?? " ")
+                    .textStep(.stamp, tint: Ink.foreground)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .accessibilityIdentifier("board-live")
+            }
+        }
+        .task(id: LiveAsk(line: line, onScreen: onScreen)) {
+            guard onScreen else { return }
+            if let drawn {
+                guard drawn.line != line else { return }
+                try? await Task.sleep(until: drawn.at + MasterLiveLine.hold)
+                if Task.isCancelled { return }
+            }
+            drawn = Drawn(line: line, at: .now)
+        }
+    }
+
+    private struct LiveAsk: Hashable {
+        let line: String?
+        let onScreen: Bool
     }
 }
 

@@ -7,7 +7,7 @@ import TempCodeContract
 /// trigger in plain words under it and when it next runs as the stamp; a watch
 /// carries the watching ring, a paused one the pause glyph. A tap unfolds its
 /// last runs, a run that started a thread opening it. Run Now is the leading
-/// swipe and the context menu; Pause or Resume the trailing swipe.
+/// swipe; Pause or Resume the trailing one; both are in the context menu.
 struct RoutinesScreen: View {
     @Environment(ShellNavigator.self) private var navigator
     let client: EnvironmentClient
@@ -56,13 +56,13 @@ struct RoutinesScreen: View {
                     Button("Try Again") { self.error = nil; Task { await load() } }.tcButton(.secondary, size: .small)
                 }
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                PageBones(label: "Loading routines")
             }
         }
         .tcGround()
         .navigationTitle("Routines")
         .tcTitle("Routines")
-        .task(id: work.canvas.routinesRev[workspace.id] ?? 0) { await load() }
+        .readsHost(client, rev: work.canvas.routinesRev[workspace.id] ?? 0, holds: rows != nil) { await load() }
         .refreshable { await load() }
         .sensoryFeedback(.impact(weight: .light), trigger: done)
         .pageMeasure(.page)
@@ -84,15 +84,13 @@ struct RoutinesScreen: View {
                             }
                         }
                         .swipeActions(edge: .trailing) {
-                            if !row.ended, work.may(.routinesPause) {
-                                Button(row.enabled ? "Pause" : "Resume", icon: row.enabled ? .pause : .play) { Task { await pause(row) } }
-                                    .tcSwipe()
-                            }
+                            pauseButton(row).tcSwipe()
                         }
                         .contextMenu {
                             if runsNow(row) {
                                 Button("Run Now", icon: .playFill) { Task { await runNow(row) } }
                             }
+                            pauseButton(row)
                         }
                     }
                     .tcRow()
@@ -142,6 +140,12 @@ struct RoutinesScreen: View {
                 open.remove(row.id)
             }
         })
+    }
+
+    @ViewBuilder private func pauseButton(_ row: RoutinePhoneRow) -> some View {
+        if !row.ended, work.may(.routinesPause) {
+            Button(row.enabled ? "Pause" : "Resume", icon: row.enabled ? .pause : .play) { Task { await pause(row) } }
+        }
     }
 
     private func runsNow(_ row: RoutinePhoneRow) -> Bool {
@@ -195,10 +199,13 @@ struct RoutinesScreen: View {
 }
 
 private struct RoutineRowView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let row: RoutinePhoneRow
     var running = false
 
     var body: some View {
+        // At accessibility sizes the stamp goes under the words, never broken beside the name.
+        let large = typeSize.isAccessibilitySize
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -211,27 +218,36 @@ private struct RoutineRowView: View {
                     // An ended routine reads in muted words, never at half strength.
                     Text(row.name).textStep(.title, tint: row.ended ? Ink.muted : nil)
                 }
-                Text(row.words).textStep(.meta).lineLimit(2)
+                Text(row.words).textStep(.meta).lineLimit(large ? 4 : 2)
+                if large { stamp }
             }
             Spacer(minLength: 8)
-            if running {
-                ProgressView().controlSize(.small).accessibilityLabel("Running")
-            } else {
-                Text(RoutineBands.stamp(row)).textStep(.stamp).monospacedDigit()
-            }
+            if !large { stamp }
         }
         .frame(minHeight: Layout.rowHeight)
         .accessibilityElement(children: .combine)
+    }
+
+    /// When it next runs, or the spinner of a Run Now that is out.
+    @ViewBuilder private var stamp: some View {
+        if running {
+            ProgressView().controlSize(.small).accessibilityLabel("Running")
+        } else {
+            Text(RoutineBands.stamp(row)).textStep(.stamp).monospacedDigit()
+        }
     }
 }
 
 /// One run: its mark (a spinner while it works, the destructive ring when it failed), its outcome, when it fired.
 private struct RunRowView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let run: RoutineRunPhone
     @ScaledMetric(relativeTo: .footnote) private var mark: CGFloat = 16
 
     var body: some View {
         let state = RoutineRuns.mark(run)
+        let large = typeSize.isAccessibilitySize
+        let when = Text(RoutineRuns.when(run)).textStep(.stamp).monospacedDigit()
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
             Group {
                 switch state {
@@ -242,11 +258,14 @@ private struct RunRowView: View {
                 }
             }
             .frame(width: mark)
-            Text(RoutineRuns.words(run))
-                .textStep(.meta, tint: state == .failed ? Tint.destructiveText : nil)
-                .lineLimit(2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(RoutineRuns.words(run))
+                    .textStep(.meta, tint: state == .failed ? Tint.destructiveText : nil)
+                    .lineLimit(large ? 4 : 2)
+                if large { when }
+            }
             Spacer(minLength: 8)
-            Text(RoutineRuns.when(run)).textStep(.stamp).monospacedDigit()
+            if !large { when }
         }
         .frame(minHeight: Layout.rowHeight)
         .contentShape(Rectangle())

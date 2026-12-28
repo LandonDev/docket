@@ -65,6 +65,10 @@ public struct ThreadState: Sendable, Hashable {
     /// The time of the row at the cursor: a resume names it (`afterTs`).
     public var cursorTs: Int? { rows.last(where: { $0.ephemeral != true })?.ts }
 
+    /// How many pages of missed rows have landed (a resume's answer, a mended hole). What such a page brought was
+    /// written before it came: the transcript draws it as it stands, with no fade and no reveal.
+    public internal(set) var pages = 0
+
     /// Whole refolds run so far (`ThreadFold.fold` over every row held); a test seam.
     internal var refolds = 0
 
@@ -79,7 +83,8 @@ public struct ThreadState: Sendable, Hashable {
     /// nor the fold's items are copied per push.
     ///
     /// The common push, rows past the last one held, searches nothing: a
-    /// row's seq is looked for only when it is not past the newest, and a
+    /// row's seq is looked for only when it is not past the newest, in an
+    /// index made once for the batch (`places`), and a
     /// preview's row only when the fold holds its call as a preview
     /// (`ThreadFold.held`). A trimmed thread grows `threadRowsSlack` past
     /// `threadRowsInMemory` before it is cut back, so the refold a cut
@@ -91,6 +96,8 @@ public struct ThreadState: Sendable, Hashable {
         var incremental = true
         var needsSort = false
         var newest = rows.last(where: { $0.ephemeral != true })?.seq
+        // Where each row held sits, by seq: made at the first row that is not past the newest, never searched for again.
+        var places: [Int: Int]?
         for row in incoming {
             if let callId = Self.partialCallId(row) {
                 switch previewRow(callId, incremental: incremental) {
@@ -102,7 +109,8 @@ public struct ThreadState: Sendable, Hashable {
                 continue
             }
             if let held = newest, row.seq <= held {
-                if let at = rows.firstIndex(where: { $0.ephemeral != true && $0.seq == row.seq }) {
+                if places == nil { places = Self.places(of: rows) }
+                if let at = places?[row.seq] {
                     rows[at] = row
                     incremental = false
                     continue
@@ -112,7 +120,9 @@ public struct ThreadState: Sendable, Hashable {
             }
             if case .toolCall(let call) = row.event, case .at(let at) = previewRow(call.callId, incremental: incremental) {
                 rows.remove(at: at)
+                places = nil
             }
+            places?[row.seq] = rows.count
             rows.append(row)
             newest = max(newest ?? row.seq, row.seq)
             if incremental { fold.apply(row) }
@@ -131,6 +141,12 @@ public struct ThreadState: Sendable, Hashable {
             }
         }
         if !incremental { refold() }
+    }
+
+    private static func places(of rows: [EventRow]) -> [Int: Int] {
+        var places: [Int: Int] = [:]
+        for (at, row) in rows.enumerated() where row.ephemeral != true { places[row.seq] = at }
+        return places
     }
 
     private enum PreviewRow {
@@ -174,7 +190,7 @@ public struct ThreadState: Sendable, Hashable {
         for row in rows where row.ephemeral != true {
             switch row.event {
             case .userText(let event):
-                if let at = pending.firstIndex(where: { $0.text == event.text }) {
+                if let at = sentTurn(echoedBy: row, text: event.text) {
                     // The echo is drawn where the optimistic row was, under its key.
                     if let key = pending[at].key { fold.rekeyEcho(seq: row.seq, key: key) }
                     pending.remove(at: at)
@@ -194,6 +210,78 @@ public struct ThreadState: Sendable, Hashable {
             }
         }
     }
+
+    /// The pending turn `row` is the echo of. Only a row past the one held as
+    /// the turn left can be, and one that took no turn yet: a page that
+    /// overlaps the rows held brings earlier messages again, and "yes" sent
+    /// twice is two turns. The same words come first, then the same words
+    /// but for the white space round them, then a row that holds them (the
+    /// host wrote a line beside them): matched whole or not at all, a turn
+    /// whose words the host touched stood under its echo for good.
+    private func sentTurn(echoedBy row: EventRow, text: String) -> Int? {
+        guard !pending.isEmpty, fold.keys.echoes[row.seq] == nil else { return nil }
+        let waiting = pending.indices.filter { pending[$0].after < row.seq }
+        if let same = waiting.first(where: { pending[$0].text == text }) { return same }
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sent = waiting.map { (at: $0, words: pending[$0].text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        return (sent.first { $0.words == words } ?? sent.first { !$0.words.isEmpty && words.contains($0.words) })?.at
+    }
+
+    /// A fresh tail takes the place of every row held. A host that lost rows
+    /// (it died between a row's push and its write) gives their seqs to the
+    /// rows that came next, so a pending turn's `after` falls back to the
+    /// newest row both hold.
+    mutating func replaceRows(with page: EventsPage) {
+        if let shared = rowsLost(by: page) { forgetLost(after: shared) }
+        rows = page.rows
+        moreBefore = page.moreBefore
+        refold()
+        settle(page.rows)
+    }
+
+    /// The newest row held that the log still has (0: none in the page), when
+    /// the page shows the host lost rows this thread holds; nil when it lost none.
+    private func rowsLost(by page: EventsPage) -> Int? {
+        let held = Dictionary(rows.lazy.filter { $0.ephemeral != true }.map { ($0.seq, $0.ts) }, uniquingKeysWith: { _, new in new })
+        guard (page.rows.last?.seq ?? 0) < cursor || page.rows.contains(where: { row in held[row.seq].map { $0 != row.ts } ?? false }) else { return nil }
+        return page.rows.last { held[$0.seq] == $0.ts }?.seq ?? 0
+    }
+
+    private mutating func forgetLost(after shared: Int) {
+        for at in pending.indices { pending[at].after = min(pending[at].after, shared) }
+        fold.forgetKeys(after: shared)
+    }
+
+    /// Joins a fresh tail to the rows held in place of taking theirs, for a
+    /// reader up at the row `place`: false when it cannot, for the host lost
+    /// the reader's own row or too much was missed to fetch (`Hole`). The
+    /// tail may begin above the reader (three hundred rows of the transcript
+    /// reach back past every piece of a reply that streamed meanwhile) or
+    /// far below them. A busy thread passes the host's replay budget (128
+    /// rows) in minutes, so a reader who left for longer lost the row they
+    /// were at.
+    mutating func join(_ page: EventsPage, readerAt place: Int, trim: Bool, keeping floor: Int?) -> Bool {
+        guard let first = page.rows.first?.seq, first - cursor <= Self.longestHole else { return false }
+        if let shared = rowsLost(by: page) {
+            guard place <= shared else { return false }
+            forgetLost(after: shared)
+            rows.removeAll { $0.ephemeral != true && $0.seq > shared }
+            refold()
+        }
+        pages += 1
+        // What the page repeats is held already: put in again, it would fold every row afresh.
+        let held = Set(rows.lazy.filter { $0.ephemeral != true }.map(\.seq))
+        append(page.rows.filter { !held.contains($0.seq) }, trim: trim, keeping: floor)
+        settle(page.rows)
+        isLoading = false
+        isLive = true
+        return true
+    }
+
+    /// The most rows fetched to join a fresh tail to the rows a reader is at; a longer gap lands them on the newest row.
+    /// A reply streams up to fifty rows a second, so this is more than five minutes of the fastest: the fetch is behind
+    /// the reader's back, a page at a time.
+    static let longestHole = 20_000
 
     /// A send leaves: busy from the click, and the clock stamped when no
     /// turn is open (a steer into an open turn keeps that turn's clock).
@@ -267,7 +355,8 @@ public struct ThreadState: Sendable, Hashable {
 
     /// A message this device sends, pending under the next optimistic key.
     mutating func addPending(text: String, sentAt: Int) -> PendingTurn {
-        let turn = PendingTurn(text: text, sentAt: sentAt, key: nextPendingKey)
+        var turn = PendingTurn(text: text, sentAt: sentAt, key: nextPendingKey)
+        turn.after = cursor
         nextPendingKey -= 1
         pending.append(turn)
         return turn
@@ -364,6 +453,9 @@ public final class EnvironmentClient {
     public internal(set) var batches: [String: BatchState] = [:]
     /// Each master's board as last heard (`batch.board`, then the `board` and `board-status` pushes), by the master's id.
     public internal(set) var boards: [String: BoardHeld] = [:]
+    /// What a master's board leads to beyond its threads, one a master (Client/MasterPages.swift). Each is observed on
+    /// its own; the dictionary is no part of what a view observes.
+    @ObservationIgnored var masterPages: [String: MasterPages] = [:]
     /// This host's masters as last heard (`batch.masters`, Client/Masters.swift), kept for the app's run.
     public internal(set) var masters = MastersHeard()
     /// His orders to this host's masters, one receipt per order, read by the board and the Masters page alike
@@ -425,6 +517,8 @@ public final class EnvironmentClient {
     @ObservationIgnored private var iconRequests: Set<String> = []
     /// Each thread's notes (Client/NotesState.swift, iOS 18): fetched on first use, kept by the notes push.
     public internal(set) var notes: [String: NotesState] = [:]
+    /// Each thread's messages waiting for their turn (Client/WaitingMessages.swift).
+    public let waiting = WaitingMessages()
     /// Each prototype's looks (Client/LooksState.swift, lane P1): read when its view shows, kept by the looks push.
     public internal(set) var looks: [String: LooksState] = [:]
     /// The looks' pictures, read with `attachment.read` and kept in memory by path (Client/LookPictures.swift).
@@ -442,6 +536,9 @@ public final class EnvironmentClient {
     @ObservationIgnored var mastersShown = false
     @ObservationIgnored var mastersRenew: Task<Void, Never>?
     @ObservationIgnored var mastersLater: Task<Void, Never>?
+    /// When this phone last heard the whole list of masters (its own clock, ms); 0 until it has. Unobserved: a read
+    /// that changed nothing draws nothing.
+    @ObservationIgnored public internal(set) var mastersReadAt = 0
     /// The masters whose batch is being read again after a delta started past the log held.
     @ObservationIgnored var gapReads: Set<String> = []
     /// The order this device heard of each thread (the list walks in `refreshShell`): every
@@ -569,7 +666,7 @@ public final class EnvironmentClient {
         self.presence = presence
         self.clock = clock
         self.socket = TempCodeSocket(environment: environment, keys: keys, api: api, connect: connect, clock: clock, configuration: configuration)
-        self.subscriptions = Subscriptions(wire: SocketSubscriptionWire(socket: socket))
+        self.subscriptions = Subscriptions(wire: SocketSubscriptionWire(socket: socket), clock: clock)
         self.extras = HostExtras(socket: socket, environment: environment, clock: clock)
         self.servers = ServersStore(wire: SocketSubscriptionWire(socket: socket))
         self.work = WorkHost(socket: socket, environment: environment)
@@ -1004,6 +1101,14 @@ public final class EnvironmentClient {
     }
     /// The meta's `updatedAt` each peeked tail was fetched for.
     @ObservationIgnored private var peeked: [String: Int] = [:]
+    /// Where the reader of each open transcript is (`readerPlace`).
+    @ObservationIgnored private var places: [String: (seq: () -> Int?, lost: () -> Void)] = [:]
+    /// The rows missed between the ones held and a fresh tail under them, until they are fetched (`mend`).
+    @ObservationIgnored private var holes: [String: Hole] = [:]
+    /// The sends whose answer was lost, waiting for their thread's next page (`landed`).
+    @ObservationIgnored private var resumeWaits: [String: [UUID: CheckedContinuation<Void, Never>]] = [:]
+    /// How long such a send stands as sending while the link stays down; then its words go back to the person.
+    static let landingPatienceMs = 20_000.0
 
     /// Shows the thread: its cached tail at once, then one ask when the socket
     /// is up, `session.events {subscribe: true}` from the cache's cursor.
@@ -1017,6 +1122,7 @@ public final class EnvironmentClient {
         }
         if models[id] == nil {
             var state = ThreadState()
+            holes[id] = nil
             // What this client queued for this thread (a removal, rows pushed before a close) is on
             // disk first; the catch-up's pages for other threads are not waited for.
             await cacheWrites.drained(for: id)
@@ -1060,6 +1166,87 @@ public final class EnvironmentClient {
         }
     }
 
+    /// The transcript on screen says where its reader is: `seq` the row at the
+    /// top edge of a reader up in the thread (nil at the bottom), asked when a
+    /// resume brings a fresh tail; `lost` when that tail had to take their
+    /// row's place, and the newest row is where they land.
+    public func readerPlace(_ id: String, seq: @escaping () -> Int?, lost: @escaping () -> Void) {
+        places[id] = (seq, lost)
+    }
+
+    /// The seqs missed: past `after`, before `before`.
+    private struct Hole {
+        var after: Int
+        var before: Int
+        var token = UUID()
+    }
+
+    /// Fetches what lies in the thread's hole and folds it in, in one write.
+    /// The rows join under the reader, so nothing they see moves. A page that
+    /// failed or got no answer is asked for again, as a resume is; a link that
+    /// drops meanwhile leaves the hole, and the next resume's page asks again.
+    private func mend(_ id: String) {
+        guard var hole = holes[id] else { return }
+        hole.token = UUID()
+        holes[id] = hole
+        Task { [weak self, hole, socket, clock] in
+            var missed: [EventRow] = []
+            var before = hole.before
+            var failures = 0
+            while before > hole.after + 1 {
+                let params = Methods.SessionEvents.Params(sessionId: id, afterSeq: nil, beforeSeq: before, tail: olderPage, limit: nil)
+                let page = try? await answered(within: resumeLimit(unanswered: failures), on: clock) { try await socket.request(Methods.SessionEvents.self, params) }
+                guard self?.holes[id]?.token == hole.token else { return }
+                guard let page else {
+                    guard self?.subscriptions.isLive(id) == true else { return }
+                    try? await clock.sleep(ms: resumeWait(failures: failures))
+                    failures += 1
+                    guard self?.holes[id]?.token == hole.token else { return }
+                    continue
+                }
+                guard let next = page.rows.first?.seq, next < before else { return }
+                missed.insert(contentsOf: page.rows, at: 0)
+                before = next
+            }
+            guard let self, self.holes[id]?.token == hole.token else { return }
+            self.holes[id] = nil
+            guard !missed.isEmpty else { return }
+            // A host that died with rows unwritten gave their seqs to later ones: its rows stand, not the ones it lost.
+            let times = Dictionary(missed.lazy.map { ($0.seq, $0.ts) }, uniquingKeysWith: { _, new in new })
+            let isLost = { (row: EventRow) in row.ephemeral != true && times[row.seq].map { $0 != row.ts } ?? false }
+            if self.peek(id)?.rows.contains(where: isLost) == true {
+                self.write(id) { state in
+                    state.revision += 1
+                    state.rows.removeAll(where: isLost)
+                }
+            }
+            let env = self.environment.id
+            self.cacheWrites.write(touching: [id]) { [missed] in try? await $0.store(env, sessionId: id, rows: missed, moreBefore: nil) }
+            await self.prepend(id, rows: missed, moreBefore: self.peek(id)?.moreBefore, missed: true)
+        }
+    }
+
+    /// Whether the host took a message whose answer was lost: its echo is in
+    /// the page of the thread's next resume, or it is not on the host. False
+    /// at once for a thread no screen holds open, which resumes no more.
+    func landed(_ turn: PendingTurn, in id: String) async -> Bool {
+        func stands() -> Bool { peek(id)?.pending.contains { $0.id == turn.id } ?? false }
+        guard stands() else { return true }
+        guard subscriptions.has(id) else { return false }
+        let patience = Task { [weak self, clock] in
+            try? await clock.sleep(ms: Self.landingPatienceMs)
+            guard !Task.isCancelled else { return }
+            self?.resumeWaits[id]?.removeValue(forKey: turn.id)?.resume()
+        }
+        defer { patience.cancel() }
+        await withCheckedContinuation { resumeWaits[id, default: [:]][turn.id] = $0 }
+        return !stands() && peek(id) != nil
+    }
+
+    private func resumed(_ id: String) {
+        for wait in resumeWaits.removeValue(forKey: id)?.values.map(\.self) ?? [] { wait.resume() }
+    }
+
     /// The thread left a screen: once no screen shows it, leave the set so
     /// a reconnect does not replay it. A fleet row and the agent screen it
     /// pushed both hold the same thread; the push outlives the row.
@@ -1068,8 +1255,10 @@ public final class EnvironmentClient {
         opens[id] = remaining == 0 ? nil : remaining
         guard remaining == 0 else { return }
         subscriptions.remove(id)
+        resumed(id)
         cancelHistory(id)
         windowFloors[id] = nil
+        places[id] = nil
         write(id) { $0.isLive = false }
         releaseProjections(id)
         guard models[id] != nil else { return }
@@ -1224,7 +1413,7 @@ public final class EnvironmentClient {
                 while let current = self.peek(id), self.historyTokens[id] == token {
                     try Task.checkCancellation()
                     let revision = current.revision
-                    let complete = await Self.foldHistory(older: older, current: current.rows)
+                    let complete = await Self.foldHistory(older: older, current: current.rows, previous: current.fold)
                     guard self.historyTokens[id] == token, let held = self.peek(id) else { return }
                     if held.revision != revision { continue }
                     self.write(id) { latest in
@@ -1248,11 +1437,15 @@ public final class EnvironmentClient {
     }
 
     @concurrent
-    private static func foldHistory(older: [EventRow], current: [EventRow]) async -> (rows: [EventRow], fold: ThreadFold) {
+    private static func foldHistory(older: [EventRow], current: [EventRow], previous: ThreadFold) async -> (rows: [EventRow], fold: ThreadFold) {
         var bySeq: [Int: EventRow] = [:]
         for row in older + current where row.ephemeral != true { bySeq[row.seq] = row }
         let rows = bySeq.values.sorted { $0.seq < $1.seq } + current.filter { $0.ephemeral == true }
-        return (rows, ThreadFold.fold(rows))
+        // The rows on screen keep the keys they are drawn under: without them the history's landing made the
+        // newest messages and calls new rows.
+        var fold = ThreadFold(keys: previous.keys, provisionalFrom: previous)
+        for row in rows { fold.apply(row) }
+        return (rows, fold)
     }
 
     /// The whole row behind an omitted body: the cache, else `session.rowBody`.
@@ -1293,11 +1486,11 @@ public final class EnvironmentClient {
         cacheWrites.write { try? await $0.storeIcon(env, workspaceId: workspaceId, icon) }
     }
 
-    /// A `GET` the host answers for `tempcode-asset://<host>/<path>` content
-    /// (logos, media, agent pages), with the key as the bearer.
-    public func assetRequest(host: String, path: String) -> URLRequest? {
-        // A relayed host's media is out of scope for this slice; the request carries the carrier's key.
-        guard let key = try? keys.key(for: environment.keyOwner) else { return nil }
+    /// A `GET` the paired computer answers for its own `tempcode-asset://<host>/<path>` content (an agent's page), with
+    /// the key as the bearer. Nil for a computer behind the box: the address is the box's, which has nothing of that
+    /// computer's. `Client/HostFiles.swift` reads those on the computer's lane.
+    func assetRequest(host: String, path: String) -> URLRequest? {
+        guard !environment.isRelayed, let key = try? keys.key(for: environment.keyOwner) else { return nil }
         var request = URLRequest(url: environment.origin.appending(path: "/asset/\(host)/\(path)"))
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         return request
@@ -1515,9 +1708,9 @@ public final class EnvironmentClient {
             break
         case .resync:
             ingress.flush()
-            async let shell: Void = refreshShell()
+            // Not awaited: every later push waits for this handler, and a list whose answer was lost would hold them all.
+            Task { [weak self] in await self?.refreshShell() }
             await subscriptions.resumeAll(tail: coldOpenTail, first: visibleThread)
-            await shell
         case .presence(let value):
             relayObserver?(self, value.hosts, true)
         case .hostName(let value):
@@ -1589,11 +1782,15 @@ public final class EnvironmentClient {
             changeBoard(value.masterId) { $0.eta = value.eta } // when the batch is done, what has not started
         case .boardSeen(let value):
             takeSeen(value.masterId, value.seen) // what he has seen of the account, from any of his screens
+        case .runPlan(let value):
+            planMoved(value.masterId) { $0.plan?.seq != value.seq } // a master's run plan (Client/MasterPages.swift)
+        case .runPlanLive(let value):
+            planMoved(value.masterId) { $0.shown != value.shown }
         case .masterEta, .masterLine:
             break // the Masters page asks again (Client/Masters.swift `mastersHeard`)
         case .work, .workOutbox, .workOutboxResult, .workOutboxRequest, .workLifeos, .away, .workRules, .workGuests, .workCanvas, .workCanvasFetch, .workRoutines, .workFiles, .workDigest, .workDocs, .workSheets:
             work.applyPush(push) // milestone 46: Work on the phone (Work/Shell/WorkHost.swift)
-        case .workMessages, .workMoney, .workPrep, .workClashes, .workReview, .workMsforms, .workSlidesShow, .workRoutinesPlays, .workWinvm:
+        case .workMessages, .workMoney, .workPrep, .workClashes, .workLinks, .workReview, .workMsforms, .workSlidesShow, .workRoutinesPlays, .workWinvm:
             // Free of order: each push only marks a Work list for a fresh read, replaces a running show by its rev, or
             // replaces the Windows VM's whole state, independent of queued thread and session rows.
             work.applyPush(push)
@@ -1603,7 +1800,9 @@ public final class EnvironmentClient {
             computersFailure = nil
         case .servers(let value):
             servers.apply(value)
-        case .queue, .builds, .macBridgeHeld, .testsRun, .unknown:
+        case .queue(let value):
+            waiting.take(value.items, of: value.sessionId)
+        case .builds, .macBridgeHeld, .testsRun, .unknown:
             break
         case .copiesHeld:
             break // copies held for his press go to that computer's own windows alone
@@ -1813,9 +2012,10 @@ public final class EnvironmentClient {
 
     /// Publishes a change to one thread with the view's motion only when that
     /// thread is on screen; elsewhere it lands with animations off.
-    private func publish(thread id: String, _ body: () -> Void) {
+    /// `still`: rows that were written before now (a page) land with animations off there too.
+    private func publish(thread id: String, still: Bool = false, _ body: () -> Void) {
         PerfCounters.bump(.threadPublishes)
-        if visibleThread == id { body() } else { quietly(body) }
+        if visibleThread == id, !still { body() } else { quietly(body) }
     }
 
     /// Publishes a change to the shell's lists with motion only when Home shows them.
@@ -1828,17 +2028,27 @@ public final class EnvironmentClient {
         ingress.flush()
         guard let model = models[id] else { return }
         PerfCounters.bump(.pages)
-        if page.reset || tailFirst {
+        let place = page.reset ? places[id]?.seq() : nil
+        let last = model.value.cursor
+        var joined = false
+        if let place {
+            let trim = trims(id)
+            let floor = windowFloors[id]
+            publish(thread: id, still: true) { joined = model.mutate { $0.join(page, readerAt: place, trim: trim, keeping: floor) } }
+        }
+        if joined {
+            // A reader up in the thread keeps every row they have; the tail joins under them, then what lies between.
+            if let first = page.rows.first?.seq, first > last + 1 { holes[id] = Hole(after: min(holes[id]?.after ?? last, last), before: first) }
+        } else if page.reset || tailFirst {
             cancelHistory(id)
+            holes[id] = nil
             let replace = {
                 model.mutate { state in
                     state.revision += 1
                     state.isLoadingHistory = false
                     state.historyError = nil
-                    state.rows = page.rows
-                    state.moreBefore = page.moreBefore
-                    state.refold()
-                    state.settle(page.rows)
+                    state.pages += 1
+                    state.replaceRows(with: page)
                     state.isLoading = false
                     state.isLive = true
                 }
@@ -1846,14 +2056,17 @@ public final class EnvironmentClient {
             PerfCounters.bump(.refolds)
             // A replaced tail is a fresh paint, not rows arriving: no motion
             // even on the thread on screen.
-            if page.reset { quietly(replace) } else { publish(thread: id, replace) }
+            publish(thread: id, still: true, replace)
+            if place != nil { places[id]?.lost() }
         } else {
-            append(id, rows: page.rows)
+            append(id, page: page.rows)
             model.mutate {
                 $0.isLoading = false
                 $0.isLive = true
             }
         }
+        resumed(id)
+        mend(id)
         if visibleThread == id { markSeen(id) }
         let env = environment.id
         let moreBefore = page.reset || tailFirst ? page.moreBefore : nil
@@ -1864,14 +2077,18 @@ public final class EnvironmentClient {
     /// A batch of rows into one thread: one write to its model, in place
     /// (`ThreadModel.mutate`, `ThreadState.append`), so the row array and
     /// the fold's items stay unique and are never copied for a push.
-    private func append(_ id: String, rows: [EventRow]) {
+    /// `page`: the rows are a resume's, missed and not arriving (`ThreadState.pages`).
+    private func append(_ id: String, page rows: [EventRow]) { append(id, rows: rows, missed: true) }
+
+    private func append(_ id: String, rows: [EventRow], missed: Bool = false) {
         guard let model = models[id], !rows.isEmpty else { return }
         let trim = trims(id)
         let floor = windowFloors[id]
         PerfCounters.bump(.batches)
         let refolds = model.value.refolds
-        publish(thread: id) {
+        publish(thread: id, still: missed) {
             model.mutate { state in
+                if missed { state.pages += 1 }
                 state.append(rows, trim: trim, keeping: floor)
                 state.settle(rows)
             }
@@ -1883,16 +2100,18 @@ public final class EnvironmentClient {
     /// off the main actor, against the thread as it stood (`revision`); a
     /// push that landed meanwhile folds it again, and after three tries the
     /// fold runs here, as it always did. It lands in one write.
-    private func prepend(_ id: String, rows: [EventRow], moreBefore: Bool?) async {
+    /// `missed`: the page is a hole's (`mend`), rows newer than some the reader has.
+    private func prepend(_ id: String, rows: [EventRow], moreBefore: Bool?, missed: Bool = false) async {
         for _ in 0..<3 {
             guard let held = peek(id) else { return }
             let joined = await Self.foldOlder(older: rows, current: held.rows, previous: held.fold)
             guard let now = peek(id) else { return }
             guard now.revision == held.revision else { continue }
             PerfCounters.bump(.refolds)
-            publish(thread: id) {
+            publish(thread: id, still: missed) {
                 write(id) { state in
                     state.revision += 1
+                    if missed { state.pages += 1 }
                     state.rows = joined.rows
                     var fold = joined.fold
                     fold.carryLiveEdits(from: state.fold)
@@ -1909,9 +2128,10 @@ public final class EnvironmentClient {
         }
         guard let model = models[id] else { return }
         PerfCounters.bump(.refolds)
-        publish(thread: id) {
+        publish(thread: id, still: missed) {
             model.mutate { state in
                 state.revision += 1
+                if missed { state.pages += 1 }
                 let known = Set(state.rows.map(\.seq))
                 let fresh = rows.filter { !known.contains($0.seq) }
                 state.rows = (fresh + state.rows).sorted { ($0.ephemeral == true ? Int.max : $0.seq) < ($1.ephemeral == true ? Int.max : $1.seq) }

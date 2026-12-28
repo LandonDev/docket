@@ -462,6 +462,67 @@ private func markedSession(_ id: String, updatedAt: Int, readAt: Int, version: I
         await rig.client.stop()
     }
 
+    @Test func `a thread whose resume was refused, or never answered, goes on by itself on the same socket`() async throws {
+        for refused in [true, false] {
+            let rig = try ClientRig()
+            let (link, resume) = try await returned(rig, rows: (1...5).map { textRow("s1", seq: $0) })
+            if refused {
+                link.refuse(id: resume.id, error: "replay failed")
+            } else {
+                #expect(await rig.wait { rig.clock.wakes.contains(rig.clock.now + 20_000) })
+                await rig.clock.advance(ms: 20_000)
+            }
+            #expect(await rig.waitForRequest(link, "session.unsubscribe") != nil)
+            #expect(await rig.wait { rig.clock.wakes.contains(rig.clock.now + 1_000) })
+            link.deliver(json(ServerPush.events(EventsPush(sessionId: "s1", rows: [textRow("s1", seq: 9)]))))
+            await rig.clock.advance(ms: 1_000)
+            let again = try #require(await rig.waitForRequest(link, "session.events", count: 2))
+            #expect(again.params["afterSeq"] == .number(5))
+            link.answer(id: again.id, result: json(EventsPage(rows: (6...9).map { textRow("s1", seq: $0) }, moreBefore: false, moreAfter: false, reset: false, subscribed: true)))
+            #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 9 })
+            link.deliver(json(ServerPush.events(EventsPush(sessionId: "s1", rows: [textRow("s1", seq: 10)]))))
+            #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 10 })
+            #expect(seqs(rig.client.threads["s1"]!.rows) == Array(1...10))
+            #expect(rig.client.threads["s1"]?.isLive == true)
+            await rig.client.stop()
+        }
+    }
+
+    @Test func `a resync whose list is never answered holds up no push`() async throws {
+        let rig = try ClientRig()
+        await rig.client.start()
+        let fake = await rig.sockets.socket(0)
+        fake.hello()
+        await rig.answerShell(fake, sessions: [clientSession("s1")])
+        await rig.client.openThread("s1")
+        let events = try #require(await rig.waitForRequest(fake, "session.events"))
+        fake.answer(id: events.id, result: json(EventsPage(rows: [textRow("s1", seq: 1)], moreBefore: false, moreAfter: false, reset: false, subscribed: true)))
+        #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 1 })
+        fake.deliver(#"{"push":"resync"}"#)
+        let replay = try #require(await rig.waitForRequest(fake, "session.events", count: 2))
+        fake.answer(id: replay.id, result: json(EventsPage(rows: [textRow("s1", seq: 2)], moreBefore: false, moreAfter: false, reset: false)))
+        fake.deliver(json(ServerPush.events(EventsPush(sessionId: "s1", rows: [textRow("s1", seq: 3)]))))
+        #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 3 })
+        await rig.client.stop()
+    }
+
+    @Test func `a page that joins under a reader who is up folds only what it adds, however much it repeats`() {
+        var state = ThreadState()
+        state.append((1...4_000).map { textRow("s1", seq: $0) }, trim: false)
+        let folds = state.refolds
+        let page = EventsPage(rows: (3_701...4_010).map { textRow("s1", seq: $0) }, moreBefore: true, moreAfter: false, reset: true)
+        let joined = state.join(page, readerAt: 3_900, trim: false, keeping: nil)
+        #expect(joined)
+        #expect(seqs(state.rows) == Array(1...4_010))
+        #expect(state.refolds == folds)
+        // Rows out of order still find their place, and one held already takes the newer words.
+        state.append([textRow("s1", seq: 4_012), textRow("s1", seq: 4_011), textRow("s1", seq: 7, text: "again"), textRow("s1", seq: 4_011, text: "twice")], trim: false)
+        #expect(seqs(state.rows) == Array(1...4_012))
+        #expect(state.rows[6] == textRow("s1", seq: 7, text: "again"))
+        #expect(state.rows[4_010] == textRow("s1", seq: 4_011, text: "twice"))
+        #expect(state.refolds == folds + 1)
+    }
+
     @Test func `a reset page throws the fold away`() async throws {
         let cache = try SessionCache.inMemory()
         try await cache.store("env_test", sessionId: "s1", rows: (1...20).map { textRow("s1", seq: $0) }, moreBefore: false)
@@ -477,6 +538,154 @@ private func markedSession(_ id: String, updatedAt: Int, readAt: Int, version: I
         #expect(seqs(rig.client.threads["s1"]!.rows) == Array(900...905))
         #expect(rig.client.threads["s1"]?.moreBefore == true)
         #expect(await rig.waitAsync { (try? await cache.oldestSeq("env_test", sessionId: "s1")) == 900 })
+    }
+
+    /// A thread open on `rows`, its link lost and made again; the resume's ask on the new socket.
+    private func returned(_ rig: ClientRig, rows: [EventRow], while away: (FakeWebSocket) async throws -> Void = { _ in }) async throws -> (FakeWebSocket, (id: String, method: String, params: JSONValue)) {
+        await rig.client.start()
+        let first = await rig.sockets.socket(0)
+        first.hello(caps: ["read", "operate"])
+        await rig.answerShell(first, sessions: [clientSession("s1")])
+        await rig.client.openThread("s1")
+        let events = try #require(await rig.waitForRequest(first, "session.events"))
+        first.answer(id: events.id, result: json(EventsPage(rows: rows, moreBefore: true, moreAfter: false, reset: false, subscribed: true)))
+        #expect(await rig.wait { rig.client.threads["s1"]?.rows.count == rows.count })
+        try await away(first)
+        first.serverClose(code: 1006)
+        #expect(await rig.wait { rig.client.status.transport == .reconnecting })
+        await rig.clock.advance(ms: 750)
+        let second = await rig.sockets.socket(1)
+        second.hello(caps: ["read", "operate"])
+        await rig.answerShell(second, sessions: [clientSession("s1")])
+        return (second, try #require(await rig.waitForRequest(second, "session.events")))
+    }
+
+    @Test func `a fresh tail joins under a reader who is up, and what lies between is fetched`() async throws {
+        let rig = try ClientRig()
+        rig.client.readerPlace("s1", seq: { 12 }, lost: { Issue.record("the reader's row was kept") })
+        let (link, resume) = try await returned(rig, rows: (1...40).map { textRow("s1", seq: $0) })
+        let keys = rig.client.threads["s1"]!.entries.map(\.key)
+        link.answer(id: resume.id, result: json(EventsPage(rows: (700...720).map { textRow("s1", seq: $0) }, moreBefore: true, moreAfter: false, reset: true, subscribed: true)))
+        #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 720 })
+        #expect(seqs(rig.client.threads["s1"]!.rows) == Array(1...40) + Array(700...720), "the rows on screen stay as the tail lands")
+        let upper = try #require(await rig.waitForRequest(link, "session.events", count: 2))
+        #expect(upper.params["beforeSeq"] == .number(700))
+        link.answer(id: upper.id, result: json(EventsPage(rows: (300...699).map { textRow("s1", seq: $0) }, moreBefore: true, moreAfter: false, reset: false)))
+        let lower = try #require(await rig.waitForRequest(link, "session.events", count: 3))
+        #expect(lower.params["beforeSeq"] == .number(300))
+        // The host lost row 40 and wrote another in its place: its own stands.
+        let written = EventRow(sessionId: "s1", seq: 40, ts: 9, event: .assistantText(AssistantTextEvent(text: "as written", delta: false, msgId: "w", blockIndex: 0)))
+        link.answer(id: lower.id, result: json(EventsPage(rows: (20...39).map { textRow("s1", seq: $0) } + [written] + (41...299).map { textRow("s1", seq: $0) }, moreBefore: true, moreAfter: false, reset: false)))
+        #expect(await rig.wait { rig.client.threads["s1"]?.rows.count == 720 })
+        #expect(seqs(rig.client.threads["s1"]!.rows) == Array(1...720))
+        #expect(rig.client.threads["s1"]?.rows[39] == written)
+        #expect(Array(rig.client.threads["s1"]!.entries.map(\.key).prefix(39)) == Array(keys.prefix(39)), "no row on screen is made again")
+        #expect(rig.client.threads["s1"]?.moreBefore == true)
+        await rig.client.stop()
+    }
+
+    @Test func `a fresh tail takes the place of the rows held for a reader at the bottom, or one too far behind it`() async throws {
+        for (place, first) in [(nil, 700), (12, 40_000)] as [(Int?, Int)] {
+            let rig = try ClientRig()
+            var lost = 0
+            rig.client.readerPlace("s1", seq: { place }, lost: { lost += 1 })
+            let (link, resume) = try await returned(rig, rows: (1...40).map { textRow("s1", seq: $0) })
+            link.answer(id: resume.id, result: json(EventsPage(rows: (first...first + 9).map { textRow("s1", seq: $0) }, moreBefore: true, moreAfter: false, reset: true, subscribed: true)))
+            #expect(await rig.wait { rig.client.threads["s1"]?.cursor == first + 9 })
+            #expect(seqs(rig.client.threads["s1"]!.rows) == Array(first...first + 9))
+            #expect(lost == (place == nil ? 0 : 1), "only a reader who lost their row is told")
+            await rig.client.stop()
+        }
+    }
+
+    /// The host's tail is three hundred rows of the transcript, however many pieces a reply streamed since: most often it
+    /// begins above the reader.
+    @Test func `a reader who is up keeps their place under a fresh tail that begins above them`() async throws {
+        let rig = try ClientRig()
+        rig.client.readerPlace("s1", seq: { 30 }, lost: { Issue.record("the reader's row was kept") })
+        let (link, resume) = try await returned(rig, rows: (1...40).map { textRow("s1", seq: $0) })
+        let keys = rig.client.threads["s1"]!.entries.map(\.key)
+        link.answer(id: resume.id, result: json(EventsPage(rows: (20...720).map { textRow("s1", seq: $0) }, moreBefore: true, moreAfter: false, reset: true, subscribed: true)))
+        #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 720 })
+        #expect(seqs(rig.client.threads["s1"]!.rows) == Array(1...720))
+        #expect(Array(rig.client.threads["s1"]!.entries.map(\.key).prefix(40)) == keys, "no row on screen is made again")
+        #expect(rig.sent(link, "session.events").count == 1, "nothing lies between")
+        await rig.client.stop()
+    }
+
+    /// The host died with rows 37 to 40 unwritten and gave their seqs to the rows that came next.
+    @Test func `a reader who is up keeps their place over a host that lost rows, unless it lost theirs`() async throws {
+        for (place, kept) in [(30, true), (38, false)] {
+            let rig = try ClientRig()
+            var lost = 0
+            rig.client.readerPlace("s1", seq: { place }, lost: { lost += 1 })
+            let (link, resume) = try await returned(rig, rows: (1...40).map { textRow("s1", seq: $0) })
+            let later = (37...38).map { EventRow(sessionId: "s1", seq: $0, ts: 1_800_000_000_000 + $0, event: .assistantText(AssistantTextEvent(text: "later \($0)", delta: false, msgId: "l\($0)", blockIndex: 0))) }
+            link.answer(id: resume.id, result: json(EventsPage(rows: (20...36).map { textRow("s1", seq: $0) } + later, moreBefore: true, moreAfter: false, reset: true, subscribed: true)))
+            #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 38 })
+            let rows = rig.client.threads["s1"]!.rows
+            #expect(seqs(rows) == Array((kept ? 1 : 20)...38))
+            #expect(Array(rows.suffix(2)) == later, "the rows the host lost are gone")
+            #expect(lost == (kept ? 0 : 1))
+            await rig.client.stop()
+        }
+    }
+
+    @Test func `a message sent as the link drops is sent once when the host has it, and given back when it has not`() async throws {
+        // A computer reached through the box fails the ask in the relay's words before its lane closes.
+        for (took, relayed) in [(true, false), (false, false), (true, true)] {
+            let rig = try ClientRig(caps: [.read, .operate])
+            var sending: Task<Void, any Error>?
+            let (link, resume) = try await returned(rig, rows: (1...5).map { textRow("s1", seq: $0) }) { first in
+                sending = Task { try await rig.client.send("s1", text: "Go on") }
+                let sent = try #require(await rig.waitForRequest(first, "session.send"))
+                if relayed { first.refuse(id: sent.id, error: "linkDown: the Mac is unreachable since 09:14") }
+            }
+            #expect(rig.client.threads["s1"]?.pending.map(\.text) == ["Go on"], "it stands as sending until the host says")
+            let echo = EventRow(sessionId: "s1", seq: 6, ts: 9, event: .userText(UserTextEvent(text: "Go on")))
+            link.answer(id: resume.id, result: json(EventsPage(rows: took ? [echo] : [], moreBefore: false, moreAfter: false, reset: false, subscribed: true)))
+            let sent = try #require(sending)
+            if took {
+                try await sent.value
+                #expect(rig.client.threads["s1"]?.entries.count == 6)
+            } else {
+                await #expect(throws: (any Error).self) { try await sent.value }
+                #expect(rig.client.threads["s1"]?.entries.count == 5)
+            }
+            #expect(rig.client.threads["s1"]?.pending.isEmpty == true)
+            #expect(rig.sent(link, "session.send").isEmpty, "the phone never sends it again by itself")
+            await rig.client.stop()
+        }
+    }
+
+    /// A tap on a notification: the cache paints a reply mid-stream, the tap looks for its row, and the resume brings
+    /// the rest over it, as Claude's hosts up to 1.0.574 number it (pieces under block 1, the whole row under 0).
+    @Test func `a thread opened on a row while its cache paints shows the reply once, under one key`() async throws {
+        func text(_ seq: Int, _ text: String, delta: Bool) -> EventRow {
+            EventRow(sessionId: "s1", seq: seq, ts: seq, event: .assistantText(AssistantTextEvent(text: text, delta: delta, msgId: "m1", blockIndex: delta ? 1 : 0)))
+        }
+        let cache = try SessionCache.inMemory()
+        let painted = [EventRow(sessionId: "s1", seq: 1, ts: 1, event: .userText(UserTextEvent(text: "Go"))), text(2, "One ", delta: true), text(3, "two ", delta: true)]
+        try await cache.store("env_test", sessionId: "s1", rows: painted, moreBefore: false)
+        let rig = try ClientRig(cache: cache)
+        await rig.client.start()
+        await rig.client.openThread("s1")
+        let drawn = try #require(rig.client.threads["s1"]?.entries.map(\.key))
+        #expect(drawn.count == 2)
+        let fake = await rig.sockets.socket(0)
+        fake.hello()
+        await rig.answerShell(fake, sessions: [clientSession("s1")])
+        let events = try #require(await rig.waitForRequest(fake, "session.events"))
+        let landing = Task { await rig.client.reveal("s1", seq: 4) }
+        let page = [painted[2], text(4, "One two three", delta: false)]
+        fake.answer(id: events.id, result: json(EventsPage(rows: page, moreBefore: false, moreAfter: false, reset: false, subscribed: true)))
+        #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 4 })
+        _ = await landing.value
+        let entries = rig.client.threads["s1"]!.entries
+        #expect(entries.map(\.key) == drawn)
+        #expect(entries.compactMap { if case .assistant(let block) = $0.item { block.text } else { nil } } == ["One two three"])
+        #expect(await rig.client.reveal("s1", seq: 4) != nil)
+        await rig.client.stop()
     }
 
     @Test func `older rows come from the cache first and then from the host`() async throws {
@@ -602,6 +811,30 @@ private func markedSession(_ id: String, updatedAt: Int, readAt: Int, version: I
         #expect(rig.client.threads["s1"]?.moreBefore == false)
         // The cache held it all: the host was asked only for the resume.
         #expect(rig.sent(fake, "session.events").count == 1)
+        await rig.client.stop()
+    }
+
+    @Test func `a board's history joins above and every row on screen keeps the key it is drawn under`() async throws {
+        let cache = try SessionCache.inMemory()
+        // The tail the screen opens on starts inside a reply: its first pieces are in the history.
+        let log = (1...800).map { seq in
+            guard (499...505).contains(seq) else { return textRow("s1", seq: seq) }
+            return EventRow(sessionId: "s1", seq: seq, ts: seq, event: .assistantText(AssistantTextEvent(text: "\(seq) ", delta: true, msgId: "long", blockIndex: 0)))
+        }
+        try await cache.store("env_test", sessionId: "s1", rows: log, moreBefore: false)
+        let rig = try ClientRig(cache: cache)
+        await rig.client.start()
+        let fake = await rig.sockets.socket(0)
+        fake.hello()
+        await rig.answerShell(fake, sessions: [sampleSession("s1")])
+        #expect(await rig.wait { rig.client.hasShell })
+        await rig.client.openThread("s1")
+        let drawn = try #require(rig.client.threads["s1"]?.entries.map(\.key))
+        #expect(drawn.first == 501)
+        let resume = try #require(await rig.waitForRequest(fake, "session.events"))
+        fake.answer(id: resume.id, result: json(EventsPage(rows: [], moreBefore: false, moreAfter: false, reset: false, subscribed: true)))
+        #expect(await rig.wait { rig.client.threads["s1"]?.rows.count == 800 && rig.client.threads["s1"]?.isLoadingHistory == false })
+        #expect(Array(rig.client.threads["s1"]!.entries.map(\.key).suffix(drawn.count)) == drawn)
         await rig.client.stop()
     }
 
@@ -945,12 +1178,15 @@ private func markedSession(_ id: String, updatedAt: Int, readAt: Int, version: I
         #expect(await rig.wait { rig.client.status.fresh })
         #expect(quiet == 0, "nothing changed, nothing moved")
         fake.deliver(#"{"push":"sessions","sessions":\#(json([clientSession("s1", updatedAt: 9)]))}"#)
-        #expect(await rig.wait { rig.client.currentSessions.first?.id == "s1" })
-        #expect(quiet == 1, "a list nobody is looking at changes quietly")
+        #expect(await rig.wait { quiet == 1 }, "a list nobody is looking at changes quietly")
+        #expect(rig.client.listedSessions.first?.id == "s1")
         rig.client.listVisible = true
         fake.deliver(#"{"push":"sessions","sessions":\#(json([clientSession("s3", updatedAt: 12)]))}"#)
-        #expect(await rig.wait { rig.client.currentSessions.first?.id == "s3" })
-        #expect(quiet == 1, "Home on screen animates its own rows")
+        #expect(await rig.wait { rig.client.listedSessions.first?.id == "s3" })
+        #expect(quiet == 2, "a new order lands quietly on Home too")
+        fake.deliver(#"{"push":"sessions","sessions":\#(json([clientSession("s4", updatedAt: 14)]))}"#)
+        #expect(await rig.wait { rig.client.listedSessions.first?.id == "s4" })
+        #expect(quiet == 2, "a thread that comes moves with Home's own motion")
     }
 
     // MARK: - the list reconciles from its cursor
@@ -1115,6 +1351,36 @@ private func markedSession(_ id: String, updatedAt: Int, readAt: Int, version: I
         fake.deliver(#"{"push":"events","sessionId":"s1","rows":\#(json([textRow("s1", seq: 906)]))}"#)
         #expect(await rig.wait { rig.client.threads["s1"]?.rows.count == 7 })
         #expect(quiet == listed + 1, "rows arriving on the thread on screen keep the view's motion")
+    }
+
+    @Test func `rows missed while away land as a page with no motion, and rows arriving after it with the view's own`() async throws {
+        let cache = try SessionCache.inMemory()
+        try await cache.upsertSessions("env_test", [clientSession("s1")])
+        try await cache.store("env_test", sessionId: "s1", rows: (1...3).map { textRow("s1", seq: $0) }, moreBefore: false)
+        let rig = try ClientRig(cache: cache)
+        var quiet = 0
+        rig.client.quietly = { body in
+            quiet += 1
+            body()
+        }
+        await rig.client.start()
+        rig.client.visibleThread = "s1"
+        await rig.client.openThread("s1")
+        let fake = await rig.sockets.socket(0)
+        fake.hello()
+        await rig.answerShell(fake, sessions: [clientSession("s1")])
+        #expect(await rig.wait { rig.client.hasShell })
+        let listed = quiet, pages = rig.client.threads["s1"]?.pages ?? 0
+        let events = try #require(await rig.waitForRequest(fake, "session.events"))
+        fake.answer(id: events.id, result: json(EventsPage(rows: (4...9).map { textRow("s1", seq: $0) }, moreBefore: false, moreAfter: false, reset: false, subscribed: true)))
+        #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 9 })
+        #expect(rig.client.threads["s1"]?.pages == pages + 1)
+        #expect(quiet == listed + 1, "missed rows are not rows arriving")
+        fake.deliver(#"{"push":"events","sessionId":"s1","rows":\#(json([textRow("s1", seq: 10)]))}"#)
+        #expect(await rig.wait { rig.client.threads["s1"]?.cursor == 10 })
+        #expect(rig.client.threads["s1"]?.pages == pages + 1)
+        #expect(quiet == listed + 1)
+        await rig.client.stop()
     }
 
     @Test func `the boot-resume push surfaces once per boot, across launches`() async throws {

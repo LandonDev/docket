@@ -251,8 +251,7 @@ public enum DigestModel {
 
     /// What VoiceOver says of a row: the job first (the dot says it to the eye alone), then the row's
     /// words and its time. A row about no one job starts at its title.
-    public nonisolated static func spoken(_ row: TellRow, when: String) -> String {
-        let job = row.sector.map { $0.prefix(1).uppercased() + $0.dropFirst() }
+    public nonisolated static func spoken(_ row: TellRow, job: String?, when: String) -> String {
         return ([job, row.title, row.detail?.isEmpty == false ? row.detail : nil, when] as [String?]).compactMap { $0 }.joined(separator: ", ")
     }
 

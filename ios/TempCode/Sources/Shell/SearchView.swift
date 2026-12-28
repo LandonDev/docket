@@ -149,7 +149,9 @@ struct SearchView: View {
                     SearchFileRow(file: file)
                         .tcRow()
                 case .project(let project):
-                    ProjectRow(project: project)
+                    Button { open(project) } label: { ProjectRow(project: project) }
+                        .buttonStyle(.pressable)
+                        .deskRow(row.id)
                         .tcRow()
                 case .note(let note):
                     NoteRow(note: note)
@@ -330,7 +332,7 @@ struct SearchView: View {
     /// A row the list's keys walk: a thread's head or one of its hits, by the row's id.
     private static func keyed(_ row: SearchRow) -> String? {
         switch row {
-        case .threadHead, .hit: row.id
+        case .threadHead, .hit, .project: row.id
         default: nil
         }
     }
@@ -346,8 +348,15 @@ struct SearchView: View {
         switch answer.rows.first(where: { $0.id == id }) {
         case .threadHead(let head)?: open(head.environmentId, head.sessionId, seq: nil)
         case .hit(let hit)?: open(hit.environmentId, hit.sessionId, seq: hit.seq)
+        case .project(let project)?: open(project)
         default: break
         }
+    }
+
+    /// The page of the job or repo that holds it (`WorkspaceIdentity.resolve`), over the results.
+    private func open(_ project: SearchRow.ProjectHit) {
+        let id = project.projectId.hasPrefix("ws:") ? String(project.projectId.dropFirst(3)) : project.projectId
+        navigator.open(.workspace(key: "\(project.environmentId):\(id)"))
     }
 
     private func open(_ environmentId: String, _ sessionId: String, seq: Int?) {

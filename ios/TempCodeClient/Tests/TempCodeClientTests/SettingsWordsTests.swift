@@ -3,12 +3,6 @@ import Testing
 
 @Suite("AwayWords")
 struct AwayWordsTests {
-    @Test func `each switch in the desktop's row names`() {
-        #expect(AwayWords.title(.code) == "Code threads")
-        #expect(AwayWords.title(.work) == "Work threads")
-        #expect(AwayWords.title(nil) == "Code and Work threads")
-    }
-
     @Test func `the root row says On while any computer is away, Off only once every one answered Off`() {
         #expect(AwayWords.summary([.switches(on: false), .switches(on: true)]) == "On")
         #expect(AwayWords.summary([.switches(on: true), .waiting]) == "On")

@@ -27,7 +27,7 @@ import Testing
             (.back, .go, "⌘[", nil),
             (.today, .go, "⇧⌘T", nil),
             (.computers, .go, "⇧⌘L", nil),
-            (.goHome, .go, nil, nil), (.goWork, .go, nil, nil), (.goInbox, .go, nil, nil),
+            (.goHome, .go, nil, nil), (.goInbox, .go, nil, nil),
             (.settings, .app, "⌘,", nil),
             (.close, .view, "⎋", nil),
             (.listUp, nil, "↑", nil), (.listDown, nil, "↓", nil), (.listOpen, nil, "↩", nil),
@@ -185,7 +185,7 @@ import Testing
     }
 
     @Test func `Work's acts need Work on`() {
-        for act in [Act.searchWork, .today, .goWork] {
+        for act in [Act.searchWork, .today] {
             #expect(!DeskKeys.enabled(act, in: base), "\(act)")
             #expect(DeskKeys.enabled(act, in: DeskKeyContext(workOn: true)), "\(act)")
         }

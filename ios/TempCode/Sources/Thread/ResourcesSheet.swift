@@ -2,7 +2,8 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// What a thread created (docs/box.md "Thread resources"): one group per
+/// A thread's Resources: what it made for him first (`MadeRows`, a master's its whole batch's), then
+/// what it created on its computers (docs/box.md "Thread resources"): one group per
 /// host the rows live on, each row the label, its identifier in mono, the
 /// state word when it has one, and Remove. The ledger's push is the truth: a
 /// row leaves when the host says it is gone, not when the button was tapped.
@@ -15,9 +16,14 @@ struct ResourcesSheet: View {
     @State private var confirmingAll = false
     @State private var failure: String?
     @State private var appeared = false
+    @State private var made = MadeList()
 
     var body: some View {
         let rows = client.resources.bySession[sessionId] ?? []
+        let asks = MadeAsk.thread(sessionId, on: client, among: app.registry.ordered)
+        // A thread with nowhere to keep things has no list to wait for.
+        let madeKnown = made.items != nil || asks.isEmpty
+        let madeShows = made.items?.isEmpty == false || !made.silent.isEmpty
         let live = rows.filter { $0.removedAt == nil }
         NavigationStack {
             ScrollView {
@@ -28,10 +34,14 @@ struct ResourcesSheet: View {
                             .padding(.horizontal, Layout.textEdge)
                             .padding(.top, 12)
                     }
-                    if rows.isEmpty {
+                    MadeRows(list: made, asks: asks, thread: sessionId)
+                    if rows.isEmpty, !madeShows {
                         // Nothing listed yet: the spinner until the host answers, then the fact.
                         Group {
-                            if client.resources.bySession[sessionId] != nil {
+                            if !madeKnown {
+                                ProgressView()
+                                    .frame(maxWidth: .infinity)
+                            } else if client.resources.bySession[sessionId] != nil {
                                 EmptyState("No Resources", icon: .shippingbox)
                             } else if client.resources.failedLoads.contains(sessionId) {
                                 EmptyState("Couldn't Load Resources", icon: .shippingbox) {
@@ -106,6 +116,7 @@ struct ResourcesSheet: View {
             }
         }
         .tcSheet(.picker)
+        .readsMade(made, asks: asks)
         .task {
             // The first load lands before any animation is keyed; rows that leave later fade.
             await client.resources.load(client, sessionId: sessionId)
