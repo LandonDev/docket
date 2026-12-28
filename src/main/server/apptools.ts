@@ -2445,7 +2445,8 @@ export const NEEDS_YOU_SHAPE = {
 
 export const MOVE_THREAD_SHAPE = {
   threadId: z.string().max(400).describe(MOVE_THREAD_PARAMS.threadId),
-  to: z.string().max(200).describe(MOVE_THREAD_PARAMS.to)
+  to: z.string().max(200).describe(MOVE_THREAD_PARAMS.to),
+  endJobs: z.boolean().optional().describe(MOVE_THREAD_PARAMS.endJobs)
 }
 
 export const ARCHIVE_THREADS_SHAPE = {

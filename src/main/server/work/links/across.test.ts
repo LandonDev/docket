@@ -696,7 +696,7 @@ describe('the fence a marked code thread runs inside', () => {
     emits.get(m.id)?.({ type: 'turn-complete' } as AgentEvent)
     emits.get(m.id)?.({ type: 'status', status: 'idle' })
     await new Promise((r) => setTimeout(r, 0))
-    await expect(registry.freezeForMove(m.id, () => {})).rejects.toThrow("a thread a job's thread started stays on its host")
+    await expect(registry.freezeForMove(m.id, () => {})).rejects.toThrow('this thread stays here')
   })
 })
 

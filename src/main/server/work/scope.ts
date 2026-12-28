@@ -11,10 +11,11 @@ import { WORK_PROVIDERS } from '@shared/work/providers'
 import { configureAddonScope } from '../addons/scope'
 import { configureOpenServers } from '../openServers'
 import { workRoot } from '../workRoot'
+import { isWorker } from '../../worker'
 import type { SectorAuthorization } from './modules'
 import type { ScopePart, WorkDeps } from './ctx'
 import { rowOf } from './sessionRow'
-import { codeSideIs, keySectorsOf, linked, linksOfCode, LOST_JOB, notLinkedWords, otherJobWords, type LinkSide } from './links/rule'
+import { codeSideIs, keySectorsOf, linked, linksOfCode, LOST_JOB, notLinkedWords, otherJobWords, WORK_OFF, type LinkSide } from './links/rule'
 import { scopeLinks } from './links/rows'
 import { MSFORM_UNATTENDED_WITHHELD } from '@shared/work/msforms'
 import { readGate, type KeptJob } from '../fleet/keptJobs'
@@ -182,7 +183,7 @@ export class WorkRefused extends Error {
   }
 }
 
-export const WORK_OFF = 'Work is off on this host'
+export { WORK_OFF }
 /**
  * The types a Work thread may take, root or started: every type a new thread may take. A chat (a master is one with
  * the pin), a research thread, a plan and its build, a project plan of the whole job, and a prototype whose looks are
@@ -234,8 +235,9 @@ export const workProviderRefusal = (provider: ProviderId): string | null => {
 /** "a", "a or b", "a, b or c". */
 const orList = (names: readonly string[]): string => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`)
 
-/** The Work switch as the store holds it. */
-export const workEnabled = (store: { getSetting(key: string): string | null }): boolean => parseWorkSettings(store.getSetting(WORK_SETTING_KEY)).enabled
+/** The Work switch as the store holds it. A worker has no Work: other people may hold root there, and what a job's
+ *  tools read would stay on its disk (docs/agents/workspace-links.md "On a worker"). */
+export const workEnabled = (store: { getSetting(key: string): string | null }): boolean => !isWorker() && parseWorkSettings(store.getSetting(WORK_SETTING_KEY)).enabled
 
 /** The workspace a thread belongs to: its project's, else its own; null outside every workspace. */
 export function workspaceOfSession(facts: ScopeFacts, session: Pick<SessionMeta, 'projectId' | 'workspaceId'>): WorkspaceMeta | null {
@@ -672,6 +674,15 @@ export function wireJobOf(facts: ScopeFacts, session: SessionMeta): { sector: st
   const { sector, sectorOwner } = home && typeof home !== 'string' ? workHomeOf(home) : { sector: null, sectorOwner: undefined }
   if (!sector || (!builtInSector(sector) && !sectorOwner)) return null
   return { sector, ...(sectorOwner ? { sectorOwner } : {}) }
+}
+
+/** The same for a job's code thread this computer runs without its job (Work is off here): what its mark names, by this
+ *  computer's copy of the link. */
+export function markedWireJob(facts: ScopeFacts, session: SessionMeta): { sector: string; sectorOwner?: string } | null {
+  const mark = marked(session) && !projectThread(session) ? session.linkFrom! : null
+  const row = mark && linksOf(facts).find((l) => l.workHost === mark.host && l.workWorkspaceId === mark.workspaceId)
+  if (!row?.workSector || (!builtInSector(row.workSector) && !row.sectorOwner)) return null
+  return { sector: row.workSector, ...(row.sectorOwner ? { sectorOwner: row.sectorOwner } : {}) }
 }
 
 /** Whether two threads inside the fence carry the very same job, or are both Work Chats, in none (`oneJob` tells two

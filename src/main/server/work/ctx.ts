@@ -589,7 +589,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   /** A thread and the root whose pane it shares: what one act of it is for one job (scope.ts `asJob`). */
   const idsOf = (sessionId: string): string[] => [...new Set([sessionId, ctx.canvas.paneOf(sessionId)])]
   // Another host's links asks: its pull, a job host's word of a change, a linked read (links/index.ts serveLinkAsk).
-  deps.crossHostThreads?.serveLinks((from, ask) => serveLinkAsk(ctx, from, ask, period.signal))
+  deps.crossHostThreads?.serveLinks((from, ask, coming) => serveLinkAsk(ctx, from, ask, period.signal, coming))
   // A linked code thread's read of a job here, from its own host (work.links.call, links/index.ts).
   setLinkRunner(ctx, async (job, toolName, args, sessionId, signal) => {
     if (!LINK_READ_TOOLS.has(toolName)) throw new Error(`refused: ${toolName} is not a tool a repo's thread reads across a link`)

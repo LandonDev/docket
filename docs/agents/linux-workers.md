@@ -22,6 +22,7 @@ too, treats it as one of his computers and not as a box. An instance that plays 
 What a worker does differently from another computer of his:
 
 - It takes his accounts from the link and nothing of LifeOS: Work's sign-in code is never kept on it (useLink.ts).
+- It takes a job's code threads without their job, has no Work, and no thread of the job itself ([workspace-links.md](workspace-links.md) "On a worker").
 - Its terms for the box are its own, not his Mac's (`workerBridge`, remote/linkDefaults.ts): read and run, 32 commands
   at once. Its threads from the box have no count of their own, as between any two of his computers
   (several-computers.md "Threads from another computer"): its own running cap, by its memory, is the one limit.
@@ -110,6 +111,7 @@ image, slices and users that its own setup script makes for one named machine. A
 
 ## Proofs
 
+- `bun scripts/e2e-worker-jobs.ts`: a job's code thread started on a worker, moved box, worker, worker, box, and kept back.
 - `bun scripts/e2e-worker-moves.ts`: a thread with a commit and uncommitted files moved box, worker, worker, box, worker, Mac;
   refused moves; moved by load; held back; a full disk's numbers; a worker dead for good (it waits the ten minutes).
 - `bun scripts/e2e-workers.ts`: a home box, a Mac's stand-in and two workers from the built tree (scripts/lib/workerRig.ts).

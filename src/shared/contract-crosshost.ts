@@ -329,6 +329,8 @@ export interface WorkProbeResult {
   work: {
     /** This receiver recognises both the project stamp and the sender's owner binding. */
     projectMove?: 1
+    /** A worker: it takes a job's code thread with none of the job's things, whatever its Work switch says. */
+    codeOnly?: 1
     /** The Work switch there. */
     enabled: boolean
     /** Whether that host has the Work workspace the probe named (always true for a Work Chat). */

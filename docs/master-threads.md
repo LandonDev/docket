@@ -227,7 +227,7 @@ the types the start allows (he pins any root thread by hand), the batch by
 the starter (`batchMembershipOf`: a master's master is its batch thread, a
 plain thread's in no batch unless that thread is in one), the tools by the
 row (a master that carries a job has `batch_rules`, and `batch_gate`,
-`deploy_watch` and `move_thread` where he started it; only the person
+`deploy_watch` and `move_thread` (at rest, or a watching one with `endJobs`) where he started it; only the person
 writes its steps: agents/master-threads.md "A master that carries a job"), the scope of the batch (`batchMayHold`). A master may start masters because he can nest them by
 hand; the running cap and the queue bound how many run, and one started
 by a master is a sub-master ("Sub-masters" above). On another host it is

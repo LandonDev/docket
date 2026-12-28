@@ -584,7 +584,7 @@ export interface BatchesDeps {
   /** the batch's children on other hosts; absent where there are none */
   remote?: RemoteBatchLike
   /** a thread moved between two computers, on this host's own word (remote/sessionMover.ts `move`): move_thread's */
-  move?: (p: { sessionId: string; from: string; to: string; byTool: ByTool; why?: string }) => Promise<{ sessionId: string; to: string }>
+  move?: (p: { sessionId: string; from: string; to: string; byTool: ByTool; why?: string; endJobs?: true }) => Promise<{ sessionId: string; to: string }>
   /** where a thread's landing stands while merge_branch still runs for it, else null (mergeReview.ts `landing`): such a child is not done */
   landing?: (sessionId: string) => string | null
   /** the Mac's publish job over the peer link; absent where there is no peer link */
@@ -1912,12 +1912,12 @@ export class Batches {
    * The `move_thread` tool (lane N5): a thread of the batch, at rest, moved to another of his computers, and adopted
    * into the batch where it lands. Both ends judge the move (shared/moving.ts); this host is the asker. Never throws.
    */
-  async moveTool(master: SessionMeta, args: { threadId: string; to: string }): Promise<string> {
+  async moveTool(master: SessionMeta, args: { threadId: string; to: string; endJobs?: boolean }): Promise<string> {
     const refusal = this.refusal(master, MOVE_THREAD_TOOL_NAME)
     if (refusal) return refusal
     const narrow = this.narrow(master, MOVE_THREAD_TOOL_NAME)
     if (narrow) return narrow
-    return (await this.moveMember(master, args.threadId, args.to)).words
+    return (await this.moveMember(master, args.threadId, args.to, false, undefined, args.endJobs === true)).words
   }
 
   /**
@@ -1932,7 +1932,7 @@ export class Batches {
     return this.moveMember(master, threadId, to, true, why)
   }
 
-  private async moveMember(master: SessionMeta, threadId: string, to: string, forLoad = false, why?: string): Promise<MovedMember> {
+  private async moveMember(master: SessionMeta, threadId: string, to: string, forLoad = false, why?: string, endJobs = false): Promise<MovedMember> {
     const refused = (words: string): MovedMember => ({ moved: null, words })
     if (isReviewSeat(threadId)) return refused(REVIEW_SEAT_REFUSAL)
     if (!this.deps.move) return refused('refused: moving threads is not available here')
@@ -1941,7 +1941,8 @@ export class Batches {
     const here = this.deps.environmentId ?? 'local'
     const from = m.environmentId ?? here
     if (from === to) return refused(`refused: "${m.title}" is already on that computer`)
-    if (m.status !== 'idle' && m.status !== 'done' && m.status !== 'error') return refused(`refused: "${m.title}" is ${m.status}; a thread moves only at rest`)
+    if (m.status !== 'idle' && m.status !== 'done' && m.status !== 'error' && !(endJobs && m.status === 'watching'))
+      return refused(`refused: "${m.title}" is ${m.status}; a thread moves only at rest${m.status === 'watching' ? '. With endJobs: true it moves now: its background jobs end, and it is told which, to start them again there' : ''}`)
     // A far member's host checks the frozen rows. Never trust the batch's cached scope.
     // A job's master he started moves its own job's threads as he would: both computers still ask the job's home first.
     // The app's own move for load moves no protected thread, a job's among them.
@@ -1957,7 +1958,7 @@ export class Batches {
       return refused("refused: a job's thread started it, or its sends wait for his press, so only he can move it, from a window")
     let moved: { sessionId: string; to: string }
     try {
-      moved = await this.deps.move({ sessionId: m.sessionId, from, to, byTool: forLoad ? 'load' : job ? 'job' : true, ...(why ? { why } : {}) })
+      moved = await this.deps.move({ sessionId: m.sessionId, from, to, byTool: forLoad ? 'load' : job ? 'job' : true, ...(why ? { why } : {}), ...(endJobs ? { endJobs: true as const } : {}) })
     } catch (err) {
       return refused(`refused: "${m.title}" stays where it is (${err instanceof Error ? err.message.split('\n')[0] : String(err)})`)
     }

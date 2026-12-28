@@ -640,10 +640,10 @@ describe('threads across a workspace link, on two hosts', () => {
       // a repo no copy of which is here
       await expect(ask({ link: { workspaceId: 'nope', codeLinkId: 'wl_nope' } }, method)).rejects.toThrow(/^The Mac has no copy of that repo/)
     }
-    // by its folder's name where the caller sent the project, never by an id of the caller's
+    // with the project sent, the repo would be cloned: the job's home is asked first, by the folder's name
     const project = { linkId: 'pl_x', workspaceLinkId: 'wl_nope', name: 'Alpha', branch: null, mode: 'local', workspacePath: '/srv/client', cwd: '/srv/client' }
     await expect(mac.threads.handle('thread.start', { caller, args: { threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/', project, link: { ...link, workspaceId: 'nope', codeLinkId: 'wl_nope' } } } as never, { from: BOX, deadlineAt: Date.now() + 60_000 }))
-      .rejects.toThrow('no copy of that repo (client)')
+      .rejects.toThrow(/^refused: client is not linked to the calling job/)
     await expect(ask({ link: { starter: undefined } }, 'thread.spawn')).rejects.toThrow(/names no repo/)
     // a link id named beside a repo that is not linked is not that repo's: the caller's own stamp decides
     await expect(ask({ caller: { workspace: { id: 'stray', linkId: null } }, link: { starter: { host: BOX, workspaceId: 'stray', linkId: 'wl_site' } } })).rejects.toThrow(/cannot be confirmed here/)

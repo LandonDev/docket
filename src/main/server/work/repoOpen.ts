@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { realpathSync } from 'node:fs'
 import { projectThread } from '@shared/work/ids'
+import { isWorker } from '../../worker'
 import type { LinkFrom, SessionMeta, SessionRepo } from '@shared/events'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { WorkspaceLink } from '@shared/contract-work-links'
@@ -110,6 +111,21 @@ export class JobRepos {
     return asJob([id], jobs.length > 1 ? jobs.find(j => j.sector === sector)?.id : null, run)
   }
 
+  /** The job of a project thread by its home's own ids, once the home has confirmed the thread's repo. */
+  async homeOf(session: SessionMeta): Promise<Pick<LinkFrom, 'host' | 'workspaceId'>> {
+    const { registry, environmentId: host } = this.deps
+    const workspaces = registry.listWorkspaces()
+    const code = workspaces.find(w => w.id === ((session.projectId ? registry.getProject(session.projectId)?.workspaceId : null) ?? session.workspaceId))
+    // The job lives here: this computer's own rows are its word, and nothing outside is asked.
+    const own = session.linkFrom?.host === host && workspaces.find(w => w.id === session.linkFrom!.workspaceId && w.kind === 'work' && !w.home)
+    if (own && code && own.sector === session.linkFrom!.projectSector && allLinks(this.work.ctx.db).some(l => l.workHost === host && l.workWorkspaceId === own.id && this.matches(l, code)))
+      return { host, workspaceId: own.id }
+    const job = await this.confirm(session)
+    const link = job && code && (await this.homes.repoLinks(job)).find(l => this.matches(l, code))
+    if (!link) throw new Error(changed)
+    return { host: link.workHost, workspaceId: link.workWorkspaceId }
+  }
+
   async departure(id: string) {
     const { registry } = this.deps
     const row = registry.rowOf(id)
@@ -139,6 +155,7 @@ export class JobRepos {
   }
 
   async arrival(value: unknown) {
+    if (isWorker()) throw new Error("This computer is a worker: a job's thread comes here without its job. Update Docket on the computer that sends it.")
     const t = ticket.parse(value)
     if (t.keyed && (!t.opened || !/^[\w-]+$/.test(t.grant) || t.target === linkBranch(t.id, t.grant))) throw new Error(changed)
     const { registry, homeRoute } = this.deps

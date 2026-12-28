@@ -1219,7 +1219,8 @@ export const BATCH_TOOLS = [
       type: 'object',
       properties: {
         threadId: { type: 'string', description: 'Its id; `<host>:<id>` on another host.' },
-        to: { type: 'string', description: "The computer's id, from list_hosts." }
+        to: { type: 'string', description: "The computer's id, from list_hosts." },
+        endJobs: { type: 'boolean', description: 'true: move one that watches background jobs too; they end, and it is told which, to start them again there.' }
       },
       required: ['threadId', 'to']
     }

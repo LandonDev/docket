@@ -278,12 +278,15 @@ import { signInCame, startedUnsigned } from './addons/ownSignIn'
 import { ownRulesAtStart, ownServersStale } from './openServers'
 import { serversCameTo } from './servers/tools'
 import { carriesJob, fencedSession, projectPressRequired, projectThread, sessionScopeOf, statusOnlyReport, workspaceKindOf, type ContextChip } from '@shared/work'
-import { jobLaterWords, linkedSectors, listed, LOST_JOB, noJobWords, notLinkedWords, unaskedWords, whyOf } from './work/links/rule'
+import { isWorker } from '../worker'
+import { ENDED_JOBS, type BareMove } from './sessionMove'
+import type { FreezeOptions } from './remote/sessionMover'
+import { jobLaterWords, linkedSectors, listed, LOST_JOB, noJobWords, notLinkedWords, ON_WORKER, unaskedWords, whyOf } from './work/links/rule'
 import { JOB_SIGN_IN, JobNotReady } from './work/home/jobWait'
 import type { LateJob } from './work/home/lateJob'
 import type { PlainBlock, PlainFar } from './work/home/plainHere'
 import { LINE_PREFIX, type KeptLine } from './fleet/keptJobs'
-import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sameJobThreads, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, EVERY_JOB, jobRowsOfRepo, linksOf, plainJobOf, plainJobsOf, plainRepoOf, recordStands, repoJobOf, standingJobsOf, workspaceOfSession, workspacesLinked, sameJob, wholeMaster, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
+import { batchMayHold, checkLinked, earlierStarts, factsOnce, writerNeedsPress, hostOf, linkedWorkspaceName, marked, markedWireJob, oncePass, oneJob, pullOnce, reachConfirmed, readAnswer, readsNow, routineMayRun, sameJobThreads, sideOf, notWorkTypeWords, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workPlanRefusal, workProviderRefusal, WorkRefused, EVERY_JOB, jobRowsOfRepo, linksOf, plainJobOf, plainJobsOf, plainRepoOf, recordStands, repoJobOf, standingJobsOf, workspaceOfSession, workspacesLinked, sameJob, wholeMaster, type ReadAnswer, type Reach, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, repoNotice, linkPreambleHead, plainJobHead, shellStartsElsewhere, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -1108,6 +1111,12 @@ export function lostWatchNudge(lost: readonly string[], when: string | null): st
   const what = `${named.join(', ')}${more > 0 ? ` and ${more} more` : ''}`
   const at = when ? ` at ${when}` : ''
   return `<host-restarted>\nThe host restarted${at} while you were waiting on background work: ${what}. That work died with the restart, and nothing of it will wake you. Look at what it left (its log, its output files), start again what is still needed, and carry on from there. Do not restart completed work. If nothing is left to do, say so in one short line.\n</host-restarted>`
+}
+
+/** What a thread reads where its move ended the background jobs it watched, by name. */
+export function endedJobsNudge(jobs: readonly string[], moved: boolean): string {
+  const list = jobs.map((j) => `- ${j.length > 300 ? `${j.slice(0, 299)}…` : j}`).join('\n')
+  return `<moved>\n${moved ? 'You were moved to this computer' : 'You were to move to another computer; the move did not go through and you are still here'}. Your background jobs ended with it, and nothing of them will wake you:\n${list}\nLook at what each left, start again here what is still needed, and carry on. If nothing is left to do, say so in one short line.\n</moved>`
 }
 
 /** A request at the provider this long with nothing back reads "Waiting for the provider" on the row. */
@@ -9614,17 +9623,19 @@ export class SessionRegistry {
   /** Why the subtree at rootId cannot move now, or null when it is at rest:
    *  nothing live or paused, no approval or question waiting, nothing
    *  queued, no report or pass pending, no harness starting. */
-  moveBlocker(rootId: string): string | null {
+  moveBlocker(rootId: string, endJobs = false): string | null {
     const tree = this.sessionTree(rootId)
     if (tree.length === 0) return `unknown session: ${rootId}`
     for (const s of tree) {
       const who = s.id === rootId ? 'the thread' : `its subagent "${s.title}"`
-      if (LIVE_STATUSES.has(s.status) || this.starting.has(s.id)) return `${who} is working; stop it or wait for it to finish`
+      // Its own background jobs may end where the ask says so; a helper's never.
+      const ends = endJobs && s.id === rootId
+      if ((LIVE_STATUSES.has(s.status) && !(ends && s.status === 'watching')) || this.starting.has(s.id)) return `${who} is working; stop it or wait for it to finish`
       if (s.status === 'paused') return `${who} is paused; stop it first`
       // A command it started still runs after its turn (Codex keeps its harness for one): a move would kill it.
       // Asked of the driver alone: the registry's wider "holds its harness" also covers queued messages and a
       // settling turn, which have refusals of their own below.
-      if (this.handles.get(s.id)?.holdsHarness?.() === true) return `${who} still runs a command; wait for it to end`
+      if (!ends && this.handles.get(s.id)?.holdsHarness?.() === true) return `${who} still runs a command; wait for it to end`
       if (this.pendingApprovals.get(s.id)?.size) return `${who} is waiting on an approval`
       if (this.queues.get(s.id)?.length) return `${who} has queued messages`
       // Its owed start lives on this host (`owed_starts`), and no move carries it.
@@ -9676,14 +9687,15 @@ export class SessionRegistry {
   lateJobHere?: (sessionId: string) => Promise<void>
   /** A thread that waits for its job was made: the asks begin. */
   lateJobKept?: () => void
-  projectMovePeer?: (id: string) => { name: string; allowed: boolean; relay: boolean }
+  /** `code`: it checks a job's code thread that lands without its job, and tells a thread which jobs its move ended. */
+  projectMovePeer?: (id: string) => { name: string; allowed: boolean; relay: boolean; code?: boolean }
   /** Whether a start by this thread into a repo of its job carries the job there (`kindLive`), as a start on another computer asks. */
   kindLiveOf(sessionId: string): Promise<boolean> {
     return this.kindLiveNow(sessionId)
   }
   /** Why a thread of a job may not use this computer's screen, or null (work/scope.ts); absent while Work is not mounted. */
   mayUseScreen?: (sessionId: string) => Promise<string | null>
-  projectSites?: Pick<import('./work/repoOpen').JobRepos, 'birth' | 'confirm' | 'confirmKey' | 'departure' | 'arrival'>
+  projectSites?: Pick<import('./work/repoOpen').JobRepos, 'birth' | 'confirm' | 'confirmKey' | 'departure' | 'arrival' | 'homeOf'>
   prepareRepoTools?: (sessionId: string) => Promise<void>
   checkOpenedRepo?: (session: SessionMeta) => Promise<void>
 
@@ -9694,7 +9706,50 @@ export class SessionRegistry {
    * answer, and `thaw` lifts the freeze of a move this registry refused.
    * Unset (Work's part did not start), no Work thread moves.
    */
-  workMove: { refusal(to: string, root: SessionMeta): Promise<string | null>; thaw(ids: string[]): void } | null = null
+  workMove: {
+    refusal(to: string, root: SessionMeta): Promise<string | null>
+    /** Whether `to` is a worker, which takes a job's code thread without its job and nothing the thread read of one. */
+    codeOnly?(to: string): Promise<boolean>
+    thaw(ids: string[]): void
+  } | null = null
+
+  /** The frozen threads that leave for a worker, by root: how each goes there without its job. */
+  private readonly bareMoves = new Map<string, BareMove>()
+  leavesBare(rootId: string): BareMove | undefined {
+    return this.bareMoves.get(rootId)
+  }
+
+  /**
+   * How a frozen tree may go to `to`: `bare` for a worker, a refusal in words, or neither for a move that takes the
+   * thread's job with it. A worker keeps nothing of a job: the mark of a job's code thread goes there by its home's own
+   * ids with no sector, and a tree whose log holds something the thread read of the job stays (bareMove.ts).
+   */
+  private async judgeMove(tree: SessionMeta[], to: string, opts: FreezeOptions): Promise<{ refusal?: string | null; bare?: BareMove }> {
+    const root = tree[0]
+    const gate = this.workMove
+    const peer = this.projectMovePeer?.(to)
+    const name = peer?.name ?? to
+    const project = projectThread(root)
+    const work = tree.some((s) => sessionScopeOf(s) === 'work')
+    const strays = tree.some((s) => marked(s) && (!marked(root) || s.linkFrom!.host !== root.linkFrom!.host || s.linkFrom!.workspaceId !== root.linkFrom!.workspaceId || projectThread(s) !== project))
+    if (strays) return { refusal: "a thread a job's thread started is among its helpers and stays on its host." }
+    const sector = root.linkFrom?.projectSector ?? markedWireJob(this.scopeFacts(), root)?.sector
+    if (marked(root) && !project && (!sector || ONE_KIND_WITHHELD.includes(sector))) return { refusal: sector ? 'the threads of its job stay on their computer.' : 'this computer cannot name its job.' }
+    if (opts.bare || (!peer?.relay && (await gate?.codeOnly?.(to)))) {
+      if (work) return { refusal: `${name} is a worker, and only a job's code threads go there.` }
+      if (sector && ONE_KIND_WITHHELD.includes(sector)) return { refusal: 'the threads of its job stay on their computer.' }
+      const off = opts.staysOff?.(tree.map((s) => s.id))
+      if (off) return { refusal: `${off}.` }
+      return { bare: { home: project ? await this.projectSites!.homeOf(root) : null } }
+    }
+    if (marked(root) && !project) return peer?.code ? {} : { refusal: `Update Docket on ${name} before a job's thread moves there.` }
+    if (!work && !project) return {}
+    if (!gate) return { refusal: "this host cannot check that the other host keeps a job's thread in its job." }
+    if (peer && !peer.allowed && tree.some((s) => projectPressRequired(s) || s.farStarter === 'project')) return { refusal: `Update Docket on ${name} and use one of your own computers.` }
+    // The box checks both ends. Import asks the home before it takes any rows.
+    if (peer?.relay && tree.some((s) => projectPressRequired(s) || s.farStarter === 'project')) return {}
+    return { refusal: await gate.refusal(to, root) }
+  }
 
   /** Check the subtree is at rest and freeze it toward `to` in the same tick,
    *  then let go of its idle harnesses (a frozen thread spawns none). A tree
@@ -9702,34 +9757,29 @@ export class SessionRegistry {
    *  must say it keeps Work threads, or the freeze lifts and the move is
    *  refused by name. An older host would otherwise take the rows, drop the
    *  `scope` column it lacks, and run the thread as a code thread. */
-  async freezeForMove(rootId: string, freeze: (ids: string[]) => void): Promise<string[]> {
-    const blocker = this.moveBlocker(rootId)
+  async freezeForMove(rootId: string, freeze: (ids: string[]) => void, opts: FreezeOptions = {}): Promise<string[]> {
+    const blocker = this.moveBlocker(rootId, opts.endJobs)
     if (blocker) throw new Error(blocker)
     const tree = this.sessionTree(rootId)
     const ids = tree.map((s) => s.id)
-    // A legacy link has no pinned sector or checked destination.
-    if (tree.some(s => marked(s) && (!projectThread(s) || !projectThread(tree[0])))) throw new WorkRefused("refused: a thread a job's thread started stays on its host; the thread stays here.")
-    const work = tree.some(s => sessionScopeOf(s) === 'work' || projectThread(s))
-    const gate = this.workMove
-    if (work && !gate) throw new WorkRefused("refused: this host cannot check that the other host keeps a job's thread in its job; the thread stays here.")
+    this.bareMoves.delete(rootId)
     freeze(ids)
-    if (work && gate) {
-      const to = this.store.movingTo(rootId)
-      let refusal: string | null
-      try {
-        const peer = to && tree.some(s => projectPressRequired(s) || s.farStarter === 'project') ? this.projectMovePeer?.(to) : undefined
-        refusal = peer && !peer.allowed ? `Update Docket on ${peer.name} and use one of your own computers.`
-          : peer?.relay ? null // The box checks both ends. Import asks the home before it takes any rows.
-          : to ? await gate.refusal(to, tree[0]) : 'the move names no host'
-      } catch (err) {
-        refusal = err instanceof Error ? err.message : String(err)
-      }
-      if (refusal) {
-        gate.thaw(ids)
-        this.thawed(ids)
-        throw new WorkRefused(`refused: this thread stays here: ${refusal}`)
-      }
+    const to = this.store.movingTo(rootId)
+    let said: { refusal?: string | null; bare?: BareMove }
+    const jobs = opts.endJobs ? this.jobsOf(rootId) : []
+    try {
+      said = to ? await this.judgeMove(tree, to, opts) : { refusal: tree.some((s) => marked(s) || sessionScopeOf(s) === 'work') ? 'the move names no host' : null }
+      if (!said.refusal && jobs.length && !this.projectMovePeer?.(to!)?.code) said = { refusal: `Docket on ${this.projectMovePeer?.(to!)?.name ?? to} is older and could not tell the thread which of its jobs ended; update it.` }
+    } catch (err) {
+      said = { refusal: err instanceof Error ? err.message : String(err) }
     }
+    if (said.refusal) {
+      this.store.thawMove(ids)
+      this.thawed(ids)
+      throw new WorkRefused(`refused: this thread stays here: ${said.refusal}`)
+    }
+    if (said.bare) this.bareMoves.set(rootId, said.bare)
+    if (jobs.length) this.store.setSetting(ENDED_JOBS + rootId, JSON.stringify(jobs))
     // The threads it leaves here keep its line, as a delete's do: its rows go with it.
     this.keepLines(this.store.listSessions(), rootId)
     for (const id of ids) await this.dropHandle(id)
@@ -9744,10 +9794,31 @@ export class SessionRegistry {
     return ids
   }
 
+  /** The background jobs a thread watches, by name: what its harness ends with. */
+  private jobsOf(id: string): string[] {
+    const tasks = (this.watching.get(id) ?? []).filter((t) => !t.foreground)
+    return (tasks.length ? tasks : this.runsInFlight.items(id, Date.now(), 0)).map((t) => t.command?.trim() || t.label)
+  }
+
+  endedJobs(rootId: string): string[] {
+    return JSON.parse(this.store.getSetting(ENDED_JOBS + rootId) ?? '[]') as string[]
+  }
+
+  /** Tells a thread which background jobs its move ended, where it goes on now: there, or here when the move failed. */
+  private tellEnded(id: string, moved: boolean): void {
+    const jobs = this.endedJobs(id)
+    if (!jobs.length) return
+    this.store.setSetting(ENDED_JOBS + id, null)
+    void this.send(id, endedJobsNudge(jobs, moved), { by: APP_WROTE }).catch((err: unknown) => console.error(`[sessions] ${id}: not told which jobs its move ended: ${whyOf(err)}`))
+  }
+
   /** The thread left for `to`: forget it here the way delete() does, and
    *  tell clients where it went before they hear it was removed. */
   async departed(rootId: string, ids: string[], to: string): Promise<void> {
+    this.bareMoves.delete(rootId)
+    this.store.setSetting(ENDED_JOBS + rootId, null)
     for (const id of ids) {
+      this.dropLateJob(id)
       await this.dropHandle(id)
       this.queues.delete(id)
       this.store.putSavedQueue(id, null)
@@ -9820,15 +9891,25 @@ export class SessionRegistry {
     }
     for (const id of ids) {
       const meta = this.store.getSession(id)
-      if (meta) this.notifyMeta(meta)
+      if (!meta) continue
+      // A job's code thread that came without its job: a worker keeps it so, and any other computer asks for the job again.
+      if (marked(meta) && !projectThread(meta)) {
+        const job = isWorker() ? null : markedWireJob(this.scopeFacts(), meta)
+        if (job) this.keepLateJob(meta, { sector: job.sector, why: 'it moved here, and its job is asked for again' })
+        else if (isWorker()) this.holdNotice(id, `${PLAIN_BLOCK_LEAD}${noJobWords('this computer', ON_WORKER)}`)
+      }
+      this.notifyMeta(meta)
+      this.tellEnded(id, true)
     }
   }
 
   /** A freeze lifted with the thread still here: clients see it as it was. */
   thawed(ids: string[]): void {
     for (const id of ids) {
+      this.bareMoves.delete(id)
       const meta = this.store.getSession(id)
       if (meta) this.notifyMeta(meta)
+      this.tellEnded(id, false)
     }
   }
 

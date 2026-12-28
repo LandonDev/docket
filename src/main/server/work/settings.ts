@@ -1,3 +1,4 @@
+import { isWorker } from '../../worker'
 import { jobName } from '../jobAuthority'
 import { settingsFor } from './home/settings'
 import {
@@ -47,7 +48,8 @@ export class WorkSettingsStore {
 
   get(): WorkSettings {
     if (this.kept) return this.kept
-    const read = parseWorkSettings(this.store.getSetting(WORK_SETTING_KEY))
+    // A worker has no Work, whatever is stored (work/scope.ts `workEnabled`).
+    const read = { ...parseWorkSettings(this.store.getSetting(WORK_SETTING_KEY)), ...(isWorker() ? { enabled: false } : {}) }
     if (this.store.onSettingSet) this.kept = Object.freeze(read)
     return read
   }
@@ -58,6 +60,7 @@ export class WorkSettingsStore {
 
   /** Sets the switch; listeners hear it only when it changed. */
   set(next: WorkSettings): WorkSettings {
+    if (next.enabled && isWorker()) throw new Error("Work stays off on a worker: others may have root there, and what a job's tools read would stay on its disk. A job's code threads run there without them.")
     const before = this.get()
     this.store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: next.enabled }))
     if (before.enabled !== next.enabled) for (const fn of [...this.listeners]) fn({ enabled: next.enabled })

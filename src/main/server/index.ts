@@ -162,7 +162,7 @@ import { AwaySync } from './remote/awaySync'
 import { APPEARANCE_REFUSAL, AppearanceBook, AppearanceSync, writesAppearance } from './remote/appearanceSync'
 import { LAYOUT_REFUSED, mayReadLayout, WorkspaceLayoutBook, WorkspaceLayoutSync } from './remote/workspaceLayoutSync'
 import { SessionMover, handleSessionMove, onMovePeerPush, type MoveLink } from './remote/sessionMover'
-import { PROJECT_MOVE_FEATURE } from '@shared/moveFeature'
+import { JOB_CODE_MOVE_FEATURE, PROJECT_MOVE_FEATURE } from '@shared/moveFeature'
 import { trustedWorkStarter } from './remote/workStarter'
 import { MOVE_FEATURE, moveCallerOf, moveRefusal, moveTermsHere, type MoveAsker, type MoveEnd } from '@shared/moving'
 import { createAwayHistory } from './awayHistory'
@@ -1996,7 +1996,11 @@ export async function startServer(
   const trustedPeer = (id: string) => trustedWorkStarter(id, peerCalls, kindOfRef?.(id) ?? null, key =>
     deviceBindings.byKey(key)?.envId === id && deviceBindings.ownKey(key),
     peers.get(id), () => givenHost.current() ? !!given?.isBox(id) : givesOn(id) && !!peers.get(id)?.build?.headless)
-  registry.projectMovePeer = id => ({ name: hostNameOf(id) ?? id, allowed: projectMoves(id), relay: hostLinks.via(id) === 'relay' })
+  registry.projectMovePeer = id => ({ name: hostNameOf(id) ?? id, allowed: projectMoves(id), relay: hostLinks.via(id) === 'relay', code: codeMoves(id) })
+  const codeMoves = (id: string): boolean => {
+    const box = hostLinks.via(id) === 'relay' ? hostLinks.relayBox() : null
+    return hostLinks.offers(id, JOB_CODE_MOVE_FEATURE) && (!box || hostLinks.offers(box, JOB_CODE_MOVE_FEATURE))
+  }
   /** A thread's folders as a move reads them (moveFolder.ts). */
   const moveWork = (s: SessionMeta): MoveWork => ({
     cwd: s.cwd,
@@ -2041,6 +2045,9 @@ export async function startServer(
         return rows ? rows.some((r) => links.includes(r.project)) : null
       },
       projectSites: () => registry.projectSites,
+      confirmCode: (job, workspaceLinkId) => crossHostThreads.confirmCode(job, workspaceLinkId),
+      codeOnly: async (id) => (await registry.workMove?.codeOnly?.(id)) ?? false,
+      mayClone: () => selfKind() !== 'given',
       projectLink: (projectId) => registry.projectLinkFacts(projectId),
       ensureLinked: (args) => ensureLinked(linkedCopies, args)
     },
@@ -9163,7 +9170,7 @@ export async function startServer(
           }
           case 'app.moveThread': {
             const master = callerOf(registry, req.params.sessionId)
-            sendFrame({ id: req.id, ok: true, result: await batchRuns.moveTool(master, { threadId: req.params.threadId, to: req.params.to }) })
+            sendFrame({ id: req.id, ok: true, result: await batchRuns.moveTool(master, { threadId: req.params.threadId, to: req.params.to, endJobs: req.params.endJobs }) })
             break
           }
           case 'app.archiveThreads': {

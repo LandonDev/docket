@@ -622,7 +622,9 @@ key, the giver's key or the phone's pairing (`moveAskerOf`, server/index.ts), as
 an `own` caller only once he turned that caller on, and a managed computer is never an end. A PC's paths land through
 the home and work root its manifest names (`matchForm`, sessionMove.ts). The account: docs/box.md "Moving a thread
 between hosts". His move carries the thread's own worktree, not the shared checkout it is recorded in
-(`askedFolder`, moveFolder.ts): with unsaved work in two folders it refuses and names both. Proof with real instances, in every direction:
+(`askedFolder`, moveFolder.ts): with unsaved work in two folders it refuses and names both. A computer with no copy of
+the repo clones it, a given one never. A thread that only watches its background jobs moves with `endJobs`: they end, and
+it is told which where it goes on, or here when the move fails (`tellEnded`, sessions.ts). Proof with real instances, in every direction:
 `bun scripts/e2e-worker-moves.ts`. Tests: `moveFolder.test.ts`, `sessionMoveAnywhere.test.ts`, `batch.test.ts` ("move_thread"), `lib/threadMove.test.ts`.
 
 ## Managing another computer

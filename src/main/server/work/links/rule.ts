@@ -65,12 +65,19 @@ export const SECTOR_FROM_LINKS = 'refused: its job comes from its links'
 /** The other host keeps the link and could not be asked: say so, never that he must link them. */
 export const unaskedWords = (code: string, job: string, host: string): string =>
   `refused: ${host} keeps the links of ${job} and could not be asked whether ${code} is linked to it; nothing was started. Retry in a moment.`
-/** A start whose thread has its repo's tools and not its job's yet: `who` could not answer for the job, and why (home/lateJob.ts). */
-export const noJobWords = (who: string, why: string): string =>
-  `this thread has the repo's tools but not the job's yet: ${who} could not answer for the job just now (${why}). They come at a later turn, once it can.`
+export const WORK_OFF = 'Work is off on this host'
+/** Why a job's code thread has none of its job's tools on a worker, whatever the Work switch there says: other people
+ *  may hold root on one, so no sector key and nothing of LifeOS goes to it. */
+export const ON_WORKER = 'a worker holds nothing of a job'
+/** A start whose thread has its repo's tools and not its job's yet: `who` could not answer for the job, and why
+ *  (home/lateJob.ts). With Work off there, or on a worker, none is on its way, so none is promised. */
+export const noJobWords = (who: string, why: string): string => why === WORK_OFF || why === ON_WORKER
+  ? `this thread has the repo's tools and none of the job's: ${why === WORK_OFF ? `Work is off on ${who}` : `${who} is a worker`}. Its job stays on its home computer.`
+  : `this thread has the repo's tools but not the job's yet: ${who} could not answer for the job just now (${why}). They come at a later turn, once it can.`
 /** The same for his own plain thread in a repo of a job another computer keeps (home/plainHere.ts), which mends itself. */
-export const jobLaterWords = (job: string | null, who: string, why: string): string =>
-  `this repo is ${job ? `linked to ${job}` : 'linked to a job'}, but the job's tools do not work in this thread yet: ${who} could not ask the computer that keeps the job (${why}). They come at a later turn, once it can.`
+export const jobLaterWords = (job: string | null, who: string, why: string): string => why === WORK_OFF
+  ? `this repo is ${job ? `linked to ${job}` : 'linked to a job'}, but this thread has none of the job's tools: Work is off on ${who}.`
+  : `this repo is ${job ? `linked to ${job}` : 'linked to a job'}, but the job's tools do not work in this thread yet: ${who} could not ask the computer that keeps the job (${why}). They come at a later turn, once it can.`
 /** "Cosmic", "Cosmic and Unify", "Cosmic, Unify and Purdue". */
 export const listed = (names: readonly string[]): string => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
 /** A fault as those words carry it: one short line. */

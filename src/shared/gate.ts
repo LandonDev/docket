@@ -219,7 +219,8 @@ export const MOVE_THREAD_TOOL_DESCRIPTION =
   'Move a thread of your batch, at rest, with its branch and changes to another of his computers; it stays in your batch.'
 export const MOVE_THREAD_PARAMS = {
   threadId: 'Its id; `<host>:<id>` on another host.',
-  to: "The computer's id, from list_hosts."
+  to: "The computer's id, from list_hosts.",
+  endJobs: 'true: move one that watches background jobs too; they end, and it is told which, to start them again there.'
 }
 
 export const ARCHIVE_THREADS_TOOL_NAME = 'archive_threads'

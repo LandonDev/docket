@@ -1,0 +1,161 @@
+/**
+ * A job's code threads on workers for real (docs/agents/workspace-links.md "On a worker"): a home box with Work on and
+ * two Linux workers with Work off, isolated headless instances of the BUILT tree (scripts/lib/workerRig.ts). The job
+ * and its repo are on the box alone; GitHub is a bare repo in the run's folder behind a stand-in `gh`.
+ *  1. a thread of the job starts a thread on worker 1: the repo is cloned there by itself, the thread has no Work tools
+ *     and its mark names the job at the box, with no sector
+ *  2. a project thread of the box, with a commit and uncommitted work, moves to worker 1 and on to worker 2, which
+ *     clones the repo, and back to the box, where its job is asked for again
+ *  3. one that read the job's LifeOS stays, and says why
+ *  4. an unlinked repo is refused; nothing is cloned
+ * Run: bun scripts/e2e-worker-jobs.ts   (build first: electron-vite build). TC_KEEP=1 keeps the run's folder.
+ */
+import './lib/asOwner'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { bare, Rig, type Inst } from './lib/workerRig'
+
+const rig = new Rig('jobs')
+const { check } = rig
+process.on('SIGINT', () => (check('the proof ran to its end', false, 'stopped by hand'), void rig.end()))
+
+const G = await rig.inst('mac', { TEMP_CODE_BUILD_PLATFORM: 'darwin' })
+const X = await rig.inst('box')
+const W1 = await rig.inst('worker1', { TEMP_CODE_WORKER: '1' })
+const W2 = await rig.inst('worker2', { TEMP_CODE_WORKER: '1' })
+const all = [X, G, W1, W2]
+rig.vault(G, { account: 'proof@example.test' })
+const origin = join(rig.root, 'proj.git')
+const gh = join(rig.root, 'bin')
+mkdirSync(gh)
+writeFileSync(join(gh, 'gh'), `#!/bin/bash
+case "$1 $2" in
+  "auth token") echo proof ;;
+  "repo clone") exec git clone --quiet "https://github.com/$3.git" "$4" ;;
+  *) exit 1 ;;
+esac
+`)
+chmodSync(join(gh, 'gh'), 0o755)
+for (const i of all) {
+  i.extra.PATH = `${gh}:${process.env.PATH}`
+  writeFileSync(join(i.home, '.gitconfig'), `${readFileSync(join(i.home, '.gitconfig'), 'utf8')}[url "file://${rig.root}/"]\n\tinsteadOf = https://github.com/proof/\n`)
+}
+const proj = join(X.work, 'proj')
+const sql = <T>(i: Inst, text: string, ...args: string[]): T | undefined => {
+  const db = new DatabaseSync(join(i.data, existsSync(join(i.data, 'docket.db')) ? 'docket.db' : 'temp-code.db'))
+  try {
+    return db.prepare(text).get(...args) as T | undefined
+  } finally {
+    db.close()
+  }
+}
+const mark = (i: Inst, id: string): { by?: string; host?: string; workspaceId?: string; projectSector?: string } =>
+  JSON.parse(sql<{ link_from: string | null }>(i, 'SELECT link_from FROM sessions WHERE id = ?', bare(id))?.link_from ?? '{}')
+
+try {
+  await rig.start(X, G, W1, W2)
+  rig.note(`X ${X.env}, G ${G.env}, W1 ${W1.env}, W2 ${W2.env}; logs under ${rig.root}`)
+  await rig.giver(G, X)
+  for (const [n, w] of [W1, W2].entries()) check(`worker ${n + 1} joins`, (await rig.join(G, w, `cosmic-worker-${n + 1}`)).code === 0)
+  for (const w of [W1, W2])
+    await rig.until(`${w.name} holds the account`, 90_000, async () => (await rig.rpc<{ providers: { claude: { profiles: unknown[] } } }>(w, 'accounts.list')).providers.claude.profiles.length > 0)
+  for (const i of all) await rig.rpc(i, 'defaults.set', { workspaceId: null, defaults: { provider: 'claude', model: '', reasoning: 'medium', permission: 'auto' } })
+  rig.git(rig.root, 'init', '--bare', '-q', '-b', 'main', origin)
+  mkdirSync(proj)
+  rig.git(proj, 'init', '-q', '-b', 'main')
+  writeFileSync(join(proj, 'a.txt'), 'one\n')
+  rig.git(proj, 'add', '.')
+  rig.git(proj, 'commit', '-qm', 'first')
+  rig.git(proj, 'remote', 'add', 'origin', 'https://github.com/proof/proj.git')
+  rig.git(proj, 'push', '-q', origin, 'main')
+  rig.git(proj, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+
+  await rig.rpc(X, 'work.set', { enabled: true })
+  const code = await rig.rpc<{ id: string }>(X, 'workspace.create', { path: proj, name: 'proj' })
+  const project = await rig.rpc<{ id: string }>(X, 'project.create', { workspaceId: code.id, name: 'proj', mode: 'local' })
+  const job = await rig.rpc<{ id: string }>(X, 'workspace.create', { name: 'Cosmic', kind: 'work', sector: 'cosmic' })
+  const linkId = async (): Promise<string | null> => (await rig.rpc<{ id: string; linkId?: string | null }[]>(X, 'workspace.list')).find((w) => w.id === code.id)?.linkId ?? null
+  const link = async (linked: boolean): Promise<unknown> => rig.rpc(X, 'work.links.set', { workWorkspaceId: job.id, code: { host: X.env, workspaceId: code.id, linkId: await linkId(), name: 'proj' }, linked })
+  await link(true)
+  const chat = await rig.rpc<{ id: string }>(X, 'session.create', { provider: 'claude', workspaceId: job.id, scope: 'work', title: 'The job', threadType: 'chat', permission: 'auto' })
+  const start = async (title: string, message: string, on?: Inst): Promise<string> => {
+    const r = await rig.rpc<{ threadId: string } | string>(X, 'app.startThread', { sessionId: chat.id, threadType: 'implementation', provider: 'claude', title, projectId: project.id, firstMessage: message, ...(on ? { environmentId: on.env } : {}) })
+    if (typeof r === 'string') throw new Error(r)
+    return r.threadId
+  }
+  const rest = (i: Inst, id: string): Promise<unknown> => rig.until(`${bare(id)} rests on ${i.name}`, 120_000, async () => (await rig.thread(i, id))?.status === 'idle')
+  const move = (id: string, from: Inst, to: Inst, over: object = {}): Promise<{ cwd: string }> => rig.rpc(X, 'session.move', { sessionId: bare(id), from: from.env, to: to.env, ...over }, 200_000)
+  const words = async (i: Inst, id: string): Promise<string> => JSON.stringify(await rig.rows(i, id))
+
+  /** Both workers dialled the box again after its restart. */
+  const back = (): Promise<void> => rig.until('the workers are back on the box', 90_000, async () => {
+    for (const w of [W1, W2]) if (/not a host this one reaches|not connected/.test(await rig.refused(move('nobody', w, X)))) return false
+    return true
+  })
+
+  await rig.stage('1. a start on a worker with Work off', async () => {
+    const id = await start('on worker 1', 'RUN[pwd > ../started]', W1)
+    await rig.until('it ran', 120_000, () => !!sql(W1, "SELECT 1 FROM sessions WHERE status = 'idle' AND id = ?", bare(id)))
+    await rest(W1, id)
+    const t = await rig.thread(W1, id)
+    check('the repo was cloned there and the thread works in it', !!t && existsSync(join(W1.work, 'proj', 'a.txt')) && t.cwd !== join(W1.work, 'proj') && existsSync(join(t.cwd, 'a.txt')), t?.cwd)
+    const m = mark(W1, id)
+    check('its mark names the job at the box, with no sector', m.host === X.env && m.workspaceId === job.id && !m.projectSector, JSON.stringify(m))
+    check('no workspace of a job is on the worker', !sql(W1, "SELECT 1 AS n FROM workspaces WHERE kind = 'work'"))
+  })
+
+  await rig.stage('2. a project thread moves out, on, and back', async () => {
+    const id = await start('moves', 'RUN[echo two > b.txt && git add . && git commit -qm two && echo changed >> a.txt && echo new > c.txt]')
+    await rest(X, id)
+    // The box of this proof has no LifeOS sign-in, so the job is pinned by hand as a signed-in one pins it.
+    await rig.stop(X)
+    sql(X, 'UPDATE sessions SET link_from = ?, project_press = 1 WHERE id = ? RETURNING id', JSON.stringify({ ...mark(X, id), projectSector: 'cosmic' }), id)
+    sql(X, 'DELETE FROM settings WHERE key = ? RETURNING key', `job.late.${id}`)
+    await rig.start(X)
+    await back()
+    const at = (await rig.thread(X, id))!.cwd
+    const head = rig.git(at, 'rev-parse', 'HEAD')
+    const whole = (cwd: string): boolean => rig.git(cwd, 'rev-parse', 'HEAD') === head && readFileSync(join(cwd, 'a.txt'), 'utf8') === 'one\nchanged\n' && existsSync(join(cwd, 'c.txt'))
+    let from = X
+    for (const to of [W1, W2]) {
+      const name = `${from.name} → ${to.name}`
+      const moved = await move(id, from, to).catch((e: Error) => e)
+      if (moved instanceof Error) return check(name, false, moved.message)
+      const t = await rig.thread(to, id)
+      check(`${name}: whole, in a worktree of its own`, !!t && t.cwd !== join(to.work, 'proj') && whole(t.cwd), t && `${t.cwd} ${rig.git(t.cwd, 'status', '--short')}`)
+      const m = mark(to, id)
+      check(`${name}: no sector, and the job named at the box`, m.host === X.env && m.workspaceId === job.id && !m.projectSector, JSON.stringify(m))
+      await rig.rpc(to, 'session.send', { sessionId: id, text: `RUN[pwd > ../../../../went]` })
+      await rig.until(`${name}: a turn runs`, 90_000, async () => (await words(to, id)).includes('went') && (await rig.thread(to, id))?.status === 'idle')
+      from = to
+    }
+    check('nothing went to GitHub', rig.git(origin, 'branch', '--list').split('\n').length === 1, rig.git(origin, 'branch', '--list'))
+    const home = await move(id, W2, X).catch((e: Error) => e)
+    check('worker 2 → the box', !(home instanceof Error) && !!(await rig.thread(X, id)), home instanceof Error ? home.message : undefined)
+    check('the box asks for its job again', !!sql(X, 'SELECT 1 AS n FROM settings WHERE key = ?', `job.late.${id}`))
+  })
+
+  await rig.stage('3. a thread that read the job stays', async () => {
+    const id = await start('read mail', 'RUN[true]')
+    await rest(X, id)
+    await rig.stop(X)
+    sql(X, 'INSERT INTO events (session_id, seq, ts, payload) SELECT ?, max(seq) + 1, 1, ? FROM events WHERE session_id = ? RETURNING seq', id, JSON.stringify({ type: 'tool-call', callId: 'm', name: 'mcp__app__lifeos__search_mail', input: {} }), id)
+    await rig.start(X)
+    await back()
+    const why = await rig.refused(move(id, X, W1))
+    check('it stays, and says what it read', why.includes('lifeos__search_mail') && !!(await rig.thread(X, id)) && !(await rig.thread(W1, id)), why)
+  })
+
+  await rig.stage('4. a repo the job is not linked to', async () => {
+    const id = await start('unlinked', 'RUN[true]')
+    await rest(X, id)
+    await link(false)
+    const why = await rig.refused(move(id, X, W2))
+    check('it stays, in words', why.length > 0 && !!(await rig.thread(X, id)) && !(await rig.thread(W2, id)), why)
+    await link(true)
+  })
+} catch (err) {
+  check('the proof ran to its end', false, (err as Error).stack ?? String(err))
+}
+await rig.end()

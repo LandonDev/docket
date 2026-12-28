@@ -246,6 +246,24 @@ peer with `admin` and the project and thread ids can also ask the box for
 them through `wip.put`. The box checks the socket but has no job check on
 that read. See [the box guide](../box.md#work-in-progress-on-the-box).
 
+### On a worker
+
+A worker ([linux-workers.md](linux-workers.md)) takes a job's **code** threads without their job. Work stays off there (`workEnabled`; the switch refuses in words),
+because other people may hold root there: no sector key, nothing of LifeOS, no Work tools and no workspace of the job.
+The job's home stays the box, and its board shows the thread.
+
+- **A start** runs `linkedDestination` as any start across the link; `jobBlock` answers `ON_WORKER`, so the thread is
+  marked with no sector for good (`mountLateJobs` never asks again there). A link ask `changed` is answered with Work off.
+- **A move.** The probe of a worker answers `codeOnly` (`workMove.codeOnly`). `judgeMove` (sessions.ts) then lets the
+  thread go `bare`: `MoveExport.build` rewrites each mark to the job's own ids at its home (`JobRepos.homeOf`) and leaves the
+  sector out. It travels as an ordinary branch bundle, never pushed. The destination asks the job's home whether the repo is
+  linked (`confirmCode`) before it clones or takes a row. Both ends and a box between them need `threads.jobCodeMove`.
+- **What stays.** A move carries the whole log, so `staysOffWorkers` (bareMove.ts) refuses, before anything ends, a tree
+  that used a tool which may have read the job's own things, read a thread that did, opened a repo, or keeps a job's rows
+  (his plain threads too). An app tool not on its list counts as one that read. The way through is a new thread there.
+  A brief or a message is the starter's own text and does go there.
+- **Coming back**, the thread is a late job (`keepLateJob`): a computer with Work on asks the home and gives it its job.
+
 ## Project threads
 
 To start one, pass the repo’s `workspaceId` or `projectId`, `scope: 'work'` and
@@ -340,7 +358,7 @@ host from before links refuses it as a start with no message (contract-crosshost
 code→Work start rides `work: {kind: 'start'}` beside `link: {kind: 'work', jobId}`. The far host checks the link in
 its own rows (crossHostThreads.ts `startLinkedCode`, `startWork`).
 A computer finds its own copy of the repo by `codeLinkId`, the id every copy shares, and of the project by its link
-facts, made there if it is missing; a computer with no copy of the repo is refused in words. A computer that does not hold the job finds or makes its stand-in by the sector on
+facts, made there if it is missing; a computer with no copy of the repo clones it with its own GitHub sign-in once the job's home has said it is linked, and says why when it cannot. A computer that does not hold the job finds or makes its stand-in by the sector on
 `work`, and still asks the job's home about the calling repo first. On such a computer the job's id at home names the stand-in
 (`standInFor`), and a repo thread is offered `app_linked_workspaces`, which asks the home as it is called. A start by a thread in a repo names that repo as
 `starter`: the far host refuses a caller that is not a fenced thread of it, and asks the job's home about both repos,
