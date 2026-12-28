@@ -56,32 +56,28 @@ struct ThreadNeedLine: View {
         }
     }
 
+    @ViewBuilder
     private func row(_ need: ThreadNeed) -> some View {
-        HStack(spacing: TranscriptMetrics.wordGap) {
-            switch need {
-            case .asks(let words, let id):
+        switch need {
+        case .asks(let words, let id):
+            DockLine(identifier: "thread-need") {
                 Glyph(.tcStatusNeedsYou, size: .small).foregroundStyle(Tint.warningText)
                 said(words, Tint.warningText)
-                Spacer(minLength: 0)
+            } action: {
                 StripButton("Open", icon: .chevronRight) { open(ThreadScreenRoute(sessionId: id)) }
-            case .sends(let words, let failed):
+            }
+        case .sends(let words, let failed):
+            DockLine(identifier: "thread-need") {
                 Glyph(failed ? .exclamationmarkCircle : WorkGlyph.outboxIcon, size: .small).foregroundStyle(failed ? Tint.destructiveText : Ink.muted)
                 said(words, failed ? Tint.destructiveText : Ink.muted)
-                Spacer(minLength: 0)
+            } action: {
                 StripButton("Review", icon: .chevronUp) { reviewing = true }
             }
         }
-        .frame(minHeight: ComposerMetrics.slot)
-        .padding(.horizontal, ComposerBar.edge)
-        .padding(.top, BottomDock.edgePadding)
-        .background { DockGround() }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("thread-need")
     }
 
     private func said(_ words: String, _ ink: Color) -> some View {
         Text(words)
-            .transcriptType(TranscriptType.detail)
             .foregroundStyle(ink)
             .lineLimit(2)
     }

@@ -114,6 +114,9 @@ struct ThreadScreen: View {
     @State private var landingChoice: LandingChoice
     /// The screen's width, for the room the title has in the bar (`ThreadTitleRoom`).
     @State private var barWidth: CGFloat = 0
+    /// The bar stands (the Duo's vertical bar), as its own item says: two buttons in one item would lie side by side
+    /// across it, so there each is an item.
+    @State private var barStands = Duo.barStood
     /// The desk's coalesced settle of the pager (`DeskSettle`), on an iPad alone: nil on a phone and the Duo, which
     /// settle as master does.
     @State private var deskSettle: DeskSettle? = DeskDevice.pad ? DeskSettle() : nil
@@ -237,10 +240,16 @@ struct ThreadScreen: View {
             ToolbarItem(placement: .topBarLeading) {
                 // The header reads the meta itself (`ThreadHeaderHost`): a title, a status mark or an account that moves runs it alone.
                 ThreadHeaderHost(client: client, sessionId: sessionId, hostName: hostName, shellTitle: shellTitle, renaming: $renaming, draft: $draftTitle, onCommit: commitRename, onBeginRename: { beginRename() })
-                    .modifier(ThreadTitleRoom(barWidth: barWidth, renaming: renaming, reserve: frame.isDesk ? ThreadTitleRoom.deskReserve : 0))
+                    .modifier(ThreadTitleRoom(barWidth: barWidth, renaming: renaming, reserve: titleReserve(session)))
             }
             .sharedBackgroundVisibility(.hidden)
             planItem(session, there: gone == nil)
+            if barStands, !DeskDevice.pad, session.exists, !renaming, gone == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    thingsButton(segments).threadVerticalBar()
+                }
+                .highVisibility()
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 // The field takes the whole bar while renaming; nothing acts on a thread that is gone.
                 HStack(spacing: 0) {
@@ -252,8 +261,10 @@ struct ThreadScreen: View {
                 .animation(Motion.crossFade, value: renaming)
                 // A vertical bar (the Duo's inner display in landscape): the agents button draws its glyph alone.
                 // Read as the one key it is (`threadVerticalBar`), never the whole environment.
-                .threadVerticalBar()
+                .threadVerticalBar(stands: $barStands)
             }
+            // Short of room, the bar puts the plan's flag away first, never these.
+            .highVisibility()
             // The desk: the Panel button at the bar's trailing edge, apart from the group (the sidebar button's mirror).
             if PanelBar.showsPanel(frame: frame) {
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -526,7 +537,7 @@ struct ThreadScreen: View {
     /// keeps its room.
     @ToolbarContentBuilder
     private func planItem(_ session: SessionFacts, there: Bool) -> some ToolbarContent {
-        if there, shellTitle != nil, session.exists, !renaming, let id = session.projectId, let project = client.projects.first(where: { $0.id == id }), ProjectPlanChip.shows(client, id) {
+        if there, !renaming, let project = plannedProject(session) {
             ToolbarItem(placement: .topBarTrailing) {
                 ProjectPlanChip(client: client, project: project)
                     .environment(\.inBar, true)
@@ -535,8 +546,25 @@ struct ThreadScreen: View {
         }
     }
 
+    /// The project whose plan the bar shows: in its shell, once there is a plan.
+    private func plannedProject(_ session: SessionFacts) -> ProjectMeta? {
+        guard shellTitle != nil, session.exists, let id = session.projectId, ProjectPlanChip.shows(client, id) else { return nil }
+        return client.projects.first { $0.id == id }
+    }
+
+    /// The room the title leaves to more than the trailing group (`ThreadTitleRoom.reserve`).
+    private func titleReserve(_ session: SessionFacts) -> CGFloat {
+        if frame.isDesk { return ThreadTitleRoom.deskReserve }
+        return !DeskDevice.pad && !barStands && plannedProject(session) != nil ? ThreadTitleRoom.planReserve : 0
+    }
+
+    private func thingsButton(_ segments: [ThreadSegment]) -> some View {
+        ThingsButton(client: client, sessionId: sessionId, segments: segments) { showThings = true }
+    }
+
     /// The trailing group: the thread's things (`ThingsButton`; on an iPad
-    /// outside the desk the agents button and Notes), the menu last. A planning root's Start and Build live
+    /// outside the desk the agents button and Notes), the menu last. In a bar
+    /// that stands the things button is an item of its own, over this one. A planning root's Start and Build live
     /// in the plan page's header row (PlanFlow.swift), not here.
     @ViewBuilder
     private func trailing(session: SessionFacts, segments: [ThreadSegment]) -> some View {
@@ -545,12 +573,12 @@ struct ThreadScreen: View {
         let notes = DeskDevice.pad && PanelBar.showsNotes(frame: frame, root: session.root)
         if shellTitle != nil {
             // In the shell: the agents button (the agents cue's place), Notes, the menu, after the plan chip (`planItem`).
-            if DeskDevice.pad { agentsSlot(segments) } else { ThingsButton(client: client, sessionId: sessionId, segments: segments) { showThings = true } }
+            if DeskDevice.pad { agentsSlot(segments) } else if !barStands { thingsButton(segments) }
             if notes { NotesButton(client: client, sessionId: sessionId, open: notesKeeper == nil ? nil : { openNotes() }) }
         } else {
             // iOS 18: a root thread's notes (NotesSheet.swift), before the agents button.
             if notes { NotesButton(client: client, sessionId: sessionId, open: notesKeeper == nil ? nil : { openNotes() }) }
-            if DeskDevice.pad { agentsSlot(segments) } else { ThingsButton(client: client, sessionId: sessionId, segments: segments) { showThings = true } }
+            if DeskDevice.pad { agentsSlot(segments) } else if !barStands { thingsButton(segments) }
         }
         // The menu draws the whole meta (the pin, the archive, the type): it is handed it by a view that reads it.
         WithSession(client: client, sessionId: sessionId) { live in

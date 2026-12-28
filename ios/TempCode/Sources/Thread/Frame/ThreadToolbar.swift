@@ -97,10 +97,11 @@ extension View {
     /// reading that one key. The kit's `tcVerticalBarFromSystem` reads the whole environment, so every
     /// environment write above the bar (focus, the keyboard, a transition) ran the trailing group again. Before
     /// 27.1 no bar is vertical and nothing is read: the key keeps its default, false.
+    /// `stands` hears it too, as the item first draws and whenever the bar turns.
     @ViewBuilder
-    func threadVerticalBar() -> some View {
+    func threadVerticalBar(stands: Binding<Bool>? = nil) -> some View {
         if #available(iOS 27.1, *) {
-            modifier(VerticalBarKey())
+            modifier(VerticalBarKey(stands: stands))
         } else {
             self
         }
@@ -110,10 +111,16 @@ extension View {
 /// The one environment key the vertical bar's rule needs (`Duo.inVerticalBar`).
 @available(iOS 27.1, *)
 private struct VerticalBarKey: ViewModifier {
+    let stands: Binding<Bool>?
     @Environment(\.toolbarVerticalEdge) private var edge
 
     func body(content: Content) -> some View {
         content.environment(\.tcVerticalBar, edge != nil)
+            .onChange(of: edge != nil, initial: true) { _, now in
+                guard let stands else { return }
+                Duo.barStood = now
+                if stands.wrappedValue != now { stands.wrappedValue = now }
+            }
     }
 }
 

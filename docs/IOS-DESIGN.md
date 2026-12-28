@@ -956,7 +956,10 @@ The toolbar's trailing group on a phone and the Duo, left to right: in the
 shell the project's plan chip (`ProjectPlanChip`, when the project has a
 plan), a bar item of its own since it draws late and an item keeps the width it
 first took, then one button for everything the thread has (`ThingsButton`, "The
-thread's things" below), and the ellipsis menu last. An iPad outside its desk
+thread's things" below), and the ellipsis menu last. The title leaves the flag its
+room (`ThreadTitleRoom.planReserve`; a project's name draws down to 85% before it is
+cut), since a bar short of room puts items away behind a "…" of its own; should
+one still go, it is the flag (`highVisibility()` on the rest). An iPad outside its desk
 keeps the agents button and Notes (roots) in that button's place. The button
 (and the iPad's agents button) follows the desktop's cue (`AgentsCue`): while
 any subagent at any depth works, waits or is queued (a master's batch is
@@ -1113,7 +1116,11 @@ is the signal: UIKit reports zero-height keyboards around a fold.
 accepted as the system draws it: every trailing item has a symbol, so none
 is dropped; the agents button, a custom view the system never shows
 vertically, draws its glyph alone under `\.tcVerticalBar` (the count stays
-in its accessibility label and the fleet rows); the title stays.
+in its accessibility label and the fleet rows); the title stays. A bar that
+stands is one button wide, so each button is an item there: a row of two in one
+item lies across it and out of its glass. Only an item can read the bar's edge,
+so the thread's trailing item tells the screen (`threadVerticalBar(stands:)`),
+which then gives the things button an item of its own over the menu's.
 
 **The bottom line.** The dock's bottom is the safe area, which already
 holds a bar the system owns. When a bar floats inside the window's bar
@@ -1648,7 +1655,9 @@ destructive tint), whose Review opens a sheet with each act open, its Send,
 Edit and Discard as in the transcript (`HeldInline`). A send whose own row is
 on screen is not said a second time (`HeldInView`). Who may press is the row's
 own rule and the host's, as before. The lines over the composer stack each over
-the one below, so no dock fade lies on their words. A row finds its act by number and by the
+the one below, so no dock fade lies on their words. Both are a `DockLine`: at an
+accessibility size, with no room for both, the button goes under the words, and the
+queue's line says the count alone. A row finds its act by number and by the
 thread that wrote it, on whichever computer holds it (`OutboxModel.holder`): a
 job's act waits at the job's home, and each computer numbers its own. It reads
 "Was held" only once the lists that could hold it have been read.

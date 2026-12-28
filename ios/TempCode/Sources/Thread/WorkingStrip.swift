@@ -216,6 +216,51 @@ struct WorkingStripView: View {
     }
 }
 
+/// One line over the composer that says what waits (`WaitingLine`, `ThreadNeedLine`): a glyph and its words, and one
+/// button at the trailing edge. At an accessibility size, with no room for both on one line, the button goes under the
+/// words: squeezed beside them it broke its own word into letters.
+struct DockLine<Words: View, Action: View>: View {
+    let identifier: String
+    @ViewBuilder let words: Words
+    @ViewBuilder let action: Action
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        ZStack {
+            if typeSize.isAccessibilitySize {
+                ViewThatFits(in: .horizontal) {
+                    beside
+                    VStack(alignment: .leading, spacing: TranscriptMetrics.wordGap) {
+                        line
+                        action.frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                }
+            } else {
+                beside
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: ComposerMetrics.slot)
+        .padding(.horizontal, ComposerBar.edge)
+        .padding(.top, BottomDock.edgePadding)
+        .background { DockGround() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private var line: some View {
+        HStack(spacing: TranscriptMetrics.wordGap) { words }
+            .transcriptType(TranscriptType.detail)
+    }
+
+    private var beside: some View {
+        HStack(spacing: TranscriptMetrics.wordGap) {
+            line
+            Spacer(minLength: 0)
+            action.fixedSize(horizontal: true, vertical: false)
+        }
+    }
+}
+
 /// A small glass button in the slot over the composer, pinned outside the
 /// content: a glyph and a word on the kit's floating glass at the small size,
 /// the prominent `primary` glass when it is the one thing to do; a 44 pt

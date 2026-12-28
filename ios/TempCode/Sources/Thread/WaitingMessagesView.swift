@@ -9,6 +9,7 @@ struct WaitingLine: View {
     let client: EnvironmentClient
     let sessionId: String
     @State private var open = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let session = client.session(sessionId)
@@ -16,26 +17,22 @@ struct WaitingLine: View {
         // A stack, not a Group: a Group with nothing in it is no view, and the read that fills it never ran.
         VStack(spacing: 0) {
             if let next = items.first {
-                HStack(spacing: TranscriptMetrics.wordGap) {
+                DockLine(identifier: "thread-queue") {
                     Glyph(ComposerButton.icon(.queue), size: .small)
                         .foregroundStyle(Ink.muted)
                     Text("\(items.count) queued")
                         .monospacedDigit()
                         .foregroundStyle(Ink.foreground)
                         .layoutPriority(1)
-                    Text(next.text)
-                        .foregroundStyle(Ink.muted)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
+                    // At an accessibility size a letter or two of them would show: the sheet has them whole.
+                    if !typeSize.isAccessibilitySize {
+                        Text(next.text)
+                            .foregroundStyle(Ink.muted)
+                            .lineLimit(1)
+                    }
+                } action: {
                     StripButton("Open", icon: .chevronUp) { open = true }
                 }
-                .transcriptType(TranscriptType.detail)
-                .frame(minHeight: ComposerMetrics.slot)
-                .padding(.horizontal, ComposerBar.edge)
-                .padding(.top, BottomDock.edgePadding)
-                .background { DockGround() }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("thread-queue")
             }
         }
         .frame(maxWidth: .infinity)

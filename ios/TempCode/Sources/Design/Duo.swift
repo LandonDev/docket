@@ -39,6 +39,10 @@ enum Duo {
         return false
     }
 
+    /// Whether the last thread's bar stood: the next screen lays its bar out so from its first frame
+    /// (`threadVerticalBar(stands:)`), since only an item already in a bar can read its edge.
+    @MainActor static var barStood = false
+
     /// How far a 48 pt bar floating inside the window's bottom bar region
     /// would push a dock sitting on the safe area: the region's bottom inset
     /// less the safe area's, less the 6 pt gutter between a bar and what

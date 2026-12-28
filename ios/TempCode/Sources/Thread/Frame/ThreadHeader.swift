@@ -52,6 +52,8 @@ struct ThreadHeader: View {
                 Text(shellTitle)
                     .textStep(.screen)
                     .lineLimit(1)
+                    // A little smaller before a name is cut: at a large text size the bar has the same room.
+                    .minimumScaleFactor(0.85)
                     .truncationMode(.tail)
                 // Which account it spends from, and the way to another, as every other thread's line has it.
                 if !compactHeight, let session, client.accountScope(session) != nil {
@@ -281,6 +283,9 @@ struct ThreadTitleRoom: ViewModifier {
     static let trailingReserve: CGFloat = 160
     /// A phone's and the Duo's: one button holds what Notes and the agents button held apart.
     static let phoneTrailingReserve = trailingReserve - Layout.hitTarget
+    /// The project's plan flag, an item of its own before the group, with the gap the bar wants after a title: with less
+    /// the system puts items away behind a "…" of its own.
+    static let planReserve: CGFloat = 84
     /// A title never narrower than two touch widths, so its first word reads.
     static let minimum = Layout.hitTarget * 2
     /// The desk's sidebar button and Panel button, each a touch target in its own glass with the gap between glasses.
