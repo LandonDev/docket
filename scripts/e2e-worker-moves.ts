@@ -202,6 +202,7 @@ try {
     await rig.until('the box keeps its work', 120_000, () => readdirSync(join(X.data, 'wip')).some((m) => rig.git(X.work, `--git-dir=${join(X.data, 'wip', m)}`, 'for-each-ref', '--format=%(refname)').includes(`refs/docket/wip/${bare(r.threadId)}`)))
     await rig.stop(W1, 'kill')
     dead.add(W1)
+    say(W2, EASY)
     const again = (): Promise<string> => rig.rpc<string>(X, 'app.restartElsewhere', { sessionId: master.id, threadId: `${W1.env}:${bare(r.threadId)}` })
     await sleep(20_000)
     const early = await again()
@@ -213,6 +214,7 @@ try {
       words = now
       return words.startsWith('Started')
     }, 20_000)
+    check('its words name the computers, never their ids', !words.replace(/env_\S+:\S+/g, '').includes('env_'), words)
     const next = /as (\S+?)(?: \(|,|\.)/.exec(words)?.[1] ?? ''
     const on = (await hostOf(next))!
     await rig.until('it is up', 120_000, async () => (await rig.thread(on, next))?.status === 'idle')

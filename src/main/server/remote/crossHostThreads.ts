@@ -1595,6 +1595,8 @@ export class CrossHostThreads {
       {
         by: farBy(caller), projectPress: caller.projectPress, plainFar: { jobHome: args.project?.jobHome ?? null },
         ...(caller.carried ? { ceiling: caller.permission } : {}),
+        // The project names the shared checkout; this thread works in the worktree made for it.
+        ...(args.wip ? { cwd: placed.cwd } : {}),
         ...this.keptBy(id)
       }
     ))

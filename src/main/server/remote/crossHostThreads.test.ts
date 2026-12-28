@@ -2096,10 +2096,13 @@ describe('CrossHostThreads: the linked project', () => {
       seedNotes: (id, text) => void notes.push([id, text])
     })
     const args = { ...linkedArgs, wip: { project: 'pl_alpha', thread: 't1' } }
+    const started = vi.spyOn(registry, 'startWith')
     const r = (await svc.handle('thread.start', { caller, args }, ctx)) as { sessionId: string; cwd: string }
     expect(made).toEqual(['pl_alpha/t1 in /Users/landon/IdeaProjects/alpha'])
     expect(r.cwd).toBe('/Users/landon/IdeaProjects/alpha/.claude/worktrees/thread-branch')
     expect(registry.get(r.sessionId)).toMatchObject({ cwd: r.cwd, projectId: l.projects[0].id })
+    // The real registry takes a project's thread to the project's folder unless the host names one here.
+    expect(started.mock.calls[0]![2]).toMatchObject({ cwd: r.cwd })
     expect(notes).toEqual([[r.sessionId, 'Left: the tests.']])
 
     // A host with no way to take the work, or no copy of the project, starts nothing.

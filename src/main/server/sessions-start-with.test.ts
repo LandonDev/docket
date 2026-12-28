@@ -87,6 +87,16 @@ describe('startWith', () => {
     expect(removed).toHaveLength(1)
   })
 
+  it('a start from kept work runs in the folder it names, and a create that names one runs in its project', async () => {
+    store.insertWorkspace({ id: 'ws1', name: 'app', path: root, git: false, createdAt: 1 } as never)
+    store.insertProject({ id: 'p1', workspaceId: 'ws1', name: 'app', mode: 'local', branch: null, cwd: root, archived: false, createdAt: 1 })
+    const own = join(root, 'own')
+    const kept = await registry.startWith({ projectId: 'p1', threadType: 'implementation', provider: 'claude' }, 'go on', { cwd: own })
+    expect(registry.get(kept.id)).toMatchObject({ projectId: 'p1', cwd: own })
+    const plain = await registry.startWith({ projectId: 'p1', threadType: 'implementation', provider: 'claude', cwd: own }, 'go')
+    expect(registry.get(plain.id)?.cwd).toBe(root)
+  })
+
   it('a boot failure after the row keeps the row and holds the message at the front of the queue', async () => {
     boot.fail = true
     const meta = await registry.startWith({ cwd: root, provider: 'claude', title: 'Logged out' }, 'start here')

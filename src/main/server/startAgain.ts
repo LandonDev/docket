@@ -271,7 +271,7 @@ export class StartAgain {
   }
 
   private nameOf(host: string): string {
-    return this.deps.crossHost.hostName?.(host) ?? host
+    return this.deps.hosts()?.hosts.find((h) => h.environmentId === host)?.name || (this.deps.crossHost.hostName?.(host) ?? host)
   }
 
   private linkOf(host: string): { link: 'up' | 'down'; since: number } | null {

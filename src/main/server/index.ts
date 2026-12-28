@@ -1495,6 +1495,7 @@ export async function startServer(
     linked: (id) => peers.get(id)?.state().connected === true,
     log: (line) => console.log(`[peers] ${line}`)
   })
+  let wipLinked: (() => void) | null = null
   // Everything a link starts once the host took this computer's registration.
   function linkOpened(id: string, workspaces: WorkspaceSnapshot): void {
     linkRefusals.clear(id)
@@ -1524,6 +1525,9 @@ export async function startServer(
     mastersWatchRef?.linkUp(id)
     // A settle that host sent while the link was down is lost: its batches here read it again (batch.ts linkUp).
     batchRunsRef?.linkUp(id)
+    // Owed drops go, and a thread started again elsewhere meanwhile stops (startAgain.ts). The box takes neither before
+    // the registration.
+    wipLinked?.()
     // What a thread here owes that host (a settle, a give-up it was away for) goes now (crossHostThreads.ts linkUp).
     crossHostThreadsRef?.linkUp(id)
     accounts.nudge()
@@ -4872,8 +4876,7 @@ export async function startServer(
   })
   const wipFromDeps = (): StartFromWipDeps => ({ environmentId, box: () => (wipMirror ? null : wipRefs.boxNow()), mirror: wipMirror })
   registry.onMeta((m) => wipRefs.onMeta(m))
-  // Back on the link to the box: owed drops go, and a thread started again elsewhere meanwhile stops (startAgain.ts).
-  peers.onLinkUp(() => void wipRefs.flush().then(() => wipRefs.checkReplaced()))
+  wipLinked = () => void wipRefs.flush().then(() => wipRefs.checkReplaced())
   const startAgain = new StartAgain({
     environmentId,
     floorHeld: (provider, model, asked) => registry.floorHeld(provider, model, asked),
@@ -4906,11 +4909,10 @@ export async function startServer(
           title: args.title,
           parentId: null,
           startedBy: master.id,
-          masterId: master.id,
-          cwd: from.cwd
+          masterId: master.id
         },
         args.firstMessage,
-        { by: { kind: 'thread', sessionId: master.id } }
+        { by: { kind: 'thread', sessionId: master.id }, cwd: from.cwd }
       )
       if (from.notes?.trim()) registry.notes.write(thread.id, from.notes, Date.now(), 'file')
       return { threadId: thread.id }
