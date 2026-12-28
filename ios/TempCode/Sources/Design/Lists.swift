@@ -69,6 +69,12 @@ extension View {
         modifier(TitleModifier(title: String(title), forceLeading: leading))
     }
 
+    /// The title of a page that a cover may open: Close stands before it where `close` is given, as Back does on a
+    /// pushed page. One toolbar for both: the bar puts an outer modifier's items first.
+    func tcTitle<S: StringProtocol>(_ title: S, close: (@MainActor () -> Void)?) -> some View {
+        modifier(TitleModifier(title: String(title), close: close))
+    }
+
     /// A title that opens a menu (a workspace's switcher): the whole leading
     /// title is the menu's label, with a 13 pt chevron in muted 6 pt after
     /// the words and no disc. It takes the place of `.toolbarTitleMenu`;
@@ -137,6 +143,7 @@ private func titlePlacement(_ ground: ColumnGround) -> ToolbarItemPlacement {
 private struct TitleModifier: ViewModifier {
     let title: String
     var forceLeading = false
+    var close: (@MainActor () -> Void)?
     @Environment(\.columnGround) private var ground
 
     func body(content: Content) -> some View {
@@ -144,12 +151,25 @@ private struct TitleModifier: ViewModifier {
             content
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    if let close { ToolbarItem(placement: .topBarLeading) { CoverClose(close: close) } }
                     ToolbarItem(placement: forceLeading ? .topBarLeading : titlePlacement(ground)) { TitleText(title: title, centred: !forceLeading && ground == .popover) }
                         .sharedBackgroundVisibility(.hidden)
                 }
         } else {
-            content.navigationBarTitleDisplayMode(.inline)
+            content
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { if let close { ToolbarItem(placement: .topBarLeading) { CoverClose(close: close) } } }
         }
+    }
+}
+
+private struct CoverClose: View {
+    let close: @MainActor () -> Void
+
+    var body: some View {
+        Button("Close", icon: .xmark) { close() }
+            .labelStyle(.iconOnly)
+            .accessibilityIdentifier("cover-close")
     }
 }
 

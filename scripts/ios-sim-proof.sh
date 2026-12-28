@@ -2190,18 +2190,19 @@ keys_set() {
 # reader opened folded, unfolded over and folded back in one launch.
 files_anywhere_set() {
   local dir="$OUT/files-anywhere" far="Studio Mac" guide="Trail guide files" kind failed=0
-  mkdir -p "$dir"
+  rm -rf "$dir"; mkdir -p "$dir"
+  # Each shot in a subshell: ios-sim-proof-local.ts starts this file with sh, where a name set before a function stays set.
   if [ -n "$POSE" ]; then
     for kind in handbook.pdf site/index.html loader.ts:42 README.md map.png; do
       local name=${kind%%[.:/]*}
       fold folded
-      TC_COMPUTER=$far TC_LINK=trail-guide/$kind shot "files-$name-1-folded" thread "$guide" "" "" 14 || failed=1
+      ( TC_COMPUTER=$far TC_LINK=trail-guide/$kind shot "files-$name-1-folded" thread "$guide" "" "" 14 ) || failed=1
       fold unfolded live; sleep 3; snap "files-$name-2-open" || failed=1
       fold folded live; sleep 3; snap "files-$name-3-folded" || failed=1
     done
     fold unfolded
-    TC_COMPUTER=$far TC_SHEET=resources shot files-resources thread "Ship the stats pipeline" "" "" 14 || failed=1
-    TC_COMPUTER=$far shot files-thread thread "$guide" "" "" 12 || failed=1
+    ( TC_COMPUTER=$far TC_SHEET=resources shot files-resources thread "Ship the stats pipeline" "" "" 14 ) || failed=1
+    ( TC_COMPUTER=$far shot files-thread thread "$guide" "" "" 12 ) || failed=1
     return $failed
   fi
   TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
@@ -2209,12 +2210,12 @@ files_anywhere_set() {
     ui_tests "$dir" FilesAnywhereTests
   for kind in dark a11y; do
     if [ "$kind" = dark ]; then appearance dark; else appearance light; xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null; fi
-    TC_COMPUTER=$far shot "files-thread-$kind" thread "$guide" "" "" 12
-    TC_COMPUTER=$far TC_LINK=trail-guide/README.md shot "files-readme-$kind" thread "$guide" "" "" 14
-    TC_COMPUTER=$far TC_LINK=trail-guide/loader.ts:42 shot "files-code-$kind" thread "$guide" "" "" 14
-    TC_COMPUTER=$far TC_LINK=trail-guide shot "files-folder-$kind" thread "$guide" "" "" 14
-    TC_COMPUTER=$far TC_LINK=trail-guide/gone.txt shot "files-gone-$kind" thread "$guide" "" "" 14
-    TC_COMPUTER=$far TC_SHEET=resources shot "files-resources-$kind" thread "$guide" "" "" 14
+    ( TC_COMPUTER=$far shot "files-thread-$kind" thread "$guide" "" "" 12 )
+    ( TC_COMPUTER=$far TC_LINK=trail-guide/README.md shot "files-readme-$kind" thread "$guide" "" "" 14 )
+    ( TC_COMPUTER=$far TC_LINK=trail-guide/loader.ts:42 shot "files-code-$kind" thread "$guide" "" "" 14 )
+    ( TC_COMPUTER=$far TC_LINK=trail-guide shot "files-folder-$kind" thread "$guide" "" "" 14 )
+    ( TC_COMPUTER=$far TC_LINK=trail-guide/gone.txt shot "files-gone-$kind" thread "$guide" "" "" 14 )
+    ( TC_COMPUTER=$far TC_SHEET=resources shot "files-resources-$kind" thread "$guide" "" "" 14 )
   done
   xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
   appearance light

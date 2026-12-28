@@ -121,7 +121,7 @@
 import { idleDrivers, noHarness } from './lib/noHarness'
 import { createServer, request as httpRequest, Server as HttpServer } from 'node:http'
 import { execFileSync, fork, spawn, type Serializable } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -3435,7 +3435,8 @@ server.registry.append('ios-stopped', { type: 'context', tokens: 176_000, window
 // The files-anywhere set (TC_TEST_FILES_SEEDS=1): a folder of every kind of file, the thread that names them, and what
 // the billing master made: a page it showed, and a picture set and a guide it filed.
 if (process.env.TC_TEST_FILES_SEEDS === '1') {
-  const folder = join(project.cwd, FILES_FOLDER)
+  // By its real path: a Mac's temp folder is behind a link, which a thread may not file through.
+  const folder = join(realpathSync(project.cwd), FILES_FOLDER)
   writeTrailFiles(folder, resolve(import.meta.dirname, '../..'), pngOf)
   const drawPage = (sessionId: string, pageId: string, title: string): void => {
     mkdirSync(join(pagesDir, sessionId), { recursive: true })

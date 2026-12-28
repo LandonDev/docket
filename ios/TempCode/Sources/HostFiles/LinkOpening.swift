@@ -34,17 +34,7 @@ private struct CoverTitle: ViewModifier {
     @Environment(\.closeCover) private var close
 
     func body(content: Content) -> some View {
-        content
-            .toolbar {
-                if let close {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Close", icon: .xmark) { close() }
-                            .labelStyle(.iconOnly)
-                            .accessibilityIdentifier("cover-close")
-                    }
-                }
-            }
-            .tcTitle(title)
+        content.tcTitle(title, close: close)
     }
 }
 
