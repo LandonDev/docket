@@ -250,7 +250,7 @@ that read. See [the box guide](../box.md#work-in-progress-on-the-box).
 
 A worker ([linux-workers.md](linux-workers.md)) takes a job's **code** threads without their job, whatever its Work
 switch says, because other people may hold root there: no sector key, nothing of LifeOS and no workspace of the job. With Work on
-it has three of the job's reads by way of the job's home, `WORKER_JOB_READS` (links/reach.ts): they answer names of files.
+it has three of the job's reads by way of the job's home, `WORKER_JOB_READS` (links/reach.ts), beside `repo_list` and `repo_open`: they answer names of files.
 What a tool answers is kept in the thread's log on the worker, so no tool that answers mail, messages, LifeOS or a
 document's words is there, and the home refuses one that asks (`linkCall`). The home keeps which computers are workers
 from their first word of it, and one that has not said counts as one. A marked thread there reads its own job alone.

@@ -236,7 +236,7 @@ try {
     const id = bare(await start('reads the job', 'RUN[true]', W1))
     await rig.until('it ran', 60_000, () => !!sql(W1, "SELECT 1 FROM sessions WHERE status = 'idle' AND id = ?", id))
     const listed = await rig.rpc<{ tools: { name: string }[] }>(W1, 'app.workTools', { sessionId: id, token: token(id) })
-    check('it has three tools of the job', listed.tools.map((t) => t.name).sort().join() === 'files_list,files_places,files_search', JSON.stringify(listed.tools.map((t) => t.name)))
+    check('it has the file names and the repos of the job, and no other tool', listed.tools.map((t) => t.name).sort().join() === 'files_list,files_places,files_search,repo_list,repo_open', JSON.stringify(listed.tools.map((t) => t.name)))
     let calls = 0
     const call = (tool: string, args: object): Promise<string> => rig.rpc(W1, 'app.workCall', { sessionId: id, token: token(id), call: ++calls, tool, args }, 60_000).then((r) => JSON.stringify(r), (e: Error) => e.message)
     const places = await call('files_places', {})
@@ -246,7 +246,7 @@ try {
     check('a search by words answers names alone', !found.includes('the words inside'), found)
     for (const tool of ['mail_waiting', 'messages_read', 'doc_read', 'work_search']) {
       const why = await call(tool, {})
-      check(`${tool} is not there`, /unknown|no tool|not a tool|refused/i.test(why), why)
+      check(`${tool} is not there`, why.includes(`${tool} is not in this thread's tool list`), why)
     }
     check('the worker keeps no workspace of the job', !sql(W1, "SELECT 1 AS n FROM workspaces WHERE kind = 'work'"))
     check('the box knows both as workers', [W1, W2].every((w) => sql<{ value: string }>(X, "SELECT value FROM settings WHERE key = 'work.links.workers'")?.value.includes(w.env)))
