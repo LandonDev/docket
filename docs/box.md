@@ -821,7 +821,10 @@ each one by hand. Now:
   the handler stamped it, else this boot's), through the same
   `registry.resumeStopped` the Resume button uses. Four boot at a time, each
   worker pausing 750 ms between its threads; subagents go before their
-  parents. At boot no window is connected, so that order is all there is;
+  parents. It takes the ledger's rows as they stood when the server began: a
+  turn this host opened since (his message, Start now) is no cut turn, and it
+  is left alone. No thread in line starts until the resume is done
+  (`holdForBoot`, ten minutes at most). At boot no window is connected, so that order is all there is;
   once a window says which thread it shows (`session.focus`), that thread
   and the threads above it move to the front of what has not started
   (`BootResumer.prefer`), the rest keeping their order, the width, the gap

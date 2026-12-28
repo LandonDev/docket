@@ -182,6 +182,23 @@ describe('boot', () => {
     expect(status(a)).toBe('running')
   })
 
+  it('holds from the call to the end of the boot, and no longer than its limit', async () => {
+    const done = registry.scheduler.holdForBoot(60_000)
+    const a = await queued('a')
+    await registry.scheduler.tick()
+    expect(status(a)).toBe('queued')
+    done()
+    done()
+    await settle()
+    expect(status(a)).toBe('running')
+    // A boot that never ends.
+    registry.scheduler.holdForBoot(100)
+    const b = await queued('b')
+    expect(status(b)).toBe('queued')
+    await settle(100)
+    expect(status(b)).toBe('running')
+  })
+
   it('a queued thread survives a restart: the first user row is the message it starts with', async () => {
     const busy = await queued('busy')
     const held = await queued('held', { title: 'Held', after: busy })

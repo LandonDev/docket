@@ -81,11 +81,13 @@ afterEach(async () => {
 async function boot(path: string, ms = 60): Promise<typeof at> {
   answers = true
   const next = open(path)
+  const resumed = next.registry.scheduler.holdForBoot(60_000)
   next.registry.resetStaleStatuses()
   next.registry.settleSteersAtBoot()
-  const resume = new BootResumer({ store: next.store, registry: next.registry, gapMs: 0, log: () => {} }).run()
-  next.registry.scheduler.holdUntil(resume)
-  await resume
+  const resumer = new BootResumer({ store: next.store, registry: next.registry, gapMs: 0, log: () => {} })
+  // The scheduler looks before the resume runs: the host's admission wakes it (index.ts).
+  await next.registry.scheduler.tick()
+  await resumer.run().finally(resumed)
   await next.registry.sendKeptQueues?.(0)
   await wait(ms)
   return next

@@ -83,7 +83,12 @@ export class BootResumer {
   /** Threads a window showed before the queue was made. */
   private readonly wanted = new Set<string>()
 
-  constructor(private readonly deps: BootResumerDeps) {}
+  /** The threads in the ledger when this was made, before the host starts any turn of its own. */
+  private readonly cut: ReadonlySet<string>
+
+  constructor(private readonly deps: BootResumerDeps) {
+    this.cut = new Set(deps.store.listResumeAfterBoot().map((row) => row.sessionId))
+  }
 
   /** The finished boot's notice, null before it ran and when nothing was resumed. */
   get notice(): BootResumeNotice | null {
@@ -140,6 +145,8 @@ export class BootResumer {
     // cleared at once so a restart mid-resume never replays it.
     const queue = this.queue
     for (const row of rows) {
+      // Written since, with no shutdown on it: a turn this host opened (his message came before this ran). Nothing cut it.
+      if (row.shutdownAt === null && !this.cut.has(row.sessionId)) continue
       const meta = store.getSession(row.sessionId)
       if (!meta || meta.archived || meta.status === 'paused') {
         result.skipped.push(row.sessionId)

@@ -529,7 +529,7 @@ settles; `session.start { sessionId }` from the strip's "Start now", past
 `after`) sends it through the same path, `queued` → `starting`; after a
 restart the first user row is the message. `tick` runs oldest-first on
 every meta change and removal, and after boot only once the BootResumer
-is done (`holdUntil`).
+is done (`holdForBoot`).
 
 A queued root's `activity` reads "Queued  waiting for <sibling>"
 ("(errored)", "(stopped)" or "(paused)" appended), pushed only when it

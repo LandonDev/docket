@@ -519,7 +519,7 @@ import { SKILL_IMPORT_KEY, importSkills } from './skills/import'
 import { skillList, skillRemove, skillWrite, type SkillToolDeps } from './skills/tools'
 import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
-import { Batches, STALL_CHECK_MS, batchChildren, batchTally, canLand, farFacts, handleBatch, setBatches, spawnShellStep, stepRunKey } from './batch'
+import { BOOT_HOLD_MS, Batches, STALL_CHECK_MS, batchChildren, batchTally, canLand, farFacts, handleBatch, setBatches, spawnShellStep, stepRunKey } from './batch'
 import { PublishRelay } from './publishRelay'
 import { WindowsHalf } from './publishWin'
 import { ReleaseTrees } from './releaseTree'
@@ -998,6 +998,8 @@ export async function startServer(
   // Read before the registry puts a cut turn's row back to rest.
   void repoCheckpoints.cut(store.sessionsIn(IN_TURN_STATUSES))
   const registry = new SessionRegistry(store)
+  // From before the scheduler's first look: a thread started ahead of the boot resume would be taken for one the stop cut.
+  const bootResumed = registry.scheduler.holdForBoot(BOOT_HOLD_MS)
   const awayHistory = createAwayHistory(db, reader, environmentId, store, registry)
   const reviewPins = createReviewPins(db, environmentId, store, registry)
   // The titles html_render calls gave their pages, for the pages a thread files (docs/agents/resources.md).
@@ -9727,14 +9729,13 @@ export async function startServer(
   // scripts/e2e-workers.ts). The read asks no provider; a vault that does not answer holds the resume 10 s at most.
   if (givenHost.current())
     await Promise.race([accounts.routeNow(), new Promise<void>((resolve) => setTimeout(resolve, 10_000).unref())]).catch((error) => console.error('[resume] the accounts were not read first:', error))
-  const bootResume = bootResumer.run().catch((error) => console.error('[resume] boot resume failed:', error))
+  const bootResume = bootResumer.run().catch((error) => console.error('[resume] boot resume failed:', error)).finally(bootResumed)
   // The limit resumer starts once the boot resumer has claimed its threads (`run` fills `resumePending` before its
   // first wait), so a thread both could bring back has one owner. Proof seams (scripts/e2e-limit-resume.ts): how
   // often it looks, and its waits between resumes.
   const limitWaits = (process.env.TEMP_CODE_LIMIT_WAITS_MS ?? '').split(',').map(Number).filter((n) => Number.isFinite(n) && n > 0)
   if (limitWaits.length) registry.limitWaits = limitWaits
   registry.startLimitResumer(Number(process.env.TEMP_CODE_LIMIT_TICK_MS) || undefined)
-  registry.scheduler.holdUntil(bootResume)
   // A run plan starts nothing before the boot resume either; then it settles the starts a restart cut (runner.ts).
   runPlans.runner.holdUntil(bootResume)
   // The boot's hold on every start ends with it: the forecasts that had no start to count on look again.
