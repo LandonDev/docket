@@ -198,7 +198,7 @@ Read the file a task touches before changing that subject.
   session (`AGY_FRESH_SESSION`); answers cut at 40 KB (`capToolResult`).
   docs/agents/antigravity.md (`docs/agents/antigravity.md`)
 - **Linux workers** — `isWorker`, `isHomeBox`, `readWorker` (src/main/worker.ts), `TEMP_CODE_WORKER`, the marker
-  `<dataDir>/worker`, `build.worker`; `WORKER_JOIN` and `WORKER_READS` (localCaller.ts), `WORKER_JOB_READS` (work/links/reach.ts), `workerBridge`
+  `<dataDir>/worker`, `build.worker`; `WORKER_JOIN` and `WORKER_READS` (localCaller.ts), `WORKER_JOB_READS` (work/links/rule.ts), `workerBridge`
   (remote/linkDefaults.ts), `ownCaller` (devices/hostRules.ts; `hisOwn` in server/index.ts); the kit `scripts/worker/` (`apply.sh`,
   `setup.sh`, `hardware-check.sh`, `docket-join.mjs`, `worker-clean.py`) on `scripts/box/lib.sh`; proofs
   `scripts/e2e-workers.ts`, `scripts/e2e-worker-moves.ts`, `scripts/lib/workerRig.ts`. Moves: `loadFolder`,

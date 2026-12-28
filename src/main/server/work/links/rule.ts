@@ -66,6 +66,12 @@ export const SECTOR_FROM_LINKS = 'refused: its job comes from its links'
 export const unaskedWords = (code: string, job: string, host: string): string =>
   `refused: ${host} keeps the links of ${job} and could not be asked whether ${code} is linked to it; nothing was started. Retry in a moment.`
 export const WORK_OFF = 'Work is off on this host'
+/**
+ * The reads a thread on a worker keeps. Its log lies on that computer, where other people may hold root, so only a tool
+ * that answers names of files is here: none whose answer holds mail, messages, LifeOS (its documents too) or what waits
+ * for him. Asked on the worker (ctx.ts `linkReads`) and again by the job's home (index.ts `linkCall`).
+ */
+export const WORKER_JOB_READS: ReadonlySet<string> = new Set(['files_places', 'files_list', 'files_search'])
 /** Why a job's code thread has none of its job's tools on a worker, whatever the Work switch there says: other people
  *  may hold root on one, so no sector key and nothing of LifeOS goes to it. */
 export const ON_WORKER = 'a worker holds nothing of a job'

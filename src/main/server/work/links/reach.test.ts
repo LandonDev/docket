@@ -17,7 +17,8 @@ import { setLinkSource } from '../scope'
 import { setWorkerForTest } from '../../../worker'
 import { linksHostPart } from './host'
 import { linkCall, links } from './index'
-import { LINK_READ_TOOLS, pickJob, WORKER_JOB_READS } from './reach'
+import { LINK_READ_TOOLS, pickJob } from './reach'
+import { WORKER_JOB_READS } from './rule'
 import { addLink, allLinks } from './store'
 
 /**

@@ -39,12 +39,6 @@ export const LINK_READ_TOOLS: ReadonlySet<string> = new Set([
   'outbox_list'
 ])
 
-/**
- * The reads a thread on a worker keeps. Its log lies on that computer, where other people may hold root, so only a tool
- * that answers names of files is here: none whose answer holds mail, messages, LifeOS (its documents too) or what waits
- * for him. Asked on the worker (ctx.ts `linkReads`) and again by the job's home (index.ts `linkCall`).
- */
-export const WORKER_JOB_READS: ReadonlySet<string> = new Set(['files_places', 'files_list', 'files_search'])
 export const notOnAWorker = (tool: string): string =>
   `refused: ${tool} is not for a thread on a worker, since what it reads would be kept there. Ask a thread on the job's home computer for what you need`
 

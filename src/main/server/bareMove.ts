@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { WORKER_JOB_READS } from './work/links/reach'
+import { WORKER_JOB_READS } from './work/links/rule'
 import { EVENTS_UNION, moduleRowsOf, type MoveHost } from './sessionMove'
 
 /**

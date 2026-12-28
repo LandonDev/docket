@@ -6,8 +6,8 @@ import type { Caller, WorkCtx, WorkModule } from '../modules'
 import { mustBePerson } from '../outbox/person'
 import { hostReadOf } from '../peer'
 import { linkRunnerOf, linksHostOf, type LinksHost } from './host'
-import { LINK_READ_TOOLS, linkJobsOf, notOnAWorker, WORKER_JOB_READS } from './reach'
-import { codeSideIs, linksLiveElsewhere, notLinkedWords, ONLY_HE_LINKS, WORK_OFF } from './rule'
+import { LINK_READ_TOOLS, linkJobsOf, notOnAWorker } from './reach'
+import { codeSideIs, linksLiveElsewhere, notLinkedWords, ONLY_HE_LINKS, WORK_OFF, WORKER_JOB_READS } from './rule'
 import { addLink, allLinks, dropLink, dropWorkspace, ensureLinksRows, onLinksChange, receipts, replaceCopies } from './store'
 
 /**
