@@ -216,7 +216,9 @@ try {
     }, 20_000)
     check('its words name the computers, never their ids', !words.replace(/env_\S+:\S+/g, '').includes('env_'), words)
     const next = /as (\S+?)(?: \(|,|\.)/.exec(words)?.[1] ?? ''
-    const on = (await hostOf(next))!
+    let on = W2
+    await rig.until('its new computer has it', 60_000, async () => !!(on = (await hostOf(next)) ?? on) && !!(await rig.thread(on, next)))
+    check('it goes to the other worker', on === W2, on.name)
     await rig.until('it is up', 120_000, async () => (await rig.thread(on, next))?.status === 'idle')
     const t = (await rig.thread(on, next))!
     check('its branch, its commit and its uncommitted files are there', whole(t.cwd, 'outlive', head) || rig.git(t.cwd, 'log', '--format=%H').includes(head), `${on.name} ${t.cwd} ${rig.git(t.cwd, 'status', '--short')}`)
