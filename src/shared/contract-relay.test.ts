@@ -179,3 +179,19 @@ describe('a computer read from another of his computers (C4)', () => {
     expect(RelayPrincipalSchema.omit({ caller: true }).parse(relayPrincipalOf(lane, 'phone'))).not.toHaveProperty('caller')
   })
 })
+
+describe('a link in a thread, its file on a computer reached through the box', () => {
+  /** What renderer lib/links and the editor call by path (lib/native.ts `serverMethods`), beside fs.media and fs.page. */
+  const LINK_READS = ['fs.inspectPaths', 'fs.listPath', 'fs.readText', 'fs.readPreview', 'fs.readBase64', 'fs.readPart', 'fs.tree', 'fs.statFiles', 'fs.digest'] as const
+  it('carries every read a press needs, and the save of an edit, each still judged by its own cap there', () => {
+    for (const m of LINK_READS) {
+      expect(RELAY_METHODS[m], m).toBe('link')
+      expect(METHOD_CAPABILITY[m], m).toBe('read')
+    }
+    expect(RELAY_METHODS['fs.writeText']).toBe('link')
+    expect(METHOD_CAPABILITY['fs.writeText']).toBe('operate')
+  })
+  it('carries no delete, move, copy or rename by path', () => {
+    for (const m of ['fs.deletePath', 'fs.movePath', 'fs.copyPath', 'fs.renamePath', 'fs.createPath'] as const) expect(RELAY_METHODS[m], m).toBeUndefined()
+  })
+})

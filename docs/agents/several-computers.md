@@ -748,6 +748,10 @@ the window is on, wherever it lies. The window does it (`lib/links/`): `find.ts`
 - **The bytes** come over the window's own lane by `fs.readPart` (parts of one version) and `fs.tree`
   (server/fsCarry.ts). Both are `read` and pass the path fence as every `fs.*` read does: past the roots for his own
   desktop alone, never a key, a sign-in or the app's data ([remote-access.md](remote-access.md) "The path fence").
+- **Through the box.** A computer the window has no link to is asked over its relayed lane, so every `fs.*` call this
+  makes needs a row in `RELAY_METHODS`, on the box and on that computer (`LINK_READS` in contract-relay.test.ts). The
+  rows came after 1.0.574: until then such a press said "fs.inspectPaths does not relay to another host". A computer
+  still without them is named as one to update, and never hides what the others answered.
 - **A press never runs anything.** The main process alone opens, and only the kinds on a list (`OPENS`: documents,
   pictures, sound, film, pages, archives). Every other file is shown in its folder: an app, a script, a shortcut, a kind
   nobody listed. A link on the disk is judged by what it stands for, a folder with an ending or an app's insides is only

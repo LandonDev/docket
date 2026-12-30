@@ -7,8 +7,10 @@
  *  1. a page pc's thread showed loads on laptop, by laptop's lane through box; again from laptop's copy
  *  2. a file of pc's streams whole and by range
  *  3. a page pc never had is not found
- *  4. pc quits: a new page says which computer is offline and asks again by itself; the page seen before still opens
- *  5. pc comes back: the new page loads
+ *  4. a file link's calls (renderer lib/links) cross box on the window's own lane: found, read, saved, a folder listed,
+ *     its bytes taken; a key file is refused there, and a delete never crosses
+ *  5. pc quits: a new page says which computer is offline and asks again by itself; the page seen before still opens
+ *  6. pc comes back: the new page loads
  *
  * Run: env -u ELECTRON_RUN_AS_NODE bun scripts/e2e-far-pages.ts   (electron-vite build first; Linux)
  * Nothing here touches the installed app, a real HOME or the box's service.
@@ -107,8 +109,10 @@ try {
   all.forEach(launch)
   if (!check('three instances up', (await Promise.all(all.map(up))).every(Boolean))) throw new Error(`logs under ${root}`)
   pcId = await idOf(pc)
+  let laptopKey = ''
   for (const inst of [laptop, pc]) {
     const key = await rpc<{ token: string }>(box, 'remote.keys.create', { name: `${inst.name} (e2e)`, audience: 'client', caps: ['read', 'operate', 'approve', 'admin'] })
+    if (inst === laptop) laptopKey = key.token
     await rpc(inst, 'remote.environments.add', { url: `http://127.0.0.1:${box.remote}`, key: key.token, name: 'box' })
   }
   if (!check('pc is linked to box', await pcListed('up'))) throw new Error('no link')
@@ -146,7 +150,53 @@ try {
   // 3. no such page
   check('a page pc never had is not found', (await asset('page/thread-1/none.html')).status === 404)
 
-  // 4. pc goes
+  // 4. a file link, on the lane a window opens to a computer it has no link to
+  {
+    const auth = { Authorization: `Bearer ${laptopKey}` }
+    const { ticket } = (await (await fetch(`http://127.0.0.1:${box.remote}/api/ticket`, { method: 'POST', headers: auth })).json()) as { ticket: string }
+    const ws = new WebSocket(`ws://127.0.0.1:${box.remote}/ws?ticket=${encodeURIComponent(ticket)}&host=${pcId}`)
+    const waits = new Map<string, (m: { ok: boolean; result?: unknown; error?: string }) => void>()
+    ws.onmessage = (e) => {
+      const m = JSON.parse(String(e.data)) as { id?: string; ok: boolean }
+      if (m.id) waits.get(m.id)?.(m)
+    }
+    await new Promise((r, no) => ((ws.onopen = r), (ws.onerror = no)))
+    const ask = (method: string, params: unknown): Promise<{ ok: boolean; result?: any; error?: string }> =>
+      new Promise((r) => {
+        const id = randomBytes(6).toString('hex')
+        waits.set(id, r)
+        setTimeout(() => r({ ok: false, error: 'no answer in 20 s' }), 20_000)
+        ws.send(JSON.stringify({ id, method, params }))
+      })
+    // outside every project, as a proof's picture is
+    const dir = join(root, 'pc-loose')
+    mkdirSync(join(dir, 'in'), { recursive: true })
+    const quick = join(dir, 'quick.png')
+    writeFileSync(quick, bytes.subarray(0, 4000))
+    writeFileSync(join(dir, 'in', 'note.txt'), 'one')
+    const seen = await ask('fs.inspectPaths', { paths: [quick] })
+    check('a link finds the file on pc', seen.ok && seen.result?.[0]?.size === 4000, JSON.stringify(seen))
+    const none = await ask('fs.inspectPaths', { paths: [join(dir, 'gone.png')] })
+    check('a file that is not there is no error', none.ok && none.result.length === 0, JSON.stringify(none))
+    const part = await ask('fs.readPart', { path: quick, offset: 0, length: 4000 })
+    check('its bytes come whole', part.ok && Buffer.from(part.result.dataBase64, 'base64').equals(bytes.subarray(0, 4000)), part.error)
+    const tree = await ask('fs.tree', { path: dir, files: 5000, bytes: 2 * 1024 ** 3 })
+    check('a folder lists what it holds', tree.ok && JSON.stringify(tree.result).includes('note.txt'), JSON.stringify(tree).slice(0, 300))
+    const note = join(dir, 'in', 'note.txt')
+    const text = await ask('fs.readText', { path: note })
+    check('text opens in the editor', text.ok && text.result === 'one', JSON.stringify(text))
+    const saved = await ask('fs.writeText', { path: note, content: 'two' })
+    check('an edit reaches the file itself', saved.ok && readFileSync(note, 'utf8') === 'two', saved.error)
+    mkdirSync(join(pc.home, '.ssh'), { recursive: true })
+    writeFileSync(join(pc.home, '.ssh', 'id_rsa'), 'secret')
+    const key = await ask('fs.readText', { path: join(pc.home, '.ssh', 'id_rsa') })
+    check('a key file is refused there', !key.ok && /^forbidden:/.test(key.error ?? ''), JSON.stringify(key))
+    const cut = await ask('fs.deletePath', { path: note })
+    check('a delete never crosses', !cut.ok && /does not relay/.test(cut.error ?? '') && existsSync(note), JSON.stringify(cut))
+    ws.close()
+  }
+
+  // 5. pc goes
   page('second', 'also made on the pc')
   stop(pc)
   await pcListed('down')
@@ -156,7 +206,7 @@ try {
   check('with pc off a new page says it is offline, and asks again by itself', gone.status === 503 && / is offline/.test(words) && words.includes('http-equiv="refresh"'), `${gone.status} ${words}`)
   check('the page seen before still opens', (await asset('page/thread-1/first.html')).status === 200)
 
-  // 5. and comes back
+  // 6. and comes back
   launch(pc)
   await up(pc)
   await pcListed('up')

@@ -57,6 +57,13 @@ describe("where a link's file is", () => {
     const got = await world({ box: "forbidden: fs.inspectPaths names a key or sign-in" }).find({ path: "~/.ssh/id_rsa", threadHost: "box" });
     expect(got.asked).toContain("box:refused");
   });
+  it("names a computer whose Docket cannot be asked yet, and still opens what another has", async () => {
+    const mini = "forbidden: fs.inspectPaths does not relay to another host";
+    const pc = "forbidden: fs.inspectPaths is not carried by a relayed lane";
+    expect((await world({ local: {}, box: {}, mini }).find({ path: "/tmp/quick.png", threadHost: "box" })).words).toBe("It is not on MacBook Pro or The box. Update Docket on Mac mini to look there.");
+    expect((await world({ local: {}, box: {}, mini, pc }).find({ path: "~/quick.png", threadHost: "box" })).words).toContain("Update Docket on Mac mini and GamingPC to look there.");
+    expect((await world({ local: {}, box: { "/tmp/quick.png": 5 }, mini }).find({ path: "/tmp/quick.png", threadHost: "mini" })).on).toBe("box");
+  });
 });
 
 it("holds a drive path to a PC and a whole path to the rest", () => {

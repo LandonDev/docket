@@ -174,6 +174,17 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'fs.read': 'link',
   'fs.list': 'link',
   'fs.projectFiles': 'link',
+  // a file by its path on a computer the window reaches through the box: a link in a thread looks for it, opens it in the
+  // editor, saves an edit back and copies it here (renderer lib/links); each passes that computer's own path fence
+  'fs.inspectPaths': 'link',
+  'fs.listPath': 'link',
+  'fs.readText': 'link',
+  'fs.readBase64': 'link',
+  'fs.readPart': 'link',
+  'fs.tree': 'link',
+  'fs.statFiles': 'link',
+  'fs.digest': 'link',
+  'fs.writeText': 'link',
   'search.project': 'link',
   'session.search': 'link',
   'notes.get': 'link',
