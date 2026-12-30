@@ -1,5 +1,8 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -115,6 +118,50 @@ describe('Gateway marker', () => {
     expect(readMarker()).toMatchObject({ owner: 'temp-code', previous: { owner: 'aliax', port: 5000, pid: process.ppid } })
     await g.stop()
     expect(readMarker()).toMatchObject({ owner: 'aliax', port: 5000, pid: process.ppid })
+  })
+
+  /** A port that answers as the gateway of the parent process, which stands in for another running copy. */
+  const otherGateway = async (): Promise<{ port: number; end: () => Promise<void> }> => {
+    const server = createServer((_req, res) => void res.end(JSON.stringify({ ok: true, pid: process.ppid, owner: 'temp-code' })))
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    return { port: (server.address() as AddressInfo).port, end: () => new Promise((r) => (server.closeAllConnections(), server.close(() => r()))) }
+  }
+
+  it('claims at once a marker whose pid went to another program', async () => {
+    const other = spawn('sleep', ['30'], { stdio: 'ignore' })
+    try {
+      writeMarker({ port: 5000, pid: other.pid, url: 'http://127.0.0.1:5000', owner: 'temp-code', claimedAt: Date.now() - 60_000 })
+      // No second ask and no tick: the start alone claims it.
+      const g = await start({ tickMs: 60_000, secondAskMs: 60_000 })
+      await vi.waitFor(() => expect(g.status()).toMatchObject({ owner: true, standby: null }))
+      expect(readMarker()).toMatchObject({ pid: process.pid, port: g.status().port })
+      expect(readMarker()!.previous).toBeUndefined()
+    } finally {
+      other.kill()
+    }
+  })
+
+  it('leaves a gateway that answers alone, whatever the start times say', async () => {
+    const other = await otherGateway()
+    writeMarker({ port: other.port, pid: process.ppid, url: `http://127.0.0.1:${other.port}`, owner: 'temp-code', claimedAt: 1 })
+    const g = await start({ secondAskMs: 10 })
+    await new Promise((r) => setTimeout(r, 300))
+    expect(g.status()).toMatchObject({ owner: false, standby: 'temp-code' })
+    expect(readMarker()).toMatchObject({ port: other.port })
+    await other.end()
+  })
+
+  it('claims from a copy that runs while its port is dead, and hands nothing back to it', async () => {
+    const other = await otherGateway()
+    writeMarker({ port: other.port, pid: process.ppid, url: `http://127.0.0.1:${other.port}`, owner: 'temp-code' })
+    const g = await start({ secondAskMs: 50 })
+    await new Promise((r) => setTimeout(r, 300))
+    expect(g.status()).toMatchObject({ owner: false, standby: 'temp-code' })
+    await other.end()
+    await vi.waitFor(() => expect(g.status().owner).toBe(true))
+    expect(readMarker()).toMatchObject({ pid: process.pid, port: g.status().port })
+    await g.stop()
+    expect(readMarker()).toBeNull()
   })
 
   it('stays standby behind another live temp-code and reclaims once it dies', async () => {

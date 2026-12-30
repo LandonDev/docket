@@ -125,6 +125,10 @@ export type SessionMoveFile = z.infer<typeof SessionMoveFileSchema>
 /** A sessions-table row as the sender stores it: column → value. */
 const RowSchema = z.record(z.string(), z.union([z.string(), z.number(), z.null()]))
 
+/** The background jobs a move names, and how much of each. */
+export const ENDED_JOBS_MAX = 40
+export const ENDED_JOB_MAX = 400
+
 export const SessionMoveManifestSchema = z.object({
   moveId: ID,
   /** The sender's environment id and the destination's. */
@@ -167,7 +171,11 @@ export const SessionMoveManifestSchema = z.object({
    */
   workHomes: z.record(ID, WorkHomeSchema).optional(),
   /** Why the app moved it for load, said on the thread where it lands; absent from his own move and an older sender. */
-  why: z.string().max(400).optional()
+  why: z.string().max(400).optional(),
+  /** The background jobs of the root that its move ended, by name: it is told of them where it lands. */
+  ended: z.array(z.string().max(ENDED_JOB_MAX)).max(ENDED_JOBS_MAX).optional(),
+  /** The source made it for a worker: no job rides, and nothing the thread read of one. */
+  bare: z.literal(true).optional()
 })
 export type SessionMoveManifest = z.infer<typeof SessionMoveManifestSchema>
 
@@ -292,8 +300,9 @@ const ByToolSchema = z.union([z.literal(true), z.literal('job'), z.literal('load
 export type ByTool = z.infer<typeof ByToolSchema>
 
 export const SessionMoveRequestSchemas = [
+  /** `endJobs`: a thread that only watches its background jobs may go; they end and it is told which. */
   /** Move a thread from `from` (default this host) to `to`: run here when this host is an end that reaches the other, else carried by the box (shared/moving.ts). → SessionMoveResult. */
-  request('session.move', z.object({ sessionId: ID, to: ID, from: ID.optional(), byTool: ByToolSchema.optional(), why: z.string().max(400).optional() })),
+  request('session.move', z.object({ sessionId: ID, to: ID, from: ID.optional(), byTool: ByToolSchema.optional(), why: z.string().max(400).optional(), endJobs: z.literal(true).optional() })),
   /** Peer RPCs, admin. The receiver of a push. → SessionImportBeginAnswer. */
   /** `asker`: the box carried this move for another (shared/moving.ts); the receiver judges it again of itself. */
   request('session.import.begin', z.object({ manifest: SessionMoveManifestSchema, relaySource: ID.optional(), asker: MoveAskerSchema.optional() })),
@@ -306,8 +315,9 @@ export const SessionMoveRequestSchemas = [
   /** The sender stripped its copy: the landing becomes the thread. */
   request('session.import.release', z.object({ moveId: ID.optional(), sessionId: ID })),
   request('session.import.abort', z.object({ moveId: ID.optional(), sessionId: ID.optional() })),
-  /** The source of a pull. → SessionMoveManifest (the thread is frozen here from now). */
-  request('session.export.begin', z.object({ sessionId: ID, moveId: ID, to: ID, byTool: ByToolSchema.optional(), why: z.string().max(400).optional(), asker: MoveAskerSchema.optional() })),
+  /** The source of a pull. → SessionMoveManifest (the thread is frozen here from now). `bare`: the box that carries it
+   *  heard the destination is a worker, so a job's code thread leaves without its job (sessionMove.ts). */
+  request('session.export.begin', z.object({ sessionId: ID, moveId: ID, to: ID, byTool: ByToolSchema.optional(), why: z.string().max(400).optional(), endJobs: z.literal(true).optional(), bare: z.literal(true).optional(), asker: MoveAskerSchema.optional() })),
   /** The puller names the commits it holds; the source makes the bundle (when it needs one). → SessionExportBranchAnswer. */
   request('session.export.branch.begin', z.object({ moveId: ID, have: z.array(COMMIT).max(16) })),
   /** → SessionMoveBlobFrame. */

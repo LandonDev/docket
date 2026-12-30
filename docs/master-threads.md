@@ -227,7 +227,7 @@ the types the start allows (he pins any root thread by hand), the batch by
 the starter (`batchMembershipOf`: a master's master is its batch thread, a
 plain thread's in no batch unless that thread is in one), the tools by the
 row (a master that carries a job has `batch_rules`, and `batch_gate`,
-`deploy_watch` and `move_thread` where he started it; only the person
+`deploy_watch` and `move_thread` (at rest, or a watching one with `endJobs`) where he started it; only the person
 writes its steps: agents/master-threads.md "A master that carries a job"), the scope of the batch (`batchMayHold`). A master may start masters because he can nest them by
 hand; the running cap and the queue bound how many run, and one started
 by a master is a sub-master ("Sub-masters" above). On another host it is
@@ -529,7 +529,7 @@ settles; `session.start { sessionId }` from the strip's "Start now", past
 `after`) sends it through the same path, `queued` → `starting`; after a
 restart the first user row is the message. `tick` runs oldest-first on
 every meta change and removal, and after boot only once the BootResumer
-is done (`holdUntil`).
+is done (`holdForBoot`).
 
 A queued root's `activity` reads "Queued  waiting for <sibling>"
 ("(errored)", "(stopped)" or "(paused)" appended), pushed only when it

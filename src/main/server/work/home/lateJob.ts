@@ -1,6 +1,7 @@
 import type { WorkspaceMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
 import { ONE_KIND_WITHHELD } from '@shared/work'
+import { isWorker } from '../../../worker'
 import type { WorkDeps } from '../ctx'
 import type { WorkCtx } from '../modules'
 import type { JobRepos } from '../repoOpen'
@@ -44,7 +45,8 @@ export function mountLateJobs(ctx: WorkCtx, deps: Pick<WorkDeps, 'registry'>, re
     const late = registry.lateJobOf(id)
     const row = late && waits(id)
     const code = row && workspaceOfSession(facts, row)
-    if (!code || row.archived || !ctx.enabled()) return
+    // A worker never takes the job (links/rule.ts ON_WORKER).
+    if (!code || row.archived || !ctx.enabled() || isWorker()) return
     try {
       const { from } = await repos.birth(row.linkFrom!, code.id)
       const job = registry.listWorkspaces().find((w) => w.id === from.workspaceId)

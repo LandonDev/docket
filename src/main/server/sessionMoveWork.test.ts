@@ -65,7 +65,9 @@ describe('what move_thread may move', () => {
     const cosmic = { scope: 'code', link_from: mark('cosmic'), project_press: 1 }
     expect(() => checkToolMove([cosmic, cosmic], 'job')).not.toThrow()
     expect(() => checkToolMove([work], 'job', () => 'cosmic')).not.toThrow()
-    for (const row of [{ scope: 'code', link_from: mark() }, { scope: 'code', link_from: mark('purdue') }, { scope: 'code', link_from: null }]) expect(() => checkToolMove([cosmic, row], 'job')).toThrow(/Only the person/)
+    // A worker's: its mark names the job and no sector.
+    expect(() => checkToolMove([{ scope: 'code', link_from: mark() }], 'job')).not.toThrow()
+    for (const row of [{ scope: 'code', link_from: mark('purdue') }, { scope: 'code', link_from: null }]) expect(() => checkToolMove([cosmic, row], 'job')).toThrow(/Only the person/)
     for (const sector of [null, 'purdue']) expect(() => checkToolMove([work], 'job', () => sector)).toThrow(/Only the person/)
     // A plain master's, as before.
     expect(() => checkToolMove([cosmic], true)).toThrow(/Only the person/)

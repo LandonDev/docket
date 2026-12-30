@@ -58,6 +58,7 @@ const moved = (l: Listing): Promise<void> =>
 export class Listings {
   private readonly open = new Map<string, Listing>()
 
+  /** Closes `far` once the whole folder was read, or nobody asks for more. */
   async start(svc: ServiceCtx, far: Far, folder: string): Promise<FileList> {
     const l: Listing = { serverId: far.server.id, folder, rows: [], done: false, error: null, stopped: false, moved: new Set() }
     void this.read(far, l)
@@ -112,6 +113,8 @@ export class Listings {
       }
     } catch (err) {
       l.error = err
+    } finally {
+      far.close()
     }
     l.done = true
     for (const fn of [...l.moved]) fn()
@@ -218,36 +221,34 @@ async function find(far: Far, folder: string, name: string, most: number, signal
 export const browseHandlers = (listings: (svc: ServiceCtx) => Listings): PartHandlers => ({
   'servers.files.list': async ({ serverId, folder, pages, next }, { signal }, svc) => {
     if (next) return listings(svc).next(next, serverId)
-    const far = await Far.open(svc, serverId, signal)
-    const at = await far.sftp.real(await far.path(folder))
-    if (pages) return listings(svc).start(svc, far, at)
-    const list: NamedSeen[] = []
-    for await (const rows of far.sftp.folder(at)) {
-      list.push(...rows)
-      if (list.length > SERVERS_LIST_MAX) break
-    }
-    signal.throwIfAborted()
-    return { folder: at, files: await rowsOf(far.sftp, at, list.slice(0, SERVERS_LIST_MAX)), more: list.length > SERVERS_LIST_MAX, next: null }
+    return Far.use(svc, serverId, signal, async (far) => {
+      const at = await far.sftp.real(await far.path(folder))
+      // it goes on after this answer, with a share of its own
+      if (pages) return listings(svc).start(svc, await Far.open(svc, serverId, signal), at)
+      const list: NamedSeen[] = []
+      for await (const rows of far.sftp.folder(at)) {
+        list.push(...rows)
+        if (list.length > SERVERS_LIST_MAX) break
+      }
+      signal.throwIfAborted()
+      return { folder: at, files: await rowsOf(far.sftp, at, list.slice(0, SERVERS_LIST_MAX)), more: list.length > SERVERS_LIST_MAX, next: null }
+    })
   },
 
-  'servers.files.stat': async ({ serverId, file }, { signal }, svc): Promise<FileStat> => {
-    const far = await Far.open(svc, serverId, signal)
-    const at = await far.entry(file)
-    const [s, names] = await Promise.all([far.sftp.lstat(at), namesOf(far, at)])
-    // a path shown to him has a name; the root's is its slash
-    const [entry] = await rowsOf(far.sftp, at.slice(0, at.lastIndexOf('/')) || '/', [{ ...s, owner: names?.owner ?? String(s.uid), group: names?.group ?? String(s.gid), name: nameOf(at) || '/' }])
-    return { file: at, entry }
-  },
+  'servers.files.stat': ({ serverId, file }, { signal }, svc): Promise<FileStat> =>
+    Far.use(svc, serverId, signal, async (far) => {
+      const at = await far.entry(file)
+      const [s, names] = await Promise.all([far.sftp.lstat(at), namesOf(far, at)])
+      // a path shown to him has a name; the root's is its slash
+      const [entry] = await rowsOf(far.sftp, at.slice(0, at.lastIndexOf('/')) || '/', [{ ...s, owner: names?.owner ?? String(s.uid), group: names?.group ?? String(s.gid), name: nameOf(at) || '/' }])
+      return { file: at, entry }
+    }),
 
-  'servers.files.find': async ({ serverId, folder, name, limit }, { signal }, svc) => {
-    const far = await Far.open(svc, serverId, signal)
-    return find(far, await far.sftp.real(await far.path(folder)), name, limit ?? 200, signal)
-  },
+  'servers.files.find': ({ serverId, folder, name, limit }, { signal }, svc) =>
+    Far.use(svc, serverId, signal, async (far) => find(far, await far.sftp.real(await far.path(folder)), name, limit ?? 200, signal)),
 
-  'servers.files.space': async ({ serverId, folder }, { signal }, svc): Promise<FileSpace> => {
-    const far = await Far.open(svc, serverId, signal)
-    return spaceOf(far, await far.path(folder))
-  }
+  'servers.files.space': ({ serverId, folder }, { signal }, svc): Promise<FileSpace> =>
+    Far.use(svc, serverId, signal, async (far) => spaceOf(far, await far.path(folder)))
 })
 
 export async function spaceOf(far: Far, at: string): Promise<FileSpace> {

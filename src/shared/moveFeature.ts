@@ -14,3 +14,7 @@ export const PROJECT_MOVE_FEATURE = 'threads.projectMove'
 /** The host checks the job a master carries before it gives the master a thread (`thread.adopt` `job`): one from before
  *  drops the field unread and would give it a thread of no job. */
 export const JOB_ADOPT_FEATURE = 'threads.adoptJob'
+
+/** The receiver checks a job's code thread that lands without its job (its mark names the job, no sector pinned) with
+ *  the job's home, clones the linked repo where it has none, and tells a thread which background jobs its move ended. */
+export const JOB_CODE_MOVE_FEATURE = 'threads.jobCodeMove'

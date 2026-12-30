@@ -104,7 +104,8 @@ describe.skipIf(!hasSshd)('files between his computers and a server', () => {
     for (const d of [HOME, MAC, 'web', 'denied']) mkdirSync(join(root, d))
     linked = true
     sshd = await startTestSshd()
-    line = await delayProxy(sshd.port, 10)
+    // slow enough that 50 MB are still on their way when a test cuts them
+    line = await delayProxy(sshd.port, 10, 40_000_000)
     const wire = <T>(v: T): T => JSON.parse(JSON.stringify(v ?? null)) as T
     const words = (e: Error): Promise<never> => Promise.reject(new Error(e.message))
     // eslint-disable-next-line prefer-const

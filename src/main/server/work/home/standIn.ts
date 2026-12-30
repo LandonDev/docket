@@ -20,6 +20,8 @@ import { bindingMatches, ownerTag, saveBinding } from '../lifeos/bindings'
 import { lifeosHostOf } from '../lifeos/ctx'
 import { allLinks } from '../links/rows'
 import type { WorkCtx } from '../modules'
+import { isWorker } from '../../../worker'
+import { ON_WORKER } from '../links/rule'
 import { homeOnly, jobHereOf, scopeFactsOf, sectorless, WORK_OFF, workFoldersRoot } from '../scope'
 import type { WorkHomes } from './index'
 import { sameJob } from './rule'
@@ -137,6 +139,8 @@ export class StandIns {
 
   private open(): void {
     if (!this.route.ownHost?.()) throw new Error(denied)
+    // A worker stands in for no job, whatever its Work switch says (docs/agents/workspace-links.md "On a worker").
+    if (isWorker()) throw new Error(ON_WORKER)
     if (!this.ctx.enabled()) throw new Error(WORK_OFF)
   }
 

@@ -246,6 +246,33 @@ peer with `admin` and the project and thread ids can also ask the box for
 them through `wip.put`. The box checks the socket but has no job check on
 that read. See [the box guide](../box.md#work-in-progress-on-the-box).
 
+### On a worker
+
+A worker ([linux-workers.md](linux-workers.md)) takes a job's **code** threads without their job, whatever its Work
+switch says, because other people may hold root there: no sector key, nothing of LifeOS and no workspace of the job. With Work on
+it has three of the job's reads by way of the job's home, `WORKER_JOB_READS` (links/rule.ts), beside `repo_list` and `repo_open`: they answer names of files.
+What a tool answers is kept in the thread's log on the worker, so no tool that answers mail, messages, LifeOS or a
+document's words is there, and the home refuses one that asks (`linkCall`). The home keeps which computers are workers
+from their first word of it, and one that has not said counts as one. A marked thread there reads its own job alone.
+It keeps no LifeOS sign-in either (`NOT_ON_A_WORKER`, lifeos/ctx.ts), so no key is made there.
+The job's home stays the box, and its board shows the thread.
+
+- **A start** runs `linkedDestination` as any start across the link; `jobBlock` answers `ON_WORKER`, so the thread is
+  marked with no sector for good (`mountLateJobs` never asks again there). A link ask `changed` is answered with Work on or off.
+  A start in the job itself, by a thread in one of its repos, runs in that thread's own repo there, and the starter is
+  told it has no job tools (`startInStarterRepo`). One by a thread of the job in no repo is refused in words.
+- **A move.** The probe of a worker answers `codeOnly` (`workMove.codeOnly`). `judgeMove` (sessions.ts) then lets the
+  thread go `bare`: `MoveExport.build` rewrites each mark to the job's own ids at its home (`JobRepos.homeOf`) and leaves the
+  sector out. It travels as an ordinary branch bundle, never pushed. The destination asks the job's home whether the repo is
+  linked (`confirmCode`) before it clones or takes a row. Both ends and a box between them need `threads.jobCodeMove`.
+- **What stays.** A move carries the whole log, so `staysOffWorkers` (bareMove.ts) refuses, before anything ends, a tree
+  that used a tool which may have read the job's own things, read a thread that did, opened a repo, or keeps a job's rows
+  (his plain threads too). Pictures of a screen count for
+  the thread that took them alone (`OWN_LOG`), and what the thread it read had from a third does not count. An app tool
+  not on its list counts as one that read; `WORKER_JOB_READS` are on it. The way through is a new thread there.
+  A brief or a message is the starter's own text and does go there.
+- **Coming back**, the thread is a late job (`keepLateJob`): a computer with Work on asks the home and gives it its job.
+
 ## Project threads
 
 To start one, pass the repo’s `workspaceId` or `projectId`, `scope: 'work'` and
@@ -340,7 +367,7 @@ host from before links refuses it as a start with no message (contract-crosshost
 code→Work start rides `work: {kind: 'start'}` beside `link: {kind: 'work', jobId}`. The far host checks the link in
 its own rows (crossHostThreads.ts `startLinkedCode`, `startWork`).
 A computer finds its own copy of the repo by `codeLinkId`, the id every copy shares, and of the project by its link
-facts, made there if it is missing; a computer with no copy of the repo is refused in words. A computer that does not hold the job finds or makes its stand-in by the sector on
+facts, made there if it is missing; a computer with no copy of the repo clones it with its own GitHub sign-in once the job's home has said it is linked, and says why when it cannot. A computer that does not hold the job finds or makes its stand-in by the sector on
 `work`, and still asks the job's home about the calling repo first. On such a computer the job's id at home names the stand-in
 (`standInFor`), and a repo thread is offered `app_linked_workspaces`, which asks the home as it is called. A start by a thread in a repo names that repo as
 `starter`: the far host refuses a caller that is not a fenced thread of it, and asks the job's home about both repos,
@@ -462,9 +489,10 @@ another computer runs the same code there; a computer with no copy of the folder
 - **A batch waits for no landing from it** until it opens a repo to change (`landsNoBranchHere`): at rest it is done,
   the land step does not count it, and its board row says Finished. A thread on another computer says so itself
   (`noBranch` in its state).
-- **It does not move.** There is no branch for a move to carry, so `move_thread` and his own Move leave it where it is
-  and say whether the other computer has the folder, by the `checkouts` fact that computer sent (`folderStays`,
-  remote/sessionMover.ts).
+- **It moves with no branch, and only without its job**: to a worker and back ("On a worker"). It goes on in that
+  computer's copy of the folder and is told so. A worktree it made in a repo here that holds work saved nowhere else
+  stops the move by name (`askedFolder`, moveFolder.ts). Any other move leaves it where it is and says whether the other
+  computer has the folder, by the `checkouts` fact that computer sent (`folderStays`, remote/sessionMover.ts).
 - **It goes by the folder's name.** What a model reads names the row at a repo's own folder by the repo, never by the
   row ("Alpha"; `namedRows`, projectLinks.ts).
 

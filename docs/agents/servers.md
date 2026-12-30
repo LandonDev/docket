@@ -395,6 +395,13 @@ it, so a thread's shell reaches none of them on Docket's own port.
   waits a round trip between the two.
 - **More sessions than a server allows** (sshd's `MaxSessions` is 10 as shipped): a further SSH connection to it is
   opened by itself, up to four. They count as one, and drop as one.
+  When none has room the refusal says what holds the places: "36 commands and 4 terminals hold every place, the oldest
+  for 5 h".
+- **SFTP is one session a wire** (`Connection.sftp`), one on the shared connection and one on the bulk one, however many use it.
+  Each user has a share and gives it back in a `finally` (`Far.use`, `Far.close`, `ServerSide.close`). With no share out
+  it closes after 3 minutes, or at once when a server allows no more and its place is wanted. Nobody ends `raw`: others use it. A share
+  that is never given back keeps that one session and no more. Before 2026-12-28 each copy opened its own, and files
+  copied side by side opened one each and closed one between them: 30 copies left 232 (`transfers.test.ts`).
 - **Host keys**: the first is trusted and shown; another stops everything with `host-key-changed` until he accepts that
   exact fingerprint. The kept key's own kind is asked for first, so a server that gains another kind has not changed. A
   server that shows its kept key again connects, and the other one is no longer there to accept.
@@ -892,7 +899,7 @@ first's place.
 **Fast.** ssh2 lets a server send 2 MB, and says it may send more only when half is used: over 40 ms that is 25 MB/s
 however wide the link is, and OpenSSH's own 2 MB gives 43. `widen` gives the server more room, and `Pace` asks for twice
 what the link holds, from 2 up to 32 MB. An upload is held by the server's window, 2 MB a channel, so a large one is
-spread over four. Copies have an SSH connection of their own (`exec({bulk})`, `bulkSftp`), so a keystroke does not wait
+spread over four, which the copies to that server share and which close with the last. Copies have an SSH connection of their own (`exec({bulk})`, `sftp({bulk})`), so a keystroke does not wait
 behind them; it falls alone, and the shared one is used where a server gives no second.
 
 **His computers.** The service asks the host for a file or a folder by the `file` push, and the host judges, reads and

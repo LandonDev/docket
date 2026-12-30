@@ -8,6 +8,12 @@ routed to (aliax-core's `forward`). Two listeners:
   children carry their `~t=<thread>;a=<account>[;pin=1]` scope on this
   port's path (endpoint.ts `routeUrl`), after a `scoped-routes` feature
   probe of whoever answers.
+- **The marker is judged by more than its pid.** A hard restart leaves it, and its pid goes to another program; the
+  shim then sent every request to a dead port until the file was set aside (2026-12-28). aliax-core's `isLive` wants
+  the machine and the process up before the claim (`claimedAt`). At its start, on each change of the marker and every
+  30 seconds, `claimIfFree` (gatewayHost.ts) asks the port of another temp-code whose pid is in use (`askHolder`): one
+  that answers keeps the marker; a refused one loses it at once when its process is not the one that claimed, else
+  after a second refusal two seconds later.
 - **The route beats the person's settings.** The CLI applies every settings
   file's `env` over its process env, and a thread's config dir links the
   person's ~/.claude/settings.json (skills/claudeRoots.ts). Aliax once wrote

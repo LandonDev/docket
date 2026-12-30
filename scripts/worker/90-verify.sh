@@ -59,6 +59,7 @@ ok 'the updater' systemctl is-active --quiet temp-code-deploy.path
 ok 'no update left unfinished' test ! -e /var/lib/box-baseline/temp-code-update.pending
 ok 'the file index' systemctl is-active --quiet docket-file-index.timer
 ok 'old build output is cleaned' systemctl is-active --quiet docket-worker-clean.timer
+ok 'idle file sessions are ended' systemctl is-active --quiet docket-idle-transfers.timer
 kind=short; if [[ -e $STATE/long-check ]]; then kind=long; fi
 ok "the $kind hardware check" hardware_passed "$kind"
 ok 'packages are whole' bash -c '[[ -z $(dpkg --audit) ]]'

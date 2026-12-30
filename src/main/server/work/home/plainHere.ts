@@ -2,7 +2,8 @@ import type { WorkspaceMeta } from '@shared/domain'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import type { WorkDeps } from '../ctx'
 import { pullLinks } from '../links'
-import { listed, whyOf } from '../links/rule'
+import { isWorker } from '../../../worker'
+import { listed, ON_WORKER, whyOf } from '../links/rule'
 import { onLinksChange } from '../links/store'
 import type { WorkCtx } from '../modules'
 import { ONE_KIND_ASK_MS, PLAIN_AFTER_LINK_MS } from '../oneKind'
@@ -116,7 +117,8 @@ export function mountPlainHere(ctx: WorkCtx, deps: WorkDeps, repos: Pick<JobRepo
     const known = jobRowsOfRepo(facts, code)
     if (known.length && known.every((r) => r.workHost === deps.environmentId)) return null
     // Work off here, or a computer that runs no job of his (a given one): nothing is asked, and only a starter elsewhere hears.
-    const off = !ctx.enabled() ? WORK_OFF : deps.homeRoute?.ownHost?.() ? null : denied
+    // Nor on a worker, whatever its switch says.
+    const off = isWorker() ? ON_WORKER : !ctx.enabled() ? WORK_OFF : deps.homeRoute?.ownHost?.() ? null : denied
     const answered = far && !off ? await pull() : null
     const rows = farJobRowsOf(facts, code)
     if (!rows.length) {

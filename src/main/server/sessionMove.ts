@@ -35,6 +35,7 @@ import {
 import { projectPressRequired, projectThread } from '@shared/work/ids'
 import { ONE_KIND_WITHHELD } from '@shared/work/scope'
 import type { ByTool } from '@shared/contract-session-move'
+import type { LinkFrom } from '@shared/events'
 import type { WorkHome } from '@shared/contract-crosshost'
 import type { EnsureLinkedArgs, ProjectLinkFacts } from '@shared/projectLinks'
 import type { EnsureLinkedResult } from '@shared/wireSchemas'
@@ -44,6 +45,10 @@ import { BlobLanding, landBranch, landProjectBranch, planProjectBranch, planBran
 import { cleanCommand } from './childPriority'
 import { hasAttachments } from './attachmentUploads'
 import { LEFT_HERE } from './db'
+import { IN_PLAIN_FOLDER, plainFolder } from './plainFolder'
+
+/** The background jobs a thread's move ended, by thread, until it is told of them (sessions.ts `tellEnded`). */
+export const ENDED_JOBS = 'move.ended.'
 
 /**
  * Moving one thread between hosts: the data half (docs/box.md "Moving a
@@ -93,6 +98,13 @@ export interface MoveHost {
   plainFolder?(rootId: string): string | null
   /** Whether another computer has one of these projects (their link ids), by the facts it sent (shared/checkouts.ts); null when it sent none. */
   holdsProject?(peer: string, links: readonly string[]): Promise<boolean | null>
+  /** The job's home says the repo is linked to the job a landing thread's mark names: throws in words when it does not.
+   *  `workspaceLinkId`: the repo, by the id its copies share; it may not be here yet. */
+  confirmCode?(job: Pick<LinkFrom, 'host' | 'workspaceId'>, workspaceLinkId: string): Promise<void>
+  /** Whether another computer is a worker that takes a job's code thread without its job (work/peer.ts). */
+  codeOnly?(id: string): Promise<boolean>
+  /** Whether a move may clone a repo that is not here yet. */
+  mayClone?(): boolean
   projectSites?(): Pick<import('./work/repoOpen').JobRepos, 'departure' | 'arrival'> | undefined
   db: DatabaseSync
   environmentId: string
@@ -156,6 +168,8 @@ export function registerMoveModule(db: DatabaseSync, module: MoveModule): () => 
 }
 
 const modulesOf = (db: DatabaseSync): MoveModule[] => [...(moveModules.get(db)?.values() ?? [])]
+/** The modules that hold rows of these threads. */
+export const moduleRowsOf = (host: MoveHost, ids: readonly string[]): string[] => modulesOf(host.db).filter((m) => m.rows?.(host, ids).length).map((m) => m.id)
 
 /** Each module's folder for each id, for clearing. */
 function removeModuleDirs(host: MoveHost, ids: readonly string[]): void {
@@ -358,7 +372,7 @@ export function workLandingRefusal(
 
 // ── export ──────────────────────────────────────────────────────────────
 
-const EVENTS_UNION = `SELECT seq, ts, payload FROM main.events WHERE session_id = ?1
+export const EVENTS_UNION = `SELECT seq, ts, payload FROM main.events WHERE session_id = ?1
   UNION ALL
   SELECT c.seq, c.ts, c.payload FROM cold.events c WHERE c.session_id = ?1
     AND NOT EXISTS (SELECT 1 FROM main.events h WHERE h.session_id = ?1 AND h.seq = c.seq)`
@@ -458,7 +472,7 @@ export class MoveExport {
   }
 
   /** The bundle of a frozen subtree. The caller checked it is at rest, and prepared the branch (sessionMoveBranch.ts) when it wants it carried. */
-  static async build(host: MoveHost, rootId: string, moveId: string, to: string, branch: PreparedBranch | null = null): Promise<MoveExport> {
+  static async build(host: MoveHost, rootId: string, moveId: string, to: string, branch: PreparedBranch | null = null, bare?: BareMove): Promise<MoveExport> {
     const db = host.db
     const ids = subtreeIds(db, rootId).filter((id) => {
       const s = rowState(moveCols(db, id), id).state
@@ -469,7 +483,7 @@ export class MoveExport {
     const sessions: Row[] = ids.map((id) => {
       const row = { ...(rowOf.get(id) as Row) }
       for (const c of MOVE_COLUMNS) delete row[c]
-      return row
+      return bare ? bareRow(row, bare.home) : row
     })
     checkProjectMove(host, to, sessions)
     const root = sessions[0]
@@ -485,6 +499,8 @@ export class MoveExport {
           | undefined) ?? null)
       : null
     const wsId = project?.workspaceId ?? (root.workspace_id as string | null)
+    // A job's code thread in the repo itself is on no project: the repo's own row names the repo to the other computer.
+    const linkOf = project?.id ?? (codeMark(root) && wsId ? (db.prepare('SELECT p.id FROM projects p JOIN workspaces w ON w.id = p.workspace_id WHERE w.id = ? AND p.cwd = w.path AND p.archived = 0 LIMIT 1').get(wsId) as { id: string } | undefined)?.id : undefined)
     const workspace = wsId
       ? ((db.prepare(`SELECT id, path, name FROM workspaces WHERE id = ?`).get(wsId) as { id: string; path: string; name: string } | undefined) ?? null)
       : null
@@ -589,7 +605,7 @@ export class MoveExport {
       folds,
       project,
       workspace,
-      projectLink: project && !branch?.project && root.scope !== 'work' ? (host.projectLink?.(project.id) ?? null) : null,
+      projectLink: linkOf && !branch?.project && root.scope !== 'work' ? (host.projectLink?.(linkOf) ?? null) : null,
       events,
       files,
       transcriptMissing,
@@ -739,6 +755,24 @@ export class MoveRefused extends Error {}
 const markOf = (row: Row) => typeof row.link_from === 'string' && row.link_from ? JSON.parse(row.link_from) : null
 export const privateProject = (row: Row) => !!row.opened_repo || projectThread({ linkFrom: markOf(row) })
 
+/** The mark of a job's code thread that carries no job here: its job is named, no sector is pinned. */
+export const codeMark = (row: Row): LinkFrom | null => {
+  const mark = markOf(row) as LinkFrom | null
+  return mark?.by === 'thread' && mark.projectSector === undefined && row.scope !== 'work' ? mark : null
+}
+
+/** A move to a worker: `home`, the job of a project thread by its home's own ids, for its mark there; null for a thread that carries no job. */
+export interface BareMove {
+  home: Pick<LinkFrom, 'host' | 'workspaceId'> | null
+}
+
+/** A row as it goes to a worker: its mark names the job at its home and pins no sector, and its Work record stays. */
+function bareRow(row: Row, home: BareMove['home']): Row {
+  const mark = markOf(row) as LinkFrom | null
+  const { projectSector: _sector, ...rest } = mark ?? ({} as LinkFrom)
+  return { ...row, ...('working_json' in row ? { working_json: null } : {}), ...(mark && home ? { link_from: JSON.stringify({ ...rest, ...home }) } : {}) }
+}
+
 export const protectedMove = (row: Row) => !!row.opened_repo || !!row.project_press ||
   row.far_starter === 'project' || projectPressRequired({ linkFrom: markOf(row) })
 
@@ -752,8 +786,8 @@ export function checkToolMove(rows: readonly Row[], byTool: ByTool, sectorOf?: (
   const held = (row: Row): boolean => {
     const mark = markOf(row)
     if (byTool !== 'job') return protectedMove(row) || mark?.by === 'thread'
-    if (row.scope !== 'work' && !projectThread({ linkFrom: mark })) return true
-    const sector = row.scope === 'work' ? (sectorOf ? sectorOf(row) : undefined) : (mark.projectSector as string)
+    if (row.scope !== 'work' && mark?.by !== 'thread') return true
+    const sector = row.scope === 'work' ? (sectorOf ? sectorOf(row) : undefined) : (mark.projectSector as string | undefined)
     return sector === null || (!!sector && ONE_KIND_WITHHELD.includes(sector))
   }
   if (rows.some(held)) throw new MoveRefused('Only the person can move this thread, from a window.')
@@ -826,7 +860,7 @@ export class MoveImports {
    * link id, else a same-named unlinked project in the linked workspace, which
    * gets stamped). A move never creates a project; null falls back to the path.
    */
-  private async linkedCopy(facts: ProjectLinkFacts | null, senderWorkRoot: string): Promise<{ id: string; workspaceId: string; cwd: string } | null> {
+  private async linkedCopy(facts: ProjectLinkFacts | null, senderWorkRoot: string): Promise<{ id: string; workspaceId: string; cwd: string; why?: undefined } | { why: string } | null> {
     if (!facts || !this.host.ensureLinked) return null
     const args: EnsureLinkedArgs = {
       projectLinkId: facts.linkId,
@@ -841,12 +875,13 @@ export class MoveImports {
     }
     try {
       const probe = await this.host.ensureLinked({ ...args, dryRun: true })
-      if (!probe.project) return null
-      // Found one: the real call returns the same copy, stamping a same-named one with the link.
-      const copy = await this.host.ensureLinked(args)
-      return copy.project ? { id: copy.project.id, workspaceId: copy.project.workspaceId, cwd: stripSlash(copy.project.cwd) } : null
-    } catch {
-      return null
+      const clone = !probe.project
+      if (clone && !this.host.mayClone?.()) return null
+      // Found one: the real call returns the same copy, stamping a same-named one with the link. None: its repo is cloned.
+      const copy = await this.host.ensureLinked(clone ? { ...args, clone: true, asRepo: true } : args)
+      return copy.project ? { id: copy.project.id, workspaceId: copy.project.workspaceId, cwd: stripSlash(copy.project.cwd) } : clone && copy.note ? { why: copy.note } : null
+    } catch (err) {
+      return { why: err instanceof Error ? err.message : String(err) }
     }
   }
 
@@ -892,6 +927,24 @@ export class MoveImports {
     const root = manifest.sessions[0]
     // The app's own move says why on the thread, unless the branch step has something he must know.
     if (manifest.why) this.notes.set(manifest.rootId, `Moved here to balance the load: ${manifest.why}`)
+    // A job's code thread that comes without its job: the job's home says the repo is linked before anything is cloned.
+    const code = codeMark(root)
+    for (const s of manifest.sessions) {
+      const mark = codeMark(s)
+      if (mark && (!code || mark.host !== code.host || mark.workspaceId !== code.workspaceId)) throw new MoveRefused('The thread and its children must belong to the same job.')
+    }
+    if (code) {
+      if (!manifest.projectLink || !this.host.confirmCode) throw new MoveRefused("the other computer does not say which repo of the job the thread works in")
+      try {
+        await this.host.confirmCode(code, manifest.projectLink.workspaceLinkId)
+      } catch (err) {
+        throw new MoveRefused(err instanceof Error ? err.message : String(err))
+      }
+    }
+    const copied = await this.linkedCopy(manifest.projectLink ?? null, manifest.workRoot)
+    const linked = copied && 'id' in copied ? copied : null
+    const uncopied = copied && !linked ? ` (${copied.why})` : ''
+    if (code && !linked) throw new MoveRefused(`this computer has no copy of the thread's repo${uncopied}`)
     // The branch: planned now, so the rows land at the path the thread will run in (a worktree may not exist yet).
     let branch: BranchState | null = null
     const carried = manifest.modules?.project?.[0] as PreparedBranch['project']
@@ -920,7 +973,7 @@ export class MoveImports {
       const repo = [manifest.branch.mainCheckout, manifest.project?.cwd, manifest.workspace?.path]
         .filter((p): p is string => !!p)
         .map(land)
-        .find((p) => this.exists(p))
+        .find((p) => this.exists(p)) ?? linked?.cwd
       const plan = repo ? await planBranchLanding(repo, manifest.branch, this.git) : null
       if (repo && plan) branch = { plan, repo, blobs: {}, previousBranch: null, landing: null }
     }
@@ -931,11 +984,11 @@ export class MoveImports {
       ? db.prepare("SELECT id, path FROM workspaces WHERE kind = 'work' AND sector = ?").get(sector) as { id: string; path: string } | undefined : undefined
     if (site?.ticket.opened && matched?.id !== site.job.id) throw new MoveRefused('The job changed during the move.')
     if (sector && !site && (branch || manifest.projectLink)) throw new MoveRefused("A job's thread cannot move by a repo's link or branch.")
-    const linked = await this.linkedCopy(manifest.projectLink ?? null, manifest.workRoot)
     let rootCwd = matched?.path ?? (branch ? branch.plan.cwd : land(String(root.cwd)))
     // No branch to carry (an empty thread, or no checkout): a folder missing here is the linked copy's.
     if (!branch && !this.exists(rootCwd) && linked && this.exists(linked.cwd)) rootCwd = linked.cwd
-    if (!branch && !this.exists(rootCwd)) throw new MoveRefused(`${rootCwd} does not exist on this host`)
+    const inFolder = !!code && !manifest.branch && (await plainFolder(rootCwd))
+    if (!branch && !this.exists(rootCwd)) throw new MoveRefused(`${rootCwd} does not exist on this host${uncopied}`)
 
     // The workspace: the linked copy's, else the one at the remapped workspace path, else the deepest one holding the cwd.
     const workspaces = db.prepare(`SELECT id, path FROM workspaces`).all() as { id: string; path: string }[]
@@ -1041,6 +1094,10 @@ export class MoveImports {
       const left = db.prepare(`INSERT OR REPLACE INTO settings (key, value) SELECT ? || id, moved_to FROM sessions WHERE id = ? AND moved_to IS NOT NULL`)
       for (const id of ids) left.run(LEFT_HERE, id)
       dropRows(db, ids)
+      db.prepare('DELETE FROM settings WHERE key = ?').run(ENDED_JOBS + manifest.rootId)
+      db.prepare('DELETE FROM settings WHERE key = ?').run(IN_PLAIN_FOLDER + manifest.rootId)
+      if (inFolder) db.prepare("INSERT INTO settings (key, value) VALUES (?, '1')").run(IN_PLAIN_FOLDER + manifest.rootId)
+      if (manifest.ended?.length) db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(ENDED_JOBS + manifest.rootId, JSON.stringify(manifest.ended))
       for (const row of rows) {
         // A Work subagent's record keeps only what means the same here (historyImport.ts `landedWorking`).
         if ('working_json' in row) row.working_json = landedWorking(row.working_json)
@@ -1267,6 +1324,7 @@ export function dropLanding(host: MoveHost, opts: { sessionId?: string; moveId?:
   try {
     for (const m of modulesOf(db)) m.drop?.(host, ids)
     dropRows(db, ids)
+    for (const id of ids) db.prepare('DELETE FROM settings WHERE key = ?').run(ENDED_JOBS + id)
     db.exec('COMMIT')
   } catch (err) {
     db.exec('ROLLBACK')

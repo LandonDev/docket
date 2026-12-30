@@ -2,7 +2,7 @@ import type { Duplex } from 'node:stream'
 import type { BaseAgent, Client, ClientChannel, SFTPWrapper } from 'ssh2'
 import type { ServerFacts } from '@shared/contract-servers'
 import { ServersError } from '@shared/servers/words'
-import type { ServerChannel, ServerConnection } from '../parts'
+import type { FileSession, ServerChannel, ServerConnection } from '../parts'
 import { askAtOnce } from './pty'
 import { ping } from './ssh'
 
@@ -15,6 +15,11 @@ import { ping } from './ssh'
  * Bytes in bulk (a transfer) have one more connection of their own, since a keystroke on the same one would wait behind
  * megabytes. That one falls alone: the transfer goes on over the next, and no terminal ends.
  *
+ * SFTP is one session a wire, shared by all that use it, for each open one takes a place a command could have. Whoever
+ * uses it holds a share and gives it back; with no share out it closes in a few minutes, or at once when its place is
+ * wanted. A large upload over a long line has a few more on the bulk wire, which close with their last share. So however
+ * many copies there are, and whatever becomes of them, there are never more than these.
+ *
  * A session with a lent key has one of its own too. A server that asks for the agent does not say for which session, so
  * on a shared connection a key lent to one would answer for all of them, and for as long as any lives.
  */
@@ -24,6 +29,8 @@ export const KEEPALIVE_MISSES = 3
 const WIRES_MOST = 4
 const SPARE_WIRE_MS = 60_000
 const BULK_AGAIN_MS = 5 * 60_000
+/** How long an SFTP session stands with nobody using it: the next file is a round trip away meanwhile. */
+const FILES_IDLE_MS = 3 * 60_000
 /** How long a closed channel may still say how its command ended. */
 const CLOSE_MS = 250
 /** After a sleep the first answer is wanted sooner than three quiet keepalives. */
@@ -38,9 +45,14 @@ export interface FarFacts {
   shell: FarShell
 }
 
+/** One of the sessions a server allows, and what has it. */
+interface Place {
+  kind: 'command' | 'terminal' | 'file session'
+  since: number
+}
 interface Wire {
   client: Client
-  sessions: number
+  places: Set<Place>
   /** the server refused a further session on it: not asked again until one ends */
   full: boolean
   /** what it is kept for; one that is not `shared` falls alone */
@@ -48,6 +60,17 @@ interface Wire {
   /** keepalives with no answer, of one that falls alone */
   missed: number
   spare?: NodeJS.Timeout
+}
+
+/** An SFTP session and how many use it now. */
+interface Files {
+  opening: Promise<SFTPWrapper>
+  shares: number
+  /** once it is open */
+  on?: { wire: Wire; raw: SFTPWrapper }
+  idle?: NodeJS.Timeout
+  /** closes it; done once its place is free */
+  end(): Promise<void>
 }
 
 /** What ssh2 keeps of a channel and does not name in its types; the package is pinned. */
@@ -61,12 +84,31 @@ export interface ConnectionNeeds {
   again(lent?: BaseAgent): Promise<Client>
   onLatency(ms: number): void
   keepaliveMs?: number
+  filesIdleMs?: number
 }
 
 /** The server's own rule, not the far end's: SSH_OPEN_ADMINISTRATIVELY_PROHIBITED. */
 const refusedForward = (err: Error): boolean => (err as { reason?: unknown }).reason === 1 || /administratively prohibited/i.test(err.message)
 /** ssh2's word for a session the server would not open: too many, or none allowed. */
 const refusedSession = (err: unknown): boolean => /Channel open failure/i.test((err as Error)?.message ?? '')
+
+/** ssh2 leaves the session of a server that has no SFTP open and does not hand it over: it is closed here, and its place free, before the refusal is told. */
+const openSftp = (client: Client): Promise<SFTPWrapper> =>
+  new Promise((resolve, reject) => {
+    const channels = (): Record<string, SFTPWrapper | undefined> => (client as unknown as { _chanMgr: { _channels: Record<string, SFTPWrapper> } })._chanMgr._channels
+    const before = new Set(Object.keys(channels()))
+    client.sftp((err, sftp) => {
+      if (!err) return resolve(sftp)
+      const left = channels()[id!]
+      if (typeof left !== 'object') return reject(err)
+      left.once('close', () => reject(err)).end()
+      setTimeout(() => reject(err), CLOSE_MS * 4).unref()
+    })
+    const id = Object.keys(channels()).find((k) => !before.has(k))
+  })
+/** Nobody has a share of it, and it was asked nothing that it has not answered. */
+const free = (f: Files): boolean => f.shares === 0 && !Object.keys((f.on?.raw as unknown as { _requests?: object } | undefined)?._requests ?? {}).length
+const NO_ROOM = 'the server allows no more at once'
 
 export class Connection implements ServerConnection {
   readonly serverId: string
@@ -80,8 +122,8 @@ export class Connection implements ServerConnection {
   private growingBulk: Promise<Wire> | null = null
   /** the server gave no second connection: bulk goes over the shared one until this passes */
   private noBulkUntil = 0
-  private files: Promise<SFTPWrapper> | null = null
-  private filesOpen: SFTPWrapper | null = null
+  /** the SFTP sessions, by what they are for */
+  private readonly files = new Map<string, Files>()
   private readonly listeners = new Set<(why: ServersError | null) => void>()
   private readonly endings = new Set<() => void>()
   private over: { why: ServersError | null } | null = null
@@ -122,10 +164,9 @@ export class Connection implements ServerConnection {
     const [, major, minor] = /^OpenSSH_(\d+)\.(\d+)/.exec(software) ?? []
     return Number(major) * 100 + Number(minor) >= 709
   }
-  /** Whether anything runs on it now. SFTP stays open for the next file, so it counts only while it is asked something. */
+  /** Whether anything runs on it now. An SFTP session stands a while for the next file, so it counts only while it is used. */
   get busy(): boolean {
-    const asked = (this.filesOpen as unknown as { _requests?: object } | null)?._requests
-    return this.carried > 0 || (!!asked && Object.keys(asked).length > 0)
+    return this.carried > 0 || [...this.files.values()].some((f) => !free(f))
   }
 
   /** One round trip, told to whoever shows it; null when the connection ended first. */
@@ -159,8 +200,9 @@ export class Connection implements ServerConnection {
         if (o.command === undefined) client.shell(pty ?? false, more as never, back)
         else client.exec(o.command, { ...(pty ? { pty } : {}), ...more } as never, back)
       })
-    const { wire, channel } = await (o.lend ? this.lent(open, o.lend) : this.counted(open, o.bulk))
-    const held = this.hold(wire, channel)
+    const kind = o.pty || o.command === undefined ? 'terminal' : 'command'
+    const { wire, place, channel } = await (o.lend ? this.lent(open, o.lend, kind) : this.counted(open, kind, o.bulk))
+    const held = this.hold(wire, place, channel)
     if (o.signal?.aborted) {
       held.close()
       o.signal.throwIfAborted()
@@ -171,44 +213,72 @@ export class Connection implements ServerConnection {
     return held
   }
 
-  sftp(): Promise<SFTPWrapper> {
+  /** A share of an SFTP session, opened by its first use: the shared wire's, or with `bulk` the `nth` of the bulk wire. */
+  async sftp({ bulk = false, nth = 0 }: { bulk?: boolean; nth?: number } = {}): Promise<FileSession> {
     this.lastUse = Date.now()
-    if (this.files) return this.files
-    const opening = this.session((client) => new Promise<SFTPWrapper>((resolve, reject) => client.sftp((err, sftp) => (err ? reject(err) : resolve(sftp))))).then(
-      ({ wire, channel }) => {
-        const gone = (): void => {
-          if (this.files !== opening) return
-          this.files = this.filesOpen = null
-          this.leave(wire)
-        }
-        channel.once('close', gone).on('error', gone)
-        return (this.filesOpen = channel)
-      },
-      (err) => {
-        if (this.files === opening) this.files = null
-        throw err instanceof ServersError && err.code !== 'failed' ? err : new ServersError('no-sftp', { on: this.needs.on })
+    // a server that gives no connection for bytes in bulk has them on the shared wire, in the session that is there
+    const key = bulk && (nth || this.files.has('bulk 0') || (await this.bulkWire())) ? `bulk ${nth}` : 'shared'
+    let files = this.files.get(key)
+    if (!files) this.files.set(key, (files = this.openFiles(key, bulk)))
+    files.shares++
+    clearTimeout(files.idle)
+    const raw = await files.opening
+    let out = true
+    return {
+      raw,
+      done: () => {
+        if (!out) return
+        out = false
+        this.lastUse = Date.now()
+        if (--files.shares) return
+        if (nth) return void files.end()
+        files.idle = setTimeout(() => void files.end(), this.needs.filesIdleMs ?? FILES_IDLE_MS)
+        files.idle.unref()
       }
-    )
-    return (this.files = opening)
-  }
-
-  async bulkSftp(): Promise<SFTPWrapper> {
-    const { wire, channel } = await this.counted((client) => new Promise<SFTPWrapper>((resolve, reject) => client.sftp((err, sftp) => (err ? reject(err) : resolve(sftp)))), true).catch((err) => {
-      throw err instanceof ServersError && err.code !== 'failed' ? err : new ServersError('no-sftp', { on: this.needs.on })
-    })
-    let on = true
-    const gone = (): void => {
-      if (!on) return
-      on = false
-      this.carried--
-      this.leave(wire)
     }
-    channel.once('close', gone).on('error', gone)
-    return channel
+  }
+  private openFiles(key: string, bulk: boolean): Files {
+    const forget = (): void => {
+      clearTimeout(files.idle)
+      if (this.files.get(key) === files) this.files.delete(key)
+    }
+    let ending: Promise<void> | undefined
+    const files: Files = {
+      shares: 0,
+      opening: this.session(openSftp, 'file session', bulk).then(
+        ({ wire, place, channel }) => {
+          files.on = { wire, raw: channel }
+          channel.once('close', () => {
+            forget()
+            // nobody used it for as long as it stood, so its end is no use of the connection either
+            const { lastUse } = this
+            this.leave(wire, place)
+            this.lastUse = lastUse
+          })
+          channel.on('error', () => void files.end())
+          return channel
+        },
+        (err) => {
+          forget()
+          // refused at the door is no word of whether it has SFTP
+          throw err instanceof ServersError && (err.code !== 'failed' || err.words.includes(NO_ROOM)) ? err : new ServersError('no-sftp', { on: this.needs.on })
+        }
+      ),
+      end: () =>
+        (ending ??= new Promise((resolve) => {
+          forget()
+          const { raw } = files.on!
+          raw.once('close', () => resolve())
+          raw.end()
+          // one that never answers is not waited for
+          setTimeout(resolve, CLOSE_MS * 4).unref()
+        }))
+    }
+    return files
   }
 
   readyBulk(): void {
-    void this.bulkWire().then((wire) => wire && !wire.sessions && this.spare(wire), () => {})
+    void this.bulkWire().then((wire) => wire && !wire.places.size && this.spare(wire), () => {})
   }
 
   async dial(host: string, port: number, signal?: AbortSignal): Promise<Duplex> {
@@ -286,7 +356,7 @@ export class Connection implements ServerConnection {
 
   private take(client: Client, use: Wire['for'] = 'shared'): Wire {
     askAtOnce(client)
-    const wire: Wire = { client, sessions: 0, full: false, for: use, missed: 0 }
+    const wire: Wire = { client, places: new Set(), full: false, for: use, missed: 0 }
     client.once('close', () => {
       const at = this.wires.indexOf(wire)
       if (at < 0) return
@@ -297,46 +367,53 @@ export class Connection implements ServerConnection {
   }
 
   /** A session that keeps the connection from closing for want of use, from before it is open. */
-  private async counted<T>(open: (client: Client) => Promise<T>, bulk = false): Promise<{ wire: Wire; channel: T }> {
+  private async counted<T>(open: (client: Client) => Promise<T>, kind: Place['kind'], bulk = false): Promise<{ wire: Wire; place: Place; channel: T }> {
     this.carried++
     try {
-      return await this.session(open, bulk)
+      return await this.session(open, kind, bulk)
     } catch (err) {
       this.carried--
       throw err
     }
   }
 
-  /** Opens a session on the first wire that has room, with a further wire when none has. */
-  private async session<T>(open: (client: Client) => Promise<T>, bulk = false): Promise<{ wire: Wire; channel: T }> {
+  /** An SFTP session nobody uses, on one of these wires. */
+  private freeFiles(on: (w: Wire) => boolean): Files | undefined {
+    return [...this.files.values()].find((f) => free(f) && f.on && on(f.on.wire))
+  }
+
+  /** Opens a session on the first wire that has room. When none has, an SFTP session nobody uses gives up its place, and then a further wire is made. */
+  private async session<T>(open: (client: Client) => Promise<T>, kind: Place['kind'], bulk = false): Promise<{ wire: Wire; place: Place; channel: T }> {
     this.lastUse = Date.now()
     for (;;) {
       if (this.over) throw this.why()
       const wire = (bulk ? await this.bulkWire() : undefined) ?? this.wires.find((w) => !w.full && w.for === 'shared')
       if (!wire) {
-        await this.grow()
+        await (this.freeFiles((w) => w.for === 'shared')?.end() ?? this.grow())
         continue
       }
-      const first = wire.sessions === 0
-      wire.sessions++
+      const first = wire.places.size === 0
+      const place: Place = { kind, since: Date.now() }
+      wire.places.add(place)
       clearTimeout(wire.spare)
       try {
-        return { wire, channel: await open(wire.client) }
+        return { wire, place, channel: await open(wire.client) }
       } catch (err) {
-        this.leave(wire, false)
+        this.leave(wire, place, false)
         if (this.over) throw this.why()
         // the line went while it was opened: ssh2 says that of a channel in the words of a refusal, before it says it closed
         if ((wire.client as unknown as { _sock?: { destroyed?: boolean; writable?: boolean } })._sock?.writable !== true || !this.wires.includes(wire)) throw new ServersError('dropped', { on: this.needs.on })
         // the first session of a wire refused is no matter of how many
         if (!refusedSession(err) || first) throw new ServersError('failed', { what: `A session on ${this.needs.on}`, detail: (err as Error).message.replace(/^\(SSH\) /, '') })
-        wire.full = wire.sessions > 0
+        wire.full = wire.places.size > 0
       }
     }
   }
 
   /** One session on a connection made for it, whose agent answers it and goes with it. */
-  private async lent(open: (client: Client) => Promise<ClientChannel>, agent: BaseAgent): Promise<{ wire: Wire; channel: ClientChannel }> {
+  private async lent(open: (client: Client) => Promise<ClientChannel>, agent: BaseAgent, kind: Place['kind']): Promise<{ wire: Wire; place: Place; channel: ClientChannel }> {
     this.carried++
+    const place: Place = { kind, since: Date.now() }
     this.lastUse = Date.now()
     let wire: Wire | null = null
     try {
@@ -344,11 +421,11 @@ export class Connection implements ServerConnection {
       wire = this.take(client, 'lent')
       if (this.over) throw this.why()
       this.wires.push(wire)
-      wire.sessions++
-      return { wire, channel: await open(client) }
+      wire.places.add(place)
+      return { wire, place, channel: await open(client) }
     } catch (err) {
       this.carried--
-      if (wire?.sessions) this.leave(wire)
+      if (wire?.places.size) this.leave(wire, place)
       else wire?.client.destroy()
       if (err instanceof ServersError) throw err
       const why = (err as Error).message.replace(/^\(SSH\) /, '')
@@ -356,8 +433,8 @@ export class Connection implements ServerConnection {
     }
   }
 
-  private leave(wire: Wire, roomier = true): void {
-    wire.sessions--
+  private leave(wire: Wire, place: Place, roomier = true): void {
+    wire.places.delete(place)
     this.lastUse = Date.now()
     if (wire.for === 'lent') {
       const at = this.wires.indexOf(wire)
@@ -367,7 +444,7 @@ export class Connection implements ServerConnection {
       return
     }
     if (roomier) wire.full = false
-    if (wire.sessions > 0 || wire === this.wires[0] || this.over) return
+    if (wire.places.size > 0 || wire === this.wires[0] || this.over) return
     this.spare(wire)
   }
   /** Nothing uses it: it closes in a while. */
@@ -408,7 +485,7 @@ export class Connection implements ServerConnection {
 
   private grow(): Promise<void> {
     return (this.growing ??= (async () => {
-      const full = new ServersError('failed', { what: `A session on ${this.needs.on}`, detail: 'the server allows no more at once' })
+      const full = new ServersError('failed', { what: `A session on ${this.needs.on}`, detail: `${NO_ROOM}: ${this.holding()}` })
       if (this.wires.filter((w) => w.for === 'shared').length >= WIRES_MOST) throw full
       const client = await this.needs.again().catch(() => {
         throw full
@@ -421,7 +498,18 @@ export class Connection implements ServerConnection {
     })().finally(() => (this.growing = null)))
   }
 
-  private hold(wire: Wire, opened: ClientChannel): ServerChannel {
+  /** What has the places of the shared wires: "36 commands and 4 terminals hold every place, the oldest for 5 h". */
+  private holding(): string {
+    const places = this.wires.filter((w) => w.for === 'shared').flatMap((w) => [...w.places])
+    const count = new Map<string, number>()
+    for (const p of places) count.set(p.kind, (count.get(p.kind) ?? 0) + 1)
+    const said = [...count].sort(([, a], [, b]) => b - a).map(([kind, n]) => `${n} ${kind}${n > 1 ? 's' : ''}`)
+    const minutes = Math.floor((Date.now() - Math.min(...places.map((p) => p.since))) / 60_000)
+    const oldest = minutes < 1 ? '' : `, the oldest for ${minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h`}`
+    return `${said.join(', ').replace(/, ([^,]*)$/, ' and $1')} hold every place${oldest}`
+  }
+
+  private hold(wire: Wire, place: Place, opened: ClientChannel): ServerChannel {
     const channel = opened as InnerChannel
     const exitOf = (code: number | null | undefined, signal?: string): { code: number | null; signal: string | null } => ({ code: code ?? null, signal: signal ? String(signal).replace(/^SIG/, '') : null })
     // a command over at once is said to have ended in the packet that opened its channel, before anyone could listen
@@ -434,7 +522,7 @@ export class Connection implements ServerConnection {
       over = true
       this.carried--
       this.endings.delete(finish)
-      this.leave(wire)
+      this.leave(wire, place)
       done(exit)
     }
     this.endings.add(finish)

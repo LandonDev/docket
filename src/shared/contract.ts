@@ -1059,7 +1059,7 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   z.object({
     id: z.string(),
     method: z.literal('app.moveThread'),
-    params: z.object({ sessionId: z.string(), threadId: z.string().max(400), to: z.string().max(200) })
+    params: z.object({ sessionId: z.string(), threadId: z.string().max(400), to: z.string().max(200), endJobs: z.boolean().optional() })
   }),
   // The codex bridge's archive_threads (batch.ts): the master archives threads of its batch.
   z.object({

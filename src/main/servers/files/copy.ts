@@ -77,7 +77,7 @@ const sameFile = (a: Pick<FarEntry, 'size' | 'modifiedAt'>, b: Pick<FarEntry, 's
 
 export class Copy {
   private to!: Side
-  private readonly sides = new Map<string, Side>()
+  private readonly sides = new Map<string, Promise<Side>>()
   /** what is in place or in a part, of each thing copied */
   private readonly had: { bytes: number; files: number }[] = []
   private readonly left: string[] = []
@@ -135,7 +135,7 @@ export class Copy {
     }
   }
   private close(): void {
-    for (const s of this.sides.values()) s.close()
+    for (const s of this.sides.values()) void s.then((side) => side.close(), () => {})
     this.sides.clear()
   }
   private count(ix?: number, now?: { bytes: number; files: number }): void {
@@ -176,15 +176,11 @@ export class Copy {
     if (![this.t.to, ...this.t.from].some((p) => p.at === 'computer')) return
     for (const p of new Set([this.t.to, ...this.t.from].flatMap((p) => (p.at === 'server' ? [p.serverId] : [])))) void this.needs.svc.connect(p, this.needs.signal).then((c) => c.readyBulk?.(), () => {})
   }
-  private async side(place: TransferPlace): Promise<Side> {
+  /** One for each end, however many ask at once: a second one would be closed by nobody. */
+  private side(place: TransferPlace): Promise<Side> {
     const key = place.at === 'server' ? place.serverId : `${place.env} ${/^[A-Za-z]:|^\\\\/.test(place.file)}`
     let side = this.sides.get(key)
-    if (!side) {
-      side = place.at === 'server' ? await ServerSide.open(this.needs.svc, place.serverId, this.needs.signal) : new ComputerSide(this.needs.svc, this.needs.asks, place.env, place.file, this.needs.signal)
-      const other = this.sides.get(key)
-      if (other) return other
-      this.sides.set(key, side)
-    }
+    if (!side) this.sides.set(key, (side = place.at === 'server' ? ServerSide.open(this.needs.svc, place.serverId, this.needs.signal) : Promise.resolve(new ComputerSide(this.needs.svc, this.needs.asks, place.env, place.file, this.needs.signal))))
     return side
   }
 

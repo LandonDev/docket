@@ -15,7 +15,7 @@ function mount(here = 'box', workspaces: WorkspaceMeta[] = [ws('job', { kind: 'w
   const db = new DatabaseSync(':memory:')
   ensureLinksRows(db)
   const ctx = { db, host: here, log: () => {}, push: () => {} } as unknown as WorkCtx
-  setLinksHost(ctx, { workspaces: () => workspaces, hostName: (id) => (id === 'box' ? 'The box' : id === 'mac' ? 'Mac' : id) })
+  setLinksHost(ctx, { worker: () => false, workspaces: () => workspaces, hostName: (id) => (id === 'box' ? 'The box' : id === 'mac' ? 'Mac' : id) })
   return { db, ctx }
 }
 

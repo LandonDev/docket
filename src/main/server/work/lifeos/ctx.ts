@@ -15,6 +15,7 @@ import type { CtxPart, WorkPartDeps } from '../ctx'
 import type { WorkCtx } from '../modules'
 import { hostReadOf } from '../peer'
 import { WORK_OWNER_NAME_SETTING } from '../preamble'
+import { isWorker } from '../../../worker'
 import { vaultDeviceToken, type DeviceTokenStore } from './deviceToken'
 import { SectorDirectory } from './directory'
 import { SectorKeys, type WantedKey } from './keys'
@@ -53,6 +54,10 @@ export interface WorkLink {
 // policy (src/shared/pagePolicy.ts): whatever serves the renderer writes the same address into it.
 import { lifeosAddress } from '@shared/pagePolicy'
 export { LIFEOS_MCP_URL, LIFEOS_URL, lifeosAddress } from '@shared/pagePolicy'
+
+/** Other people may hold root on a worker, so it keeps no sign-in of his, whatever the Work switch says: with none, no
+ *  sector key is made there either (keys.ts). */
+export const NOT_ON_A_WORKER = 'This computer is a worker: it keeps no LifeOS sign-in and no sector key. Sign in on the computer that keeps the job.'
 
 /** Seams a test passes in place of the real LifeOS and vault. */
 export interface LifeosSeams {
@@ -109,6 +114,7 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
     url: address.url,
     host: deps.environmentId,
     hostName,
+    refusal: isWorker() ? NOT_ON_A_WORKER : null,
     log,
     ...seams.session
   })

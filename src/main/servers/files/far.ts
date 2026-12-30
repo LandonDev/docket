@@ -3,7 +3,7 @@ import type { Server } from '@shared/contract-servers'
 import { ServersError } from '@shared/servers/words'
 import { insideOf } from '../engine/inside'
 import { posixWord } from '../engine/quote'
-import type { ServerChannel, ServerConnection, ServiceCtx } from '../parts'
+import type { FileSession, ServerChannel, ServerConnection, ServiceCtx } from '../parts'
 import { Sftp } from './sftp'
 import { badOnWindows, FOLDER_ROOM, windowsRoom } from './tar'
 
@@ -17,18 +17,35 @@ export class Far {
   /** a login's home stays where it is while its connection lasts */
   private static readonly homes = new WeakMap<ServerConnection, Promise<string>>()
 
+  readonly sftp: Sftp
+
   private constructor(
     readonly svc: ServiceCtx,
     readonly server: Server,
     readonly conn: ServerConnection,
-    readonly sftp: Sftp
-  ) {}
+    private readonly session: FileSession
+  ) {
+    this.sftp = new Sftp(session.raw, server.name)
+  }
 
+  /** The caller closes it, however its work ends; `use` does so by itself. */
   static async open(svc: ServiceCtx, serverId: string, signal?: AbortSignal): Promise<Far> {
     const conn = await svc.connect(serverId, signal)
     const server = svc.state().servers.find((s) => s.id === serverId)
     if (!server) throw new ServersError('not-found', { what: 'such server' })
-    return new Far(svc, server, conn, new Sftp(await conn.sftp(), server.name))
+    return new Far(svc, server, conn, await conn.sftp())
+  }
+  static async use<T>(svc: ServiceCtx, serverId: string, signal: AbortSignal, work: (far: Far) => Promise<T>): Promise<T> {
+    const far = await Far.open(svc, serverId, signal)
+    try {
+      return await work(far)
+    } finally {
+      far.close()
+    }
+  }
+  /** Gives its share of the SFTP session back. */
+  close(): void {
+    this.session.done()
   }
 
   get on(): string {

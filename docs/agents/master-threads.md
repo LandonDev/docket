@@ -638,7 +638,7 @@ this is the short one.
   past `after` and past the cap) sends it through the same path; a focused
   send is admitted over the cap, up to two (`scheduler.focused`, wired
   to the host's FocusSet). `tick` runs on every meta change and removal and after boot once the BootResumer is done
-  (`holdUntil`), in this order (`ranked`): first a thread held at the cap
+  (`holdForBoot`, from the registry's first moment), in this order (`ranked`): first a thread held at the cap
   20 minutes that no one waits for (`ROOT_FLOOR_MS`, so one busy tree
   starves no other master's threads); then the helpers of a thread at work
   (`helper`: its parent's row is live, a running thread's wait names it, or

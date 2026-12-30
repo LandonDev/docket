@@ -1,4 +1,4 @@
-import { claim, isLive, readMarker, release, watchMarker, type ForwardHooks, type Owner, type RouteScope, type ServiceId } from 'aliax-core'
+import { claim, gatewayAnswers, isLive, pidAlive, readMarker, release, watchMarker, type ForwardHooks, type Marker, type Owner, type RouteScope, type ServiceId } from 'aliax-core'
 import type { GatewayTimings } from '@shared/contract'
 import { PROVIDER_OF } from '@shared/accounts'
 import { setCodexCaCertificate } from './drivers/binaries'
@@ -48,6 +48,8 @@ export interface GatewayOptions {
   control?: ControlPlane
   /** Liveness tick for the marker watcher; tests shorten it. */
   tickMs?: number
+  /** How long a refused port of another Docket is given before it is asked again: its gateway may be respawning. */
+  secondAskMs?: number
   /** Where the app keeps its own certificate when Aliax has none; no TLS without it. */
   dataDir?: string
   /** Test seam: the certificate to serve instead of reading disk. */
@@ -142,6 +144,8 @@ export class GatewayHost {
   private owner = false
   private standby: Owner | null = null
   private stopWatching: (() => void) | null = null
+  /** The holder whose port is being asked, so a change and a tick ask once. */
+  private asking = false
   private loadError: string | null = null
   private readonly control: ControlPlane
   /** The byte path when it runs in this process. */
@@ -335,27 +339,59 @@ export class GatewayHost {
    * Rules 3 and 4: take the marker unless another live temp-code holds it.
    * Aliax always yields to us (it serves in standby); a dead or missing
    * owner is ours to replace. The marker names this process's pid and the
-   * port the byte path listens on, wherever it runs. Returns whether the
+   * port the byte path listens on, wherever it runs. A temp-code whose pid
+   * is in use is asked at its port too (`askHolder`). Returns whether the
    * shim routes to us now.
    */
   claimIfFree(): boolean {
     if (!this.started || this.stopped || !this.port || !this.options.claimShim) return false
     const current = readMarker()
     const was = this.standby
-    if (isLive(current) && current.pid !== process.pid && current.owner === OWNER) {
+    if (current && current.pid !== process.pid && current.owner === OWNER && pidAlive(current.pid)) {
       this.standby = OWNER
       this.owner = false
+      void this.askHolder(current)
     } else {
-      this.standby = null
-      this.owner = true
-      // Our own live marker needs no rewrite; that would only wake other watchers.
-      if (current?.pid !== process.pid || current.port !== this.port) {
-        claim(OWNER, this.port)
-        console.log(`[gateway] claimed the shim on :${this.port}${current && current.pid !== process.pid ? ` (was ${current.owner} pid ${current.pid})` : ''}`)
-      }
+      this.take(current)
     }
     if (was !== this.standby && this.standby) console.log(`[gateway] standby: another ${this.standby} holds the shim`)
     return this.owner
+  }
+
+  private take(current: Marker | null, overDead = false): void {
+    this.standby = null
+    this.owner = true
+    // Our own live marker needs no rewrite; that would only wake other watchers.
+    if (current?.pid === process.pid && current.port === this.port) return
+    claim(OWNER, this.port, { overDead })
+    console.log(`[gateway] claimed the shim on :${this.port}${current && current.pid !== process.pid ? ` (was ${current.owner} pid ${current.pid}${overDead ? `, whose port ${current.port} is dead` : ''})` : ''}`)
+  }
+
+  /**
+   * A pid in use may be another program's (a hard restart leaves the marker), and a running copy's port may be dead; the
+   * shim sends every request there either way. A port that answers keeps the marker. Else it is ours: at once where the
+   * process is not the one that claimed (`isLive`), and where it is, once refused twice, a moment apart (a gateway
+   * process that ended comes back on its port). No word in time from that one says nothing.
+   */
+  private async askHolder(holder: Marker): Promise<void> {
+    if (this.asking) return
+    this.asking = true
+    try {
+      const said = await gatewayAnswers(holder)
+      if (said === 'answers') return
+      if (isLive(holder)) {
+        if (said === 'unknown') return
+        await new Promise((r) => setTimeout(r, this.options.secondAskMs ?? 2_000))
+        if (this.stopped || (await gatewayAnswers(holder)) !== 'refused') return
+      }
+      const current = readMarker()
+      if (this.stopped || !this.port || current?.pid !== holder.pid || current.port !== holder.port) return
+      this.take(current, true)
+    } catch (e) {
+      console.warn(`[gateway] the shim was not claimed: ${(e as Error).message}`)
+    } finally {
+      this.asking = false
+    }
   }
 
   /** Hand the marker back (only ever our own) and close every socket; the child goes with it. */

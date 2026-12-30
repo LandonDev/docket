@@ -9670,6 +9670,11 @@ describe('Batches: move_thread (lane N5)', () => {
     // Back to this host: adopted here by its own id.
     expect(await b.moveTool(master, { threadId: `${MACID}:x1`, to: 'env_here' })).toMatch(/it is x1 in your batch now/)
     expect(await b.moveTool(master, { threadId: 'busy', to: PC })).toBe('refused: "Busy" is running; a thread moves only at rest')
+    // One that watches its background jobs goes only where the master says they may end.
+    w.sessions.set('watch', meta('watch', { masterId: 'm', status: 'watching', title: 'Watch' }))
+    expect(await b.moveTool(master, { threadId: 'watch', to: PC })).toMatch(/^refused: "Watch" is watching; a thread moves only at rest\. With endJobs: true/)
+    expect(await b.moveTool(master, { threadId: 'watch', to: PC, endJobs: true })).toMatch(/^Moved "Watch"/)
+    expect(moves.at(-1)).toMatchObject({ sessionId: 'watch', endJobs: true })
     expect(await b.moveTool(master, { threadId: 'loose', to: PC })).toBe('refused: loose (not in your batch)')
     expect(await b.moveTool(master, { threadId: 'a', to: 'env_here' })).toBe('refused: "Cart fix" is already on that computer')
     fail = 'forbidden: a managed computer neither gives nor takes threads'

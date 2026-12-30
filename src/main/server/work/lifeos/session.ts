@@ -37,6 +37,8 @@ export interface SessionDeps {
   /** this host's environment id, and the name a pairing shows the owner */
   host: string
   hostName: () => string
+  /** why this host keeps no LifeOS sign-in at all, in words: a worker (ctx.ts) */
+  refusal?: string | null
   log: (line: string) => void
   now?: () => number
   /** test seams */
@@ -162,7 +164,7 @@ export class LifeosSession {
 
   /** The stored token, if it was issued by the deployment this host talks to now. */
   private device(): { token: string } | null {
-    const stored = this.deps.tokens.read()
+    const stored = this.deps.refusal ? null : this.deps.tokens.read()
     if (!stored) return null
     if (stored.url !== this.deps.url) {
       this.log('the stored token was issued by another LifeOS address; it is not used')
@@ -363,6 +365,7 @@ export class LifeosSession {
   // ── signing in and out ────────────────────────────────────────────────
   /** A code to approve in LifeOS. The host polls for the token itself and keeps it; the code is the only thing the screen sees. */
   async pairStart(name?: string): Promise<{ code: string; expiresAt: number }> {
+    if (this.deps.refusal) throw new Error(this.deps.refusal)
     if (!this.running) throw new LifeosUnavailable('off')
     if (this.connected()) throw new Error('This host is signed in to LifeOS; sign out before pairing again')
     const epoch = this.epoch
@@ -422,6 +425,7 @@ export class LifeosSession {
 
   /** Signs in with a token made elsewhere (`auth:mint`). It is kept only if LifeOS trades it for a JWT. */
   async setToken(token: string): Promise<void> {
+    if (this.deps.refusal) throw new Error(this.deps.refusal)
     if (!this.running) throw new LifeosUnavailable('off')
     const epoch = this.epoch
     try {

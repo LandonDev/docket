@@ -1858,6 +1858,8 @@ async function startAcrossNow(
         const jobFacts = named.row ? workHomeOf(named.row) : { sector: named.link?.workSector ?? null, ...(named.link?.sectorOwner ? { sectorOwner: named.link.sectorOwner } : {}) }
         started = await crossHost.startThread(callerNow, far, {
           ...common,
+          // A worker runs it in the starter's own repo, which it finds or clones by its project (crossHostThreads.ts `startInStarterRepo`).
+          ...(fromWork ? {} : { projectId: rootProject(reg, own, callerNow)?.id ?? null }),
           work: { kind: 'start', message: firstMessage, sector: jobFacts.sector, ...(jobFacts.sectorOwner ? { sectorOwner: jobFacts.sectorOwner } : {}), workspaceLinkId: null, workspaceName: null },
           link: { kind: 'work', from: ownSide, jobId: args.workspaceId! }
         })
@@ -2445,7 +2447,8 @@ export const NEEDS_YOU_SHAPE = {
 
 export const MOVE_THREAD_SHAPE = {
   threadId: z.string().max(400).describe(MOVE_THREAD_PARAMS.threadId),
-  to: z.string().max(200).describe(MOVE_THREAD_PARAMS.to)
+  to: z.string().max(200).describe(MOVE_THREAD_PARAMS.to),
+  endJobs: z.boolean().optional().describe(MOVE_THREAD_PARAMS.endJobs)
 }
 
 export const ARCHIVE_THREADS_SHAPE = {

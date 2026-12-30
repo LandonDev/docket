@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServersStateSchema, type Server, type ServersParams, type ServerTransfer, type TransferPlace } from '@shared/contract-servers'
 import { engineRig, HIM, thread, until, type EngineRig } from '../../../../scripts/lib/serversEngineRig'
 import { delayProxy, hasSshd, startTestSshd, type DelayProxy, type TestSshd } from '../../../../scripts/lib/testSshd'
+import type { EngineOptions } from '../engine/service'
 import { PARTS, type ServicePart } from '../parts'
 import { numbered } from './copy'
 import { ServersError } from '@shared/servers/words'
@@ -88,13 +89,18 @@ describe.skipIf(!hasSshd)('copies', { timeout: 90_000 }, () => {
     rig.engine['svc'].change({ servers: rig.state().servers.map((x) => (x.id === s.id ? { ...x, facts: { os: 'Windows', tar: true, tmux: false, readAt: Date.now() } } : x)) })
   }
 
+  /** through the service, which is what most of these are about; straight copies have a way of their own (pairs/straight.test.ts) */
+  const rigged = async (limits?: EngineOptions['limits']): Promise<void> => {
+    await rig?.stop()
+    rig = engineRig({ parts: PARTS.map((p) => (p.id === 'pairs' ? { ...p, straight: undefined } : p)), limits })
+    a = await rig.add('a', machines[0] ?? (await machine()))
+    b = await rig.add('b', machines[1] ?? (await machine()))
+  }
+
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'docket-copies-'))
     for (const f of ['from', 'to']) mkdirSync(join(dir, f))
-    // through the service, which is what most of these are about; straight copies have a way of their own (pairs/straight.test.ts)
-    rig = engineRig({ parts: PARTS.map((p) => (p.id === 'pairs' ? { ...p, straight: undefined } : p)) })
-    a = await rig.add('a', await machine())
-    b = await rig.add('b', await machine())
+    await rigged()
   })
   afterEach(async () => {
     await rig.stop()
@@ -114,6 +120,31 @@ describe.skipIf(!hasSshd)('copies', { timeout: 90_000 }, () => {
     expect(await settled((await start([on(a, join(dir, 'from'))], on(small, join(dir, 'to')))).id)).toMatchObject({ state: 'done', error: null })
     expect(existsSync(join(dir, 'ran'))).toBe(true)
     expect(print(join(dir, 'to/from'))).toEqual(print(join(dir, 'from')))
+  })
+
+  it('leave no file session open: thirty of them, some failing and some stopped', async () => {
+    await rigged({ filesIdleMs: 1_000 })
+    const sessions = (): number[] => machines.map((s) => execFileSync('ps', ['-A', '-o', 'args='], { encoding: 'utf8' }).split('\n').filter((l) => /^\S*sftp-server /.test(l) && l.includes(`-d ${s.home}`)).length)
+    // a size that is copied many at once and is read in bulk
+    for (let i = 0; i < 12; i++) writeFileSync(join(dir, 'from', `f${i}`), randomBytes(400_000))
+    mkdirSync(join(dir, 'shut'), { mode: 0o555 })
+    const files = Array.from({ length: 12 }, (_, i) => on(a, join(dir, 'from', `f${i}`)))
+    const ids: string[] = []
+    for (let i = 0; i < 30; i++) {
+      mkdirSync(join(dir, 'to', `${i}`))
+      const from = i % 5 === 1 ? [...files, on(a, join(dir, 'from/none'))] : files
+      ids.push((await start(from, on(b, i % 5 === 2 ? join(dir, 'shut') : join(dir, 'to', `${i}`)))).id)
+    }
+    for (const i of [3, 13, 23]) {
+      await until(() => row(ids[i]).state !== 'queued', 60_000)
+      await act(ids[i], 'stop')
+    }
+    const ends = await Promise.all(ids.map((id) => settled(id)))
+    expect(ends.filter((t) => t.state === 'failed')).toHaveLength(12)
+    // one on the shared connection and one on the bulk one, whatever became of the copies; and none in a while
+    expect(Math.max(...sessions())).toBeLessThanOrEqual(2)
+    await until(() => sessions().every((n) => n === 0))
+    expect([a, b].map((s) => rig.engine['connections']['seats'].get(s.id)!.conn!.busy)).toEqual([false, false])
   })
 
   it('carry folders and files from one server to another, whole, with their rights and times', async () => {

@@ -71,6 +71,7 @@ import { mirrorsPart, openMirror } from './projects/mirrors'
 import { ensureWorkTables } from './schema'
 import { actingJob, asJob, bareMark, carriesAnyJob, knownDesktops, plainJobNow, plainJobsOf, scopeFactsOf, scopePart, sharedBySource, nameDesktops, unlimitedDesktops, workspaceOfSession } from './scope'
 import { LINK_READ_TOOLS, linkJobsOf, linkToolCtx, linkTools, type LinkJob } from './links/reach'
+import { WORKER_JOB_READS } from './links/rule'
 import { jobsNamed, pickChoice, withJob, type JobChoice } from './links/several'
 import { allLinks, onLinksChange } from './links/store'
 import { setLinkRunner } from './links/host'
@@ -82,6 +83,7 @@ import { rowOf } from './sessionRow'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import { routinesHostPart } from './routines/host'
 import { linksHostPart } from './links/host'
+import { isWorker } from '../../worker'
 import { searchHostPart } from './search/host'
 import { servicePart } from './service/ctx'
 import { WorkSettingsStore } from './settings'
@@ -526,7 +528,8 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   const linkMount = (row: SessionMeta): MountedTools | null => {
     const code = codeSideOf(row)
     // A repo's thread of a job with no sector reads that job alone, never another job its repo is also linked to.
-    const bare = bareMark(scopeFactsOf(deps.registry), row)
+    // On a worker its mark names the job at its home.
+    const bare = isWorker() && row.linkFrom?.by === 'thread' ? row.linkFrom : bareMark(scopeFactsOf(deps.registry), row)
     const jobs = (code ? linkJobsOf(allLinks(deps.db), code) : []).filter((j) => !bare || (j.host === bare.host && j.workspaceId === bare.workspaceId))
     return code && jobs.length ? linkReads(row, code, jobs) : null
   }
@@ -549,7 +552,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
         return { content: [{ type: 'text', text: `refused: ${read.name?.(job.host) ?? job.host} did not answer for ${job.name} (${err instanceof Error ? err.message : String(err)}); nothing was read` }], isError: true }
       }
     }
-    return { scope: base, tools: linkTools(moduleTools(base).tools, jobs, { here: deps.environmentId, scopeFor: (job) => linkScopeFor(sessionId, job), far }) }
+    return { scope: base, tools: linkTools(moduleTools(base).tools, jobs, { here: deps.environmentId, scopeFor: (job) => linkScopeFor(sessionId, job), far }, isWorker() ? WORKER_JOB_READS : LINK_READ_TOOLS) }
   }
   /**
    * His own plain thread in a repo with several jobs (docs/agents/workspace-links.md "A repo with two jobs"): each
@@ -589,7 +592,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   /** A thread and the root whose pane it shares: what one act of it is for one job (scope.ts `asJob`). */
   const idsOf = (sessionId: string): string[] => [...new Set([sessionId, ctx.canvas.paneOf(sessionId)])]
   // Another host's links asks: its pull, a job host's word of a change, a linked read (links/index.ts serveLinkAsk).
-  deps.crossHostThreads?.serveLinks((from, ask) => serveLinkAsk(ctx, from, ask, period.signal))
+  deps.crossHostThreads?.serveLinks((from, ask, coming) => serveLinkAsk(ctx, from, ask, period.signal, coming))
   // A linked code thread's read of a job here, from its own host (work.links.call, links/index.ts).
   setLinkRunner(ctx, async (job, toolName, args, sessionId, signal) => {
     if (!LINK_READ_TOOLS.has(toolName)) throw new Error(`refused: ${toolName} is not a tool a repo's thread reads across a link`)

@@ -15,8 +15,8 @@ import type {
   SessionMoveResult,
   SessionMoveRowState
 } from '@shared/contract-session-move'
-import { SessionMoveRequestSchemas, isMovePeerMethod } from '@shared/contract-session-move'
-import { PROJECT_MOVE_FEATURE } from '@shared/moveFeature'
+import { ENDED_JOB_MAX, ENDED_JOBS_MAX, SessionMoveRequestSchemas, isMovePeerMethod } from '@shared/contract-session-move'
+import { JOB_CODE_MOVE_FEATURE, PROJECT_MOVE_FEATURE } from '@shared/moveFeature'
 import { snapshot } from './wipRefs'
 import type { AgentEvent } from '@shared/events'
 import { moveRoute, type MoveAsker } from '@shared/moving'
@@ -29,6 +29,7 @@ import {
   rowSector,
   MoveImports,
   chainNext,
+  codeMark,
   chainStart,
   finalDigest,
   claimLanding,
@@ -40,8 +41,10 @@ import {
   MoveRefused,
   subtreeIds,
   tombstone,
+  type BareMove,
   type MoveHost
 } from '../sessionMove'
+import { staysOffWorkers } from '../bareMove'
 import { BranchFetchFailed, prepareBranch, previewBranch, runGit, type PreparedBranch } from '../sessionMoveBranch'
 import { sameRepo } from '../moveFolder'
 import type { Peers } from './peers'
@@ -75,13 +78,28 @@ import { servePeerCall, type LinkRequest, type LinkRequestOptions } from './peer
  */
 
 const STEP_TIMEOUT_MS = 120_000
+/** The landing may clone the repo first. */
+const BEGIN_TIMEOUT_MS = 10 * STEP_TIMEOUT_MS
 /** A move withdrawn because he stopped or paused the thread after its copy was taken. */
 const STOPPED_WHILE_MOVING = 'it was stopped while it moved, so it stays here, stopped'
 /** A peer's export or landing that nobody touched for this long is let go. */
 const IDLE_MS = 10 * 60_000
 
+export interface FreezeOptions {
+  /** A thread that only watches its background jobs may go: they end. */
+  endJobs?: boolean
+  /** The box that carries the move heard that the destination is a worker. */
+  bare?: boolean
+  /** Why the tree may not go to a worker, asked before anything ends. */
+  staysOff?: (ids: readonly string[]) => string | null
+}
+
 export interface SessionMoverRegistry {
-  freezeForMove(rootId: string, freeze: (ids: string[]) => void): Promise<string[]>
+  freezeForMove(rootId: string, freeze: (ids: string[]) => void, opts?: FreezeOptions): Promise<string[]>
+  /** How a frozen thread leaves for a worker, without its job (sessions.ts `bareMoves`); undefined for any other move. */
+  leavesBare?(rootId: string): BareMove | undefined
+  /** The background jobs a move ended, by name. */
+  endedJobs?(rootId: string): string[]
   departed(rootId: string, ids: string[], to: string): Promise<void>
   arrived(ids: string[]): void
   thawed(ids: string[]): void
@@ -126,6 +144,9 @@ export interface SessionMoverDeps {
   log?: (line: string) => void
   idleMs?: number
 }
+
+/** What the ask for a move says of it. */
+type MoveTerms = { byTool?: ByTool; why?: string; endJobs?: true }
 
 interface ExportState {
   exp: MoveExport
@@ -181,7 +202,7 @@ export class SessionMover {
    * other, or (on the box) when it reaches both; otherwise the box this host links to runs it and judges this host as
    * the asker. `asker`: who the box vouched for, passed to each end it calls; absent for this host's own window.
    */
-  async move(params: { sessionId: string; to: string; from?: string; byTool?: ByTool; why?: string }, asker?: MoveAsker): Promise<SessionMoveResult> {
+  async move(params: { sessionId: string; to: string; from?: string; byTool?: ByTool; why?: string; endJobs?: true }, asker?: MoveAsker): Promise<SessionMoveResult> {
     const from = params.from ?? this.me
     if (from === params.to) throw new Error('the thread is already on that host')
     // Another's ask is judged here of this host when it is an end, as on every end the box calls.
@@ -190,28 +211,29 @@ export class SessionMover {
     const route = moveRoute({ me: this.me, from, to: params.to, reach: (id) => !!this.reach(id), hub: !!hub })
     // This host's own ask (its window, or a master's move_thread here) is his; the box judges a Mac's by its socket.
     const by: MoveAsker = asker ?? { environmentId: this.me, kind: 'giver' }
-    if (route === 'push') return this.push(params.sessionId, params.to, by, params.byTool, params.why)
-    if (route === 'pull') return this.pull(params.sessionId, from, by, params.byTool, params.why)
-    if (route === 'relay') return this.relay(params.sessionId, from, params.to, by, params.byTool, params.why)
+    if (route === 'push') return this.push(params.sessionId, params.to, by, params)
+    if (route === 'pull') return this.pull(params.sessionId, from, by, params)
+    if (route === 'relay') return this.relay(params.sessionId, from, params.to, by, params)
     // Another's ask goes no further from here: he asks the box, which judges him; this host's own ask goes to the box,
     // which judges this host.
     if (route === 'hub' && asker) throw new Error('forbidden: ask the box to move a thread between other computers')
     if (route === 'hub' && hub && params.byTool && !hub.features?.includes(PROJECT_MOVE_FEATURE))
       throw new Error(`Update Docket on ${hub.env.name} before a batch can move threads through it.`)
+    if (route === 'hub' && hub && params.endJobs && !hub.features?.includes(JOB_CODE_MOVE_FEATURE)) throw new Error(`Update Docket on ${hub.env.name} before it can move a thread that watches its jobs.`)
     if (route === 'hub' && hub)
-      return hub.request<SessionMoveResult>('session.move', { sessionId: params.sessionId, from, to: params.to, ...(params.byTool ? { byTool: params.byTool } : {}), ...(params.why ? { why: params.why } : {}) }, { timeoutMs: 30 * STEP_TIMEOUT_MS })
+      return hub.request<SessionMoveResult>('session.move', { sessionId: params.sessionId, from, to: params.to, ...(params.byTool ? { byTool: params.byTool } : {}), ...(params.why ? { why: params.why } : {}), ...(params.endJobs ? { endJobs: true } : {}) }, { timeoutMs: 30 * STEP_TIMEOUT_MS })
     const gone = [from, params.to].find((id) => id !== this.me && !this.reach(id))
     if (gone) this.link(gone)
     throw new Error('a thread moves between this host and another; move it here first')
   }
 
-  private async push(sessionId: string, to: string, asker?: MoveAsker, byTool?: ByTool, why?: string): Promise<SessionMoveResult> {
+  private async push(sessionId: string, to: string, asker: MoveAsker | undefined, { byTool, why, endJobs }: MoveTerms): Promise<SessionMoveResult> {
     const { host, registry } = this.deps
     const link = this.link(to)
     const rootId = registry.rootSessionOf(sessionId)
     if (rootId !== sessionId) throw new Error('a subagent moves with its thread; move the thread')
     const moveId = randomUUID()
-    const ids = await registry.freezeForMove(rootId, (frozen) => setMovingTo(host.db, frozen, to, moveId))
+    const ids = await registry.freezeForMove(rootId, (frozen) => setMovingTo(host.db, frozen, to, moveId), { endJobs, staysOff: (tree) => staysOffWorkers(host, tree) })
     // Read before anything is copied: a Stop or Pause from here on may not be in the copy.
     const halts = registry.haltCount?.(ids) ?? 0
     for (const id of ids) this.busy.add(id)
@@ -221,10 +243,12 @@ export class SessionMover {
       let branchLanding: SessionMoveBranchLanding | null = null
       try {
         this.deps.flush?.()
-        const branch = await this.prepare(rootId, moveId, to, byTool)
-        exp = await MoveExport.build(host, rootId, moveId, to, branch)
+        const bare = registry.leavesBare?.(rootId)
+        const branch = await this.prepare(rootId, moveId, to, byTool, bare)
+        exp = await MoveExport.build(host, rootId, moveId, to, branch, bare)
         if (why) exp.manifest.why = why
-        landed = await link.request<SessionImportBeginAnswer>('session.import.begin', { manifest: exp.manifest, ...(asker ? { asker } : {}) }, { timeoutMs: STEP_TIMEOUT_MS })
+        this.nameEnded(exp.manifest)
+        landed = await link.request<SessionImportBeginAnswer>('session.import.begin', { manifest: exp.manifest, ...(asker ? { asker } : {}) }, { timeoutMs: BEGIN_TIMEOUT_MS })
         if (branch && landed.branchPlan) branchLanding = await this.sendBranch(link, exp, branch, landed.branchPlan.have)
         for (let i = 0; i < exp.manifest.parts; i++) await link.request('session.import.part', exp.part(i), { timeoutMs: STEP_TIMEOUT_MS })
         const answer = await link.request<{ digest: string }>('session.import.commit', { moveId, digest: exp.digest() }, { timeoutMs: STEP_TIMEOUT_MS })
@@ -271,7 +295,7 @@ export class SessionMover {
   }
 
   /** The source's branch step: inspect the root's cwd, push to origin, write the patch. Null when the cwd is not a checkout or the thread is empty. */
-  private async prepare(rootId: string, moveId: string, to: string, byTool?: ByTool): Promise<PreparedBranch | null> {
+  private async prepare(rootId: string, moveId: string, to: string, byTool?: ByTool, bare?: BareMove): Promise<PreparedBranch | null> {
     // Refuse before prepareBranch can push to origin, then recheck on export.
     const ids = subtreeIds(this.deps.host.db, rootId)
     const mark = this.deps.host.db.prepare('SELECT link_from, far_starter, opened_repo, project_press, scope, workspace_id, project_id FROM sessions WHERE id = ?')
@@ -280,10 +304,19 @@ export class SessionMover {
     if (byTool) checkToolMove(rows, byTool, (row) => rowSector(host.db, row))
     if (!privateProject(rows[0]) && rows.some(privateProject))
       throw new Error('A child with a private checkout cannot move under an ordinary thread.')
-    await this.folderStays(rootId, to)
+    // Without its job: a job's code thread goes as any thread does, and its commits are never pushed.
+    const code = !!codeMark(rows[0]) || !!bare?.home
+    const inFolder = !!host.plainFolder?.(rootId)
+    if (inFolder && (!code || byTool === 'load')) await this.folderStays(rootId, to)
     checkProjectMove(host, to, rows)
+    if (inFolder) {
+      // No branch to carry: it goes on in the other computer's copy of the folder, unless a worktree it made in a repo
+      // here holds work saved nowhere else, which this names.
+      await host.moveFolder?.(rootId, false)
+      return null
+    }
     const staging = join(host.dataDir, 'session-move', `${moveId.replace(/[^A-Za-z0-9_-]/g, '_')}-out`)
-    if (privateProject(rows[0])) {
+    if (privateProject(rows[0]) && !bare) {
       const source = await host.projectSites?.()?.departure(rootId)
       if (!source) throw new Error('This computer cannot verify the project’s job and private checkout.')
       const { cwd, ticket } = source
@@ -307,10 +340,10 @@ export class SessionMover {
     if (cwd && !(await sameRepo(cwd, row.cwd, git))) throw new MoveRefused("the thread's folder is no worktree of its own project; the thread stays")
     // The app's own move is asked by no one: its commits cross over the link as a bundle and are never pushed to
     // origin, where only he and the thread's own landing put them.
-    const prepared = await prepareBranch(cwd ?? row.cwd, staging, { git, push: !forLoad && !rows.some(protectedMove) })
+    const prepared = await prepareBranch(cwd ?? row.cwd, staging, { git, push: !forLoad && !code && !rows.some(protectedMove) })
     // It carries the thread's work whole or not at all: where its uncommitted changes could not be read or are too
     // large to carry, he may still choose to move it himself; the app does not.
-    if (forLoad && (!prepared || prepared.descriptor.patchSkipped))
+    if ((forLoad || code) && (!prepared || prepared.descriptor.patchSkipped))
       throw new MoveRefused(`the thread's uncommitted changes cannot be carried (${prepared?.descriptor.patchSkipped ?? 'its folder could not be read'}); the thread stays`)
     return prepared
   }
@@ -345,11 +378,11 @@ export class SessionMover {
     }
   }
 
-  private async pull(sessionId: string, from: string, asker?: MoveAsker, byTool?: ByTool, why?: string): Promise<SessionMoveResult> {
+  private async pull(sessionId: string, from: string, asker: MoveAsker | undefined, { byTool, why, endJobs }: MoveTerms): Promise<SessionMoveResult> {
     const { host, registry } = this.deps
     const link = this.link(from)
     const moveId = randomUUID()
-    const manifest = await link.request<SessionMoveManifest>('session.export.begin', { sessionId, moveId, ...(byTool ? { byTool } : {}), ...(why ? { why } : {}), to: this.me, ...(asker ? { asker } : {}) }, { timeoutMs: STEP_TIMEOUT_MS })
+    const manifest = await link.request<SessionMoveManifest>('session.export.begin', { sessionId, moveId, ...(byTool ? { byTool } : {}), ...(why ? { why } : {}), ...(endJobs ? { endJobs } : {}), to: this.me, ...(asker ? { asker } : {}) }, { timeoutMs: STEP_TIMEOUT_MS })
     const ids = manifest.sessions.map((s) => String(s.id))
     for (const id of ids) this.busy.add(id)
     try {
@@ -430,6 +463,11 @@ export class SessionMover {
     }
   }
 
+  private nameEnded(manifest: SessionMoveManifest): void {
+    const ended = this.deps.registry.endedJobs?.(manifest.rootId) ?? []
+    if (ended.length) manifest.ended = ended.slice(0, ENDED_JOBS_MAX).map((label) => label.slice(0, ENDED_JOB_MAX))
+  }
+
   /** The branch step's note, as one quiet row on the thread now that it is live here. */
   private noteLanded(rootId: string): void {
     const note = this.imports.takeNote(rootId)
@@ -444,11 +482,17 @@ export class SessionMover {
    * own reading of the chain, so both ends are held to what passed through. A record of the move stays until the
    * landing is released, so a lost answer or a restart here settles when both ends are next in reach.
    */
-  private async relay(sessionId: string, from: string, to: string, asker?: MoveAsker, byTool?: ByTool, why?: string): Promise<SessionMoveResult> {
+  private async relay(sessionId: string, from: string, to: string, asker: MoveAsker | undefined, { byTool, why, endJobs }: MoveTerms): Promise<SessionMoveResult> {
     const src = this.link(from)
     const dst = this.link(to)
     const moveId = randomUUID()
-    const manifest = await src.request<SessionMoveManifest>('session.export.begin', { sessionId, moveId, ...(byTool ? { byTool } : {}), ...(why ? { why } : {}), to, ...(asker ? { asker } : {}) }, { timeoutMs: STEP_TIMEOUT_MS })
+    const bare = (await this.deps.host.codeOnly?.(to)) ?? false
+    const manifest = await src.request<SessionMoveManifest>('session.export.begin', { sessionId, moveId, ...(byTool ? { byTool } : {}), ...(why ? { why } : {}), ...(endJobs ? { endJobs } : {}), ...(bare ? { bare: true } : {}), to, ...(asker ? { asker } : {}) }, { timeoutMs: STEP_TIMEOUT_MS })
+    // An older build there reads past `bare`: its thread would leave with its job and its whole log unread.
+    if (bare && !manifest.bare) {
+      await src.request('session.export.abort', { moveId, sessionId: manifest.rootId }).catch(() => undefined)
+      throw new Error(`Update Docket on ${src.env.name} before its threads move to a worker.`)
+    }
     if (manifest.from !== from || manifest.to !== to || manifest.moveId !== moveId || manifest.rootId !== sessionId) {
       await src.request('session.export.abort', { moveId, sessionId: manifest.rootId }).catch(() => undefined)
       throw new Error(`${src.env.name} answered a move it was not asked for`)
@@ -472,7 +516,7 @@ export class SessionMover {
       if (byTool) checkToolMove(manifest.sessions, byTool)
       checkProjectMove(this.deps.host, manifest.from, manifest.sessions)
       checkProjectMove(this.deps.host, manifest.to, manifest.sessions)
-      landed = await dst.request<SessionImportBeginAnswer>('session.import.begin', { manifest, relaySource: manifest.from, ...(asker ? { asker } : {}) }, { timeoutMs: STEP_TIMEOUT_MS })
+      landed = await dst.request<SessionImportBeginAnswer>('session.import.begin', { manifest, relaySource: manifest.from, ...(asker ? { asker } : {}) }, { timeoutMs: BEGIN_TIMEOUT_MS })
       if (manifest.branch && landed.branchPlan) landing = await this.relayBranch(src, dst, moveId, landed.branchPlan.have)
       let chain = chainStart(moveId, manifest.rootId)
       for (let i = 0; i < manifest.parts; i++) {
@@ -732,21 +776,24 @@ export class SessionMover {
     state.timer.unref()
   }
 
-  async exportBegin(params: { sessionId: string; moveId: string; to: string; byTool?: ByTool; why?: string; asker?: MoveAsker }): Promise<SessionMoveManifest> {
+  async exportBegin(params: { sessionId: string; moveId: string; to: string; byTool?: ByTool; why?: string; asker?: MoveAsker; endJobs?: true; bare?: true }): Promise<SessionMoveManifest> {
     const { host, registry } = this.deps
     this.judge(params.asker)
     // The caller is another host's main process (the box never dials the Mac, so `to` need not be a peer here).
     if (params.to === this.me) throw new Error('the thread is already on this host')
     const rootId = registry.rootSessionOf(params.sessionId)
     if (rootId !== params.sessionId) throw new Error('a subagent moves with its thread; move the thread')
-    const ids = await registry.freezeForMove(rootId, (frozen) => setMovingTo(host.db, frozen, params.to, params.moveId))
+    const ids = await registry.freezeForMove(rootId, (frozen) => setMovingTo(host.db, frozen, params.to, params.moveId), { endJobs: params.endJobs, bare: params.bare, staysOff: (tree) => staysOffWorkers(host, tree) })
     // Read before anything is copied: a Stop or Pause from here on may not be in the copy.
     const halts = registry.haltCount?.(ids) ?? 0
     try {
       this.deps.flush?.()
-      const branch = await this.prepare(rootId, params.moveId, params.to, params.byTool)
-      const exp = await MoveExport.build(host, rootId, params.moveId, params.to, branch)
+      const bare = registry.leavesBare?.(rootId)
+      const branch = await this.prepare(rootId, params.moveId, params.to, params.byTool, bare)
+      const exp = await MoveExport.build(host, rootId, params.moveId, params.to, branch, bare)
       if (params.why) exp.manifest.why = params.why
+      if (bare) exp.manifest.bare = true
+      this.nameEnded(exp.manifest)
       this.exports.set(params.moveId, { exp, ids, to: params.to, timer: null, halts })
       this.touchExport(params.moveId)
       return exp.manifest

@@ -14,6 +14,9 @@ import { linksOf, sideOf, type ScopeFacts } from './work/scope'
  * batch waits for no landing from it.
  */
 
+/** The setting that says a job's thread runs in such a folder, by its id: nothing there to cut a worktree from (sessions.ts `legacySharedMarked`). */
+export const IN_PLAIN_FOLDER = 'thread-plain-folder:'
+
 /** A repo directly inside the folder. `open`: the workspace id repo_open takes, where it is linked to the folder's job. */
 export interface InnerRepo {
   name: string

@@ -6,8 +6,8 @@ import type { Caller, WorkCtx, WorkModule } from '../modules'
 import { mustBePerson } from '../outbox/person'
 import { hostReadOf } from '../peer'
 import { linkRunnerOf, linksHostOf, type LinksHost } from './host'
-import { LINK_READ_TOOLS, linkJobsOf } from './reach'
-import { codeSideIs, linksLiveElsewhere, notLinkedWords, ONLY_HE_LINKS } from './rule'
+import { LINK_READ_TOOLS, linkJobsOf, notOnAWorker } from './reach'
+import { codeSideIs, linksLiveElsewhere, notLinkedWords, ONLY_HE_LINKS, WORK_OFF, WORKER_JOB_READS } from './rule'
 import { addLink, allLinks, dropLink, dropWorkspace, ensureLinksRows, onLinksChange, receipts, replaceCopies } from './store'
 
 /**
@@ -36,10 +36,10 @@ export function mustBeHim(by: Caller): void {
 
 /** The rows a Work host answered of each job that names a workspace of this host: the job's other repos with it, since
  *  a thread there starts into them and a start from one of them is checked here (crossHostThreads.ts `linkedDestination`). */
-export function copiesFor(ctx: Pick<WorkCtx, 'host'>, host: Pick<LinksHost, 'workspaces'>, from: string, rows: readonly WorkspaceLink[]): WorkspaceLink[] {
+export function copiesFor(ctx: Pick<WorkCtx, 'host'>, host: Pick<LinksHost, 'workspaces'>, from: string, rows: readonly WorkspaceLink[], coming?: string): WorkspaceLink[] {
   const here = host.workspaces()
   const ids = new Set(here.map((w) => w.id))
-  const linkIds = new Set(here.flatMap((w) => (w.linkId ? [w.linkId] : [])))
+  const linkIds = new Set([...(coming ? [coming] : []), ...here.flatMap((w) => (w.linkId ? [w.linkId] : []))])
   const named = rows.filter((l) => l.workHost === from && ((l.codeHost === ctx.host && ids.has(l.codeWorkspaceId)) || (!!l.codeLinkId && linkIds.has(l.codeLinkId))))
   const jobs = new Set(named.map((l) => l.workWorkspaceId))
   return rows.filter((l) => l.workHost === from && jobs.has(l.workWorkspaceId))
@@ -55,9 +55,10 @@ export interface Unreached {
 /**
  * Pulls each reachable host's rows that name this host's workspaces, through the link ask (outside the bridge policy:
  * the link is the grant). A host that does not answer keeps the copy this host had and is returned, with why; so is a
- * host a copy came from that is not reachable now.
+ * host a copy came from that is not reachable now. `coming`: the link id of a repo about to be cloned here, whose link
+ * is asked first.
  */
-export async function pullLinks(ctx: WorkCtx, only?: string): Promise<Unreached[]> {
+export async function pullLinks(ctx: WorkCtx, only?: string, coming?: string): Promise<Unreached[]> {
   const read = hostReadOf(ctx)
   const host = linksHostOf(ctx)
   if (!read?.link || !host) return []
@@ -66,7 +67,7 @@ export async function pullLinks(ctx: WorkCtx, only?: string): Promise<Unreached[
   for (const from of only ? [only] : reachable) {
     try {
       const rows = await read.link<WorkspaceLink[]>(from, { op: 'rows' })
-      replaceCopies(ctx.db, ctx.host, from, copiesFor(ctx, host, from, rows ?? []))
+      replaceCopies(ctx.db, ctx.host, from, copiesFor(ctx, host, from, rows ?? [], coming))
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err)
       ctx.log(`links: ${from} did not answer: ${why}`)
@@ -84,8 +85,10 @@ export async function pullLinks(ctx: WorkCtx, only?: string): Promise<Unreached[
  * `rows`, this host's own rows that may name that host's workspaces (its pull keeps the jobs that do); `changed`, a job
  * host telling this one to pull it now; `call`, a linked code thread's read, checked against this host's own rows.
  */
-export async function serveLinkAsk(ctx: WorkCtx, from: string, ask: { op: 'rows' | 'changed' | 'call'; call?: LinkCall }, signal: AbortSignal): Promise<unknown> {
-  if (!ctx.enabled()) throw new Error('Work is off on this host')
+export async function serveLinkAsk(ctx: WorkCtx, from: string, ask: { op: 'rows' | 'changed' | 'call'; call?: LinkCall }, signal: AbortSignal, coming?: string): Promise<unknown> {
+  // Asked with Work off too: a worker confirms a job's code thread by these rows and has nothing else of the job.
+  if (ask.op === 'changed') return pullLinks(ctx, from, coming)
+  if (!ctx.enabled()) throw new Error(WORK_OFF)
   if (ask.op === 'rows') {
     // Every row of a job that may name a repo of the asker's: its other repos too, one with no link id among them, or a
     // start from that repo would read there as unlinked. The asker keeps the jobs that name its own (`copiesFor`).
@@ -93,8 +96,6 @@ export async function serveLinkAsk(ctx: WorkCtx, from: string, ask: { op: 'rows'
     const jobs = new Set(own.filter((l) => l.codeHost === from || !!l.codeLinkId).map((l) => l.workWorkspaceId))
     return own.filter((l) => jobs.has(l.workWorkspaceId))
   }
-  // A job host's word of a change, or this host's own check before a refusal: pull that host now; what could not be reached is the answer.
-  if (ask.op === 'changed') return pullLinks(ctx, from)
   if (!ask.call) throw new Error('refused: a link call names its tool')
   return linkCall(ctx, ask.call, { kind: 'remote', caps: ['read'], peer: from }, signal)
 }
@@ -175,6 +176,7 @@ export async function linkCall(
   if (!by.peer) throw new Error("refused: work.links.call is a repo thread's read from another computer")
   if (params.host !== undefined && params.host !== by.peer) throw new Error('refused: the call names another host as its own')
   if (!LINK_READ_TOOLS.has(params.tool)) throw new Error(`refused: ${params.tool} is not a tool a repo's thread reads across a link`)
+  if (!WORKER_JOB_READS.has(params.tool) && (linksHostOf(ctx)?.worker(by.peer) ?? true)) throw new Error(notOnAWorker(params.tool))
   const code = { host: by.peer, workspaceId: params.code.workspaceId, linkId: params.code.linkId ?? null }
   const row = linksHostOf(ctx)?.workspaces().find(w => w.kind === 'work' && w.home && w.id === params.job)
   let rows: readonly WorkspaceLink[]

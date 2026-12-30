@@ -3,6 +3,7 @@ import { confirmAction } from "../../chrome/confirmQueue";
 import type { FsPart, FsPathInfo, FsTree } from "@shared/contract-fsgit";
 import { ASK_PAST_BYTES, FOLDER_MOST, nameOf, readsAsText, wayOf } from "@shared/linkOpens";
 import { sizeWords, threadCanvasOf } from "@shared/work/files";
+import { NOT_RELAYED } from "../connection/link";
 import { registry } from "../connection/registry";
 import { digestFiles, revealPath } from "../fs";
 import { nameInLine } from "../hostWords";
@@ -131,7 +132,7 @@ const failed = (title: string, description?: string): void => void loadToast().t
 function whyNot(err: unknown, host: string): string {
   const words = (err instanceof Error ? err.message : String(err)).split("\n")[0]!;
   const name = registry.environment(host)?.name ?? null;
-  if (/^bad request/i.test(words)) return `Update Docket on ${computerName(host)} first.`;
+  if (/^bad request/i.test(words) || NOT_RELAYED.test(words)) return `Update Docket on ${computerName(host)} first.`;
   return fenceWords(words, name) ?? workErrorWords(err) ?? words;
 }
 

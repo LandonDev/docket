@@ -518,16 +518,63 @@ describe.skipIf(!hasSshd)('connections', () => {
     expect((await run(r, a.id, 'echo now')).out).toBe('now\n')
   }, 60_000)
 
+  it('hand out one file session, whose place goes first when a server allows no more', async () => {
+    const [r, s] = [rig(), await sshd({ config: ['MaxSessions 3'] })]
+    const a = await r.add('web', s)
+    const conn = (await r.engine['connections'].connect(a.id)) as Connection
+    const files = await Promise.all(Array.from({ length: 6 }, () => conn.sftp()))
+    expect(new Set(files.map((f) => f.raw)).size).toBe(1)
+    const three = (): Promise<unknown> => Promise.all([1, 2, 3].map(() => run(r, a.id, 'sleep 0.3')))
+    // in use it keeps its place, and one command goes over a further connection
+    files.slice(1).forEach((f) => (f.done(), f.done()))
+    await three()
+    expect([conn['wires'].length, conn['files'].size]).toEqual([2, 1])
+    files[0].done()
+    conn['wires'][1].client.end()
+    await until(() => conn.ended)
+    const again = (await r.engine['connections'].connect(a.id)) as Connection
+    ;(await again.sftp()).done()
+    expect(again['files'].size).toBe(1)
+    await three()
+    expect([again['wires'].length, again['files'].size]).toEqual([1, 0])
+    // and the next file has a session again
+    const next = await again.sftp()
+    await new Promise((resolve, reject) => next.raw.realpath('.', (err, at) => (err ? reject(err) : resolve(at))))
+    next.done()
+  }, 60_000)
+
+  it('refuse one session too many with what holds the places', async () => {
+    const [r, s] = [rig(), await sshd({ config: ['MaxSessions 1'] })]
+    const a = await r.add('web', s)
+    const conn = (await r.engine['connections'].connect(a.id)) as Connection
+    const files = await conn.sftp()
+    const held = await Promise.all([1, 2, 3].map(() => conn.exec({ command: 'sleep 60' })))
+    const full = 'A session on web failed: the server allows no more at once: 3 commands and 1 file session hold every place.'
+    expect((await run(r, a.id, 'true')).row).toMatchObject({ state: 'failed', error: full })
+    for (const p of conn['wires'].flatMap((w) => [...w.places])) p.since -= 5 * 60 * 60_000
+    expect((await run(r, a.id, 'true')).row.error).toContain('hold every place, the oldest for 5 h.')
+    files.done()
+    expect((await run(r, a.id, 'echo in')).out).toBe('in\n')
+    held.forEach((h) => h.close())
+  }, 60_000)
+
+  it('keep no place at a server that has no file sessions', async () => {
+    const [r, s] = [rig(), await sshd({ noSftp: true, config: ['MaxSessions 2'] })]
+    const conn = (await r.engine['connections'].connect((await r.add('web', s)).id)) as Connection
+    for (let i = 0; i < 6; i++) await expect(conn.sftp()).rejects.toMatchObject({ code: 'no-sftp' })
+    expect([conn['wires'].length, conn['wires'][0].places.size, conn.busy]).toEqual([1, 0, false])
+  }, 60_000)
+
   it('sign in ahead for bytes in bulk, once, and give that connection up when none come', async () => {
-    const [r, s] = [rig(), await sshd()]
+    const [r, s] = [rig({ limits: { filesIdleMs: 50 } }), await sshd()]
     const conn = (await r.engine['connections'].connect((await r.add('web', s)).id)) as Connection
     const bulk = (): Connection['wires'] => conn['wires'].filter((w) => w.for === 'bulk')
     conn.readyBulk()
     conn.readyBulk()
-    const files = await conn.bulkSftp()
-    expect([bulk().length, bulk()[0].sessions]).toEqual([1, 1])
-    files.end()
-    await until(() => bulk()[0].sessions === 0)
+    const files = await Promise.all([1, 2, 3].map(() => conn.sftp({ bulk: true })))
+    expect([bulk().length, bulk()[0].places.size]).toEqual([1, 1])
+    files.forEach((f) => f.done())
+    await until(() => bulk()[0].places.size === 0)
     clearTimeout(bulk()[0].spare)
     bulk()[0].spare = undefined
     conn.readyBulk()

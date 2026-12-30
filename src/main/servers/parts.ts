@@ -96,15 +96,18 @@ export interface ServerConnection {
   readonly serverId: string
   /** a command, or a shell when `command` is absent; `pty` gives it a terminal of that size */
   exec(o: { /** on the connection for bytes in bulk, so no keystroke waits behind them */ bulk?: boolean; command?: string; pty?: { cols: number; rows: number }; env?: Record<string, string>; signal?: AbortSignal; /** answers for the keys lent to this session. It then has an SSH connection of its own, since a server asks for the agent without saying for which session */ lend?: import('ssh2').BaseAgent | false }): Promise<ServerChannel>
-  /** the shared SFTP channel: ssh2's `SFTPWrapper`, or the fallback's stand-in for the same calls */
-  sftp(): Promise<import('ssh2').SFTPWrapper>
-  /** an SFTP channel of the caller's own, to end when done, on the connection for bytes in bulk; the shared connection where a server gives no second */
-  bulkSftp?(): Promise<import('ssh2').SFTPWrapper>
+  /** a share of an SFTP session, given back with `done` in a `finally`. `bulk`: on the connection for bytes in bulk; `nth`: one more there, for an upload one session cannot fill the line with */
+  sftp(o?: { bulk?: boolean; nth?: number }): Promise<FileSession>
   /** bytes in bulk are about to come: their connection signs in meanwhile, and closes by itself when they do not */
   readyBulk?(): void
   /** a TCP connection made from the server */
   dial(host: string, port: number, signal?: AbortSignal): Promise<Duplex>
   onClose(fn: (why: ServersError | null) => void): () => void
+}
+export interface FileSession {
+  /** ssh2's `SFTPWrapper`, or the fallback's stand-in for the same calls: others use it too, so nobody ends it */
+  readonly raw: import('ssh2').SFTPWrapper
+  done(): void
 }
 export interface ServerChannel {
   readonly stdin: NodeJS.WritableStream

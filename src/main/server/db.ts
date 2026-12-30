@@ -2163,6 +2163,11 @@ export class Store {
     if (this.indexing) void this.backfillTurnIndex().catch((error) => console.error('[search] re-index failed:', error))
   }
 
+  /** Lifts a move's freeze from these threads. */
+  thawMove(ids: readonly string[]): void {
+    for (const id of ids) this.stmt(`UPDATE sessions SET moving_to = NULL, move_id = NULL WHERE id = ? AND moved_to IS NULL AND moving_from IS NULL`).run(id)
+  }
+
   /** The host a thread is crossing to while a move freezes it (sessionMove.ts), else null. */
   movingTo(id: string): string | null {
     const r = this.stmt(`SELECT moving_to FROM sessions WHERE id = ?`).get(id) as { moving_to: string | null } | undefined

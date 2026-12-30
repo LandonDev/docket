@@ -7,7 +7,6 @@ import type { SessionMeta } from '@shared/events'
 import { filesPaneWorkspace, isPillarId, NotBuilt, PILLAR_MILESTONE, projectPressRequired, workspaceKindOf, type HostId, type PillarId, type WorkScope } from '@shared/work'
 import { HostLinks, type HostTransport } from '../remote/hostLinks'
 import type { LinkRequest } from '../remote/peerCalls'
-import { setMovingTo } from '../sessionMove'
 import { workRoot } from '../workRoot'
 import type { CtxPart } from './ctx'
 import { WORK_MODULES, type Caller, type WorkCtx, type WorkModule } from './modules'
@@ -117,6 +116,7 @@ export async function moveRefusal(ask: (work: Extract<ThreadWork, { kind: 'probe
     return `${hostName} does not answer for Work (${oneLine(err)}): it runs an older build, or is out of reach. The thread would lose its job there.`
   }
   if (!answer?.work || typeof answer.work.enabled !== 'boolean') return `${hostName} runs an older build; the thread would lose its job there.`
+  if (answer.work.codeOnly) return `${hostName} is a worker, and a job's threads go there only from its repos.`
   if (!answer.work.enabled) return `Work is off on ${hostName}.`
   if (project && answer.work.projectMove !== 1) return `Update Docket on ${hostName} and use one of your own computers.`
   if (!answer.work.home) return answer.work.why ? `${hostName}: ${answer.work.why}.` : `${hostName} has no workspace for this thread's job.`
@@ -207,7 +207,9 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
       return moveRefusal((work) => ask<WorkProbeResult>(to, callerOf(root), work), workHomeOf(home === 'chat' ? null : home),
         deps.registry.projectMovePeer?.(to)?.name ?? deps.peers?.get(to)?.env.name ?? to, projectPressRequired(root) || root.farStarter === 'project')
     },
-    thaw: (ids) => setMovingTo(deps.db, ids, null, null)
+    codeOnly: (to) => ask<WorkProbeResult>(to, { environmentId: deps.environmentId, sessionId: 'work', title: 'Work', permission: 'safe' }, { kind: 'probe', ...workHomeOf(null) })
+      // A build from before Work, or one out of reach, is no worker by its own word.
+      .then((answer) => answer?.work?.codeOnly === 1, () => false)
   }
 
   return {

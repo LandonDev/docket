@@ -208,6 +208,24 @@ export class ThreadScheduler {
     })
   }
 
+  /**
+   * Hold every start from now until the returned call: the host's start, whose cut turns come back first. `maxMs` is the
+   * longest it holds, so a boot that hangs cannot keep the line for good (batch.ts holds its batches the same way).
+   */
+  holdForBoot(maxMs: number): () => void {
+    const boot = Promise.withResolvers<void>()
+    const limit = setTimeout(() => {
+      this.reg.log?.(`[scheduler] the boot resume has not ended in ${Math.round(maxMs / 1000)} s: queued threads start now`)
+      boot.resolve()
+    }, maxMs)
+    limit.unref?.()
+    this.holdUntil(boot.promise)
+    return () => {
+      clearTimeout(limit)
+      boot.resolve()
+    }
+  }
+
   /** The sibling a thread waits for, as it stands. */
   afterState(session: Pick<SessionMeta, 'after'>): AfterState {
     if (!session.after) return { met: true }

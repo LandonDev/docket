@@ -142,7 +142,7 @@ async function exactName(far: Far, path: string): Promise<boolean> {
 
 export const changeHandlers: PartHandlers = {
   'servers.files.change': async ({ serverId, change: c }, { signal }, svc) => {
-    await change(await Far.open(svc, serverId, signal), c, signal)
+    await Far.use(svc, serverId, signal, (far) => change(far, c, signal))
     return null
   }
 }

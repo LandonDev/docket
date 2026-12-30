@@ -162,7 +162,7 @@ import { AwaySync } from './remote/awaySync'
 import { APPEARANCE_REFUSAL, AppearanceBook, AppearanceSync, writesAppearance } from './remote/appearanceSync'
 import { LAYOUT_REFUSED, mayReadLayout, WorkspaceLayoutBook, WorkspaceLayoutSync } from './remote/workspaceLayoutSync'
 import { SessionMover, handleSessionMove, onMovePeerPush, type MoveLink } from './remote/sessionMover'
-import { PROJECT_MOVE_FEATURE } from '@shared/moveFeature'
+import { JOB_CODE_MOVE_FEATURE, PROJECT_MOVE_FEATURE } from '@shared/moveFeature'
 import { trustedWorkStarter } from './remote/workStarter'
 import { MOVE_FEATURE, moveCallerOf, moveRefusal, moveTermsHere, type MoveAsker, type MoveEnd } from '@shared/moving'
 import { createAwayHistory } from './awayHistory'
@@ -519,7 +519,7 @@ import { SKILL_IMPORT_KEY, importSkills } from './skills/import'
 import { skillList, skillRemove, skillWrite, type SkillToolDeps } from './skills/tools'
 import type { SkillInput, SkillMeta } from '@shared/contract-skills'
 import { ProjectPlans, handleProjectPlan } from './projectPlan'
-import { Batches, STALL_CHECK_MS, batchChildren, batchTally, canLand, farFacts, handleBatch, setBatches, spawnShellStep, stepRunKey } from './batch'
+import { BOOT_HOLD_MS, Batches, STALL_CHECK_MS, batchChildren, batchTally, canLand, farFacts, handleBatch, setBatches, spawnShellStep, stepRunKey } from './batch'
 import { PublishRelay } from './publishRelay'
 import { WindowsHalf } from './publishWin'
 import { ReleaseTrees } from './releaseTree'
@@ -998,6 +998,8 @@ export async function startServer(
   // Read before the registry puts a cut turn's row back to rest.
   void repoCheckpoints.cut(store.sessionsIn(IN_TURN_STATUSES))
   const registry = new SessionRegistry(store)
+  // From before the scheduler's first look: a thread started ahead of the boot resume would be taken for one the stop cut.
+  const bootResumed = registry.scheduler.holdForBoot(BOOT_HOLD_MS)
   const awayHistory = createAwayHistory(db, reader, environmentId, store, registry)
   const reviewPins = createReviewPins(db, environmentId, store, registry)
   // The titles html_render calls gave their pages, for the pages a thread files (docs/agents/resources.md).
@@ -1996,7 +1998,11 @@ export async function startServer(
   const trustedPeer = (id: string) => trustedWorkStarter(id, peerCalls, kindOfRef?.(id) ?? null, key =>
     deviceBindings.byKey(key)?.envId === id && deviceBindings.ownKey(key),
     peers.get(id), () => givenHost.current() ? !!given?.isBox(id) : givesOn(id) && !!peers.get(id)?.build?.headless)
-  registry.projectMovePeer = id => ({ name: hostNameOf(id) ?? id, allowed: projectMoves(id), relay: hostLinks.via(id) === 'relay' })
+  registry.projectMovePeer = id => ({ name: hostNameOf(id) ?? id, allowed: projectMoves(id), relay: hostLinks.via(id) === 'relay', code: codeMoves(id) })
+  const codeMoves = (id: string): boolean => {
+    const box = hostLinks.via(id) === 'relay' ? hostLinks.relayBox() : null
+    return hostLinks.offers(id, JOB_CODE_MOVE_FEATURE) && (!box || hostLinks.offers(box, JOB_CODE_MOVE_FEATURE))
+  }
   /** A thread's folders as a move reads them (moveFolder.ts). */
   const moveWork = (s: SessionMeta): MoveWork => ({
     cwd: s.cwd,
@@ -2041,6 +2047,9 @@ export async function startServer(
         return rows ? rows.some((r) => links.includes(r.project)) : null
       },
       projectSites: () => registry.projectSites,
+      confirmCode: (job, workspaceLinkId) => crossHostThreads.confirmCode(job, workspaceLinkId),
+      codeOnly: async (id) => (await registry.workMove?.codeOnly?.(id)) ?? false,
+      mayClone: () => selfKind() !== 'given',
       projectLink: (projectId) => registry.projectLinkFacts(projectId),
       ensureLinked: (args) => ensureLinked(linkedCopies, args)
     },
@@ -9163,7 +9172,7 @@ export async function startServer(
           }
           case 'app.moveThread': {
             const master = callerOf(registry, req.params.sessionId)
-            sendFrame({ id: req.id, ok: true, result: await batchRuns.moveTool(master, { threadId: req.params.threadId, to: req.params.to }) })
+            sendFrame({ id: req.id, ok: true, result: await batchRuns.moveTool(master, { threadId: req.params.threadId, to: req.params.to, endJobs: req.params.endJobs }) })
             break
           }
           case 'app.archiveThreads': {
@@ -9720,14 +9729,13 @@ export async function startServer(
   // scripts/e2e-workers.ts). The read asks no provider; a vault that does not answer holds the resume 10 s at most.
   if (givenHost.current())
     await Promise.race([accounts.routeNow(), new Promise<void>((resolve) => setTimeout(resolve, 10_000).unref())]).catch((error) => console.error('[resume] the accounts were not read first:', error))
-  const bootResume = bootResumer.run().catch((error) => console.error('[resume] boot resume failed:', error))
+  const bootResume = bootResumer.run().catch((error) => console.error('[resume] boot resume failed:', error)).finally(bootResumed)
   // The limit resumer starts once the boot resumer has claimed its threads (`run` fills `resumePending` before its
   // first wait), so a thread both could bring back has one owner. Proof seams (scripts/e2e-limit-resume.ts): how
   // often it looks, and its waits between resumes.
   const limitWaits = (process.env.TEMP_CODE_LIMIT_WAITS_MS ?? '').split(',').map(Number).filter((n) => Number.isFinite(n) && n > 0)
   if (limitWaits.length) registry.limitWaits = limitWaits
   registry.startLimitResumer(Number(process.env.TEMP_CODE_LIMIT_TICK_MS) || undefined)
-  registry.scheduler.holdUntil(bootResume)
   // A run plan starts nothing before the boot resume either; then it settles the starts a restart cut (runner.ts).
   runPlans.runner.holdUntil(bootResume)
   // The boot's hold on every start ends with it: the forecasts that had no start to count on look again.

@@ -499,7 +499,7 @@ describe('with the Work switch on', () => {
       const code = await registry.create({ threadType: 'chat', projectId })
       await readyToMove(code.id)
       const asked = vi.fn(async () => 'never asked')
-      registry.workMove = { refusal: asked, thaw: () => {} }
+      registry.workMove = { refusal: asked }
       expect(await registry.freezeForMove(code.id, freeze)).toEqual([code.id])
       expect(asked).not.toHaveBeenCalled()
     })
@@ -514,16 +514,8 @@ describe('with the Work switch on', () => {
       await expect(registry.freezeForMove(thread.id, freeze)).rejects.toThrow(/cannot check/)
       expect(frozen).toEqual([])
       // the other host is a build from before Work
-      const thawed: string[][] = []
-      registry.workMove = {
-        refusal: async (to, root) => `${to} runs a build from before Work (asked about ${root.id})`,
-        thaw: (ids) => {
-          thawed.push(ids)
-          for (const id of ids) db.prepare(`UPDATE sessions SET moving_to = NULL, move_id = NULL WHERE id = ?`).run(id)
-        }
-      }
+      registry.workMove = { refusal: async (to, root) => `${to} runs a build from before Work (asked about ${root.id})` }
       await expect(registry.freezeForMove(thread.id, freeze)).rejects.toThrow(`this thread stays here: env_mac runs a build from before Work (asked about ${thread.id})`)
-      expect(thawed).toEqual([[thread.id]])
       expect(movingTo(thread.id)).toBeNull()
       // a check that throws is a refusal too
       registry.workMove = { ...registry.workMove, refusal: async () => Promise.reject(new Error('the link dropped')) }

@@ -40,7 +40,7 @@ import { openDb, Store } from '../../db'
 import { SessionRegistry } from '../../sessions'
 import { startWork, type WorkDeps } from '../ctx'
 import { lifeosHostOf } from '../lifeos/ctx'
-import { setLinkRunner } from '../links/host'
+import { linksHostOf, setLinkRunner, setLinksHost } from '../links/host'
 import { linkCall, links, setLink } from '../links'
 import { allLinks, scopeLinks } from '../links/rows'
 import { mountStandInCalls } from './calls'
@@ -381,6 +381,7 @@ it('requires the exact task grant and confirms each incoming linked read at the 
   expect(await peer.service.linkedJob(job, 'box', { ...code, workspaceId: 'other' }, grant.id)).toBeNull()
   const run = vi.fn(async () => ({ content: [] }))
   setLinkRunner(peer.work.ctx, run)
+  setLinksHost(peer.work.ctx, { ...linksHostOf(peer.work.ctx)!, worker: () => false })
   const read = (from: string) => linkCall(peer.work.ctx, {
     tool: 'doc_read', args: {}, job: row.id, code: { workspaceId: code.workspaceId }, sessionId: 's'
   }, { kind: 'remote', caps: ['read'], peer: from }, new AbortController().signal)

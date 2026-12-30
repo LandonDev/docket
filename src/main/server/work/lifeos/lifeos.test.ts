@@ -17,6 +17,7 @@ import { openDb, Store } from '../../db'
 import type { StoreSync } from '../../remote/storeSync'
 import type { SessionRegistry } from '../../sessions'
 import type { storeRpc } from '../../storeRpc'
+import { setWorkerForTest } from '../../../worker'
 import { startWork, type Work } from '../ctx'
 import { WORK_OWNER_NAME_SETTING } from '../preamble'
 import { lifeosAddress, lifeosHostOf, lifeosSeamsFor, LIFEOS_MCP_URL, LIFEOS_URL } from './ctx'
@@ -186,6 +187,25 @@ describe('signing in', () => {
     expect(answer.lifeos).toMatchObject({ state: 'connected', ownerId: 'landon' })
     expect(tokens.current()).toMatchObject({ token, url: URL })
     assertNoSecret()
+  })
+
+  it('a worker keeps no sign-in and makes no key, whatever its Work switch says', async () => {
+    work.close()
+    setWorkerForTest(true)
+    try {
+      tokens.write({ v: 1, token: fake.device(), url: URL, at: 1 })
+      work = boot()
+      work.settings.set({ enabled: true })
+      expect((await status()).lifeos).toEqual({ state: 'signed-out' })
+      tokens.clear()
+      await expect(call('work.lifeos.setToken', { token: fake.device() })).rejects.toThrow(/is a worker/)
+      await expect(call('work.lifeos.pairStart', {})).rejects.toThrow(/is a worker/)
+      expect(tokens.current()).toBeNull()
+      expect(fake.calls).toEqual([])
+      expect(db.prepare(`SELECT count(*) AS n FROM ${KEYS_TABLE}`).get()).toEqual({ n: 0 })
+    } finally {
+      setWorkerForTest(false)
+    }
   })
 
   it("pairs: the code to an admin only, the host polls and keeps the token, the poll secret never leaves", async () => {

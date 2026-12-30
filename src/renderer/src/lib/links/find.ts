@@ -1,5 +1,6 @@
 import type { FsPathInfo } from "@shared/contract-fsgit";
 import { computerSlug } from "@shared/linkOpens";
+import { NOT_RELAYED } from "../connection/link";
 
 /**
  * Where the thing a link names is, among his computers (docs/agents/several-computers.md "A link in a thread opens
@@ -18,8 +19,8 @@ export type LinkPlace = {
   threads?: boolean;
 };
 
-/** What one computer answered. `silent`: not reached. `refused`: its fence's own words. */
-export type LinkAnswer = { host: string } & ({ is: "here"; info: FsPathInfo } | { is: "missing" } | { is: "silent" } | { is: "refused"; words: string });
+/** What one computer answered. `silent`: not reached. `old`: its Docket, or the box's, does not carry the question yet. `refused`: its fence's own words. */
+export type LinkAnswer = { host: string } & ({ is: "here"; info: FsPathInfo } | { is: "missing" } | { is: "silent" } | { is: "old" } | { is: "refused"; words: string });
 export type Found = { host: string; path: string; name: string; size: number; isDir: boolean };
 
 export type FindDeps = {
@@ -57,6 +58,7 @@ export async function findLinked(at: LinkPlace, deps: FindDeps): Promise<{ found
           return info ? { host, is: "here", info } : { host, is: "missing" };
         } catch (err) {
           const words = err instanceof Error ? err.message : String(err);
+          if (NOT_RELAYED.test(words)) return { host, is: "old" };
           return /^forbidden/i.test(words) ? { host, is: "refused", words } : { host, is: "silent" };
         }
       }),
@@ -95,7 +97,12 @@ export function lookedWords(asked: readonly LinkAnswer[], nameOf: (host: string)
   const by = (is: LinkAnswer["is"]): string[] => asked.filter((a) => a.is === is).map((a) => nameOf(a.host));
   const missing = by("missing");
   const silent = by("silent");
-  const said = [missing.length ? `It is not on ${list(missing, "or")}.` : "", silent.length ? `${sentence(list(silent, "and"))} did not answer.` : ""];
+  const old = by("old");
+  const said = [
+    missing.length ? `It is not on ${list(missing, "or")}.` : "",
+    silent.length ? `${sentence(list(silent, "and"))} did not answer.` : "",
+    old.length ? `Update Docket on ${list(old, "and")} to look there.` : "",
+  ];
   return said.filter(Boolean).join(" ") || "None of your computers has it.";
 }
 
