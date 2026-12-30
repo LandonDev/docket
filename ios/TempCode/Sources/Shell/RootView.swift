@@ -686,12 +686,14 @@ struct RootView: View {
                 client.work.canvas.warmTicket(pick)
                 home.open(.file(environmentId: environmentId, item: pick, sessionId: session.id))
             }
+        #if DEBUG
         case "draft":
             // New Thread in a place, as its plus starts one: `TC_TEST_THREAD=<job>/<place>` by their names on the list.
             for _ in 0..<100 {
                 if let names = model.launchThread, let found = DraftWhere.named(names, clients: model.registry.ordered) { return newThread.start(tab: found.tab.id, place: found.place.id) }
                 try? await Task.sleep(for: .milliseconds(100))
             }
+        #endif
         case "chats", "work-chats":
             home.open(.workspace(key: HomeSections.chatsKey))
         case "work-settings":
