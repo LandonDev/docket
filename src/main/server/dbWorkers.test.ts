@@ -1,9 +1,10 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import type { Worker } from 'node:worker_threads'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { openDb } from './db'
+import { coldPathFor, openDb } from './db'
 import { CHECKPOINT_IDLE_POLL_MS, EventReader, READER_POOL_MAX, READER_RESTART_MS, startCheckpointWorker, type ReaderOptions, type ReaderPriority } from './dbWorkers'
 import { flushStallLog, READ_KINDS, setStallLog } from './stalls'
 
@@ -181,6 +182,28 @@ it('an extra worker left idle is put down; the first stays', async () => {
   expect(workersOf(reader)).toEqual([first])
   expect(reader.available).toBe(true)
   expect(await reader.query('SELECT 3 AS n', [])).toEqual([{ n: 3 }])
+})
+
+it.each(['missing', 'not in WAL'])('a reader that cannot open its file (%s) stays until the host ends it', async (why) => {
+  // One that ends by itself waits for the engine's helper threads first, and for good once those are stuck.
+  let file = join(root, 'missing', 'nested.db')
+  if (why !== 'missing') {
+    file = join(root, 'plain.db')
+    for (const f of [file, coldPathFor(file)]) new DatabaseSync(f).close()
+  }
+  const reader = new EventReader(file, { log: () => {} })
+  readers.push(reader)
+  const [worker] = workersOf(reader)
+  const end = worker.terminate.bind(worker)
+  const told = vi.spyOn(worker, 'terminate').mockResolvedValue(0)
+  let ended = false
+  worker.once('exit', () => (ended = true))
+  expect(await reader.ready).toBe(false)
+  expect(told).toHaveBeenCalledTimes(1)
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  expect(ended).toBe(false)
+  await end()
+  expect(ended).toBe(true)
 })
 
 it('times the wait apart from the run, and the stall log keeps an interactive read that waited', async () => {

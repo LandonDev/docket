@@ -282,12 +282,20 @@ export function startCheckpointWorker(
  * `{ id, error }`. Statements are cached by SQL in a small LRU (search has
  * four shapes). A non-WAL reader's shared lock would block the writer's
  * commits, so anything but WAL reports unavailable.
+ *
+ * It never ends by itself, not even when it cannot open its file: the host
+ * ends it. A worker whose own loop runs empty waits for the engine's helper
+ * threads, and once those are stuck it waits for good, with its memory; a
+ * terminate() that comes after that does nothing. One that fails to open is
+ * tried again every READER_RESTART_MS, so those would pile up.
  */
 const READER_WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads')
 const { DatabaseSync } = require('node:sqlite')
 const { file, cold, cacheSize } = workerData
 const post = (m) => parentPort.postMessage(m)
+// Listening keeps the loop alive until the host's terminate().
+parentPort.on('message', () => {})
 try {
   const db = new DatabaseSync(file, { readOnly: true })
   db.exec('PRAGMA busy_timeout = 5000')
