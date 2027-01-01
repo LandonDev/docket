@@ -242,7 +242,8 @@ it('says of a long read that it still runs, while it runs, with the word its cal
   expect(await lines()).toEqual([])
 
   let ended = false
-  const long = reader.query(`${slow(6_000_000)} WHERE ? != ''`, ['Jane Example'], { read: 'eta' }).then(() => (ended = true))
+  // Long enough on a quiet machine too: the line at its end is written from READER_SLOW_MS on.
+  const long = reader.query(`${slow(20_000_000)} WHERE ? != ''`, ['Jane Example'], { read: 'eta' }).then(() => (ended = true))
   await vi.waitFor(async () => expect(await lines()).toHaveLength(2), { timeout: 10_000 })
   expect(ended).toBe(false)
   await long
